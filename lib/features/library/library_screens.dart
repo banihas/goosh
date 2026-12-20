@@ -5,7 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../config/platform_info.dart';
 import '../../data/book_repository.dart';
 import '../../data/data_providers.dart';
+import '../../ui/brand.dart';
+import '../../ui/motion.dart';
+import '../../ui/theme.dart';
 import '../import/import_flow.dart';
+import '../tts/narration_engine.dart';
+import '../tts/tts_providers.dart';
 import 'book_cover.dart';
 import 'book_tile.dart';
 import 'library_providers.dart';
@@ -114,6 +119,7 @@ class _ScreenHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 28, 28, 12),
       child: Row(
@@ -125,26 +131,92 @@ class _ScreenHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontFamily: 'Literata',
-                    fontWeight: FontWeight.w600,
-                    fontSize: 28,
+                  style: PageVoiceType.displayStyle(
+                    size: PageVoiceType.headline,
+                    weight: FontWeight.w600,
+                    color: theme.colorScheme.onSurface,
+                    height: 1.15,
                   ),
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: PageVoiceSpace.xs),
                   Text(
                     subtitle!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.label,
+                      color: tokens.mutedText,
+                      height: 1.4,
                     ),
                   ),
                 ],
               ],
             ),
           ),
-          ?trailing,
+          if (trailing != null) ...[
+            const SizedBox(width: PageVoiceSpace.md),
+            trailing!,
+          ],
         ],
+      ),
+    );
+  }
+}
+
+/// Page-settle skeleton shown while the cold local database open completes.
+/// Static, quiet, and never a whole-screen spinner.
+class _LibrarySkeleton extends StatelessWidget {
+  const _LibrarySkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fill = scheme.surfaceContainerHigh;
+    return Semantics(
+      label: 'Opening your library',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(28, 28, 28, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 140,
+              height: 28,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+              ),
+            ),
+            const SizedBox(height: PageVoiceSpace.xl),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = (constraints.maxWidth / 160).floor().clamp(
+                    2,
+                    6,
+                  );
+                  return GridView.builder(
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: 20,
+                      crossAxisSpacing: 20,
+                      childAspectRatio: 2 / 3.45,
+                    ),
+                    itemCount: columns * 2,
+                    itemBuilder: (_, _) => DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: fill,
+                        borderRadius: BorderRadius.circular(
+                          PageVoiceRadii.sm,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -169,70 +241,153 @@ class EmptyLibraryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.auto_stories_rounded,
-                  size: 34,
-                  color: theme.colorScheme.primary,
-                ),
+    final tokens = PageVoiceTokens.of(context);
+    final hasSample = onLoadSample != null;
+    final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
+
+    final bookplate = Container(
+      width: 148,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+        boxShadow: [
+          BoxShadow(
+            color: theme.colorScheme.shadow.withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+        child: const AspectRatio(
+          aspectRatio: 2 / 3,
+          child: BookplateCover(
+            bookId: 'pagevoice-sample-first-welcome',
+            title: 'The PageVoice Sample',
+            author: 'A short reading room tour',
+          ),
+        ),
+      ),
+    );
+
+    final copy = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const PageVoiceMark(size: 22),
+            const SizedBox(width: PageVoiceSpace.sm),
+            Text(
+              'PRIVATE READING ROOM',
+              style: PageVoiceType.ui(
+                size: PageVoiceType.labelSmall,
+                weight: FontWeight.w600,
+                color: tokens.accentText,
+                letterSpacing: 0.8,
               ),
-              const SizedBox(height: 20),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontFamily: 'Literata',
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 22),
-              FilledButton.icon(
-                onPressed: onImport,
-                icon: const Icon(Icons.file_upload_outlined),
-                label: Text(actionLabel),
-              ),
-              if (onLoadSample != null) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  key: const Key('try-sample-pdf-empty'),
-                  onPressed: onLoadSample,
-                  icon: const Icon(Icons.menu_book_outlined),
-                  label: const Text('Try sample PDF'),
-                ),
-              ],
-              if (isWebTarget) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'You can also drag a PDF into this window.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                  ),
-                ),
-              ],
-            ],
+            ),
+          ],
+        ),
+        const SizedBox(height: PageVoiceSpace.md),
+        Text(
+          title,
+          style: PageVoiceType.displayStyle(
+            size: PageVoiceType.headline,
+            weight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+            height: 1.15,
+          ),
+        ),
+        const SizedBox(height: PageVoiceSpace.sm),
+        Text(
+          message,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.bodyLarge,
+            color: tokens.mutedText,
+            height: 1.45,
+          ),
+        ),
+        const SizedBox(height: PageVoiceSpace.lg),
+        if (hasSample) ...[
+          FilledButton.icon(
+            key: const Key('try-sample-pdf-empty'),
+            onPressed: onLoadSample,
+            icon: const Icon(Icons.auto_stories_rounded, size: 18),
+            label: const Text('Read the sample'),
+          ),
+          // On mobile the app-bar upload action is the single import path in
+          // context; wide layouts show one secondary import CTA here.
+          if (wide) ...[
+            const SizedBox(height: PageVoiceSpace.sm),
+            TextButton.icon(
+              key: const Key('empty-import-action'),
+              onPressed: onImport,
+              icon: const Icon(Icons.file_upload_outlined, size: 18),
+              label: Text(actionLabel),
+            ),
+          ],
+        ] else
+          FilledButton.icon(
+            key: const Key('empty-import-action'),
+            onPressed: onImport,
+            icon: const Icon(Icons.file_upload_outlined, size: 18),
+            label: Text(actionLabel),
+          ),
+        const SizedBox(height: PageVoiceSpace.md),
+        Text(
+          kImportSupportHint,
+          key: const Key('import-support-hint'),
+          style: PageVoiceType.ui(
+            size: PageVoiceType.labelSmall,
+            color: tokens.mutedText,
+            height: 1.4,
+          ),
+        ),
+        if (isWebTarget) ...[
+          const SizedBox(height: PageVoiceSpace.sm),
+          Text(
+            'You can also drag a PDF into this window.',
+            style: PageVoiceType.ui(
+              size: PageVoiceType.labelSmall,
+              color: tokens.mutedText,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    return PageSettle(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth >= 600) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      bookplate,
+                      const SizedBox(width: PageVoiceSpace.xxl),
+                      Expanded(child: copy),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Align(alignment: Alignment.centerLeft, child: bookplate),
+                    const SizedBox(height: PageVoiceSpace.xl),
+                    copy,
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -246,16 +401,19 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider);
+    final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     return library.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const _LibrarySkeleton(),
       error: (error, _) => Center(child: Text('Could not load library: $error')),
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(
             title: 'Welcome to PageVoice',
             message:
-                'Import a text-based PDF to read a clean reflowed edition, '
-                'keep your place, highlight passages, and listen with narration.',
+                'Start with the bundled sample: read a clean reflowed edition, '
+                'highlight passages, and listen with device speech. Your PDFs '
+                'and reading data stay on this device.',
             onImport: () => runImportFlow(context, ref),
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
@@ -269,34 +427,41 @@ class HomeScreen extends ConsumerWidget {
             )
             .firstOrNull;
         final recent = [...entries]..sort((a, b) {
-          final aDate =
-              a.book.lastOpenedAt ?? a.book.addedAt;
-          final bDate =
-              b.book.lastOpenedAt ?? b.book.addedAt;
+          final aDate = a.book.lastOpenedAt ?? a.book.addedAt;
+          final bDate = b.book.lastOpenedAt ?? b.book.addedAt;
           return bDate.compareTo(aDate);
         });
+        final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final shelfHeight =
+            (302 + (textScale > 1 ? (textScale - 1) * 130 : 0)).toDouble();
         return CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
               child: _ScreenHeader(
                 title: 'Home',
-                trailing: FilledButton.tonalIcon(
-                  onPressed: () => runImportFlow(context, ref),
-                  icon: const Icon(Icons.file_upload_outlined, size: 18),
-                  label: const Text('Import PDF'),
-                ),
+                trailing: wide
+                    ? FilledButton.tonalIcon(
+                        key: const Key('home-import-action'),
+                        onPressed: () => runImportFlow(context, ref),
+                        icon: const Icon(Icons.file_upload_outlined, size: 18),
+                        label: const Text('Import PDF'),
+                      )
+                    : null,
               ),
             ),
             if (continueEntry != null)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(28, 4, 28, 12),
-                  child: _ContinueCard(
-                    entry: continueEntry,
-                    onResume: () => openLibraryBook(
-                      context,
-                      ref,
-                      continueEntry,
+                  child: PageSettle(
+                    child: _ContinueCard(
+                      entry: continueEntry,
+                      onResume: () => openLibraryBook(
+                        context,
+                        ref,
+                        continueEntry,
+                      ),
                     ),
                   ),
                 ),
@@ -306,15 +471,17 @@ class HomeScreen extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(28, 18, 28, 12),
                 child: Text(
                   'Recent',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+                  style: PageVoiceType.displayStyle(
+                    size: PageVoiceType.title,
+                    weight: FontWeight.w600,
+                    color: theme.colorScheme.onSurface,
                   ),
                 ),
               ),
             ),
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 292,
+                height: shelfHeight,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
@@ -342,7 +509,32 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 16,
+                      color: tokens.mutedText,
+                    ),
+                    const SizedBox(width: PageVoiceSpace.sm),
+                    Expanded(
+                      child: Text(
+                        'Your PDFs stay on this device. Only reading progress, '
+                        'highlights, and preferences sync if you sign in.',
+                        style: PageVoiceType.ui(
+                          size: PageVoiceType.labelSmall,
+                          color: tokens.mutedText,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         );
       },
@@ -350,136 +542,165 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _ContinueCard extends StatelessWidget {
+/// Colophon Continue card: flat paper surface with a 3 px voice-ribbon edge,
+/// title, author, progress rule, and a single Resume reading/listening action.
+class _ContinueCard extends ConsumerWidget {
   const _ContinueCard({required this.entry, required this.onResume});
 
   final LibraryBook entry;
   final VoidCallback onResume;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     final book = entry.book;
     final percent = (entry.percent * 100).round();
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: theme.brightness == Brightness.dark ? 0.28 : 0.06,
-            ),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Material(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-            ),
-          ),
-          padding: const EdgeInsets.all(18),
-          child: LayoutBuilder(
-        builder: (context, constraints) {
-          final coverWidth = constraints.maxWidth < 420 ? 84.0 : 108.0;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+    final engine = ref.watch(narrationEngineProvider);
+    return ValueListenableBuilder<NarrationState>(
+      valueListenable: engine.stateListenable,
+      builder: (context, narration, _) {
+        final listening =
+            narration.bookId == book.id && narration.hasActiveSession;
+        return Material(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
             children: [
-              SizedBox(
-                width: coverWidth,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: onResume,
-                  child: BookCover(
-                    bookId: book.id,
-                    title: book.title,
-                  ),
-                ),
+              PositionedDirectional(
+                start: 0,
+                top: 0,
+                bottom: 0,
+                width: 3,
+                child: ColoredBox(color: tokens.accentFill),
               ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'CONTINUE READING',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      book.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontFamily: 'Literata',
-                        fontWeight: FontWeight.w600,
-                        fontSize: 22,
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      book.author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.6,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(21, 18, 18, 18),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final coverWidth = constraints.maxWidth < 420 ? 84.0 : 108.0;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: entry.percent.clamp(0.0, 1.0),
-                              minHeight: 4,
-                              backgroundColor: theme.colorScheme.onSurface
-                                  .withValues(alpha: 0.08),
+                        SizedBox(
+                          width: coverWidth,
+                          child: Semantics(
+                            button: true,
+                            label: 'Resume ${book.title}',
+                            onTap: onResume,
+                            excludeSemantics: true,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(
+                                PageVoiceRadii.sm,
+                              ),
+                              onTap: onResume,
+                              child: BookCover(
+                                bookId: book.id,
+                                title: book.title,
+                                author: book.author,
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Text(
-                          '$percent%',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.6,
-                            ),
+                        const SizedBox(width: PageVoiceSpace.lg),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                listening
+                                    ? 'CONTINUE LISTENING'
+                                    : 'CONTINUE READING',
+                                style: PageVoiceType.ui(
+                                  size: PageVoiceType.labelSmall,
+                                  weight: FontWeight.w600,
+                                  color: tokens.accentText,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              const SizedBox(height: PageVoiceSpace.xs),
+                              Text(
+                                book.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: PageVoiceType.displayStyle(
+                                  size: PageVoiceType.titleLarge,
+                                  weight: FontWeight.w600,
+                                  color: theme.colorScheme.onSurface,
+                                  height: 1.2,
+                                ),
+                              ),
+                              const SizedBox(height: PageVoiceSpace.xxs),
+                              Text(
+                                book.author,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: PageVoiceType.ui(
+                                  size: PageVoiceType.body,
+                                  color: tokens.mutedText,
+                                ),
+                              ),
+                              const SizedBox(height: PageVoiceSpace.md),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(
+                                        PageVoiceRadii.pill,
+                                      ),
+                                      child: LinearProgressIndicator(
+                                        value: entry.percent.clamp(0.0, 1.0),
+                                        minHeight: 4,
+                                        backgroundColor: theme
+                                            .colorScheme
+                                            .onSurface
+                                            .withValues(alpha: 0.12),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: PageVoiceSpace.sm),
+                                  Text(
+                                    '$percent%',
+                                    style: PageVoiceType.ui(
+                                      size: PageVoiceType.label,
+                                      weight: FontWeight.w600,
+                                      color: tokens.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: PageVoiceSpace.md),
+                              FilledButton.icon(
+                                key: const Key('continue-resume-action'),
+                                onPressed: onResume,
+                                icon: Icon(
+                                  listening
+                                      ? Icons.graphic_eq_rounded
+                                      : Icons.auto_stories_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  listening
+                                      ? 'Resume listening'
+                                      : (entry.percent > 0
+                                            ? 'Resume reading'
+                                            : 'Start reading'),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(
-                      onPressed: onResume,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                      label: Text(entry.percent > 0 ? 'Resume' : 'Start reading'),
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ],
-          );
-        },
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -490,16 +711,18 @@ class LibraryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider);
+    final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
     return library.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const _LibrarySkeleton(),
       error: (error, _) => Center(child: Text('Could not load library: $error')),
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(
             title: 'Your library is empty',
             message:
-                'Import a text-based PDF to add your first book. '
-                'PageVoice stores your PDFs and reading data on this device.',
+                'Open the sample to see reflowed reading, highlights, and '
+                'device narration — or import a text-based PDF of your own. '
+                'Your files stay on this device.',
             onImport: () => runImportFlow(context, ref),
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
@@ -511,11 +734,14 @@ class LibraryScreen extends ConsumerWidget {
               title: 'Library',
               subtitle:
                   '${entries.length} ${entries.length == 1 ? 'book' : 'books'}',
-              trailing: FilledButton.tonalIcon(
-                onPressed: () => runImportFlow(context, ref),
-                icon: const Icon(Icons.file_upload_outlined, size: 18),
-                label: const Text('Import PDF'),
-              ),
+              trailing: wide
+                  ? FilledButton.tonalIcon(
+                      key: const Key('library-import-action'),
+                      onPressed: () => runImportFlow(context, ref),
+                      icon: const Icon(Icons.file_upload_outlined, size: 18),
+                      label: const Text('Import PDF'),
+                    )
+                  : null,
             ),
             Expanded(
               child: BookGrid(
@@ -532,4 +758,3 @@ class LibraryScreen extends ConsumerWidget {
     );
   }
 }
-

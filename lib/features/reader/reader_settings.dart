@@ -46,7 +46,12 @@ class ReaderSettings {
     this.pageNavButtons = true,
   });
 
-  static const allowedFontFamilies = ['Literata', 'Inter'];
+  static const allowedFontFamilies = ['Literata', kUiFontFamily];
+
+  /// Legacy persisted/synced UI face from before the Margin typography
+  /// migration. Decodes to the bundled Atkinson Hyperlegible UI face so old
+  /// local data and synced settings keep working.
+  static const legacyUiFontFamily = 'Inter';
   static const minFontSize = 14.0;
   static const maxFontSize = 24.0;
   static const minLineHeight = 1.3;
@@ -89,7 +94,9 @@ class ReaderSettings {
     return ReaderSettings(
       fontFamily: allowedFontFamilies.contains(fontFamily)
           ? fontFamily
-          : defaults.fontFamily,
+          : (fontFamily == legacyUiFontFamily
+                ? kUiFontFamily
+                : defaults.fontFamily),
       fontSize: fontSize.clamp(minFontSize, maxFontSize).toDouble(),
       lineHeight: lineHeight.clamp(minLineHeight, maxLineHeight).toDouble(),
       theme: theme,

@@ -11,6 +11,7 @@ Future<void> showTextFilterSheet(
   required String bookId,
 }) {
   final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
+  final reduceMotion = PageVoiceMotion.reduced(context);
   if (wide) {
     return showDialog<void>(
       context: context,
@@ -22,7 +23,7 @@ Future<void> showTextFilterSheet(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: 640, maxHeight: height),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
               child: TextFilterSheet(bookId: bookId),
             ),
           ),
@@ -34,9 +35,12 @@ Future<void> showTextFilterSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 680),
     builder: (sheetContext) => ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(PageVoiceRadii.lg),
+      ),
       child: SizedBox(
         height: MediaQuery.sizeOf(sheetContext).height * 0.86,
         child: TextFilterSheet(bookId: bookId),
@@ -94,10 +98,9 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
                   Expanded(
                     child: Text(
                       'Text Filter',
-                      style: TextStyle(
-                        fontFamily: 'Literata',
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
+                      style: PageVoiceType.displayStyle(
+                        size: PageVoiceType.titleLarge,
+                        weight: FontWeight.w600,
                         color: palette.ink,
                       ),
                     ),
@@ -117,6 +120,14 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
               tabAlignment: TabAlignment.start,
               labelColor: palette.accent,
               unselectedLabelColor: palette.mutedInk,
+              labelStyle: PageVoiceType.ui(
+                size: PageVoiceType.label,
+                weight: FontWeight.w600,
+              ),
+              unselectedLabelStyle: PageVoiceType.ui(
+                size: PageVoiceType.label,
+                weight: FontWeight.w500,
+              ),
               indicatorColor: palette.accent,
               dividerColor: palette.divider,
               tabs: const [
@@ -178,9 +189,8 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
       title: Text(
         label,
-        style: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 14,
+        style: PageVoiceType.ui(
+          size: PageVoiceType.body,
           color: palette.ink,
         ),
       ),
@@ -256,15 +266,14 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: palette.background,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
           border: Border.all(color: palette.divider),
         ),
         child: Text(
           'AI Filter (PDF) uses deterministic on-device PDF layout analysis. '
           'No external AI service or API key is required.',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12.5,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.label,
             height: 1.4,
             color: palette.mutedInk,
           ),
@@ -339,22 +348,21 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
           children: [
             Row(
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    color: palette.ink,
+                Expanded(
+                  child: Text(
+                    label,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.body,
+                      color: palette.ink,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 Text(
                   '${clamped.round()}%',
                   key: Key('$keyName-value'),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    weight: FontWeight.w600,
                     color: palette.accent,
                   ),
                 ),
@@ -381,16 +389,15 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: palette.background,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
           border: Border.all(color: palette.divider),
         ),
         child: Text(
           'Margins exclude text outside the inner page rectangle from '
           'narration. Reflowed text and original pages are unchanged. '
           'OCR margin re-scanning is out of scope.',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12.5,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.label,
             height: 1.4,
             color: palette.mutedInk,
           ),
@@ -401,10 +408,9 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
           Expanded(
             child: Text(
               'Page margins',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+              style: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                weight: FontWeight.w600,
                 color: palette.ink,
               ),
             ),
@@ -414,7 +420,11 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
             onPressed: () => apply((s) => s.resetMargins()),
             child: Text(
               'Reset to 0%',
-              style: TextStyle(color: palette.accent),
+              style: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                weight: FontWeight.w600,
+                color: palette.accent,
+              ),
             ),
           ),
         ],

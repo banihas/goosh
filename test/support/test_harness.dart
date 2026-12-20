@@ -32,8 +32,8 @@ import 'fake_narration_backend.dart';
 
 bool _fontsLoaded = false;
 
-/// Loads the bundled Literata/Inter fonts so widget tests paginate with the
-/// real typefaces instead of the test fallback font.
+/// Loads the bundled Literata/Atkinson Hyperlegible/Roboto Mono fonts so
+/// widget tests paginate with the real typefaces instead of fallback fonts.
 Future<void> loadTestFonts() async {
   if (_fontsLoaded) return;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -42,13 +42,14 @@ Future<void> loadTestFonts() async {
     ..addFont(rootBundle.load('assets/fonts/Literata-Italic.ttf'))
     ..addFont(rootBundle.load('assets/fonts/Literata-Medium.ttf'))
     ..addFont(rootBundle.load('assets/fonts/Literata-SemiBold.ttf'));
-  final inter = FontLoader('Inter')
-    ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Inter-Medium.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Inter-SemiBold.ttf'));
+  final atkinson = FontLoader('Atkinson Hyperlegible')
+    ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-Italic.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-Bold.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-BoldItalic.ttf'));
   final mono = FontLoader('RobotoMono')
     ..addFont(rootBundle.load('assets/fonts/RobotoMono-Regular.ttf'));
-  await Future.wait([literata.load(), inter.load(), mono.load()]);
+  await Future.wait([literata.load(), atkinson.load(), mono.load()]);
   _fontsLoaded = true;
 }
 
@@ -330,6 +331,7 @@ Future<void> pumpPageVoiceApp(
   TargetPlatform platform = TargetPlatform.android,
   AppConfig config = const AppConfig(),
   List<Override> extraOverrides = const [],
+  double textScale = 1.0,
 }) async {
   // Tests use `TargetPlatform.macOS` as shorthand for a web browser target so
   // they can exercise wide/narrow browser layouts on the Dart VM.
@@ -337,8 +339,10 @@ Future<void> pumpPageVoiceApp(
   debugDefaultTargetPlatformOverride = platform;
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   addTearDown(() {
     debugDefaultTargetPlatformOverride = null;
     debugWebOverride = null;

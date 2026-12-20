@@ -1,0 +1,144 @@
+# PageVoice — Design System ("Margin")
+
+## Direction
+
+**Margin — the private reading room.** Paper belongs to the reader; ink belongs
+to the tool. Brand chrome is an editorial Ink & Chalk surface, while the three
+reading themes stay warm and functional. One graphic system: the **voice
+ribbon** (a 3 px bookmark ribbon with a notched end) paired with a bookplate
+page and monogram. No mascots, no glassmorphism, no texture behind running
+text.
+
+## Source of truth
+
+All tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`, `PageVoiceTokens`,
+`ReaderPalette`, `PageVoiceType`, `PageVoiceSpace`, `PageVoiceRadii`,
+`PageVoiceMotion`, `PageVoiceTargets`, `PageVoiceBookplates`). Widgets use the
+semantic roles; raw color literals and ad-hoc font sizes belong nowhere else.
+
+### Color — brand chrome (Ink & Chalk)
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| Ink (text/brand) | `#1B2430` | `#F0F1EC` (chalk on ink) |
+| Scaffold | `#F0F1EC` (chalk) | `#111214` |
+| Surface | `#F9FAF7` | `#1B2430` (ink) |
+| Accent text / selected | `#A8341C` | `#E39A62` |
+| Accent fill / `onPrimary` | `#B83C22` / `#FFFFFF` | `#E39A62` / `#1B2430` |
+| Bright vermilion (large/bold/non-text fills only) | `#D4532E` | `#D4532E` |
+| Muted text | `#5A5F66` | `#B4BBC4` |
+| Success / offline | `#2F6F6A` | `#7CC4BC` |
+| Hairline / divider | `#D5DAD2` | `#34404E` |
+| Selected tint | `#F1E3DD` | `#3B3738` |
+| Spine rail | `#F0F1EC` | `#1B2430` |
+
+`#B83C22` passes 4.5:1 on chalk/surface and white `onPrimary` passes on it;
+selected/tinted rows use the deeper `#A8341C` (or dark `#E39A62`) so normal
+text stays above 4.5:1. State is never conveyed by color alone: selected rows
+carry an accent notch, weight, check glyph, and `Semantics.selected`.
+
+### Color — reading themes
+
+| Theme | Background | Ink | Surface | Accent | onAccent | Muted | Success |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Paper | `#FAF8F3` | `#1D1D1F` | `#FFFFFF` | `#A8341C` | `#FFFFFF` | `#6E6A62` | `#2F6F6A` |
+| Sepia | `#F3EAD8` | `#3A2F24` | `#FBF3E4` | `#964016` | `#FFFFFF` | `#655543` | `#2F6F6A` |
+| Night | `#111214` | `#E8E6E1` | `#1B1D21` | `#E39A62` | `#1B2430` | `#9A9892` | `#7CC4BC` |
+
+Every ink/muted/accent/onAccent pair, plus active TOC text on an
+accent-tinted row, highlight backgrounds, and narration highlights, is
+asserted at >= 4.5:1 in `test/theme_tokens_test.dart`.
+
+### Bookplates
+
+Missing covers use `BookplateCover`: deterministic FNV-1a seed from the book id
+selects a chalk (`#F0F1EC`/`#1B2430`) or ink (`#1B2430`/`#F0F1EC`) plate with a
+Literata monogram, title, author, accent rule, and the voice ribbon on the
+end edge (RTL-ready). Both palettes pass 4.5:1 in light and dark app themes.
+Rendered page-1 covers remain preferred.
+
+### Typography
+
+- **Product voice / display:** Literata (bundled, SIL OFL), weights 500/600 for
+  wordmark, screen/page titles, headings, and bookplate art. No italic-serif
+  display cliché.
+- **UI face:** Atkinson Hyperlegible (bundled, SIL OFL, Braille Institute),
+  replacing Inter in all new/migrated UI. Files:
+  `assets/fonts/AtkinsonHyperlegible-*.ttf` and
+  `assets/fonts/OFL-AtkinsonHyperlegible.txt`. Legacy persisted `Inter` reader
+  settings decode to `Atkinson Hyperlegible`.
+- **Code:** Roboto Mono.
+- **UI scale:** label 12/13, body 14/15, title 17/20, headline 26/32.
+  Minimum UI text is 12 px; body roles are 14/15 px; all text meets >= 4.5:1.
+  Short functional all-caps labels only (`CONTINUE READING`,
+  `PRIVATE READING ROOM`) at 12 px/600 with tracking.
+
+### Spacing, radii, elevation
+
+- Spacing: 2, 4, 8, 12, 16, 24, 32 (`PageVoiceSpace`).
+- Radii: 8, 12, 16, pill (`PageVoiceRadii`).
+- Surface style: flat paper surfaces; no hairline-border + wide-shadow
+  cliché. The desktop sidebar is an opaque spine rail (ink or chalk by theme)
+  separated by a 1 px hairline; no `BackdropFilter`.
+
+### Motion
+
+- **Page settle** (`140 ms`, fade + 2 px translate) for cards, bookplates, and
+  overlays (`PageSettle` in `lib/ui/motion.dart`).
+- **Ribbon/paragraph crossfade** (`160 ms`) for narration subtitle changes.
+- Page turns remain instant (`jumpToPage`). No bounce, no pulsing dots, no
+  auto-playing decorative motion.
+- `MediaQuery.disableAnimations` / platform Reduce Motion resolves all
+  durations to zero (instant cuts) and disables sheet/settle animations.
+- Fast local loads use static skeletons instead of whole-screen spinners.
+
+### Touch targets, semantics, keyboard
+
+- Minimum pointer target: **48 dp Android**, **44 pt web pointer**; ~8 dp
+  spacing. Enforced on compact mini-player controls, speed control, book-tile
+  actions, theme swatches, sidebar rows, TOC rows, segmented controls, and all
+  new controls. Compact mode never shrinks targets.
+- Custom interactive widgets carry explicit `Semantics`: sidebar destinations
+  (button + selected), book covers (`Open <title> by <author>`, button +
+  hint), grouped title/author/progress, theme swatches (button + selected +
+  label), TOC rows (button + selected + label), page navigation (button +
+  enabled/disabled), and reader transport controls.
+- Keyboard in the reader: arrows/PageUp/PageDown, Escape (closes contents /
+  fixed TOC), and Space play/pause when focus is not inside editable or
+  selection text (`EditableText`), preserving arrow navigation and copy.
+- Focus indicators come from the theme `focusColor` on Material/InkWell
+  controls; the narrow fixed-TOC drawer is a focus-trapped `FocusScope` with a
+  modal scrim, Escape close, and route semantics.
+
+### Layout and text scaling
+
+- Top bar and footer use intrinsic/min-height layouts with wrapped footer runs
+  at large text scale; segmented controls wrap to new runs instead of
+  clipping. Verified at 200% text scale and 320 px width on shell, speech,
+  reader, appearance sheet, contents, and fixed TOC.
+- Unsupported options (Two-page spread on Android/narrow web, or while
+  Original page is visible) are disabled in place with an explanation.
+- Start/end directional spacing and positioning are used for RTL readiness.
+
+## Brand assets
+
+The in-app `PageVoiceMark`/`PageVoiceWordmark` (`lib/ui/brand.dart`) matches
+the generated assets: `web/favicon.png`, `web/icons/Icon-192.png`,
+`Icon-512.png`, `Icon-maskable-192.png`, `Icon-maskable-512.png`, Android
+legacy mipmaps (mdpi–xxxhdpi), adaptive icons
+(`mipmap-anydpi-v26/ic_launcher.xml` with foreground, background, and
+monochrome vector layers), and the dark-aware launch screen
+(`drawable*/launch_background.xml`, `drawable-night/`, `values-night/colors.xml`
+and `values-night/styles.xml`). PWA maskable icons keep the mark inside the
+central safe zone.
+
+## Accessibility commitments
+
+- WCAG 2.2 AA on web: 4.5:1 normal text / 3:1 large text and non-text
+  affordances, 200% zoom/reflow, 44 pt pointer targets, visible focus,
+  non-color-only state, reduced motion, explicit control labels and states.
+- Android: TalkBack labels/states/actions, 48 dp targets, 200% font scale,
+  no clipped bars, and dark-aware launch.
+- Automated coverage lives in `test/theme_tokens_test.dart` and
+  `test/accessibility_ui_test.dart`; runtime checks are captured in the
+  ship's Chrome and emulator proof.

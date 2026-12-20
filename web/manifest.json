@@ -3,9 +3,9 @@
     "short_name": "PageVoice",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#FAF8F3",
-    "theme_color": "#C65D21",
-    "description": "A local-first PDF reader with clean reflowed chapters and AI narration.",
+    "background_color": "#F0F1EC",
+    "theme_color": "#1B2430",
+    "description": "A private, local-first PDF reading room with reflowed chapters and narration.",
     "orientation": "any",
     "prefer_related_applications": false,
     "icons": [

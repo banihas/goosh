@@ -440,6 +440,8 @@ void main() {
     // Opt in through the Appearance sheet.
     await tester.tap(find.byKey(const Key('appearance-toggle')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('fixed-toc-switch')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('fixed-toc-switch')));
     await tester.pumpAndSettle();
     await _settleDb(tester);

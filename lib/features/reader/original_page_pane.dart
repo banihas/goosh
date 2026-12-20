@@ -72,9 +72,8 @@ class _DefaultOriginalPageContentState
       return Center(
         child: Text(
           'Original page is unavailable on this device.',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.label,
             color: widget.palette.mutedInk,
           ),
         ),
@@ -111,9 +110,8 @@ class _DefaultOriginalPageLoader extends ConsumerWidget {
       error: (_, _) => Center(
         child: Text(
           'Original page is unavailable on this device.',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.label,
             color: palette.mutedInk,
           ),
         ),
@@ -123,9 +121,8 @@ class _DefaultOriginalPageLoader extends ConsumerWidget {
           return Center(
             child: Text(
               'Original page is unavailable on this device.',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 13,
+              style: PageVoiceType.ui(
+                size: PageVoiceType.label,
                 color: palette.mutedInk,
               ),
             ),

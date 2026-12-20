@@ -82,27 +82,29 @@ void main() {
       platform: TargetPlatform.macOS,
     );
 
-    // macOS translucent sidebar destinations (no Finished section).
+    // Wide sidebar is an opaque spine with Home, Library, Settings only and
+    // no duplicate Import CTA.
     expect(find.text('PageVoice'), findsOneWidget);
     for (final label in ['Home', 'Library', 'Settings']) {
       expect(find.byKey(Key('sidebar-$label')), findsOneWidget);
     }
     expect(find.byKey(const Key('sidebar-Finished')), findsNothing);
     expect(find.text('Finished'), findsNothing);
-    expect(find.byKey(const Key('sidebar-import-action')), findsOneWidget);
+    expect(find.byKey(const Key('sidebar-import-action')), findsNothing);
+    expect(find.byKey(const Key('sidebar-spine')), findsOneWidget);
 
-    // Continue reading card for the most recently opened unfinished book.
+    // Colophon Continue card for the most recently opened unfinished book.
     expect(find.text('CONTINUE READING'), findsOneWidget);
     expect(find.text('Reading Book'), findsWidgets);
     expect(find.text('Test Author'), findsWidgets);
     expect(find.text('42%'), findsOneWidget);
-    expect(find.text('Resume'), findsOneWidget);
+    expect(find.text('Resume reading'), findsOneWidget);
     // Recent row includes the finished and metadata-only cloud books.
     expect(find.text('Finished Book'), findsWidgets);
     expect(find.text('Cloud Book'), findsWidgets);
 
     // Resume opens the reader.
-    await tester.tap(find.text('Resume'));
+    await tester.tap(find.text('Resume reading'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('reader-page-view')), findsOneWidget);
     expect(find.text('Reading Book'), findsWidgets);
@@ -114,9 +116,10 @@ void main() {
     await tester.tap(find.byKey(const Key('sidebar-Library')));
     await tester.pumpAndSettle();
     expect(find.text('3 books'), findsOneWidget);
-    expect(find.text('Reading Book'), findsOneWidget);
-    expect(find.text('Finished Book'), findsOneWidget);
-    expect(find.text('Cloud Book'), findsOneWidget);
+    // Each tile renders its title below the cover and again as bookplate art.
+    expect(find.text('Reading Book'), findsWidgets);
+    expect(find.text('Finished Book'), findsWidgets);
+    expect(find.text('Cloud Book'), findsWidgets);
     // Metadata-only cloud tile shows an Import PDF action.
     expect(find.text('Import PDF'), findsWidgets);
 
@@ -155,7 +158,11 @@ void main() {
     await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
     expect(find.text('Your library is empty'), findsOneWidget);
-    expect(find.text('Import PDF'), findsOneWidget);
+    // Sample-first welcome has one primary action; the app bar holds the
+    // single contextual import action instead of a duplicate page CTA.
+    expect(find.byKey(const Key('try-sample-pdf-empty')), findsOneWidget);
+    expect(find.byKey(const Key('empty-import-action')), findsNothing);
+    expect(find.byKey(const Key('import-support-hint')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('appbar-overflow')));
     await tester.pumpAndSettle();
@@ -246,7 +253,7 @@ void main() {
       size: const Size(420, 820),
       platform: TargetPlatform.android,
     );
-    expect(find.text('Disposable Book'), findsOneWidget);
+    expect(find.text('Disposable Book'), findsWidgets);
 
     // Remove from this device.
     await tester.tap(find.byTooltip('Book actions'));
@@ -268,8 +275,9 @@ void main() {
     );
     expect(preservedPosition, isNotNull);
     expect(preservedPosition!.percent, 0.2);
-    // Tile becomes metadata-only with an Import PDF action (header + tile).
-    expect(find.text('Import PDF'), findsNWidgets(2));
+    // Tile becomes metadata-only with an Import PDF action; the mobile app bar
+    // holds the single global import action instead of a second header CTA.
+    expect(find.text('Import PDF'), findsOneWidget);
 
     // Delete everywhere requires confirmation; cancelling keeps the book.
     await tester.tap(find.byTooltip('Book actions'));
@@ -312,7 +320,7 @@ void main() {
       platform: TargetPlatform.macOS,
       extraOverrides: [
         importServiceProvider.overrideWithValue(fake),
-        pdfFilePickerProvider.overrideWithValue(const _FakePicker()),
+        pdfFilePickerProvider.overrideWithValue(_FakePicker()),
       ],
     );
     await tester.tap(find.text('Import PDF').first);
@@ -325,12 +333,24 @@ void main() {
     expect(find.text('Done'), findsOneWidget);
     expect(find.text('Page 2 of 5'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byKey(const Key('import-cancel')), findsOneWidget);
+    expect(
+      find.textContaining('Text-based PDFs only'),
+      findsWidgets,
+    );
 
     fake.completeError(const ScannedPdfException());
     await tester.pumpAndSettle();
     expect(find.text('Scanned PDF not supported'), findsOneWidget);
     expect(find.textContaining('scanned or image-only'), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    // Recovery actions replace the old OK-only dead end while the staged
+    // diagnostics remain visible.
+    expect(find.text('Copying'), findsOneWidget);
+    expect(find.text('Reading pages'), findsOneWidget);
+    expect(find.byKey(const Key('import-choose-another')), findsOneWidget);
+    expect(find.byKey(const Key('import-back')), findsOneWidget);
+    expect(find.byKey(const Key('import-retry')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import-back')));
     await tester.pumpAndSettle();
     expect(find.text('Importing PDF'), findsNothing);
     await unmountPageVoiceApp(tester);
@@ -345,7 +365,7 @@ void main() {
       platform: TargetPlatform.macOS,
       extraOverrides: [
         importServiceProvider.overrideWithValue(fake),
-        pdfFilePickerProvider.overrideWithValue(const _FakePicker()),
+        pdfFilePickerProvider.overrideWithValue(_FakePicker()),
       ],
     );
     await tester.tap(find.text('Import PDF').first);
@@ -354,19 +374,58 @@ void main() {
     fake.completeError(const PasswordProtectedPdfException());
     await tester.pumpAndSettle();
     expect(find.text('Password-protected PDF'), findsOneWidget);
-    expect(find.textContaining('password-protected'), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('import-error-message')))
+          .data,
+      contains('password-protected'),
+    );
+    expect(find.byKey(const Key('import-choose-another')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import-choose-another')));
     await tester.pumpAndSettle();
+    // Choosing another file reopens the picker; the fake picker returns null,
+    // closing the flow cleanly.
+    expect(find.text('Importing PDF'), findsNothing);
+    await unmountPageVoiceApp(tester);
+  });
+
+  testWidgets('import dialog Cancel closes immediately and service cleanup runs', (
+    tester,
+  ) async {
+    final fake = _HangingImportService(harness);
+    await pumpPageVoiceApp(
+      tester,
+      harness,
+      size: const Size(1000, 760),
+      platform: TargetPlatform.macOS,
+      extraOverrides: [
+        importServiceProvider.overrideWithValue(fake),
+        pdfFilePickerProvider.overrideWithValue(_FakePicker()),
+      ],
+    );
+    await tester.tap(find.text('Import PDF').first);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Importing PDF'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Importing PDF'), findsNothing);
+    expect(find.text('Import cancelled.'), findsOneWidget);
+    await tester.runAsync(() => fake.cancelled.future);
+    expect(fake.observedCancellation, isTrue);
     await unmountPageVoiceApp(tester);
   });
 }
 
 class _FakePicker implements PdfFilePicker {
-  const _FakePicker();
+  int _calls = 0;
 
   @override
-  Future<PickedPdfFile?> pickPdf() async =>
-      const PickedPdfFile(name: 'fake.pdf', path: '/tmp/fake.pdf');
+  Future<PickedPdfFile?> pickPdf() async {
+    _calls++;
+    if (_calls > 1) return null;
+    return const PickedPdfFile(name: 'fake.pdf', path: '/tmp/fake.pdf');
+  }
 }
 
 class _ControllableImportService extends ImportService {
@@ -387,6 +446,7 @@ class _ControllableImportService extends ImportService {
   Future<ImportResult> importSource(
     PickedPdfFile source, {
     void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
   }) async {
     onProgress?.call(
       const ImportProgress(
@@ -399,5 +459,34 @@ class _ControllableImportService extends ImportService {
       const ImportProgress(stage: 'Reading pages', page: 2, pageCount: 5),
     );
     return _completer.future;
+  }
+}
+
+class _HangingImportService extends ImportService {
+  _HangingImportService(TestHarness harness)
+    : super(
+        repository: harness.repository,
+        store: harness.store,
+        extractor: harness.extractor,
+      );
+
+  final Completer<void> cancelled = Completer<void>();
+  bool observedCancellation = false;
+
+  @override
+  Future<ImportResult> importSource(
+    PickedPdfFile source, {
+    void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
+  }) async {
+    onProgress?.call(
+      const ImportProgress(stage: 'Reading pages', page: 1, pageCount: 9),
+    );
+    while (cancelToken == null || !cancelToken.isCancelled) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    observedCancellation = true;
+    if (!cancelled.isCompleted) cancelled.complete();
+    throw const ImportCancelledException();
   }
 }

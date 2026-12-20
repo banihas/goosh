@@ -52,13 +52,22 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
           },
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: const Text(
+        title: Text(
           'Sync & Account',
-          style: TextStyle(fontFamily: 'Literata', fontWeight: FontWeight.w600),
+          style: PageVoiceType.displayStyle(
+            size: PageVoiceType.titleLarge,
+            weight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+          ),
         ),
       ),
       body: state.loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: SizedBox(
+                width: 220,
+                child: LinearProgressIndicator(minHeight: 3),
+              ),
+            )
           : !state.configured
           ? _UnconfiguredBody(theme: theme)
           : Center(
@@ -72,9 +81,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                       'covers, and preferences in sync across your devices. '
                       'PDFs stay on each device and match by content hash.',
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.68,
-                        ),
+                        color: PageVoiceTokens.of(context).mutedText,
                         height: 1.45,
                       ),
                     ),
@@ -83,9 +90,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                       'Only your provider, model, voice, font, theme, and '
                       'reading preferences sync. API keys stay on this device.',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.58,
-                        ),
+                        color: PageVoiceTokens.of(context).mutedText,
                         height: 1.4,
                       ),
                     ),
@@ -180,7 +185,7 @@ class _UnconfiguredBody extends StatelessWidget {
               Icon(
                 Icons.cloud_off_outlined,
                 size: 44,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
+                color: PageVoiceTokens.of(context).mutedText,
               ),
               const SizedBox(height: 14),
               Text(
@@ -199,7 +204,7 @@ class _UnconfiguredBody extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   height: 1.5,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                  color: PageVoiceTokens.of(context).mutedText,
                 ),
               ),
             ],
@@ -239,7 +244,7 @@ class _EmailCard extends StatelessWidget {
         Text(
           'We’ll email you a one-time code to verify this device.',
           style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
+            color: PageVoiceTokens.of(context).mutedText,
             height: 1.4,
           ),
         ),
@@ -313,7 +318,7 @@ class _CodeCard extends StatelessWidget {
           'Code sent to ${state.pendingEmail ?? ''}',
           key: const Key('sync-pending-email'),
           style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+            color: PageVoiceTokens.of(context).mutedText,
           ),
         ),
         const SizedBox(height: 14),
@@ -389,8 +394,8 @@ class _SignedInCard extends StatelessWidget {
         Row(
           children: [
             CircleAvatar(
-              backgroundColor: PageVoiceTheme.accent.withValues(alpha: 0.14),
-              foregroundColor: PageVoiceTheme.accent,
+              backgroundColor: PageVoiceTokens.of(context).selectedBackground,
+              foregroundColor: PageVoiceTokens.of(context).accentText,
               child: const Icon(Icons.person_outline_rounded),
             ),
             const SizedBox(width: 12),
@@ -401,7 +406,7 @@ class _SignedInCard extends StatelessWidget {
                   Text(
                     'Signed in',
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                      color: PageVoiceTokens.of(context).mutedText,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -442,7 +447,7 @@ class _SignedInCard extends StatelessWidget {
                 'This device is linked to $bound.',
                 key: const Key('sync-linked-account'),
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
+                  color: PageVoiceTokens.of(context).mutedText,
                   height: 1.4,
                 ),
               ),
@@ -521,11 +526,10 @@ class _Banner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12.5,
-                height: 1.4,
+              style: PageVoiceType.ui(
+                size: PageVoiceType.label,
                 color: textColor,
+                height: 1.4,
               ),
             ),
           ),
@@ -548,7 +552,7 @@ class _InfoCard extends StatelessWidget {
       child: Text(
         text,
         style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+          color: PageVoiceTokens.of(context).mutedText,
           height: 1.5,
         ),
       ),
@@ -570,10 +574,7 @@ class _Card extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-          ),
+          borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),

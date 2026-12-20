@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/book_repository.dart';
+import '../../ui/theme.dart';
 import 'book_cover.dart';
 
 enum BookTileAction { removeFromDevice, deleteEverywhere }
@@ -26,124 +27,181 @@ class BookTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     final book = entry.book;
     final position = entry.position;
     final metadataOnly = !entry.hasLocalPdf;
+    final target = PageVoiceTargets.min(context);
+    final author = book.author.trim();
+    final percent = ((position?.percent ?? 0) * 100).round();
+    final coverLabel = author.isEmpty
+        ? 'Open ${book.title}'
+        : 'Open ${book.title} by $author';
+    final progressLabel = position == null ? '' : ', $percent% read';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Stack(
-          children: [
-            Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            children: [
+              Semantics(
+                button: true,
+                label: metadataOnly
+                    ? '${metadataOnly ? 'Import' : 'Open'} ${book.title}'
+                    : coverLabel,
+                hint: metadataOnly
+                    ? 'The PDF for this book is not on this device'
+                    : 'Opens the reader',
                 onTap: metadataOnly ? onImportPdf : onOpen,
-                child: BookCover(bookId: book.id, title: book.title),
-              ),
-            ),
-            if (onAction != null)
-              Positioned(
-                top: 2,
-                right: 2,
+                excludeSemantics: true,
                 child: Material(
-                  color: theme.colorScheme.surface.withValues(alpha: 0.82),
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: PopupMenuButton<BookTileAction>(
-                    tooltip: 'Book actions',
-                    padding: EdgeInsets.zero,
-                    iconSize: 18,
-                    icon: const Icon(Icons.more_horiz_rounded),
-                    onSelected: onAction,
-                    itemBuilder: (context) => [
-                      if (!metadataOnly)
-                        const PopupMenuItem(
-                          value: BookTileAction.removeFromDevice,
-                          child: Text('Remove from this device'),
-                        ),
-                      const PopupMenuItem(
-                        value: BookTileAction.deleteEverywhere,
-                        child: Text('Delete everywhere'),
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+                  child: InkWell(
+                    key: Key('book-cover-${book.id}'),
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+                    onTap: metadataOnly ? onImportPdf : onOpen,
+                    child: BookCover(
+                      bookId: book.id,
+                      title: book.title,
+                      author: book.author,
+                    ),
+                  ),
+                ),
+              ),
+              if (onAction != null)
+                PositionedDirectional(
+                  top: 4,
+                  end: 4,
+                  child: Material(
+                    color: theme.colorScheme.surface,
+                    shape: const CircleBorder(),
+                    elevation: 1,
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(
+                      width: target,
+                      height: target,
+                      child: PopupMenuButton<BookTileAction>(
+                        key: Key('book-actions-${book.id}'),
+                        tooltip: 'Book actions',
+                        padding: EdgeInsets.zero,
+                        iconSize: 20,
+                        icon: Icon(Icons.more_horiz_rounded, color: tokens.ink),
+                        onSelected: onAction,
+                        itemBuilder: (context) => [
+                          if (!metadataOnly)
+                            const PopupMenuItem(
+                              value: BookTileAction.removeFromDevice,
+                              child: Text('Remove from this device'),
+                            ),
+                          const PopupMenuItem(
+                            value: BookTileAction.deleteEverywhere,
+                            child: Text('Delete everywhere'),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            if (metadataOnly)
-              Positioned(
-                left: 8,
-                right: 8,
-                bottom: 8,
-                child: FilledButton.tonalIcon(
-                  onPressed: onImportPdf,
-                  icon: const Icon(Icons.file_upload_outlined, size: 16),
-                  label: const Text('Import PDF'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    minimumSize: const Size(0, 34),
-                    textStyle: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
+              if (metadataOnly)
+                PositionedDirectional(
+                  start: 6,
+                  end: 6,
+                  bottom: 6,
+                  child: FilledButton.tonalIcon(
+                    key: Key('book-import-${book.id}'),
+                    onPressed: onImportPdf,
+                    icon: const Icon(Icons.file_upload_outlined, size: 16),
+                    label: const Text(
+                      'Import PDF',
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                    ),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      minimumSize: Size(0, PageVoiceTargets.min(context)),
+                      textStyle: PageVoiceType.ui(
+                        size: PageVoiceType.labelSmall,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: PageVoiceSpace.sm),
+          MergeSemantics(
+            child: Semantics(
+              container: true,
+              label:
+                  '${book.title}${author.isEmpty ? '' : ' by $author'}$progressLabel',
+              excludeSemantics: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    book.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.body,
+                      weight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: PageVoiceSpace.xxs),
+                  Text(
+                    author.isEmpty ? 'Unknown author' : author,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.labelSmall,
+                      color: tokens.mutedText,
+                      height: 1.3,
+                    ),
+                  ),
+                  if (showProgress && position != null) ...[
+                    const SizedBox(height: PageVoiceSpace.xs),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                      child: LinearProgressIndicator(
+                        value: position.percent.clamp(0.0, 1.0),
+                        minHeight: 3,
+                        backgroundColor: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: PageVoiceSpace.xs),
+                    Text(
+                      '$percent% read',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.labelSmall,
+                        color: tokens.mutedText,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          book.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontFamily: 'Inter',
-            fontWeight: FontWeight.w600,
-            fontSize: compact ? 13 : 14,
-            height: 1.25,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          book.author,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
-            fontSize: compact ? 11.5 : 12.5,
-          ),
-        ),
-        if (showProgress && position != null) ...[
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: position.percent.clamp(0.0, 1.0),
-              minHeight: 3,
-              backgroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${(position.percent * 100).round()}% read',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
             ),
           ),
         ],
-      ],
+      ),
     );
   }
 }
 
-/// Responsive 2:3 cover grid used by Library and Home recents.
+/// Responsive 2:3 cover grid used by Library and Home recents. The tile height
+/// reserves extra room for wrapped metadata at large text scale so nothing
+/// clips at 200%.
 class BookGrid extends StatelessWidget {
   const BookGrid({
     super.key,
@@ -164,6 +222,7 @@ class BookGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.maxWidth - padding.horizontal;
@@ -173,8 +232,9 @@ class BookGrid extends StatelessWidget {
         final tileWidth =
             (available - (crossAxisCount - 1) * 20) / crossAxisCount;
         final coverHeight = tileWidth * 1.5;
-        // Cover + title + author + progress + spacing.
-        final tileHeight = coverHeight + 106;
+        // Cover + title + author + progress + spacing, with room for 200%.
+        final tileHeight =
+            coverHeight + 104 + (textScale > 1 ? (textScale - 1) * 112 : 0);
         return GridView.builder(
           padding: padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

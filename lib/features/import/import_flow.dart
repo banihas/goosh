@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/data_providers.dart';
 import '../../data/pdf_source.dart';
+import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
 import 'file_picker_service.dart';
 import 'import_service.dart';
@@ -11,32 +14,77 @@ import 'sample_pdf.dart';
 
 const _stages = ['Copying', 'Reading pages', 'Building chapters', 'Done'];
 
-/// Picks a PDF (unless [source] is supplied by drag-and-drop), shows stage
-/// progress, displays explicit error dialogs, and opens the reader on success.
+/// Upfront expectation shown wherever an import starts (picker triggers, drop
+/// overlay, empty states, and the progress dialog).
+const String kImportSupportHint =
+    'Text-based PDFs only; scanned and password-protected PDFs aren’t '
+    'supported yet.';
+
+sealed class ImportDialogResult {
+  const ImportDialogResult();
+}
+
+class ImportDialogSuccess extends ImportDialogResult {
+  const ImportDialogSuccess(this.result);
+
+  final ImportResult result;
+}
+
+class ImportDialogCancelled extends ImportDialogResult {
+  const ImportDialogCancelled();
+}
+
+class ImportDialogChooseAnother extends ImportDialogResult {
+  const ImportDialogChooseAnother();
+}
+
+class ImportDialogBack extends ImportDialogResult {
+  const ImportDialogBack();
+}
+
+/// Picks a PDF (unless [source] is supplied by drag-and-drop), shows staged
+/// progress with Cancel, and opens the reader on success. Errors stay in the
+/// dialog with Choose another file / Back / Retry recovery actions.
 Future<void> runImportFlow(
   BuildContext context,
   WidgetRef ref, {
   PickedPdfFile? source,
 }) async {
   var picked = source;
-  if (picked == null) {
-    picked = await ref.read(pdfFilePickerProvider).pickPdf();
-    if (picked == null) return;
-  }
-  if (!context.mounted) return;
-  final importSource = picked;
-  final service = ref.read(importServiceProvider);
-  final result = await showDialog<ImportResult>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) => ImportProgressDialog(
-      service: service,
-      source: importSource,
-    ),
-  );
-  if (!context.mounted) return;
-  if (result != null) {
-    context.push('/reader/${result.bookId}');
+  while (true) {
+    if (picked == null) {
+      picked = await ref.read(pdfFilePickerProvider).pickPdf();
+      if (picked == null) return;
+    }
+    if (!context.mounted) return;
+    final importSource = picked;
+    final service = ref.read(importServiceProvider);
+    final outcome = await showDialog<ImportDialogResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => ImportProgressDialog(
+        service: service,
+        source: importSource,
+      ),
+    );
+    if (!context.mounted) return;
+    switch (outcome) {
+      case ImportDialogSuccess(:final result):
+        context.push('/reader/${result.bookId}');
+        return;
+      case ImportDialogCancelled():
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(const SnackBar(content: Text('Import cancelled.')));
+        return;
+      case ImportDialogBack():
+        return;
+      case ImportDialogChooseAnother():
+        picked = null;
+        continue;
+      case null:
+        return;
+    }
   }
 }
 
@@ -57,20 +105,33 @@ Future<void> runSampleImportFlow(BuildContext context, WidgetRef ref) async {
   }
   if (!context.mounted) return;
   final service = ref.read(importServiceProvider);
-  final result = await showDialog<ImportResult>(
+  final outcome = await showDialog<ImportDialogResult>(
     context: context,
     barrierDismissible: false,
     builder: (dialogContext) =>
         ImportProgressDialog(service: service, source: source),
   );
   if (!context.mounted) return;
-  if (result != null) {
-    try {
-      await ref.read(bookRepositoryProvider).markSamplePdfSeeded();
-    } catch (_) {
-      // Marking the local onboarding flag is best-effort.
-    }
-    if (context.mounted) context.push('/reader/${result.bookId}');
+  switch (outcome) {
+    case ImportDialogSuccess(:final result):
+      try {
+        await ref.read(bookRepositoryProvider).markSamplePdfSeeded();
+      } catch (_) {
+        // Marking the local onboarding flag is best-effort.
+      }
+      if (context.mounted) context.push('/reader/${result.bookId}');
+      return;
+    case ImportDialogChooseAnother():
+      await runImportFlow(context, ref);
+      return;
+    case ImportDialogCancelled():
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Import cancelled.')));
+      return;
+    case ImportDialogBack():
+    case null:
+      return;
   }
 }
 
@@ -99,8 +160,12 @@ class ImportProgressDialog extends StatefulWidget {
 
 class _ImportProgressDialogState extends State<ImportProgressDialog> {
   ImportProgress _progress = const ImportProgress(stage: 'Copying');
-  bool _started = false;
+  ImportCancellationToken _cancelToken = ImportCancellationToken();
+  bool _running = false;
   bool _failed = false;
+  bool _done = false;
+  String? _errorTitle;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -109,66 +174,84 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
   }
 
   Future<void> _start() async {
-    if (_started) return;
-    _started = true;
+    if (_running) return;
+    _running = true;
+    _cancelToken = ImportCancellationToken();
+    final token = _cancelToken;
+    if (mounted) {
+      setState(() {
+        _failed = false;
+        _done = false;
+        _errorTitle = null;
+        _errorMessage = null;
+        _progress = const ImportProgress(stage: 'Copying');
+      });
+    }
     try {
       final result = await widget.service.importSource(
         widget.source,
         onProgress: (progress) {
-          if (!mounted) return;
+          if (!mounted || token.isCancelled) return;
           setState(() => _progress = progress);
         },
+        cancelToken: token,
       );
-      if (!mounted) return;
-      setState(
-        () => _progress = ImportProgress(
+      if (!mounted || token.isCancelled) return;
+      setState(() {
+        _done = true;
+        _progress = ImportProgress(
           stage: 'Done',
           page: _progress.pageCount,
           pageCount: _progress.pageCount,
           bytesCopied: _progress.totalBytes,
           totalBytes: _progress.totalBytes,
-        ),
-      );
+        );
+      });
       // Let the final stage render briefly before closing.
       await Future<void>.delayed(const Duration(milliseconds: 250));
-      if (mounted) Navigator.of(context).pop(result);
+      if (mounted && !token.isCancelled) {
+        Navigator.of(context).pop(ImportDialogSuccess(result));
+      }
+    } on ImportCancelledException {
+      if (mounted && !token.isCancelled) {
+        Navigator.of(context).pop(const ImportDialogCancelled());
+      }
     } on ExtractionException catch (error) {
-      if (!mounted) return;
-      setState(() => _failed = true);
-      await _showError(
-        title: importErrorTitle(error),
-        message: error.message,
-      );
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted || token.isCancelled) return;
+      setState(() {
+        _failed = true;
+        _errorTitle = importErrorTitle(error);
+        _errorMessage = error.message;
+      });
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _failed = true);
+      if (!mounted || token.isCancelled) return;
       const fallback = PdfExtractionFailedException();
-      await _showError(
-        title: importErrorTitle(fallback),
-        message: fallback.message,
-      );
-      if (mounted) Navigator.of(context).pop();
+      setState(() {
+        _failed = true;
+        _errorTitle = importErrorTitle(fallback);
+        _errorMessage = fallback.message;
+      });
+    } finally {
+      _running = false;
     }
   }
 
-  Future<void> _showError({
-    required String title,
-    required String message,
-  }) async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+  void _cancel() {
+    _cancelToken.cancel();
+    Navigator.of(context).pop(const ImportDialogCancelled());
+  }
+
+  void _retry() {
+    _failed = false;
+    unawaited(_start());
+  }
+
+  void _chooseAnother() {
+    Navigator.of(context).pop(const ImportDialogChooseAnother());
+  }
+
+  void _back() {
+    Navigator.of(context).pop(const ImportDialogBack());
   }
 
   int get _activeIndex => _stages.indexOf(_progress.stage);
@@ -176,11 +259,12 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     final activeIndex = _activeIndex < 0 ? 0 : _activeIndex;
     return Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Padding(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -188,20 +272,33 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
             children: [
               Text(
                 'Importing PDF',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
+                style: PageVoiceType.displayStyle(
+                  size: PageVoiceType.titleLarge,
+                  weight: FontWeight.w600,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: PageVoiceSpace.xs),
               Text(
                 widget.source.name,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.label,
+                  color: tokens.mutedText,
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: PageVoiceSpace.xs),
+              Text(
+                kImportSupportHint,
+                key: const Key('import-dialog-support-hint'),
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.labelSmall,
+                  color: tokens.mutedText,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: PageVoiceSpace.lg),
               for (var i = 0; i < _stages.length; i++)
                 _StageRow(
                   label: _stages[i],
@@ -210,16 +307,99 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
                       : (i == activeIndex
                             ? (_failed
                                   ? _StageState.failed
-                                  : _StageState.active)
+                                  : (_done
+                                        ? _StageState.done
+                                        : _StageState.active))
                             : _StageState.pending),
                   detail: _detailFor(_stages[i]),
                 ),
-              const SizedBox(height: 16),
+              const SizedBox(height: PageVoiceSpace.lg),
               LinearProgressIndicator(
                 value: _failed ? 0 : _progressValue(activeIndex),
                 minHeight: 4,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
               ),
+              if (_failed) ...[
+                const SizedBox(height: PageVoiceSpace.lg),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(PageVoiceSpace.md),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 20,
+                            color: theme.colorScheme.onErrorContainer,
+                          ),
+                          const SizedBox(width: PageVoiceSpace.sm),
+                          Expanded(
+                            child: Text(
+                              _errorTitle ?? "Couldn't import PDF",
+                              key: const Key('import-error-title'),
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.body,
+                                weight: FontWeight.w600,
+                                color: theme.colorScheme.onErrorContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: PageVoiceSpace.xs),
+                      Text(
+                        _errorMessage ?? '',
+                        key: const Key('import-error-message'),
+                        style: PageVoiceType.ui(
+                          size: PageVoiceType.label,
+                          color: theme.colorScheme.onErrorContainer,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: PageVoiceSpace.md),
+                Wrap(
+                  spacing: PageVoiceSpace.sm,
+                  runSpacing: PageVoiceSpace.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton(
+                      key: const Key('import-choose-another'),
+                      onPressed: _chooseAnother,
+                      child: const Text('Choose another file'),
+                    ),
+                    OutlinedButton(
+                      key: const Key('import-back'),
+                      onPressed: _back,
+                      child: const Text('Back'),
+                    ),
+                    TextButton(
+                      key: const Key('import-retry'),
+                      onPressed: _retry,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ] else if (!_done) ...[
+                const SizedBox(height: PageVoiceSpace.md),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: OutlinedButton(
+                    key: const Key('import-cancel'),
+                    onPressed: _cancel,
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -272,6 +452,7 @@ class _StageRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     final accent = theme.colorScheme.primary;
     final Widget icon;
     switch (state) {
@@ -290,7 +471,7 @@ class _StageRow extends StatelessWidget {
         icon = Icon(
           Icons.radio_button_unchecked_rounded,
           size: 20,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
+          color: tokens.mutedText,
         );
       case _StageState.failed:
         icon = Icon(
@@ -302,29 +483,34 @@ class _StageRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           icon,
-          const SizedBox(width: 12),
+          const SizedBox(width: PageVoiceSpace.md),
           Expanded(
             child: Text(
               label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: state == _StageState.active
+              style: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                weight: state == _StageState.active
                     ? FontWeight.w600
                     : FontWeight.w400,
                 color: state == _StageState.pending
-                    ? theme.colorScheme.onSurface.withValues(alpha: 0.5)
-                    : null,
+                    ? tokens.mutedText
+                    : theme.colorScheme.onSurface,
               ),
             ),
           ),
-          if (detail != null)
+          if (detail != null) ...[
+            const SizedBox(width: PageVoiceSpace.sm),
             Text(
               detail!,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+              style: PageVoiceType.ui(
+                size: PageVoiceType.labelSmall,
+                color: tokens.mutedText,
               ),
             ),
+          ],
         ],
       ),
     );

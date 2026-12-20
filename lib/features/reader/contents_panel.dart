@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 
-/// Combined Contents / Highlights panel. Desktop shows it as a 320px left
-/// overlay; narrow layouts and Android show it in a modal bottom sheet.
+/// Combined Contents / Highlights "contents leaf": a paper panel with a
+/// consistent top rule and an active notch (shape + weight + tint, never color
+/// alone). Wide browser shows it docked or as an overlay; narrow layouts open
+/// it as a modal sheet or a focus-trapped drawer.
 class ContentsPanel extends StatefulWidget {
   const ContentsPanel({
     super.key,
@@ -47,22 +50,22 @@ class _ContentsPanelState extends State<ContentsPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+            padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     'Contents',
-                    style: TextStyle(
-                      fontFamily: 'Literata',
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
+                    style: PageVoiceType.displayStyle(
+                      size: PageVoiceType.titleLarge,
+                      weight: FontWeight.w600,
                       color: palette.ink,
                     ),
                   ),
                 ),
                 if (widget.onClose != null)
                   IconButton(
+                    key: const Key('contents-close-button'),
                     tooltip: 'Close contents',
                     onPressed: widget.onClose,
                     icon: Icon(Icons.close_rounded, color: palette.ink),
@@ -72,33 +75,18 @@ class _ContentsPanelState extends State<ContentsPanel> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: SegmentedButton<int>(
+            child: PageVoiceSegmented<int>(
               key: const Key('contents-segment'),
-              showSelectedIcon: false,
-              style: SegmentedButton.styleFrom(
-                foregroundColor: palette.ink,
-                selectedForegroundColor: palette.accent,
-                selectedBackgroundColor: palette.accent.withValues(
-                  alpha: 0.14,
-                ),
-                side: BorderSide(color: palette.divider),
-                textStyle: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              segments: const [
-                ButtonSegment(value: 0, label: Text('Contents')),
-                ButtonSegment(value: 1, label: Text('Highlights')),
+              palette: palette,
+              selected: _segment,
+              onSelected: (selection) => setState(() => _segment = selection),
+              options: const [
+                PageVoiceSegmentOption(value: 0, label: 'Contents'),
+                PageVoiceSegmentOption(value: 1, label: 'Highlights'),
               ],
-              selected: {_segment},
-              onSelectionChanged: (selection) {
-                setState(() => _segment = selection.first);
-              },
             ),
           ),
-          Divider(height: 1, color: palette.divider),
+          Container(height: 1, color: palette.divider),
           Expanded(
             child: _segment == 0
                 ? _buildToc(context)
@@ -110,14 +98,14 @@ class _ContentsPanelState extends State<ContentsPanel> {
   }
 
   Widget _buildToc(BuildContext context) {
+    final palette = widget.palette;
     if (widget.tocEntries.isEmpty) {
       return Center(
         child: Text(
           'No table of contents',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
-            color: widget.palette.mutedInk,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.label,
+            color: palette.mutedInk,
           ),
         ),
       );
@@ -146,6 +134,7 @@ class _ContentsPanelState extends State<ContentsPanel> {
         guard++;
       }
     }
+    final minHeight = PageVoiceTargets.min(context);
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: widget.tocEntries.length,
@@ -153,40 +142,70 @@ class _ContentsPanelState extends State<ContentsPanel> {
         final entry = widget.tocEntries[index];
         final isActive = entry.id == activeId;
         final isAncestor = ancestors.contains(entry.id);
-        final palette = widget.palette;
-        final emphasized =
-            isActive || isAncestor || entry.depth == 0;
+        final emphasized = isActive || isAncestor || entry.depth == 0;
         return Padding(
-          padding: EdgeInsets.only(left: 8.0 + entry.depth * 16.0, right: 8),
+          padding: EdgeInsetsDirectional.only(
+            start: 8.0 + entry.depth * 16.0,
+            end: 8,
+          ),
           child: Semantics(
             selected: isActive,
             button: true,
+            label: entry.title,
+            onTap: () => widget.onSelectToc(entry),
+            excludeSemantics: true,
             child: Material(
               key: Key('toc-row-${entry.id}'),
               color: isActive
                   ? palette.accent.withValues(alpha: 0.12)
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
               child: InkWell(
                 key: Key('toc-${entry.id}'),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
                 onTap: () => widget.onSelectToc(entry),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  child: Text(
-                    entry.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: entry.depth == 0 ? 14 : 13,
-                      fontWeight: emphasized
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: isActive ? palette.accent : palette.ink,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: minHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 3,
+                          height: 22,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? palette.accent
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                PageVoiceRadii.pill,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: PageVoiceSpace.sm),
+                        Expanded(
+                          child: Text(
+                            entry.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: PageVoiceType.ui(
+                              size: entry.depth == 0
+                                  ? PageVoiceType.body
+                                  : PageVoiceType.label,
+                              weight: emphasized
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: bidiColor(isActive, palette),
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -198,6 +217,9 @@ class _ContentsPanelState extends State<ContentsPanel> {
     );
   }
 
+  Color bidiColor(bool isActive, ReaderPalette palette) =>
+      isActive ? palette.accent : palette.ink;
+
   Widget _buildHighlights(BuildContext context) {
     final palette = widget.palette;
     if (widget.highlights.isEmpty) {
@@ -207,9 +229,8 @@ class _ContentsPanelState extends State<ContentsPanel> {
           child: Text(
             'No highlights yet. Select text on a page to highlight it.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13,
+            style: PageVoiceType.ui(
+              size: PageVoiceType.label,
               height: 1.4,
               color: palette.mutedInk,
             ),
@@ -235,8 +256,8 @@ class _ContentsPanelState extends State<ContentsPanel> {
           onDismissed: (_) => widget.onDeleteHighlight(highlight),
           background: Container(
             color: Theme.of(context).colorScheme.error,
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 24),
+            alignment: AlignmentDirectional.centerEnd,
+            padding: const EdgeInsetsDirectional.only(end: 24),
             child: Icon(
               Icons.delete_outline_rounded,
               color: Theme.of(context).colorScheme.onError,
@@ -249,9 +270,9 @@ class _ContentsPanelState extends State<ContentsPanel> {
               snippet,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Literata',
-                fontSize: 14.5,
+              style: PageVoiceType.displayStyle(
+                size: PageVoiceType.bodyLarge,
+                weight: FontWeight.w400,
                 height: 1.35,
                 color: palette.ink,
               ),

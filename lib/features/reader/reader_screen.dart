@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../config/platform_info.dart';
+import '../../ui/brand.dart';
+import '../../ui/motion.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
 import '../tts/narration_engine.dart';
@@ -24,6 +26,16 @@ import 'reader_settings.dart';
 import 'reader_slice_widget.dart';
 import 'reader_styles.dart';
 import 'text_filter_sheet.dart';
+
+/// True when keyboard focus sits in editable/selection text that consumes
+/// Space. Used by the reader so Space toggles narration without breaking text
+/// selection or copy.
+bool readerTextEditingHasFocus() {
+  final focusContext = FocusManager.instance.primaryFocus?.context;
+  if (focusContext == null) return false;
+  if (focusContext.widget is EditableText) return true;
+  return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+}
 
 class ReaderScreen extends ConsumerStatefulWidget {
   const ReaderScreen({super.key, required this.bookId});
@@ -209,6 +221,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final controller = _controllerRef;
     if (controller == null) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space) {
+      if (event is KeyDownEvent && !readerTextEditingHasFocus()) {
+        unawaited(_handlePlayPause(context, controller));
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.pageDown) {
@@ -281,6 +300,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      sheetAnimationStyle: PageVoiceMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : null,
       builder: (sheetContext) => Consumer(
         builder: (context, ref, _) {
           final state = ref.watch(readerControllerProvider(widget.bookId));
@@ -290,7 +312,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           final palette = PageVoiceTheme.readerPalette(state.settings.theme);
           return ClipRRect(
             borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(22),
+              top: Radius.circular(PageVoiceRadii.lg),
             ),
             child: SizedBox(
               height: MediaQuery.sizeOf(sheetContext).height * 0.72,
@@ -330,10 +352,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _controllerRef = controller;
 
     if (state.loading) {
-      return Scaffold(
-        backgroundColor: PageVoiceTheme.readerPaper.background,
-        body: const Center(child: CircularProgressIndicator()),
-      );
+      return const _ReaderLoadingSkeleton();
     }
     if (!state.ready || state.book == null || state.error != null) {
       return _buildErrorView(state.error ?? 'Could not open this book.');
@@ -380,37 +399,63 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
 
     Widget readingStack({bool showFixedOverlay = false}) {
+      final tokens = PageVoiceTokens.of(context);
       return Stack(
         children: [
           Positioned.fill(child: readingContent),
           if (state.narrationActive && !state.autoFollow)
-            Positioned(
+            PositionedDirectional(
               top: 10,
-              right: 14,
-              child: Material(
-                color: palette.surface,
-                elevation: 3,
-                shadowColor: Colors.black38,
-                borderRadius: BorderRadius.circular(20),
-                child: ActionChip(
-                  key: const Key('follow-narration-chip'),
-                  avatar: Icon(
-                    Icons.my_location_rounded,
-                    size: 16,
-                    color: palette.accent,
-                  ),
-                  label: Text(
-                    'Follow narration',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: palette.ink,
+              end: 14,
+              child: Semantics(
+                button: true,
+                label: 'Follow narration',
+                onTap: controller.enableAutoFollow,
+                excludeSemantics: true,
+                child: Material(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                  child: InkWell(
+                    key: const Key('follow-narration-chip'),
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                    onTap: controller.enableAutoFollow,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: PageVoiceTargets.min(context),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                            PageVoiceRadii.pill,
+                          ),
+                          border: Border.all(color: palette.divider),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.my_location_rounded,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: PageVoiceSpace.sm),
+                            Text(
+                              'Follow narration',
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.labelSmall,
+                                weight: FontWeight.w600,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  backgroundColor: palette.surface,
-                  side: BorderSide(color: palette.divider),
-                  onPressed: controller.enableAutoFollow,
                 ),
               ),
             ),
@@ -424,22 +469,56 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               ),
             ),
           if (showFixedOverlay)
-            Positioned(
-              top: 8,
-              left: 8,
-              bottom: 8,
-              width: math.min(320, windowWidth * 0.86),
-              child: Material(
-                key: const Key('fixed-toc-panel'),
-                elevation: 12,
-                shadowColor: Colors.black54,
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: buildContents(
-                  closeOnSelect: false,
-                  onClose: () => setState(() => _fixedContentsOpen = false),
-                ),
+            Positioned.fill(
+              child: Stack(
+                children: [
+                  ModalBarrier(
+                    dismissible: true,
+                    onDismiss: () =>
+                        setState(() => _fixedContentsOpen = false),
+                    color: tokens.scrim,
+                    semanticsLabel: 'Close contents',
+                  ),
+                  PositionedDirectional(
+                    start: PageVoiceSpace.sm,
+                    top: PageVoiceSpace.sm,
+                    bottom: PageVoiceSpace.sm,
+                    width: math.min(320, windowWidth * 0.86),
+                    child: PageSettle(
+                      child: FocusScope(
+                        autofocus: true,
+                        child: Semantics(
+                          scopesRoute: true,
+                          namesRoute: true,
+                          label: 'Contents',
+                          explicitChildNodes: true,
+                          child: Material(
+                            key: const Key('fixed-toc-panel'),
+                            color: palette.surface,
+                            borderRadius: BorderRadius.circular(
+                              PageVoiceRadii.lg,
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  PageVoiceRadii.lg,
+                                ),
+                                border: Border.all(color: palette.divider),
+                              ),
+                              child: buildContents(
+                                closeOnSelect: false,
+                                onClose: () => setState(
+                                  () => _fixedContentsOpen = false,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -518,15 +597,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         children: [
                           SizedBox(
                             width: 320,
-                            child: Material(
-                              key: const Key('fixed-toc-panel'),
-                              elevation: 2,
-                              shadowColor: Colors.black26,
-                              color: palette.surface,
-                              child: buildContents(
-                                closeOnSelect: false,
-                                onClose: () => setState(
-                                  () => _fixedContentsOpen = false,
+                            child: PageSettle(
+                              child: Material(
+                                key: const Key('fixed-toc-panel'),
+                                color: palette.surface,
+                                child: buildContents(
+                                  closeOnSelect: false,
+                                  onClose: () => setState(
+                                    () => _fixedContentsOpen = false,
+                                  ),
                                 ),
                               ),
                             ),
@@ -552,13 +631,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   Widget _buildErrorView(String message) {
+    const palette = PageVoiceTheme.readerPaper;
     return Scaffold(
-      backgroundColor: PageVoiceTheme.readerPaper.background,
+      backgroundColor: palette.background,
       body: SafeArea(
         child: Column(
           children: [
             Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: IconButton(
                 tooltip: 'Back',
                 onPressed: () {
@@ -568,33 +648,33 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     context.go('/');
                   }
                 },
-                icon: const Icon(Icons.arrow_back_rounded),
+                icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
               ),
             ),
             Expanded(
               child: Center(
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.all(32),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.menu_book_outlined,
-                        size: 42,
-                        color: PageVoiceTheme.readerPaper.accent,
-                      ),
-                      const SizedBox(height: 16),
+                      const PageVoiceMark(size: 48),
+                      const SizedBox(height: PageVoiceSpace.lg),
                       Text(
                         message,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 15,
+                        style: PageVoiceType.ui(
+                          size: PageVoiceType.bodyLarge,
+                          color: palette.ink,
                           height: 1.45,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: PageVoiceSpace.xl),
                       FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: palette.accent,
+                          foregroundColor: palette.onAccent,
+                        ),
                         onPressed: () => context.go('/library'),
                         child: const Text('Back to library'),
                       ),
@@ -617,9 +697,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   ) {
     final bookTitle = state.book?.title ?? '';
     final chapterTitle = state.currentChapter?.title ?? '';
+    // Thin running head (book · chapter) with intrinsic height so 200% text
+    // scale grows the bar instead of clipping.
     return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       decoration: BoxDecoration(
         color: palette.background,
         border: Border(
@@ -639,17 +720,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   bookTitle,
                   key: const Key('reader-book-title'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    height: 1.2,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.labelSmall,
                     color: palette.mutedInk,
+                    height: 1.2,
                   ),
                 ),
                 Text(
@@ -657,12 +738,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   key: const Key('reader-chapter-title'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 13.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w600,
+                  style: PageVoiceType.displayStyle(
+                    size: PageVoiceType.title,
+                    weight: FontWeight.w600,
                     color: palette.ink,
+                    height: 1.25,
                   ),
                 ),
               ],
@@ -686,15 +766,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             ),
             icon: Icon(Icons.text_fields_rounded, color: palette.ink),
           ),
-          IconButton(
-            key: const Key('original-page-toggle'),
-            tooltip: 'Original page',
-            onPressed: controller.toggleOriginalPage,
-            icon: Icon(
-              state.originalPageVisible
-                  ? Icons.auto_stories_rounded
-                  : Icons.picture_as_pdf_outlined,
-              color: state.originalPageVisible ? palette.accent : palette.ink,
+          Semantics(
+            button: true,
+            selected: state.originalPageVisible,
+            label: 'Original page',
+            onTap: controller.toggleOriginalPage,
+            excludeSemantics: true,
+            child: IconButton(
+              key: const Key('original-page-toggle'),
+              tooltip: 'Original page',
+              onPressed: controller.toggleOriginalPage,
+              icon: Icon(
+                state.originalPageVisible
+                    ? Icons.auto_stories_rounded
+                    : Icons.picture_as_pdf_outlined,
+                color: state.originalPageVisible
+                    ? palette.accent
+                    : palette.ink,
+              ),
             ),
           ),
           ValueListenableBuilder<NarrationState>(
@@ -704,13 +793,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   engineState.bookId == widget.bookId &&
                   engineState.hasActiveSession;
               final playing = activeHere && engineState.isPlaying;
-              return IconButton(
-                key: const Key('play-pause-button'),
-                tooltip: playing ? 'Pause narration' : 'Play narration',
-                onPressed: () => _handlePlayPause(context, controller),
-                icon: Icon(
-                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: palette.ink,
+              return Semantics(
+                button: true,
+                label: playing ? 'Pause narration' : 'Play narration',
+                onTap: () => _handlePlayPause(context, controller),
+                excludeSemantics: true,
+                child: IconButton(
+                  key: const Key('play-pause-button'),
+                  tooltip: playing ? 'Pause narration' : 'Play narration',
+                  onPressed: () => _handlePlayPause(context, controller),
+                  icon: Icon(
+                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: palette.ink,
+                  ),
                 ),
               );
             },
@@ -750,37 +845,52 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   ) {
     final canPrevious = state.canGoPreviousPage;
     final canNext = state.canGoNextPage;
+    final minHeight = PageVoiceTargets.min(context);
     return Container(
       key: const Key('page-nav-bar'),
-      height: 42,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: palette.background,
-      ),
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      decoration: BoxDecoration(color: palette.background),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          IconButton(
-            key: const Key('previous-page-button'),
-            tooltip: 'Previous page',
-            visualDensity: VisualDensity.compact,
-            onPressed: canPrevious
+          Semantics(
+            button: true,
+            enabled: canPrevious,
+            label: 'Previous page',
+            onTap: canPrevious
                 ? () => controller.previousPage(manual: true)
                 : null,
-            icon: Icon(
-              Icons.chevron_left_rounded,
-              color: canPrevious ? palette.ink : palette.mutedInk,
+            excludeSemantics: true,
+            child: IconButton(
+              key: const Key('previous-page-button'),
+              tooltip: 'Previous page',
+              onPressed: canPrevious
+                  ? () => controller.previousPage(manual: true)
+                  : null,
+              icon: Icon(
+                Icons.chevron_left_rounded,
+                color: canPrevious ? palette.ink : palette.mutedInk,
+              ),
             ),
           ),
-          const SizedBox(width: 24),
-          IconButton(
-            key: const Key('next-page-button'),
-            tooltip: 'Next page',
-            visualDensity: VisualDensity.compact,
-            onPressed: canNext ? () => controller.nextPage(manual: true) : null,
-            icon: Icon(
-              Icons.chevron_right_rounded,
-              color: canNext ? palette.ink : palette.mutedInk,
+          const SizedBox(width: PageVoiceSpace.xl),
+          Semantics(
+            button: true,
+            enabled: canNext,
+            label: 'Next page',
+            onTap: canNext ? () => controller.nextPage(manual: true) : null,
+            excludeSemantics: true,
+            child: IconButton(
+              key: const Key('next-page-button'),
+              tooltip: 'Next page',
+              onPressed: canNext
+                  ? () => controller.nextPage(manual: true)
+                  : null,
+              icon: Icon(
+                Icons.chevron_right_rounded,
+                color: canNext ? palette.ink : palette.mutedInk,
+              ),
             ),
           ),
         ],
@@ -802,76 +912,97 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final pageText = state.pageCount == 0
         ? 'Page 0 of 0'
         : 'Page ${state.pageIndex + 1} of ${state.pageCount}';
-    final footerStyle = TextStyle(
-      fontFamily: 'Inter',
-      fontSize: 11.5,
+    final footerStyle = PageVoiceType.ui(
+      size: PageVoiceType.labelSmall,
       color: palette.mutedInk,
     );
+    final percentText = Text(
+      '${(state.bookPercent * 100).round()}%',
+      key: const Key('reader-footer-percent'),
+      textAlign: TextAlign.end,
+      maxLines: 1,
+      softWrap: false,
+      style: PageVoiceType.ui(
+        size: PageVoiceType.label,
+        weight: FontWeight.w600,
+        color: palette.mutedInk,
+      ),
+    );
+    final pageWidget = Text(
+      pageText,
+      key: const Key('reader-footer-page'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: footerStyle,
+    );
+    final runningFoot = Row(
+      children: [
+        Flexible(
+          flex: 2,
+          child: Text(
+            chapterTitle,
+            key: const Key('reader-footer-chapter'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: footerStyle,
+          ),
+        ),
+        if (subsectionTitle != null) ...[
+          Text(' · ', maxLines: 1, style: footerStyle),
+          Flexible(
+            flex: 3,
+            child: Text(
+              subsectionTitle,
+              key: const Key('reader-footer-subsection'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: footerStyle,
+            ),
+          ),
+        ],
+      ],
+    );
     return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      constraints: const BoxConstraints(minHeight: 38),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         color: palette.background,
         border: Border(
           top: BorderSide(color: palette.divider.withValues(alpha: 0.7)),
         ),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context).scale(1.0);
+          final compact = constraints.maxWidth < 360 || scale > 1.6;
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(
-                  flex: 2,
-                  child: Text(
-                    chapterTitle,
-                    key: const Key('reader-footer-chapter'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: footerStyle,
-                  ),
+                Row(
+                  children: [
+                    Expanded(child: runningFoot),
+                    const SizedBox(width: PageVoiceSpace.sm),
+                    percentText,
+                  ],
                 ),
-                if (subsectionTitle != null) ...[
-                  Text(
-                    ' · ',
-                    maxLines: 1,
-                    style: footerStyle,
-                  ),
-                  Flexible(
-                    flex: 3,
-                    child: Text(
-                      subsectionTitle,
-                      key: const Key('reader-footer-subsection'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: footerStyle,
-                    ),
-                  ),
-                ],
+                const SizedBox(height: PageVoiceSpace.xxs),
+                Align(alignment: AlignmentDirectional.centerEnd, child: pageWidget),
               ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            pageText,
-            key: const Key('reader-footer-page'),
-            maxLines: 1,
-            softWrap: false,
-            style: footerStyle,
-          ),
-          const SizedBox(width: 12),
-          SizedBox(
-            width: 42,
-            child: Text(
-              '${(state.bookPercent * 100).round()}%',
-              key: const Key('reader-footer-percent'),
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              softWrap: false,
-              style: footerStyle.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: runningFoot),
+              const SizedBox(width: PageVoiceSpace.sm),
+              pageWidget,
+              const SizedBox(width: PageVoiceSpace.md),
+              percentText,
+            ],
+          );
+        },
       ),
     );
   }
@@ -882,41 +1013,62 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ReaderPalette palette,
     ReaderController controller,
   ) {
-    return Row(
+    final tokens = PageVoiceTokens.of(context);
+    return Stack(
       children: [
-        SizedBox(
-          width: 320,
-          child: Material(
-            elevation: 10,
-            shadowColor: Colors.black45,
-            color: palette.surface,
-            child: ContentsPanel(
-              tocEntries: state.tocEntries,
-              chapters: state.chapters,
-              activeTocEntryId: state.activeTocEntryId,
-              highlights: state.highlights,
-              palette: palette,
-              snippetFor: controller.snippetForHighlight,
-              onSelectToc: (entry) {
-                setState(() => _showContents = false);
-                controller.jumpToTocEntry(entry);
-              },
-              onSelectHighlight: (highlight) {
-                setState(() => _showContents = false);
-                controller.jumpToHighlight(highlight);
-              },
-              onDeleteHighlight: (highlight) {
-                controller.removeHighlight(highlight.id);
-              },
-              onClose: () => setState(() => _showContents = false),
-            ),
+        Positioned.fill(
+          child: ModalBarrier(
+            dismissible: true,
+            onDismiss: () => setState(() => _showContents = false),
+            color: tokens.scrim,
+            semanticsLabel: 'Close contents',
           ),
         ),
-        Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _showContents = false),
-            child: ColoredBox(color: Colors.black.withValues(alpha: 0.24)),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 320,
+          child: PageSettle(
+            child: FocusScope(
+              autofocus: true,
+              child: Semantics(
+                scopesRoute: true,
+                namesRoute: true,
+                label: 'Contents',
+                explicitChildNodes: true,
+                child: Material(
+                  color: palette.surface,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: BorderDirectional(
+                        end: BorderSide(color: palette.divider),
+                      ),
+                    ),
+                    child: ContentsPanel(
+                      tocEntries: state.tocEntries,
+                      chapters: state.chapters,
+                      activeTocEntryId: state.activeTocEntryId,
+                      highlights: state.highlights,
+                      palette: palette,
+                      snippetFor: controller.snippetForHighlight,
+                      onSelectToc: (entry) {
+                        setState(() => _showContents = false);
+                        controller.jumpToTocEntry(entry);
+                      },
+                      onSelectHighlight: (highlight) {
+                        setState(() => _showContents = false);
+                        controller.jumpToHighlight(highlight);
+                      },
+                      onDeleteHighlight: (highlight) {
+                        controller.removeHighlight(highlight.id);
+                      },
+                      onClose: () => setState(() => _showContents = false),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -1241,6 +1393,82 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         : null,
                   ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReaderLoadingSkeleton extends StatelessWidget {
+  const _ReaderLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    const palette = PageVoiceTheme.readerPaper;
+    final fill = palette.ink.withValues(alpha: 0.08);
+    Widget line(double widthFactor) => FractionallySizedBox(
+      widthFactor: widthFactor,
+      child: Container(
+        height: 14,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+        ),
+      ),
+    );
+    return Scaffold(
+      backgroundColor: palette.background,
+      body: SafeArea(
+        child: Semantics(
+          label: 'Opening book',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 180,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: fill,
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+                  ),
+                ),
+                const SizedBox(height: PageVoiceSpace.xl),
+                for (final factor in const [1.0, 0.96, 0.99, 0.72]) ...[
+                  Align(
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: Column(
+                        children: [
+                          line(factor),
+                          const SizedBox(height: PageVoiceSpace.md),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: PageVoiceSpace.lg),
+                for (final factor in const [0.98, 0.93, 1.0, 0.88]) ...[
+                  Align(
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: Column(
+                        children: [
+                          line(factor),
+                          const SizedBox(height: PageVoiceSpace.md),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                const PageVoiceMark(size: 26),
+              ],
+            ),
           ),
         ),
       ),

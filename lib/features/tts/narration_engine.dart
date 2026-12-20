@@ -317,7 +317,10 @@ class NarrationEngine {
         _setState(
           baseState.copyWith(
             status: NarrationStatus.error,
-            errorMessage: 'Device speech is not available on this device.',
+            errorMessage:
+                'Device speech is not available on this device. Check the '
+                'speech engine and voice data, or choose another voice in '
+                'Settings → Speech.',
           ),
         );
         return;
@@ -333,7 +336,10 @@ class NarrationEngine {
         _setState(
           baseState.copyWith(
             status: NarrationStatus.error,
-            errorMessage: 'Device speech is not available on this device.',
+            errorMessage:
+                'Device speech is not available on this device. Check the '
+                'speech engine and voice data, or choose another voice in '
+                'Settings → Speech.',
           ),
         );
         return;
@@ -462,7 +468,10 @@ class NarrationEngine {
       _setState(
         _state.copyWith(
           status: NarrationStatus.error,
-          errorMessage: 'Device speech is not available on this device.',
+          errorMessage:
+              'Device speech is not available on this device. Check the '
+              'speech engine and voice data, or choose another voice in '
+              'Settings → Speech.',
         ),
       );
       return;
@@ -931,6 +940,85 @@ class NarrationEngine {
     try {
       await onSpeedChanged?.call(snapped);
     } catch (_) {}
+  }
+
+  /// Switches the active session to on-device / browser speech and resumes the
+  /// current segment. Used by the inline "Use device voice" error fallback;
+  /// callers persist the provider preference separately.
+  Future<void> switchToSystemVoice() async {
+    if (_disposed || _bookId == null || _segments.isEmpty) return;
+    final backend = systemSpeech;
+    if (backend == null) {
+      _setState(
+        _state.copyWith(
+          status: NarrationStatus.error,
+          errorMessage:
+              'Device speech is not available on this device. Check the '
+              'speech engine and voice data, or choose another voice in '
+              'Settings → Speech.',
+        ),
+      );
+      return;
+    }
+    bool available;
+    try {
+      available = await backend.isAvailable();
+    } catch (_) {
+      available = false;
+    }
+    if (_disposed) return;
+    if (!available) {
+      _setState(
+        _state.copyWith(
+          status: NarrationStatus.error,
+          errorMessage:
+              'Device speech is not available on this device. Check the '
+              'speech engine and voice data, or choose another voice in '
+              'Settings → Speech.',
+        ),
+      );
+      return;
+    }
+    _generation++;
+    _cancelQueued();
+    _prefetchScheduled.clear();
+    try {
+      await audio.stop();
+    } catch (_) {}
+    try {
+      await backend.stop();
+    } catch (_) {}
+    if (_disposed) return;
+    _providerId = kSystemTtsProviderId;
+    _model = const TtsModel(id: 'system', name: 'Device speech');
+    _voice = null;
+    _apiKey = null;
+    _currentTiming = null;
+    _audioLoaded = false;
+    _systemSpeakBase = 0;
+    _systemLastSentenceLocal = 0;
+    _systemResumeOffset = 0;
+    final index = _currentIndex.clamp(0, _segments.length - 1);
+    _currentIndex = index;
+    final segment = _segments[index];
+    _setState(
+      _state.copyWith(
+        status: NarrationStatus.buffering,
+        providerId: kSystemTtsProviderId,
+        modelId: 'system',
+        modelName: 'Device speech',
+        voiceId: null,
+        voiceName: null,
+        currentSegment: segment,
+        segmentIndex: index,
+        segmentCount: _segments.length,
+        activeRange: _wholeSegmentRange(segment),
+        activeRanges: _wholeSegmentRanges(segment),
+        errorMessage: null,
+        completed: false,
+      ),
+    );
+    await _playCurrent();
   }
 
   /// Stops playback and clears the active session (including the in-memory

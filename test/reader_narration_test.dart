@@ -16,6 +16,7 @@ import 'package:pagevoice/features/tts/tts_settings.dart';
 import 'package:pagevoice/ui/theme.dart';
 
 import 'support/fake_narration_backend.dart';
+import 'support/fake_system_speech_backend.dart';
 import 'support/test_harness.dart';
 
 class ReaderFakeTtsProvider implements TtsProvider {
@@ -173,7 +174,19 @@ void main() {
       expect(audio.sources, isNotEmpty);
       expect(find.byKey(const Key('narration-mini-player')), findsOneWidget);
       expect(find.text('Model A · Alloy'), findsOneWidget);
-      expect(find.textContaining('Segment 1 of'), findsOneWidget);
+      expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+      // Voice-source chip names the active provider and online state; its
+      // info dialog explains what leaves the device.
+      expect(find.byKey(const Key('voice-source-chip')), findsOneWidget);
+      expect(find.text('OpenRouter · online'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('voice-source-chip')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Sends the current passage to OpenRouter'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('voice-source-info-close')));
+      await tester.pumpAndSettle();
       expect(find.text('1.0x'), findsOneWidget);
       expect(_renderedTextContaining('sk-reader-narration-secret'), findsNothing);
       expect(
@@ -242,7 +255,7 @@ void main() {
             harness.engine.state.status == NarrationStatus.playing,
         reason: 'second segment playing',
       );
-      expect(find.textContaining('Segment 2 of'), findsOneWidget);
+      expect(find.textContaining('Paragraph 2 of'), findsOneWidget);
       final secondParagraph =
           harness.engine.state.currentSegment!.paragraphId;
       final secondHighlight = tester
@@ -372,6 +385,83 @@ void main() {
     expect(find.byKey(const Key('narration-mini-player')), findsOneWidget);
     await unmountPageVoiceApp(tester);
   });
+
+  testWidgets(
+    'cloud failure offers inline Retry and Use device voice fallback',
+    (tester) async {
+      final fakeSystem = FakeSystemSpeechBackend();
+      final cloud = ReaderFakeTtsProvider()..failAlpha0 = true;
+      final fallbackHarness = await TestHarness.create(
+        ttsProviders: {'openrouter': cloud},
+        systemSpeechBackend: fakeSystem,
+      );
+      addTearDown(fallbackHarness.dispose);
+      await fallbackHarness.repository.saveTtsSettingsJson(
+        const TtsSettings(
+          providerId: 'openrouter',
+          modelId: 'model-a',
+          voiceId: 'alloy',
+          speed: 1.0,
+        ).encode(),
+      );
+      await (fallbackHarness.credentials as MemoryTtsCredentialStore).saveKey(
+        'openrouter',
+        'sk-fallback-secret',
+      );
+      await seedSimpleBook(
+        fallbackHarness,
+        hash: _narrationHash,
+        book: simpleBook(
+          title: 'Narrated Book',
+          chaptersToParagraphs: {
+            'Chapter One': [longParagraph('Alpha0', lines: 8)],
+          },
+        ),
+      );
+      await pumpPageVoiceApp(
+        tester,
+        fallbackHarness,
+        initialLocation: '/reader/$_narrationHash',
+        size: const Size(420, 800),
+        platform: TargetPlatform.android,
+      );
+      await tester.tap(find.byKey(const Key('play-pause-button')));
+      await _pumpUntil(
+        tester,
+        () => fallbackHarness.engine.state.status == NarrationStatus.playing,
+        reason: 'first cloud segment playing',
+      );
+      // The chapter heading plays first; advance to the paragraph that fails.
+      await tester.tap(find.byKey(const Key('mini-next')));
+      await _pumpUntil(
+        tester,
+        () => fallbackHarness.engine.state.status == NarrationStatus.error,
+        reason: 'cloud error state',
+      );
+      expect(find.text('OpenRouter · online'), findsOneWidget);
+      expect(find.byKey(const Key('mini-retry')), findsOneWidget);
+      expect(find.byKey(const Key('mini-use-device-voice')), findsOneWidget);
+      expect(find.text('Use device voice'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('mini-use-device-voice')));
+      await _pumpUntil(
+        tester,
+        () =>
+            fallbackHarness.engine.state.status == NarrationStatus.playing &&
+            fakeSystem.speaks.isNotEmpty,
+        reason: 'fell back to device voice',
+      );
+      expect(fallbackHarness.engine.state.providerId, kSystemTtsProviderId);
+      expect(find.text('Device voice · offline'), findsOneWidget);
+      final saved = await fallbackHarness.repository.getSettings();
+      expect(
+        TtsSettings.decode(saved.ttsJson).providerId,
+        kSystemTtsProviderId,
+      );
+      expect(saved.ttsJson.contains('sk-fallback-secret'), isFalse);
+      await unmountPageVoiceApp(tester);
+    },
+  );
 
   testWidgets('finishing the last segment marks the book finished', (
     tester,

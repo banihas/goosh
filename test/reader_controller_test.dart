@@ -214,7 +214,7 @@ void main() {
 
     await notifier.updateSettings(
       before.settings.copyWith(
-        fontFamily: 'Inter',
+        fontFamily: kUiFontFamily,
         fontSize: 23,
         lineHeight: 1.8,
         theme: ReaderThemeKind.sepia,
@@ -223,7 +223,7 @@ void main() {
     await _flush();
     final after = container.read(readerControllerProvider('book-settings'));
     expect(after.settings.fontSize, 23);
-    expect(after.settings.fontFamily, 'Inter');
+    expect(after.settings.fontFamily, kUiFontFamily);
     expect(after.settings.theme, ReaderThemeKind.sepia);
     expect(after.pageCount, greaterThan(0));
     expect(after.pageCount, isNot(lessThan(1)));
@@ -383,7 +383,7 @@ void main() {
     expect(ReaderSettings.defaults.pageNavButtons, isTrue);
 
     const settings = ReaderSettings(
-      fontFamily: 'Inter',
+      fontFamily: kUiFontFamily,
       fontSize: 20,
       lineHeight: 1.6,
       theme: ReaderThemeKind.sepia,
@@ -418,7 +418,12 @@ void main() {
     expect(stripped, isNot(contains('orientation')));
     expect(stripped, isNot(contains('fixedToc')));
     expect(stripped, isNot(contains('pageNavButtons')));
-    expect(ReaderSettings.decode(stripped).fontFamily, 'Inter');
+    expect(ReaderSettings.decode(stripped).fontFamily, kUiFontFamily);
+    // Legacy persisted Inter settings decode to the new UI face.
+    expect(
+      ReaderSettings.fromJson({'fontFamily': 'Inter'}).fontFamily,
+      kUiFontFamily,
+    );
     expect(ReaderSettings.decode(stripped).pageNavButtons, isTrue);
 
     // Pulling remote synced settings keeps this device's local layout prefs.

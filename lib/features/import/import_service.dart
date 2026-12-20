@@ -27,6 +27,28 @@ class ImportProgress {
   final int totalBytes;
 }
 
+/// Cooperative cancellation token for long imports. The UI cancels the token
+/// and closes immediately; the service cleans up any partial rows and blobs
+/// before rethrowing [ImportCancelledException].
+class ImportCancellationToken {
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() => _cancelled = true;
+
+  void throwIfCancelled() {
+    if (_cancelled) throw const ImportCancelledException();
+  }
+}
+
+class ImportCancelledException implements Exception {
+  const ImportCancelledException();
+
+  @override
+  String toString() => 'Import cancelled';
+}
+
 class ImportResult {
   const ImportResult({
     required this.bookId,
@@ -149,6 +171,7 @@ class ImportService {
     String sourcePath, {
     String? sourceFileName,
     void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
   }) {
     return importSource(
       PickedPdfFile(
@@ -156,6 +179,7 @@ class ImportService {
         path: sourcePath,
       ),
       onProgress: onProgress,
+      cancelToken: cancelToken,
     );
   }
 
@@ -164,17 +188,22 @@ class ImportService {
     Uint8List bytes, {
     required String sourceFileName,
     void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
   }) {
     return importSource(
       PickedPdfFile(name: sourceFileName, bytes: bytes),
       onProgress: onProgress,
+      cancelToken: cancelToken,
     );
   }
 
   Future<ImportResult> importSource(
     PickedPdfFile source, {
     void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
   }) async {
+    void ensureActive() => cancelToken?.throwIfCancelled();
+    ensureActive();
     final effectiveName = source.name;
     if (p.extension(effectiveName).toLowerCase() != '.pdf') {
       throw const NotPdfFileException();
@@ -183,11 +212,13 @@ class ImportService {
       throw const PdfExtractionFailedException();
     }
 
+    ensureActive();
     onProgress?.call(const ImportProgress(stage: 'Copying'));
     var totalBytes = source.bytes?.length ?? 0;
     final hash = await store.hashPdfSource(
       source,
       onProgress: (processed, total) {
+        ensureActive();
         if (total > 0) totalBytes = total;
         onProgress?.call(
           ImportProgress(
@@ -198,6 +229,7 @@ class ImportService {
         );
       },
     );
+    ensureActive();
 
     final existing = await repository.getBook(hash);
     final hadPdf = await store.hasPdf(hash);
@@ -206,6 +238,7 @@ class ImportService {
         hadPdf &&
         existing.localPdfPath != null) {
       // Duplicate import: discard the new copy and open the existing book.
+      ensureActive();
       onProgress?.call(const ImportProgress(stage: 'Done'));
       return ImportResult(
         bookId: hash,
@@ -216,19 +249,23 @@ class ImportService {
       );
     }
 
+    ensureActive();
     final copiedPath = await store.storePdfSource(source, hash);
     final createdCopy = !hadPdf;
+    var coverPathSet = false;
+    var persisted = false;
 
-    ExtractionResult result;
     try {
+      ensureActive();
       final storedSource = await store.resolvePdfSource(
         hash,
         name: effectiveName,
       );
-      result = await extractor.extractSource(
+      final result = await extractor.extractSource(
         storedSource,
         sourceFileName: effectiveName,
         onProgress: (progress) {
+          ensureActive();
           onProgress?.call(
             ImportProgress(
               stage: progress.stage,
@@ -240,26 +277,25 @@ class ImportService {
           );
         },
       );
-    } catch (_) {
-      // Do not leave an orphaned PDF when extraction rejects the file and no
-      // existing book row points at it.
-      if (createdCopy && (existing == null || existing.localPdfPath == null)) {
-        await store.deletePdf(hash);
+      ensureActive();
+
+      String? coverPath;
+      final coverBytes = result.coverJpeg;
+      if (coverBytes != null) {
+        coverPath = await store.storeCoverBytes(coverBytes, hash);
+        coverPathSet = true;
+      } else {
+        await store.deleteCover(hash);
+        coverPath = null;
       }
-      rethrow;
-    }
 
-    String? coverPath;
-    final coverBytes = result.coverJpeg;
-    if (coverBytes != null) {
-      coverPath = await store.storeCoverBytes(coverBytes, hash);
-    } else {
-      await store.deleteCover(hash);
-      coverPath = null;
-    }
-
-    final persistedResult = await _storeFigures(result, hash);
-    try {
+      ensureActive();
+      final persistedResult = await _storeFigures(
+        result,
+        hash,
+        ensureActive: ensureActive,
+      );
+      ensureActive();
       await repository.persistExtraction(
         hash: hash,
         result: persistedResult,
@@ -268,33 +304,74 @@ class ImportService {
         coverPath: coverPath,
         extractionVersion: kExtractionVersion,
       );
+      persisted = true;
+      ensureActive();
+
+      onProgress?.call(
+        ImportProgress(
+          stage: 'Done',
+          page: result.pageCount,
+          pageCount: result.pageCount,
+          bytesCopied: totalBytes,
+          totalBytes: totalBytes,
+        ),
+      );
+      return ImportResult(
+        bookId: hash,
+        title: result.title,
+        author: result.author,
+        duplicate: false,
+        pageCount: result.pageCount,
+      );
+    } on ImportCancelledException {
+      await _cleanupCancelledImport(
+        hash: hash,
+        createdCopy: createdCopy,
+        hadExistingRow: existing != null,
+        persisted: persisted,
+        coverTouched: coverPathSet,
+      );
+      rethrow;
     } catch (_) {
-      if (createdCopy) {
+      // Do not leave orphaned assets when extraction or persistence rejects.
+      if (createdCopy && (existing == null || existing.localPdfPath == null)) {
         await store.deletePdf(hash);
       }
-      if (coverPath != null) {
+      if (coverPathSet) {
         await store.deleteCover(hash);
       }
       await store.deleteFigureImagesForBook(hash);
+      // The extractor may wrap a cancellation thrown from its progress
+      // callback; report cancellation distinctly once cleanup has run.
+      if (cancelToken?.isCancelled ?? false) {
+        throw const ImportCancelledException();
+      }
       rethrow;
     }
+  }
 
-    onProgress?.call(
-      ImportProgress(
-        stage: 'Done',
-        page: result.pageCount,
-        pageCount: result.pageCount,
-        bytesCopied: totalBytes,
-        totalBytes: totalBytes,
-      ),
-    );
-    return ImportResult(
-      bookId: hash,
-      title: result.title,
-      author: result.author,
-      duplicate: false,
-      pageCount: result.pageCount,
-    );
+  Future<void> _cleanupCancelledImport({
+    required String hash,
+    required bool createdCopy,
+    required bool hadExistingRow,
+    required bool persisted,
+    required bool coverTouched,
+  }) async {
+    try {
+      if (persisted) {
+        if (hadExistingRow) {
+          await repository.removeLocalBookData(hash);
+        } else {
+          await repository.purgeLocalBook(hash);
+        }
+        return;
+      }
+      if (createdCopy) await store.deletePdf(hash);
+      if (coverTouched) await store.deleteCover(hash);
+      await store.deleteFigureImagesForBook(hash);
+    } catch (_) {
+      // Cleanup is best-effort; the original cancellation still wins.
+    }
   }
 
   /// Re-extracts a book whose stored extraction version differs from
@@ -374,12 +451,14 @@ class ImportService {
   /// uploaded to Supabase.
   Future<ExtractionResult> _storeFigures(
     ExtractionResult result,
-    String hash,
-  ) async {
+    String hash, {
+    void Function()? ensureActive,
+  }) async {
     await store.deleteFigureImagesForBook(hash);
     if (result.figures.isEmpty) return result;
     final figures = <ExtractedFigure>[];
     for (final figure in result.figures) {
+      ensureActive?.call();
       final bytes = figure.imageBytes;
       if (bytes == null || bytes.isEmpty) {
         figures.add(figure);

@@ -120,6 +120,56 @@ void main() {
       expect(await store.hasPdf(hash), isFalse);
     });
 
+    test(
+      'cancelled import cleans up partial PDF, extracted rows, and assets',
+      () async {
+        final bytes = outlineThreeChaptersFixture().build();
+        final hash = sha256.convert(bytes).toString();
+        final token = ImportCancellationToken();
+        var cancelled = false;
+        await expectLater(
+          service.importBytes(
+            bytes,
+            sourceFileName: 'outline_three_chapters.pdf',
+            cancelToken: token,
+            onProgress: (progress) {
+              if (!cancelled && progress.stage == 'Reading pages') {
+                cancelled = true;
+                token.cancel();
+              }
+            },
+          ),
+          throwsA(isA<ImportCancelledException>()),
+        );
+        expect(cancelled, isTrue);
+        expect(await repository.getBook(hash), isNull);
+        expect(await repository.getParagraphs(hash), isEmpty);
+        expect(await repository.getChapters(hash), isEmpty);
+        expect(await store.hasPdf(hash), isFalse);
+        expect(
+          store.blobs.keys.where((key) => key.contains(hash)),
+          isEmpty,
+          reason: 'no PDF, cover, or figure blobs for cancelled import',
+        );
+        expect(await repository.totalTtsCacheBytes(), 0);
+      },
+    );
+
+    test('pre-cancelled token rejects before touching storage', () async {
+      final bytes = outlineThreeChaptersFixture().build();
+      final token = ImportCancellationToken()..cancel();
+      await expectLater(
+        service.importBytes(
+          bytes,
+          sourceFileName: 'outline_three_chapters.pdf',
+          cancelToken: token,
+        ),
+        throwsA(isA<ImportCancelledException>()),
+      );
+      expect(store.blobs, isEmpty);
+      expect(await repository.getAllBooks(includeDeleted: true), isEmpty);
+    });
+
     test('non-PDF file names are rejected before storage', () async {
       await expectLater(
         service.importBytes(

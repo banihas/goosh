@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/platform_info.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import 'speech_settings_controller.dart';
 import 'tts_providers.dart';
@@ -61,6 +62,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
     final state = ref.watch(speechSettingsControllerProvider);
     final controller = ref.read(speechSettingsControllerProvider.notifier);
     final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
     final providerId = state.settings.providerId;
     final providerLabel = ttsProviderLabel(providerId);
     final isSystem = isSystemTtsProvider(providerId);
@@ -87,16 +89,17 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
           },
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: const Text(
+        title: Text(
           'Speech',
-          style: TextStyle(
-            fontFamily: 'Literata',
-            fontWeight: FontWeight.w600,
+          style: PageVoiceType.displayStyle(
+            size: PageVoiceType.titleLarge,
+            weight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
           ),
         ),
       ),
       body: state.loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const _SpeechSettingsSkeleton()
           : Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
@@ -108,12 +111,11 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                           ? 'Device speech reads your book using speech built '
                                 'into this ${isWebTarget ? 'browser' : 'device'}. '
                                 'No API key or account is required.'
-                          : 'AI narration reads your book with OpenRouter or '
-                                'ElevenLabs using a key you provide.',
+                          : 'Cloud narration uses OpenRouter or ElevenLabs with '
+                                'an API key you provide. Device speech works '
+                                'offline with no key.',
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.65,
-                        ),
+                        color: tokens.mutedText,
                         height: 1.45,
                       ),
                     ),
@@ -132,31 +134,27 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: SegmentedButton<String>(
-                                  key: const Key('speech-provider-segmented'),
-                                  showSelectedIcon: false,
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: 'openrouter',
-                                      label: Text('OpenRouter'),
-                                    ),
-                                    ButtonSegment(
-                                      value: 'elevenlabs',
-                                      label: Text('ElevenLabs'),
-                                    ),
-                                    ButtonSegment(
-                                      value: kSystemTtsProviderId,
-                                      label: Text('Device'),
-                                    ),
-                                  ],
-                                  selected: {providerId},
-                                  onSelectionChanged: (selection) {
-                                    _keyController.clear();
-                                    controller.setProvider(selection.first);
-                                  },
-                                ),
+                              PageVoiceSegmented<String>(
+                                key: const Key('speech-provider-segmented'),
+                                selected: providerId,
+                                onSelected: (selection) {
+                                  _keyController.clear();
+                                  controller.setProvider(selection);
+                                },
+                                options: const [
+                                  PageVoiceSegmentOption(
+                                    value: 'openrouter',
+                                    label: 'OpenRouter',
+                                  ),
+                                  PageVoiceSegmentOption(
+                                    value: 'elevenlabs',
+                                    label: 'ElevenLabs',
+                                  ),
+                                  PageVoiceSegmentOption(
+                                    value: kSystemTtsProviderId,
+                                    label: 'Device',
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 10),
                               Text(
@@ -168,15 +166,15 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                           'per-character timestamps for '
                                           'sentence highlighting.'
                                     : isWebTarget
-                                    ? 'Uses browser speech synthesis '
-                                          '(Chrome / Web Speech API) with no '
-                                          'API key, model, or network request.'
+                                    ? 'Uses browser speech voices with no API '
+                                          'key. Depending on the voice, text '
+                                          'may be sent to the browser’s '
+                                          'speech service.'
                                     : 'Uses Android’s built-in text-to-speech '
-                                          'engine with no API key, model, or '
-                                          'network request.',
+                                          'engine and installed voice data. '
+                                          'No API key or account required.',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.62),
+                                  color: tokens.mutedText,
                                   height: 1.4,
                                 ),
                               ),
@@ -213,10 +211,12 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                       decoration: BoxDecoration(
                                         color: (state
                                                     .systemSpeechAvailable
-                                                ? PageVoiceTheme.accent
+                                                ? tokens.success
                                                 : theme.colorScheme.error)
                                             .withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(20),
+                                        borderRadius: BorderRadius.circular(
+                                          PageVoiceRadii.pill,
+                                        ),
                                       ),
                                       child: Text(
                                         state.systemSpeechAvailable
@@ -229,7 +229,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                             ?.copyWith(
                                               color:
                                                   state.systemSpeechAvailable
-                                                  ? PageVoiceTheme.accent
+                                                  ? tokens.success
                                                   : theme.colorScheme.error,
                                               fontWeight: FontWeight.w600,
                                             ),
@@ -251,18 +251,18 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                       : (isWebTarget
                                             ? "Device speech isn't available "
                                                   'in this browser. Choose '
-                                                  'OpenRouter or ElevenLabs to '
-                                                  'use AI narration.'
+                                                  'OpenRouter or ElevenLabs, '
+                                                  'or use a browser with '
+                                                  'speech voices enabled.'
                                             : "Device speech isn't available "
                                                   'on this device. Install a '
-                                                  'text-to-speech engine or '
-                                                  'choose OpenRouter or '
-                                                  'ElevenLabs.'),
+                                                  'speech engine and voice '
+                                                  'data, or choose OpenRouter '
+                                                  'or ElevenLabs.'),
                                   key: const Key('speech-system-status'),
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: state.systemSpeechAvailable
-                                        ? theme.colorScheme.onSurface
-                                              .withValues(alpha: 0.7)
+                                        ? tokens.mutedText
                                         : theme.colorScheme.error,
                                     height: 1.4,
                                   ),
@@ -329,20 +329,22 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: (state.hasKey
-                                              ? PageVoiceTheme.accent
-                                              : theme.colorScheme.onSurface)
-                                          .withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(20),
+                                      color: state.hasKey
+                                          ? tokens.success.withValues(alpha: 0.12)
+                                          : theme
+                                                .colorScheme
+                                                .surfaceContainerHigh,
+                                      borderRadius: BorderRadius.circular(
+                                        PageVoiceRadii.pill,
+                                      ),
                                     ),
                                     child: Text(
                                       state.hasKey ? 'Key saved' : 'No key saved',
                                       style: theme.textTheme.labelSmall
                                           ?.copyWith(
                                             color: state.hasKey
-                                                ? PageVoiceTheme.accent
-                                                : theme.colorScheme.onSurface
-                                                      .withValues(alpha: 0.65),
+                                                ? tokens.success
+                                                : tokens.mutedText,
                                             fontWeight: FontWeight.w600,
                                           ),
                                     ),
@@ -355,8 +357,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                 'Keys never enter the database, sync payloads, '
                                 'or logs.',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.6),
+                                  color: tokens.mutedText,
                                   height: 1.4,
                                 ),
                               ),
@@ -455,8 +456,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                   state.message!,
                                   key: const Key('speech-message'),
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.7),
+                                    color: tokens.mutedText,
                                     height: 1.4,
                                   ),
                                 ),
@@ -491,8 +491,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                       : 'Current model: ${state.settings.modelId}. '
                                             'Run Test connection to refresh the catalog.',
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.65),
+                                    color: tokens.mutedText,
                                     height: 1.4,
                                   ),
                                 ),
@@ -589,11 +588,10 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                       '${formatCacheBytes(state.cacheBytes)} '
                                       'cached on this device',
                                       key: const Key('speech-cache-size'),
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: theme.colorScheme.onSurface
-                                                .withValues(alpha: 0.65),
-                                          ),
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: tokens.mutedText,
+                                              ),
                                     ),
                                   ],
                                 ),
@@ -617,6 +615,44 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
   }
 }
 
+class _SpeechSettingsSkeleton extends StatelessWidget {
+  const _SpeechSettingsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).colorScheme.surfaceContainerHigh;
+    Widget box({double height = 96, Key? key}) => Container(
+      key: key,
+      width: double.infinity,
+      height: height,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+      ),
+    );
+    return Semantics(
+      label: 'Loading speech settings',
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
+            children: [
+              box(height: 48),
+              const SizedBox(height: PageVoiceSpace.lg),
+              box(),
+              const SizedBox(height: PageVoiceSpace.lg),
+              box(),
+              const SizedBox(height: PageVoiceSpace.lg),
+              box(height: 150),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionCard extends StatelessWidget {
   const _SectionCard({required this.children});
 
@@ -629,15 +665,7 @@ class _SectionCard extends StatelessWidget {
       color: theme.colorScheme.surface,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-          ),
-        ),
-        child: Column(children: children),
-      ),
+      child: Column(children: children),
     );
   }
 }

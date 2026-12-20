@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +7,8 @@ import '../config/platform_info.dart';
 import '../data/pdf_source.dart';
 import '../features/import/import_flow.dart';
 import '../features/tts/narration_mini_player.dart';
+import 'brand.dart';
+import 'theme.dart';
 
 /// Disabled in widget tests where desktop_drop's native/browser host is absent.
 final desktopDropEnabledProvider = Provider<bool>((ref) => true);
@@ -37,7 +37,14 @@ class _AppShellState extends ConsumerState<AppShell> {
         break;
       }
     }
-    if (pdf == null) return;
+    if (pdf == null) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Only PDF files can be imported.')),
+        );
+      }
+      return;
+    }
     final PickedPdfFile source;
     if (isWebTarget) {
       final bytes = await pdf.readAsBytes();
@@ -87,29 +94,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       final selectedTab = location.startsWith('/library') ? 1 : 0;
       body = Scaffold(
         appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.auto_stories_rounded,
-                size: 20,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'PageVoice',
-                style: TextStyle(
-                  fontFamily: 'Literata',
-                  fontWeight: FontWeight.w600,
-                  fontSize: 20,
-                ),
-              ),
-            ],
-          ),
+          title: const PageVoiceWordmark(compact: true),
           actions: [
             IconButton(
               key: const Key('appbar-import-action'),
-              tooltip: 'Import PDF',
+              tooltip: 'Import PDF. $kImportSupportHint',
               onPressed: () => runImportFlow(context, ref),
               icon: const Icon(Icons.file_upload_outlined),
             ),
@@ -127,7 +116,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 PopupMenuItem(
                   key: Key('appbar-try-sample'),
                   value: 'sample',
-                  child: Text('Try sample PDF'),
+                  child: Text('Open sample PDF'),
                 ),
                 PopupMenuItem(value: 'settings', child: Text('Settings')),
               ],
@@ -165,6 +154,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     if (!ref.watch(desktopDropEnabledProvider)) return body;
 
+    final tokens = PageVoiceTokens.of(context);
     return DropTarget(
       onDragEntered: (_) => setState(() => _dragging = true),
       onDragExited: (_) => setState(() => _dragging = false),
@@ -176,34 +166,44 @@ class _AppShellState extends ConsumerState<AppShell> {
           if (_dragging)
             Positioned.fill(
               child: IgnorePointer(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                    border: Border.all(
-                      color: theme.colorScheme.primary,
-                      width: 3,
-                    ),
-                  ),
-                  alignment: Alignment.center,
+                child: ColoredBox(
+                  color: tokens.accentFill.withValues(alpha: 0.10),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 18,
-                    ),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          blurRadius: 24,
-                        ),
-                      ],
+                      border: Border.all(color: tokens.accentFill, width: 3),
                     ),
-                    child: Text(
-                      'Drop PDF to import',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                    alignment: Alignment.center,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 18,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Drop a PDF to import',
+                            style: PageVoiceType.displayStyle(
+                              size: PageVoiceType.title,
+                              weight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: PageVoiceSpace.sm),
+                          Text(
+                            kImportSupportHint,
+                            textAlign: TextAlign.center,
+                            style: PageVoiceType.ui(
+                              size: PageVoiceType.labelSmall,
+                              color: tokens.mutedText,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -229,94 +229,86 @@ class _Sidebar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final items = <({IconData icon, String label, String route})>[
-      (icon: Icons.home_outlined, label: 'Home', route: '/'),
-      (icon: Icons.library_books_outlined, label: 'Library', route: '/library'),
-      (icon: Icons.settings_outlined, label: 'Settings', route: '/settings'),
+    final tokens = PageVoiceTokens.of(context);
+    final items = <({IconData icon, IconData selectedIcon, String label, String route})>[
+      (
+        icon: Icons.home_outlined,
+        selectedIcon: Icons.home_rounded,
+        label: 'Home',
+        route: '/',
+      ),
+      (
+        icon: Icons.library_books_outlined,
+        selectedIcon: Icons.library_books_rounded,
+        label: 'Library',
+        route: '/library',
+      ),
+      (
+        icon: Icons.settings_outlined,
+        selectedIcon: Icons.settings_rounded,
+        label: 'Settings',
+        route: '/settings',
+      ),
     ];
     final selected = _selectedIndex;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface.withValues(alpha: 0.72),
-          ),
-          child: SafeArea(
-            child: SizedBox(
-              width: 216,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.auto_stories_rounded,
-                          size: 22,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'PageVoice',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontFamily: 'Literata',
-                            fontWeight: FontWeight.w600,
-                            fontSize: 21,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                    child: FilledButton.tonalIcon(
-                      key: const Key('sidebar-import-action'),
-                      onPressed: () => runImportFlow(context, ref),
-                      icon: const Icon(Icons.file_upload_outlined, size: 18),
-                      label: const Text('Import PDF'),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  for (var i = 0; i < items.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 2,
-                      ),
-                      child: _SidebarDestination(
-                        icon: items[i].icon,
-                        label: items[i].label,
-                        selected: i == selected,
-                        onTap: () => context.go(items[i].route),
-                      ),
-                    ),
-                  const Spacer(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
-                    child: TextButton.icon(
-                      key: const Key('sidebar-try-sample'),
-                      onPressed: () => runSampleImportFlow(context, ref),
-                      icon: const Icon(Icons.menu_book_outlined, size: 17),
-                      label: const Text('Try sample PDF'),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-                    child: Text(
-                      'Local-first reading',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.45,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+    // Opaque "spine" rail: ink or chalk by theme with a 1 px hairline and no
+    // glass blur. Destinations are Home, Library, Settings only.
+    return ColoredBox(
+      key: const Key('sidebar-spine'),
+      color: tokens.spine,
+      child: SafeArea(
+        child: SizedBox(
+          width: 224,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 22, 20, 16),
+                child: PageVoiceWordmark(),
               ),
-            ),
+              Divider(height: 1, color: tokens.hairline),
+              const SizedBox(height: PageVoiceSpace.sm),
+              for (var i = 0; i < items.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: PageVoiceSpace.sm,
+                    vertical: 2,
+                  ),
+                  child: _SidebarDestination(
+                    icon: i == selected ? items[i].selectedIcon : items[i].icon,
+                    label: items[i].label,
+                    selected: i == selected,
+                    onTap: () => context.go(items[i].route),
+                  ),
+                ),
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: PageVoiceSpace.sm,
+                ),
+                child: TextButton.icon(
+                  key: const Key('sidebar-try-sample'),
+                  onPressed: () => runSampleImportFlow(context, ref),
+                  icon: const Icon(Icons.auto_stories_outlined, size: 18),
+                  label: const Text('Open sample PDF'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: tokens.ink,
+                    alignment: Alignment.centerLeft,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+                child: Text(
+                  'Your PDFs stay on this device.',
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.labelSmall,
+                    color: tokens.mutedText,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -340,36 +332,66 @@ class _SidebarDestination extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final accent = theme.colorScheme.primary;
-    return Material(
-      color: selected ? accent.withValues(alpha: 0.14) : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        key: Key('sidebar-$label'),
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 20,
-                color: selected
-                    ? accent
-                    : theme.colorScheme.onSurface.withValues(alpha: 0.72),
+    final tokens = PageVoiceTokens.of(context);
+    final minHeight = PageVoiceTargets.min(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? tokens.selectedBackground : Colors.transparent,
+        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+        child: InkWell(
+          key: Key('sidebar-$label'),
+          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: PageVoiceSpace.md,
+                vertical: 10,
               ),
-              const SizedBox(width: 12),
-              Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected
-                      ? accent
-                      : theme.colorScheme.onSurface.withValues(alpha: 0.82),
-                ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 3,
+                    height: 20,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? tokens.accentFill
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(
+                          PageVoiceRadii.pill,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: PageVoiceSpace.sm),
+                  Icon(
+                    icon,
+                    size: 20,
+                    color: selected ? tokens.accentText : tokens.mutedText,
+                  ),
+                  const SizedBox(width: PageVoiceSpace.md),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.body,
+                        weight: selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected
+                            ? tokens.accentText
+                            : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

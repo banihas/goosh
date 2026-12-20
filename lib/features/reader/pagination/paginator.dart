@@ -4,9 +4,9 @@ import 'package:flutter/painting.dart';
 
 import '../../extraction/extraction_types.dart';
 import '../../extraction/paragraph_layout.dart';
+import '../../../ui/theme.dart' show kCodeFontFamily;
 
-/// Bundled offline monospace family used for code blocks and inline code.
-const String kCodeFontFamily = 'RobotoMono';
+export '../../../ui/theme.dart' show kCodeFontFamily;
 
 /// Padding applied around rendered code blocks. Pagination reserves the same
 /// horizontal/vertical space so measured pages never overflow.
