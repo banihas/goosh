@@ -3276,6 +3276,17 @@ class $AppSettingsTable extends AppSettings
     requiredDuringInsert: false,
     defaultValue: const Constant('{}'),
   );
+  static const VerificationMeta _textFilterJsonMeta = const VerificationMeta(
+    'textFilterJson',
+  );
+  @override
+  late final GeneratedColumn<String> textFilterJson = GeneratedColumn<String>(
+    'text_filter_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -3305,6 +3316,7 @@ class $AppSettingsTable extends AppSettings
     id,
     readerJson,
     ttsJson,
+    textFilterJson,
     updatedAt,
     dirty,
   ];
@@ -3333,6 +3345,15 @@ class $AppSettingsTable extends AppSettings
       context.handle(
         _ttsJsonMeta,
         ttsJson.isAcceptableOrUnknown(data['tts_json']!, _ttsJsonMeta),
+      );
+    }
+    if (data.containsKey('text_filter_json')) {
+      context.handle(
+        _textFilterJsonMeta,
+        textFilterJson.isAcceptableOrUnknown(
+          data['text_filter_json']!,
+          _textFilterJsonMeta,
+        ),
       );
     }
     if (data.containsKey('updated_at')) {
@@ -3370,6 +3391,10 @@ class $AppSettingsTable extends AppSettings
         DriftSqlType.string,
         data['${effectivePrefix}tts_json'],
       )!,
+      textFilterJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}text_filter_json'],
+      ),
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -3391,12 +3416,14 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
   final int id;
   final String readerJson;
   final String ttsJson;
+  final String? textFilterJson;
   final DateTime updatedAt;
   final bool dirty;
   const AppSettingsRow({
     required this.id,
     required this.readerJson,
     required this.ttsJson,
+    this.textFilterJson,
     required this.updatedAt,
     required this.dirty,
   });
@@ -3406,6 +3433,9 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
     map['id'] = Variable<int>(id);
     map['reader_json'] = Variable<String>(readerJson);
     map['tts_json'] = Variable<String>(ttsJson);
+    if (!nullToAbsent || textFilterJson != null) {
+      map['text_filter_json'] = Variable<String>(textFilterJson);
+    }
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['dirty'] = Variable<bool>(dirty);
     return map;
@@ -3416,6 +3446,9 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       id: Value(id),
       readerJson: Value(readerJson),
       ttsJson: Value(ttsJson),
+      textFilterJson: textFilterJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(textFilterJson),
       updatedAt: Value(updatedAt),
       dirty: Value(dirty),
     );
@@ -3430,6 +3463,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       id: serializer.fromJson<int>(json['id']),
       readerJson: serializer.fromJson<String>(json['readerJson']),
       ttsJson: serializer.fromJson<String>(json['ttsJson']),
+      textFilterJson: serializer.fromJson<String?>(json['textFilterJson']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       dirty: serializer.fromJson<bool>(json['dirty']),
     );
@@ -3441,6 +3475,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       'id': serializer.toJson<int>(id),
       'readerJson': serializer.toJson<String>(readerJson),
       'ttsJson': serializer.toJson<String>(ttsJson),
+      'textFilterJson': serializer.toJson<String?>(textFilterJson),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'dirty': serializer.toJson<bool>(dirty),
     };
@@ -3450,12 +3485,16 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
     int? id,
     String? readerJson,
     String? ttsJson,
+    Value<String?> textFilterJson = const Value.absent(),
     DateTime? updatedAt,
     bool? dirty,
   }) => AppSettingsRow(
     id: id ?? this.id,
     readerJson: readerJson ?? this.readerJson,
     ttsJson: ttsJson ?? this.ttsJson,
+    textFilterJson: textFilterJson.present
+        ? textFilterJson.value
+        : this.textFilterJson,
     updatedAt: updatedAt ?? this.updatedAt,
     dirty: dirty ?? this.dirty,
   );
@@ -3466,6 +3505,9 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
           ? data.readerJson.value
           : this.readerJson,
       ttsJson: data.ttsJson.present ? data.ttsJson.value : this.ttsJson,
+      textFilterJson: data.textFilterJson.present
+          ? data.textFilterJson.value
+          : this.textFilterJson,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       dirty: data.dirty.present ? data.dirty.value : this.dirty,
     );
@@ -3477,6 +3519,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
           ..write('id: $id, ')
           ..write('readerJson: $readerJson, ')
           ..write('ttsJson: $ttsJson, ')
+          ..write('textFilterJson: $textFilterJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('dirty: $dirty')
           ..write(')'))
@@ -3484,7 +3527,8 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
   }
 
   @override
-  int get hashCode => Object.hash(id, readerJson, ttsJson, updatedAt, dirty);
+  int get hashCode =>
+      Object.hash(id, readerJson, ttsJson, textFilterJson, updatedAt, dirty);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3492,6 +3536,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
           other.id == this.id &&
           other.readerJson == this.readerJson &&
           other.ttsJson == this.ttsJson &&
+          other.textFilterJson == this.textFilterJson &&
           other.updatedAt == this.updatedAt &&
           other.dirty == this.dirty);
 }
@@ -3500,12 +3545,14 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
   final Value<int> id;
   final Value<String> readerJson;
   final Value<String> ttsJson;
+  final Value<String?> textFilterJson;
   final Value<DateTime> updatedAt;
   final Value<bool> dirty;
   const AppSettingsCompanion({
     this.id = const Value.absent(),
     this.readerJson = const Value.absent(),
     this.ttsJson = const Value.absent(),
+    this.textFilterJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.dirty = const Value.absent(),
   });
@@ -3513,6 +3560,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     this.id = const Value.absent(),
     this.readerJson = const Value.absent(),
     this.ttsJson = const Value.absent(),
+    this.textFilterJson = const Value.absent(),
     required DateTime updatedAt,
     this.dirty = const Value.absent(),
   }) : updatedAt = Value(updatedAt);
@@ -3520,6 +3568,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     Expression<int>? id,
     Expression<String>? readerJson,
     Expression<String>? ttsJson,
+    Expression<String>? textFilterJson,
     Expression<DateTime>? updatedAt,
     Expression<bool>? dirty,
   }) {
@@ -3527,6 +3576,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
       if (id != null) 'id': id,
       if (readerJson != null) 'reader_json': readerJson,
       if (ttsJson != null) 'tts_json': ttsJson,
+      if (textFilterJson != null) 'text_filter_json': textFilterJson,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (dirty != null) 'dirty': dirty,
     });
@@ -3536,6 +3586,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     Value<int>? id,
     Value<String>? readerJson,
     Value<String>? ttsJson,
+    Value<String?>? textFilterJson,
     Value<DateTime>? updatedAt,
     Value<bool>? dirty,
   }) {
@@ -3543,6 +3594,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
       id: id ?? this.id,
       readerJson: readerJson ?? this.readerJson,
       ttsJson: ttsJson ?? this.ttsJson,
+      textFilterJson: textFilterJson ?? this.textFilterJson,
       updatedAt: updatedAt ?? this.updatedAt,
       dirty: dirty ?? this.dirty,
     );
@@ -3560,6 +3612,9 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     if (ttsJson.present) {
       map['tts_json'] = Variable<String>(ttsJson.value);
     }
+    if (textFilterJson.present) {
+      map['text_filter_json'] = Variable<String>(textFilterJson.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -3575,8 +3630,1251 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
           ..write('id: $id, ')
           ..write('readerJson: $readerJson, ')
           ..write('ttsJson: $ttsJson, ')
+          ..write('textFilterJson: $textFilterJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('dirty: $dirty')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ParagraphLayoutsTable extends ParagraphLayouts
+    with TableInfo<$ParagraphLayoutsTable, ParagraphLayoutRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ParagraphLayoutsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
+  @override
+  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
+    'book_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paragraphIdMeta = const VerificationMeta(
+    'paragraphId',
+  );
+  @override
+  late final GeneratedColumn<String> paragraphId = GeneratedColumn<String>(
+    'paragraph_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _layoutJsonMeta = const VerificationMeta(
+    'layoutJson',
+  );
+  @override
+  late final GeneratedColumn<String> layoutJson = GeneratedColumn<String>(
+    'layout_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [bookId, paragraphId, layoutJson];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'paragraph_layouts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ParagraphLayoutRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('book_id')) {
+      context.handle(
+        _bookIdMeta,
+        bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bookIdMeta);
+    }
+    if (data.containsKey('paragraph_id')) {
+      context.handle(
+        _paragraphIdMeta,
+        paragraphId.isAcceptableOrUnknown(
+          data['paragraph_id']!,
+          _paragraphIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_paragraphIdMeta);
+    }
+    if (data.containsKey('layout_json')) {
+      context.handle(
+        _layoutJsonMeta,
+        layoutJson.isAcceptableOrUnknown(data['layout_json']!, _layoutJsonMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {bookId, paragraphId};
+  @override
+  ParagraphLayoutRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ParagraphLayoutRow(
+      bookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book_id'],
+      )!,
+      paragraphId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}paragraph_id'],
+      )!,
+      layoutJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}layout_json'],
+      )!,
+    );
+  }
+
+  @override
+  $ParagraphLayoutsTable createAlias(String alias) {
+    return $ParagraphLayoutsTable(attachedDatabase, alias);
+  }
+}
+
+class ParagraphLayoutRow extends DataClass
+    implements Insertable<ParagraphLayoutRow> {
+  final String bookId;
+  final String paragraphId;
+  final String layoutJson;
+  const ParagraphLayoutRow({
+    required this.bookId,
+    required this.paragraphId,
+    required this.layoutJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['book_id'] = Variable<String>(bookId);
+    map['paragraph_id'] = Variable<String>(paragraphId);
+    map['layout_json'] = Variable<String>(layoutJson);
+    return map;
+  }
+
+  ParagraphLayoutsCompanion toCompanion(bool nullToAbsent) {
+    return ParagraphLayoutsCompanion(
+      bookId: Value(bookId),
+      paragraphId: Value(paragraphId),
+      layoutJson: Value(layoutJson),
+    );
+  }
+
+  factory ParagraphLayoutRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ParagraphLayoutRow(
+      bookId: serializer.fromJson<String>(json['bookId']),
+      paragraphId: serializer.fromJson<String>(json['paragraphId']),
+      layoutJson: serializer.fromJson<String>(json['layoutJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'bookId': serializer.toJson<String>(bookId),
+      'paragraphId': serializer.toJson<String>(paragraphId),
+      'layoutJson': serializer.toJson<String>(layoutJson),
+    };
+  }
+
+  ParagraphLayoutRow copyWith({
+    String? bookId,
+    String? paragraphId,
+    String? layoutJson,
+  }) => ParagraphLayoutRow(
+    bookId: bookId ?? this.bookId,
+    paragraphId: paragraphId ?? this.paragraphId,
+    layoutJson: layoutJson ?? this.layoutJson,
+  );
+  ParagraphLayoutRow copyWithCompanion(ParagraphLayoutsCompanion data) {
+    return ParagraphLayoutRow(
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      paragraphId: data.paragraphId.present
+          ? data.paragraphId.value
+          : this.paragraphId,
+      layoutJson: data.layoutJson.present
+          ? data.layoutJson.value
+          : this.layoutJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParagraphLayoutRow(')
+          ..write('bookId: $bookId, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('layoutJson: $layoutJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(bookId, paragraphId, layoutJson);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ParagraphLayoutRow &&
+          other.bookId == this.bookId &&
+          other.paragraphId == this.paragraphId &&
+          other.layoutJson == this.layoutJson);
+}
+
+class ParagraphLayoutsCompanion extends UpdateCompanion<ParagraphLayoutRow> {
+  final Value<String> bookId;
+  final Value<String> paragraphId;
+  final Value<String> layoutJson;
+  final Value<int> rowid;
+  const ParagraphLayoutsCompanion({
+    this.bookId = const Value.absent(),
+    this.paragraphId = const Value.absent(),
+    this.layoutJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ParagraphLayoutsCompanion.insert({
+    required String bookId,
+    required String paragraphId,
+    this.layoutJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : bookId = Value(bookId),
+       paragraphId = Value(paragraphId);
+  static Insertable<ParagraphLayoutRow> custom({
+    Expression<String>? bookId,
+    Expression<String>? paragraphId,
+    Expression<String>? layoutJson,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (bookId != null) 'book_id': bookId,
+      if (paragraphId != null) 'paragraph_id': paragraphId,
+      if (layoutJson != null) 'layout_json': layoutJson,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ParagraphLayoutsCompanion copyWith({
+    Value<String>? bookId,
+    Value<String>? paragraphId,
+    Value<String>? layoutJson,
+    Value<int>? rowid,
+  }) {
+    return ParagraphLayoutsCompanion(
+      bookId: bookId ?? this.bookId,
+      paragraphId: paragraphId ?? this.paragraphId,
+      layoutJson: layoutJson ?? this.layoutJson,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (bookId.present) {
+      map['book_id'] = Variable<String>(bookId.value);
+    }
+    if (paragraphId.present) {
+      map['paragraph_id'] = Variable<String>(paragraphId.value);
+    }
+    if (layoutJson.present) {
+      map['layout_json'] = Variable<String>(layoutJson.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParagraphLayoutsCompanion(')
+          ..write('bookId: $bookId, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('layoutJson: $layoutJson, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $FiguresTable extends Figures with TableInfo<$FiguresTable, Figure> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FiguresTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
+  @override
+  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
+    'book_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _chapterIdMeta = const VerificationMeta(
+    'chapterId',
+  );
+  @override
+  late final GeneratedColumn<String> chapterId = GeneratedColumn<String>(
+    'chapter_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _orderIndexMeta = const VerificationMeta(
+    'orderIndex',
+  );
+  @override
+  late final GeneratedColumn<int> orderIndex = GeneratedColumn<int>(
+    'order_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _beforeParagraphIdMeta = const VerificationMeta(
+    'beforeParagraphId',
+  );
+  @override
+  late final GeneratedColumn<String> beforeParagraphId =
+      GeneratedColumn<String>(
+        'before_paragraph_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _sourcePageMeta = const VerificationMeta(
+    'sourcePage',
+  );
+  @override
+  late final GeneratedColumn<int> sourcePage = GeneratedColumn<int>(
+    'source_page',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _leftMeta = const VerificationMeta('left');
+  @override
+  late final GeneratedColumn<double> left = GeneratedColumn<double>(
+    'left',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _topMeta = const VerificationMeta('top');
+  @override
+  late final GeneratedColumn<double> top = GeneratedColumn<double>(
+    'top',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _widthMeta = const VerificationMeta('width');
+  @override
+  late final GeneratedColumn<double> width = GeneratedColumn<double>(
+    'width',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _heightMeta = const VerificationMeta('height');
+  @override
+  late final GeneratedColumn<double> height = GeneratedColumn<double>(
+    'height',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _intrinsicWidthMeta = const VerificationMeta(
+    'intrinsicWidth',
+  );
+  @override
+  late final GeneratedColumn<int> intrinsicWidth = GeneratedColumn<int>(
+    'intrinsic_width',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _intrinsicHeightMeta = const VerificationMeta(
+    'intrinsicHeight',
+  );
+  @override
+  late final GeneratedColumn<int> intrinsicHeight = GeneratedColumn<int>(
+    'intrinsic_height',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _imagePathMeta = const VerificationMeta(
+    'imagePath',
+  );
+  @override
+  late final GeneratedColumn<String> imagePath = GeneratedColumn<String>(
+    'image_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _captionParagraphIdMeta =
+      const VerificationMeta('captionParagraphId');
+  @override
+  late final GeneratedColumn<String> captionParagraphId =
+      GeneratedColumn<String>(
+        'caption_paragraph_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _structuralJsonMeta = const VerificationMeta(
+    'structuralJson',
+  );
+  @override
+  late final GeneratedColumn<String> structuralJson = GeneratedColumn<String>(
+    'structural_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    bookId,
+    id,
+    chapterId,
+    orderIndex,
+    beforeParagraphId,
+    sourcePage,
+    left,
+    top,
+    width,
+    height,
+    intrinsicWidth,
+    intrinsicHeight,
+    kind,
+    imagePath,
+    label,
+    captionParagraphId,
+    structuralJson,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'figures';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Figure> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('book_id')) {
+      context.handle(
+        _bookIdMeta,
+        bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bookIdMeta);
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('chapter_id')) {
+      context.handle(
+        _chapterIdMeta,
+        chapterId.isAcceptableOrUnknown(data['chapter_id']!, _chapterIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_chapterIdMeta);
+    }
+    if (data.containsKey('order_index')) {
+      context.handle(
+        _orderIndexMeta,
+        orderIndex.isAcceptableOrUnknown(data['order_index']!, _orderIndexMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_orderIndexMeta);
+    }
+    if (data.containsKey('before_paragraph_id')) {
+      context.handle(
+        _beforeParagraphIdMeta,
+        beforeParagraphId.isAcceptableOrUnknown(
+          data['before_paragraph_id']!,
+          _beforeParagraphIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('source_page')) {
+      context.handle(
+        _sourcePageMeta,
+        sourcePage.isAcceptableOrUnknown(data['source_page']!, _sourcePageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourcePageMeta);
+    }
+    if (data.containsKey('left')) {
+      context.handle(
+        _leftMeta,
+        left.isAcceptableOrUnknown(data['left']!, _leftMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_leftMeta);
+    }
+    if (data.containsKey('top')) {
+      context.handle(
+        _topMeta,
+        top.isAcceptableOrUnknown(data['top']!, _topMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_topMeta);
+    }
+    if (data.containsKey('width')) {
+      context.handle(
+        _widthMeta,
+        width.isAcceptableOrUnknown(data['width']!, _widthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_widthMeta);
+    }
+    if (data.containsKey('height')) {
+      context.handle(
+        _heightMeta,
+        height.isAcceptableOrUnknown(data['height']!, _heightMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_heightMeta);
+    }
+    if (data.containsKey('intrinsic_width')) {
+      context.handle(
+        _intrinsicWidthMeta,
+        intrinsicWidth.isAcceptableOrUnknown(
+          data['intrinsic_width']!,
+          _intrinsicWidthMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_intrinsicWidthMeta);
+    }
+    if (data.containsKey('intrinsic_height')) {
+      context.handle(
+        _intrinsicHeightMeta,
+        intrinsicHeight.isAcceptableOrUnknown(
+          data['intrinsic_height']!,
+          _intrinsicHeightMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_intrinsicHeightMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('image_path')) {
+      context.handle(
+        _imagePathMeta,
+        imagePath.isAcceptableOrUnknown(data['image_path']!, _imagePathMeta),
+      );
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('caption_paragraph_id')) {
+      context.handle(
+        _captionParagraphIdMeta,
+        captionParagraphId.isAcceptableOrUnknown(
+          data['caption_paragraph_id']!,
+          _captionParagraphIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('structural_json')) {
+      context.handle(
+        _structuralJsonMeta,
+        structuralJson.isAcceptableOrUnknown(
+          data['structural_json']!,
+          _structuralJsonMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {bookId, id};
+  @override
+  Figure map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Figure(
+      bookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book_id'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      chapterId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chapter_id'],
+      )!,
+      orderIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}order_index'],
+      )!,
+      beforeParagraphId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}before_paragraph_id'],
+      ),
+      sourcePage: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}source_page'],
+      )!,
+      left: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}left'],
+      )!,
+      top: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}top'],
+      )!,
+      width: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}width'],
+      )!,
+      height: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}height'],
+      )!,
+      intrinsicWidth: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}intrinsic_width'],
+      )!,
+      intrinsicHeight: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}intrinsic_height'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      imagePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}image_path'],
+      ),
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      captionParagraphId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}caption_paragraph_id'],
+      ),
+      structuralJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}structural_json'],
+      )!,
+    );
+  }
+
+  @override
+  $FiguresTable createAlias(String alias) {
+    return $FiguresTable(attachedDatabase, alias);
+  }
+}
+
+class Figure extends DataClass implements Insertable<Figure> {
+  final String bookId;
+  final String id;
+  final String chapterId;
+  final int orderIndex;
+  final String? beforeParagraphId;
+  final int sourcePage;
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+  final int intrinsicWidth;
+  final int intrinsicHeight;
+  final String kind;
+  final String? imagePath;
+  final String label;
+  final String? captionParagraphId;
+  final String structuralJson;
+  const Figure({
+    required this.bookId,
+    required this.id,
+    required this.chapterId,
+    required this.orderIndex,
+    this.beforeParagraphId,
+    required this.sourcePage,
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+    required this.intrinsicWidth,
+    required this.intrinsicHeight,
+    required this.kind,
+    this.imagePath,
+    required this.label,
+    this.captionParagraphId,
+    required this.structuralJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['book_id'] = Variable<String>(bookId);
+    map['id'] = Variable<String>(id);
+    map['chapter_id'] = Variable<String>(chapterId);
+    map['order_index'] = Variable<int>(orderIndex);
+    if (!nullToAbsent || beforeParagraphId != null) {
+      map['before_paragraph_id'] = Variable<String>(beforeParagraphId);
+    }
+    map['source_page'] = Variable<int>(sourcePage);
+    map['left'] = Variable<double>(left);
+    map['top'] = Variable<double>(top);
+    map['width'] = Variable<double>(width);
+    map['height'] = Variable<double>(height);
+    map['intrinsic_width'] = Variable<int>(intrinsicWidth);
+    map['intrinsic_height'] = Variable<int>(intrinsicHeight);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || imagePath != null) {
+      map['image_path'] = Variable<String>(imagePath);
+    }
+    map['label'] = Variable<String>(label);
+    if (!nullToAbsent || captionParagraphId != null) {
+      map['caption_paragraph_id'] = Variable<String>(captionParagraphId);
+    }
+    map['structural_json'] = Variable<String>(structuralJson);
+    return map;
+  }
+
+  FiguresCompanion toCompanion(bool nullToAbsent) {
+    return FiguresCompanion(
+      bookId: Value(bookId),
+      id: Value(id),
+      chapterId: Value(chapterId),
+      orderIndex: Value(orderIndex),
+      beforeParagraphId: beforeParagraphId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(beforeParagraphId),
+      sourcePage: Value(sourcePage),
+      left: Value(left),
+      top: Value(top),
+      width: Value(width),
+      height: Value(height),
+      intrinsicWidth: Value(intrinsicWidth),
+      intrinsicHeight: Value(intrinsicHeight),
+      kind: Value(kind),
+      imagePath: imagePath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(imagePath),
+      label: Value(label),
+      captionParagraphId: captionParagraphId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(captionParagraphId),
+      structuralJson: Value(structuralJson),
+    );
+  }
+
+  factory Figure.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Figure(
+      bookId: serializer.fromJson<String>(json['bookId']),
+      id: serializer.fromJson<String>(json['id']),
+      chapterId: serializer.fromJson<String>(json['chapterId']),
+      orderIndex: serializer.fromJson<int>(json['orderIndex']),
+      beforeParagraphId: serializer.fromJson<String?>(
+        json['beforeParagraphId'],
+      ),
+      sourcePage: serializer.fromJson<int>(json['sourcePage']),
+      left: serializer.fromJson<double>(json['left']),
+      top: serializer.fromJson<double>(json['top']),
+      width: serializer.fromJson<double>(json['width']),
+      height: serializer.fromJson<double>(json['height']),
+      intrinsicWidth: serializer.fromJson<int>(json['intrinsicWidth']),
+      intrinsicHeight: serializer.fromJson<int>(json['intrinsicHeight']),
+      kind: serializer.fromJson<String>(json['kind']),
+      imagePath: serializer.fromJson<String?>(json['imagePath']),
+      label: serializer.fromJson<String>(json['label']),
+      captionParagraphId: serializer.fromJson<String?>(
+        json['captionParagraphId'],
+      ),
+      structuralJson: serializer.fromJson<String>(json['structuralJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'bookId': serializer.toJson<String>(bookId),
+      'id': serializer.toJson<String>(id),
+      'chapterId': serializer.toJson<String>(chapterId),
+      'orderIndex': serializer.toJson<int>(orderIndex),
+      'beforeParagraphId': serializer.toJson<String?>(beforeParagraphId),
+      'sourcePage': serializer.toJson<int>(sourcePage),
+      'left': serializer.toJson<double>(left),
+      'top': serializer.toJson<double>(top),
+      'width': serializer.toJson<double>(width),
+      'height': serializer.toJson<double>(height),
+      'intrinsicWidth': serializer.toJson<int>(intrinsicWidth),
+      'intrinsicHeight': serializer.toJson<int>(intrinsicHeight),
+      'kind': serializer.toJson<String>(kind),
+      'imagePath': serializer.toJson<String?>(imagePath),
+      'label': serializer.toJson<String>(label),
+      'captionParagraphId': serializer.toJson<String?>(captionParagraphId),
+      'structuralJson': serializer.toJson<String>(structuralJson),
+    };
+  }
+
+  Figure copyWith({
+    String? bookId,
+    String? id,
+    String? chapterId,
+    int? orderIndex,
+    Value<String?> beforeParagraphId = const Value.absent(),
+    int? sourcePage,
+    double? left,
+    double? top,
+    double? width,
+    double? height,
+    int? intrinsicWidth,
+    int? intrinsicHeight,
+    String? kind,
+    Value<String?> imagePath = const Value.absent(),
+    String? label,
+    Value<String?> captionParagraphId = const Value.absent(),
+    String? structuralJson,
+  }) => Figure(
+    bookId: bookId ?? this.bookId,
+    id: id ?? this.id,
+    chapterId: chapterId ?? this.chapterId,
+    orderIndex: orderIndex ?? this.orderIndex,
+    beforeParagraphId: beforeParagraphId.present
+        ? beforeParagraphId.value
+        : this.beforeParagraphId,
+    sourcePage: sourcePage ?? this.sourcePage,
+    left: left ?? this.left,
+    top: top ?? this.top,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    intrinsicWidth: intrinsicWidth ?? this.intrinsicWidth,
+    intrinsicHeight: intrinsicHeight ?? this.intrinsicHeight,
+    kind: kind ?? this.kind,
+    imagePath: imagePath.present ? imagePath.value : this.imagePath,
+    label: label ?? this.label,
+    captionParagraphId: captionParagraphId.present
+        ? captionParagraphId.value
+        : this.captionParagraphId,
+    structuralJson: structuralJson ?? this.structuralJson,
+  );
+  Figure copyWithCompanion(FiguresCompanion data) {
+    return Figure(
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      id: data.id.present ? data.id.value : this.id,
+      chapterId: data.chapterId.present ? data.chapterId.value : this.chapterId,
+      orderIndex: data.orderIndex.present
+          ? data.orderIndex.value
+          : this.orderIndex,
+      beforeParagraphId: data.beforeParagraphId.present
+          ? data.beforeParagraphId.value
+          : this.beforeParagraphId,
+      sourcePage: data.sourcePage.present
+          ? data.sourcePage.value
+          : this.sourcePage,
+      left: data.left.present ? data.left.value : this.left,
+      top: data.top.present ? data.top.value : this.top,
+      width: data.width.present ? data.width.value : this.width,
+      height: data.height.present ? data.height.value : this.height,
+      intrinsicWidth: data.intrinsicWidth.present
+          ? data.intrinsicWidth.value
+          : this.intrinsicWidth,
+      intrinsicHeight: data.intrinsicHeight.present
+          ? data.intrinsicHeight.value
+          : this.intrinsicHeight,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      imagePath: data.imagePath.present ? data.imagePath.value : this.imagePath,
+      label: data.label.present ? data.label.value : this.label,
+      captionParagraphId: data.captionParagraphId.present
+          ? data.captionParagraphId.value
+          : this.captionParagraphId,
+      structuralJson: data.structuralJson.present
+          ? data.structuralJson.value
+          : this.structuralJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Figure(')
+          ..write('bookId: $bookId, ')
+          ..write('id: $id, ')
+          ..write('chapterId: $chapterId, ')
+          ..write('orderIndex: $orderIndex, ')
+          ..write('beforeParagraphId: $beforeParagraphId, ')
+          ..write('sourcePage: $sourcePage, ')
+          ..write('left: $left, ')
+          ..write('top: $top, ')
+          ..write('width: $width, ')
+          ..write('height: $height, ')
+          ..write('intrinsicWidth: $intrinsicWidth, ')
+          ..write('intrinsicHeight: $intrinsicHeight, ')
+          ..write('kind: $kind, ')
+          ..write('imagePath: $imagePath, ')
+          ..write('label: $label, ')
+          ..write('captionParagraphId: $captionParagraphId, ')
+          ..write('structuralJson: $structuralJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    bookId,
+    id,
+    chapterId,
+    orderIndex,
+    beforeParagraphId,
+    sourcePage,
+    left,
+    top,
+    width,
+    height,
+    intrinsicWidth,
+    intrinsicHeight,
+    kind,
+    imagePath,
+    label,
+    captionParagraphId,
+    structuralJson,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Figure &&
+          other.bookId == this.bookId &&
+          other.id == this.id &&
+          other.chapterId == this.chapterId &&
+          other.orderIndex == this.orderIndex &&
+          other.beforeParagraphId == this.beforeParagraphId &&
+          other.sourcePage == this.sourcePage &&
+          other.left == this.left &&
+          other.top == this.top &&
+          other.width == this.width &&
+          other.height == this.height &&
+          other.intrinsicWidth == this.intrinsicWidth &&
+          other.intrinsicHeight == this.intrinsicHeight &&
+          other.kind == this.kind &&
+          other.imagePath == this.imagePath &&
+          other.label == this.label &&
+          other.captionParagraphId == this.captionParagraphId &&
+          other.structuralJson == this.structuralJson);
+}
+
+class FiguresCompanion extends UpdateCompanion<Figure> {
+  final Value<String> bookId;
+  final Value<String> id;
+  final Value<String> chapterId;
+  final Value<int> orderIndex;
+  final Value<String?> beforeParagraphId;
+  final Value<int> sourcePage;
+  final Value<double> left;
+  final Value<double> top;
+  final Value<double> width;
+  final Value<double> height;
+  final Value<int> intrinsicWidth;
+  final Value<int> intrinsicHeight;
+  final Value<String> kind;
+  final Value<String?> imagePath;
+  final Value<String> label;
+  final Value<String?> captionParagraphId;
+  final Value<String> structuralJson;
+  final Value<int> rowid;
+  const FiguresCompanion({
+    this.bookId = const Value.absent(),
+    this.id = const Value.absent(),
+    this.chapterId = const Value.absent(),
+    this.orderIndex = const Value.absent(),
+    this.beforeParagraphId = const Value.absent(),
+    this.sourcePage = const Value.absent(),
+    this.left = const Value.absent(),
+    this.top = const Value.absent(),
+    this.width = const Value.absent(),
+    this.height = const Value.absent(),
+    this.intrinsicWidth = const Value.absent(),
+    this.intrinsicHeight = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.imagePath = const Value.absent(),
+    this.label = const Value.absent(),
+    this.captionParagraphId = const Value.absent(),
+    this.structuralJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  FiguresCompanion.insert({
+    required String bookId,
+    required String id,
+    required String chapterId,
+    required int orderIndex,
+    this.beforeParagraphId = const Value.absent(),
+    required int sourcePage,
+    required double left,
+    required double top,
+    required double width,
+    required double height,
+    required int intrinsicWidth,
+    required int intrinsicHeight,
+    required String kind,
+    this.imagePath = const Value.absent(),
+    required String label,
+    this.captionParagraphId = const Value.absent(),
+    this.structuralJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : bookId = Value(bookId),
+       id = Value(id),
+       chapterId = Value(chapterId),
+       orderIndex = Value(orderIndex),
+       sourcePage = Value(sourcePage),
+       left = Value(left),
+       top = Value(top),
+       width = Value(width),
+       height = Value(height),
+       intrinsicWidth = Value(intrinsicWidth),
+       intrinsicHeight = Value(intrinsicHeight),
+       kind = Value(kind),
+       label = Value(label);
+  static Insertable<Figure> custom({
+    Expression<String>? bookId,
+    Expression<String>? id,
+    Expression<String>? chapterId,
+    Expression<int>? orderIndex,
+    Expression<String>? beforeParagraphId,
+    Expression<int>? sourcePage,
+    Expression<double>? left,
+    Expression<double>? top,
+    Expression<double>? width,
+    Expression<double>? height,
+    Expression<int>? intrinsicWidth,
+    Expression<int>? intrinsicHeight,
+    Expression<String>? kind,
+    Expression<String>? imagePath,
+    Expression<String>? label,
+    Expression<String>? captionParagraphId,
+    Expression<String>? structuralJson,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (bookId != null) 'book_id': bookId,
+      if (id != null) 'id': id,
+      if (chapterId != null) 'chapter_id': chapterId,
+      if (orderIndex != null) 'order_index': orderIndex,
+      if (beforeParagraphId != null) 'before_paragraph_id': beforeParagraphId,
+      if (sourcePage != null) 'source_page': sourcePage,
+      if (left != null) 'left': left,
+      if (top != null) 'top': top,
+      if (width != null) 'width': width,
+      if (height != null) 'height': height,
+      if (intrinsicWidth != null) 'intrinsic_width': intrinsicWidth,
+      if (intrinsicHeight != null) 'intrinsic_height': intrinsicHeight,
+      if (kind != null) 'kind': kind,
+      if (imagePath != null) 'image_path': imagePath,
+      if (label != null) 'label': label,
+      if (captionParagraphId != null)
+        'caption_paragraph_id': captionParagraphId,
+      if (structuralJson != null) 'structural_json': structuralJson,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  FiguresCompanion copyWith({
+    Value<String>? bookId,
+    Value<String>? id,
+    Value<String>? chapterId,
+    Value<int>? orderIndex,
+    Value<String?>? beforeParagraphId,
+    Value<int>? sourcePage,
+    Value<double>? left,
+    Value<double>? top,
+    Value<double>? width,
+    Value<double>? height,
+    Value<int>? intrinsicWidth,
+    Value<int>? intrinsicHeight,
+    Value<String>? kind,
+    Value<String?>? imagePath,
+    Value<String>? label,
+    Value<String?>? captionParagraphId,
+    Value<String>? structuralJson,
+    Value<int>? rowid,
+  }) {
+    return FiguresCompanion(
+      bookId: bookId ?? this.bookId,
+      id: id ?? this.id,
+      chapterId: chapterId ?? this.chapterId,
+      orderIndex: orderIndex ?? this.orderIndex,
+      beforeParagraphId: beforeParagraphId ?? this.beforeParagraphId,
+      sourcePage: sourcePage ?? this.sourcePage,
+      left: left ?? this.left,
+      top: top ?? this.top,
+      width: width ?? this.width,
+      height: height ?? this.height,
+      intrinsicWidth: intrinsicWidth ?? this.intrinsicWidth,
+      intrinsicHeight: intrinsicHeight ?? this.intrinsicHeight,
+      kind: kind ?? this.kind,
+      imagePath: imagePath ?? this.imagePath,
+      label: label ?? this.label,
+      captionParagraphId: captionParagraphId ?? this.captionParagraphId,
+      structuralJson: structuralJson ?? this.structuralJson,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (bookId.present) {
+      map['book_id'] = Variable<String>(bookId.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (chapterId.present) {
+      map['chapter_id'] = Variable<String>(chapterId.value);
+    }
+    if (orderIndex.present) {
+      map['order_index'] = Variable<int>(orderIndex.value);
+    }
+    if (beforeParagraphId.present) {
+      map['before_paragraph_id'] = Variable<String>(beforeParagraphId.value);
+    }
+    if (sourcePage.present) {
+      map['source_page'] = Variable<int>(sourcePage.value);
+    }
+    if (left.present) {
+      map['left'] = Variable<double>(left.value);
+    }
+    if (top.present) {
+      map['top'] = Variable<double>(top.value);
+    }
+    if (width.present) {
+      map['width'] = Variable<double>(width.value);
+    }
+    if (height.present) {
+      map['height'] = Variable<double>(height.value);
+    }
+    if (intrinsicWidth.present) {
+      map['intrinsic_width'] = Variable<int>(intrinsicWidth.value);
+    }
+    if (intrinsicHeight.present) {
+      map['intrinsic_height'] = Variable<int>(intrinsicHeight.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (imagePath.present) {
+      map['image_path'] = Variable<String>(imagePath.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (captionParagraphId.present) {
+      map['caption_paragraph_id'] = Variable<String>(captionParagraphId.value);
+    }
+    if (structuralJson.present) {
+      map['structural_json'] = Variable<String>(structuralJson.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FiguresCompanion(')
+          ..write('bookId: $bookId, ')
+          ..write('id: $id, ')
+          ..write('chapterId: $chapterId, ')
+          ..write('orderIndex: $orderIndex, ')
+          ..write('beforeParagraphId: $beforeParagraphId, ')
+          ..write('sourcePage: $sourcePage, ')
+          ..write('left: $left, ')
+          ..write('top: $top, ')
+          ..write('width: $width, ')
+          ..write('height: $height, ')
+          ..write('intrinsicWidth: $intrinsicWidth, ')
+          ..write('intrinsicHeight: $intrinsicHeight, ')
+          ..write('kind: $kind, ')
+          ..write('imagePath: $imagePath, ')
+          ..write('label: $label, ')
+          ..write('captionParagraphId: $captionParagraphId, ')
+          ..write('structuralJson: $structuralJson, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -4484,6 +5782,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $HighlightsTable highlights = $HighlightsTable(this);
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
+  late final $ParagraphLayoutsTable paragraphLayouts = $ParagraphLayoutsTable(
+    this,
+  );
+  late final $FiguresTable figures = $FiguresTable(this);
   late final $TtsCacheEntriesTable ttsCacheEntries = $TtsCacheEntriesTable(
     this,
   );
@@ -4500,6 +5802,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     readingPositions,
     highlights,
     appSettings,
+    paragraphLayouts,
+    figures,
     ttsCacheEntries,
     syncState,
   ];
@@ -6162,6 +7466,7 @@ typedef $$AppSettingsTableCreateCompanionBuilder =
       Value<int> id,
       Value<String> readerJson,
       Value<String> ttsJson,
+      Value<String?> textFilterJson,
       required DateTime updatedAt,
       Value<bool> dirty,
     });
@@ -6170,6 +7475,7 @@ typedef $$AppSettingsTableUpdateCompanionBuilder =
       Value<int> id,
       Value<String> readerJson,
       Value<String> ttsJson,
+      Value<String?> textFilterJson,
       Value<DateTime> updatedAt,
       Value<bool> dirty,
     });
@@ -6195,6 +7501,11 @@ class $$AppSettingsTableFilterComposer
 
   ColumnFilters<String> get ttsJson => $composableBuilder(
     column: $table.ttsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get textFilterJson => $composableBuilder(
+    column: $table.textFilterJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6233,6 +7544,11 @@ class $$AppSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get textFilterJson => $composableBuilder(
+    column: $table.textFilterJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -6263,6 +7579,11 @@ class $$AppSettingsTableAnnotationComposer
 
   GeneratedColumn<String> get ttsJson =>
       $composableBuilder(column: $table.ttsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get textFilterJson => $composableBuilder(
+    column: $table.textFilterJson,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
@@ -6305,12 +7626,14 @@ class $$AppSettingsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> readerJson = const Value.absent(),
                 Value<String> ttsJson = const Value.absent(),
+                Value<String?> textFilterJson = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> dirty = const Value.absent(),
               }) => AppSettingsCompanion(
                 id: id,
                 readerJson: readerJson,
                 ttsJson: ttsJson,
+                textFilterJson: textFilterJson,
                 updatedAt: updatedAt,
                 dirty: dirty,
               ),
@@ -6319,12 +7642,14 @@ class $$AppSettingsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> readerJson = const Value.absent(),
                 Value<String> ttsJson = const Value.absent(),
+                Value<String?> textFilterJson = const Value.absent(),
                 required DateTime updatedAt,
                 Value<bool> dirty = const Value.absent(),
               }) => AppSettingsCompanion.insert(
                 id: id,
                 readerJson: readerJson,
                 ttsJson: ttsJson,
+                textFilterJson: textFilterJson,
                 updatedAt: updatedAt,
                 dirty: dirty,
               ),
@@ -6360,6 +7685,636 @@ typedef $$AppSettingsTableProcessedTableManager =
         BaseReferences<_$AppDatabase, $AppSettingsTable, AppSettingsRow>,
       ),
       AppSettingsRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ParagraphLayoutsTableCreateCompanionBuilder =
+    ParagraphLayoutsCompanion Function({
+      required String bookId,
+      required String paragraphId,
+      Value<String> layoutJson,
+      Value<int> rowid,
+    });
+typedef $$ParagraphLayoutsTableUpdateCompanionBuilder =
+    ParagraphLayoutsCompanion Function({
+      Value<String> bookId,
+      Value<String> paragraphId,
+      Value<String> layoutJson,
+      Value<int> rowid,
+    });
+
+class $$ParagraphLayoutsTableFilterComposer
+    extends Composer<_$AppDatabase, $ParagraphLayoutsTable> {
+  $$ParagraphLayoutsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get bookId => $composableBuilder(
+    column: $table.bookId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paragraphId => $composableBuilder(
+    column: $table.paragraphId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get layoutJson => $composableBuilder(
+    column: $table.layoutJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ParagraphLayoutsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ParagraphLayoutsTable> {
+  $$ParagraphLayoutsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get bookId => $composableBuilder(
+    column: $table.bookId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paragraphId => $composableBuilder(
+    column: $table.paragraphId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get layoutJson => $composableBuilder(
+    column: $table.layoutJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ParagraphLayoutsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ParagraphLayoutsTable> {
+  $$ParagraphLayoutsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get bookId =>
+      $composableBuilder(column: $table.bookId, builder: (column) => column);
+
+  GeneratedColumn<String> get paragraphId => $composableBuilder(
+    column: $table.paragraphId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get layoutJson => $composableBuilder(
+    column: $table.layoutJson,
+    builder: (column) => column,
+  );
+}
+
+class $$ParagraphLayoutsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ParagraphLayoutsTable,
+          ParagraphLayoutRow,
+          $$ParagraphLayoutsTableFilterComposer,
+          $$ParagraphLayoutsTableOrderingComposer,
+          $$ParagraphLayoutsTableAnnotationComposer,
+          $$ParagraphLayoutsTableCreateCompanionBuilder,
+          $$ParagraphLayoutsTableUpdateCompanionBuilder,
+          (
+            ParagraphLayoutRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ParagraphLayoutsTable,
+              ParagraphLayoutRow
+            >,
+          ),
+          ParagraphLayoutRow,
+          PrefetchHooks Function()
+        > {
+  $$ParagraphLayoutsTableTableManager(
+    _$AppDatabase db,
+    $ParagraphLayoutsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ParagraphLayoutsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ParagraphLayoutsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ParagraphLayoutsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> bookId = const Value.absent(),
+                Value<String> paragraphId = const Value.absent(),
+                Value<String> layoutJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ParagraphLayoutsCompanion(
+                bookId: bookId,
+                paragraphId: paragraphId,
+                layoutJson: layoutJson,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String bookId,
+                required String paragraphId,
+                Value<String> layoutJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ParagraphLayoutsCompanion.insert(
+                bookId: bookId,
+                paragraphId: paragraphId,
+                layoutJson: layoutJson,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ParagraphLayoutsTable, ParagraphLayoutRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ParagraphLayoutsTable,
+                    ParagraphLayoutRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ParagraphLayoutsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ParagraphLayoutsTable,
+      ParagraphLayoutRow,
+      $$ParagraphLayoutsTableFilterComposer,
+      $$ParagraphLayoutsTableOrderingComposer,
+      $$ParagraphLayoutsTableAnnotationComposer,
+      $$ParagraphLayoutsTableCreateCompanionBuilder,
+      $$ParagraphLayoutsTableUpdateCompanionBuilder,
+      (
+        ParagraphLayoutRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ParagraphLayoutsTable,
+          ParagraphLayoutRow
+        >,
+      ),
+      ParagraphLayoutRow,
+      PrefetchHooks Function()
+    >;
+typedef $$FiguresTableCreateCompanionBuilder = FiguresCompanion Function({
+  required String bookId,
+  required String id,
+  required String chapterId,
+  required int orderIndex,
+  Value<String?> beforeParagraphId,
+  required int sourcePage,
+  required double left,
+  required double top,
+  required double width,
+  required double height,
+  required int intrinsicWidth,
+  required int intrinsicHeight,
+  required String kind,
+  Value<String?> imagePath,
+  required String label,
+  Value<String?> captionParagraphId,
+  Value<String> structuralJson,
+  Value<int> rowid,
+});
+typedef $$FiguresTableUpdateCompanionBuilder = FiguresCompanion Function({
+  Value<String> bookId,
+  Value<String> id,
+  Value<String> chapterId,
+  Value<int> orderIndex,
+  Value<String?> beforeParagraphId,
+  Value<int> sourcePage,
+  Value<double> left,
+  Value<double> top,
+  Value<double> width,
+  Value<double> height,
+  Value<int> intrinsicWidth,
+  Value<int> intrinsicHeight,
+  Value<String> kind,
+  Value<String?> imagePath,
+  Value<String> label,
+  Value<String?> captionParagraphId,
+  Value<String> structuralJson,
+  Value<int> rowid,
+});
+
+class $$FiguresTableFilterComposer
+    extends Composer<_$AppDatabase, $FiguresTable> {
+  $$FiguresTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get bookId => $composableBuilder(
+    column: $table.bookId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get chapterId => $composableBuilder(
+    column: $table.chapterId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get orderIndex => $composableBuilder(
+    column: $table.orderIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get beforeParagraphId => $composableBuilder(
+    column: $table.beforeParagraphId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sourcePage => $composableBuilder(
+    column: $table.sourcePage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get left => $composableBuilder(
+    column: $table.left,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get top => $composableBuilder(
+    column: $table.top,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get width => $composableBuilder(
+    column: $table.width,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get height => $composableBuilder(
+    column: $table.height,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get intrinsicWidth => $composableBuilder(
+    column: $table.intrinsicWidth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get intrinsicHeight => $composableBuilder(
+    column: $table.intrinsicHeight,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get imagePath => $composableBuilder(
+    column: $table.imagePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get captionParagraphId => $composableBuilder(
+    column: $table.captionParagraphId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get structuralJson => $composableBuilder(
+    column: $table.structuralJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FiguresTableOrderingComposer
+    extends Composer<_$AppDatabase, $FiguresTable> {
+  $$FiguresTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get bookId => $composableBuilder(
+    column: $table.bookId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get chapterId => $composableBuilder(
+    column: $table.chapterId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get orderIndex => $composableBuilder(
+    column: $table.orderIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get beforeParagraphId => $composableBuilder(
+    column: $table.beforeParagraphId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sourcePage => $composableBuilder(
+    column: $table.sourcePage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get left => $composableBuilder(
+    column: $table.left,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get top => $composableBuilder(
+    column: $table.top,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get width => $composableBuilder(
+    column: $table.width,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get height => $composableBuilder(
+    column: $table.height,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get intrinsicWidth => $composableBuilder(
+    column: $table.intrinsicWidth,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get intrinsicHeight => $composableBuilder(
+    column: $table.intrinsicHeight,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get imagePath => $composableBuilder(
+    column: $table.imagePath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get captionParagraphId => $composableBuilder(
+    column: $table.captionParagraphId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get structuralJson => $composableBuilder(
+    column: $table.structuralJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FiguresTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FiguresTable> {
+  $$FiguresTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get bookId =>
+      $composableBuilder(column: $table.bookId, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get chapterId =>
+      $composableBuilder(column: $table.chapterId, builder: (column) => column);
+
+  GeneratedColumn<int> get orderIndex => $composableBuilder(
+    column: $table.orderIndex,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get beforeParagraphId => $composableBuilder(
+    column: $table.beforeParagraphId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sourcePage => $composableBuilder(
+    column: $table.sourcePage,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get left =>
+      $composableBuilder(column: $table.left, builder: (column) => column);
+
+  GeneratedColumn<double> get top =>
+      $composableBuilder(column: $table.top, builder: (column) => column);
+
+  GeneratedColumn<double> get width =>
+      $composableBuilder(column: $table.width, builder: (column) => column);
+
+  GeneratedColumn<double> get height =>
+      $composableBuilder(column: $table.height, builder: (column) => column);
+
+  GeneratedColumn<int> get intrinsicWidth => $composableBuilder(
+    column: $table.intrinsicWidth,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get intrinsicHeight => $composableBuilder(
+    column: $table.intrinsicHeight,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get imagePath =>
+      $composableBuilder(column: $table.imagePath, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<String> get captionParagraphId => $composableBuilder(
+    column: $table.captionParagraphId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get structuralJson => $composableBuilder(
+    column: $table.structuralJson,
+    builder: (column) => column,
+  );
+}
+
+class $$FiguresTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FiguresTable,
+          Figure,
+          $$FiguresTableFilterComposer,
+          $$FiguresTableOrderingComposer,
+          $$FiguresTableAnnotationComposer,
+          $$FiguresTableCreateCompanionBuilder,
+          $$FiguresTableUpdateCompanionBuilder,
+          (Figure, BaseReferences<_$AppDatabase, $FiguresTable, Figure>),
+          Figure,
+          PrefetchHooks Function()
+        > {
+  $$FiguresTableTableManager(_$AppDatabase db, $FiguresTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FiguresTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FiguresTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FiguresTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> bookId = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<String> chapterId = const Value.absent(),
+                Value<int> orderIndex = const Value.absent(),
+                Value<String?> beforeParagraphId = const Value.absent(),
+                Value<int> sourcePage = const Value.absent(),
+                Value<double> left = const Value.absent(),
+                Value<double> top = const Value.absent(),
+                Value<double> width = const Value.absent(),
+                Value<double> height = const Value.absent(),
+                Value<int> intrinsicWidth = const Value.absent(),
+                Value<int> intrinsicHeight = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> imagePath = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<String?> captionParagraphId = const Value.absent(),
+                Value<String> structuralJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FiguresCompanion(
+                bookId: bookId,
+                id: id,
+                chapterId: chapterId,
+                orderIndex: orderIndex,
+                beforeParagraphId: beforeParagraphId,
+                sourcePage: sourcePage,
+                left: left,
+                top: top,
+                width: width,
+                height: height,
+                intrinsicWidth: intrinsicWidth,
+                intrinsicHeight: intrinsicHeight,
+                kind: kind,
+                imagePath: imagePath,
+                label: label,
+                captionParagraphId: captionParagraphId,
+                structuralJson: structuralJson,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String bookId,
+                required String id,
+                required String chapterId,
+                required int orderIndex,
+                Value<String?> beforeParagraphId = const Value.absent(),
+                required int sourcePage,
+                required double left,
+                required double top,
+                required double width,
+                required double height,
+                required int intrinsicWidth,
+                required int intrinsicHeight,
+                required String kind,
+                Value<String?> imagePath = const Value.absent(),
+                required String label,
+                Value<String?> captionParagraphId = const Value.absent(),
+                Value<String> structuralJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FiguresCompanion.insert(
+                bookId: bookId,
+                id: id,
+                chapterId: chapterId,
+                orderIndex: orderIndex,
+                beforeParagraphId: beforeParagraphId,
+                sourcePage: sourcePage,
+                left: left,
+                top: top,
+                width: width,
+                height: height,
+                intrinsicWidth: intrinsicWidth,
+                intrinsicHeight: intrinsicHeight,
+                kind: kind,
+                imagePath: imagePath,
+                label: label,
+                captionParagraphId: captionParagraphId,
+                structuralJson: structuralJson,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FiguresTable, Figure>(table),
+                  BaseReferences<_$AppDatabase, $FiguresTable, Figure>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FiguresTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FiguresTable,
+      Figure,
+      $$FiguresTableFilterComposer,
+      $$FiguresTableOrderingComposer,
+      $$FiguresTableAnnotationComposer,
+      $$FiguresTableCreateCompanionBuilder,
+      $$FiguresTableUpdateCompanionBuilder,
+      (Figure, BaseReferences<_$AppDatabase, $FiguresTable, Figure>),
+      Figure,
       PrefetchHooks Function()
     >;
 typedef $$TtsCacheEntriesTableCreateCompanionBuilder =
@@ -6859,6 +8814,10 @@ class $AppDatabaseManager {
       $$HighlightsTableTableManager(_db, _db.highlights);
   $$AppSettingsTableTableManager get appSettings =>
       $$AppSettingsTableTableManager(_db, _db.appSettings);
+  $$ParagraphLayoutsTableTableManager get paragraphLayouts =>
+      $$ParagraphLayoutsTableTableManager(_db, _db.paragraphLayouts);
+  $$FiguresTableTableManager get figures =>
+      $$FiguresTableTableManager(_db, _db.figures);
   $$TtsCacheEntriesTableTableManager get ttsCacheEntries =>
       $$TtsCacheEntriesTableTableManager(_db, _db.ttsCacheEntries);
   $$SyncStateTableTableManager get syncState =>
