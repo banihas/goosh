@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import 'credential_store.dart';
 import 'narration_audio_backend.dart';
+import 'sentence_bounds.dart';
+import 'system_speech_backend.dart';
 import 'tts_cache.dart';
 import 'tts_chunker.dart';
 import 'tts_models.dart';
@@ -174,16 +176,23 @@ class NarrationEngine {
     required Map<String, TtsProvider> providers,
     required this.credentials,
     required this.audio,
+    this.systemSpeech,
     this.onSpeedChanged,
   }) : _providers = Map.unmodifiable(providers) {
     _positionSub = audio.position.listen(_onPosition);
     _completedSub = audio.completed.listen((_) => _onAudioCompleted());
+    _systemCompletedSub = systemSpeech?.completed.listen(
+      (_) => _onSystemCompleted(),
+    );
+    _systemBoundarySub = systemSpeech?.boundary.listen(_onSystemBoundary);
+    _systemErrorSub = systemSpeech?.error.listen(_onSystemError);
   }
 
   final TtsCache cache;
   final Map<String, TtsProvider> _providers;
   final TtsCredentialStore credentials;
   final NarrationAudioBackend audio;
+  final SystemSpeechBackend? systemSpeech;
   Future<void> Function(double speed)? onSpeedChanged;
 
   final ValueNotifier<NarrationState> _stateNotifier =
@@ -198,6 +207,9 @@ class NarrationEngine {
 
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<void>? _completedSub;
+  StreamSubscription<void>? _systemCompletedSub;
+  StreamSubscription<SystemSpeechBoundary>? _systemBoundarySub;
+  StreamSubscription<String>? _systemErrorSub;
 
   List<TtsSegment> _segments = [];
   int _currentIndex = -1;
@@ -213,6 +225,13 @@ class NarrationEngine {
   CharacterTiming? _currentTiming;
   final Set<int> _prefetchScheduled = <int>{};
 
+  // System-speech segment-local offsets: how far into the current segment's
+  // text the utterance started, the sentence boundary where it last was, and
+  // where a paused session should resume.
+  int _systemSpeakBase = 0;
+  int _systemLastSentenceLocal = 0;
+  int _systemResumeOffset = 0;
+
   final List<_SynthTask> _priorityQueue = <_SynthTask>[];
   final List<_SynthTask> _prefetchQueue = <_SynthTask>[];
   bool _workerRunning = false;
@@ -223,8 +242,13 @@ class NarrationEngine {
     if (!_stateController.isClosed) _stateController.add(next);
   }
 
-  String _providerLabel(String providerId) =>
-      providerId == 'elevenlabs' ? 'ElevenLabs' : 'OpenRouter';
+  String _providerLabel(String providerId) {
+    if (providerId == 'elevenlabs') return 'ElevenLabs';
+    if (providerId == kSystemTtsProviderId) return 'Device';
+    return 'OpenRouter';
+  }
+
+  bool get _isSystemSession => _providerId == kSystemTtsProviderId;
 
   String _cacheKeyFor(TtsSegment segment) => ttsCacheKey(
     providerId: _providerId ?? '',
@@ -247,8 +271,13 @@ class NarrationEngine {
     if (segments.isEmpty || _disposed) return;
     _generation++;
     _cancelQueued();
+    final isSystem = isSystemTtsProvider(providerId);
     try {
-      await audio.stop();
+      if (isSystem) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.stop();
+      }
     } catch (_) {}
 
     _segments = segments;
@@ -261,9 +290,9 @@ class NarrationEngine {
     _currentTiming = null;
     _audioLoaded = false;
     _prefetchScheduled.clear();
-
-    final apiKey = await credentials.readKey(providerId);
-    if (_disposed) return;
+    _systemSpeakBase = 0;
+    _systemLastSentenceLocal = 0;
+    _systemResumeOffset = 0;
     final firstSegment = segments[_currentIndex];
     final baseState = NarrationState(
       status: NarrationStatus.buffering,
@@ -282,6 +311,41 @@ class NarrationEngine {
       speed: _speed,
       completed: false,
     );
+    if (isSystem) {
+      final backend = systemSpeech;
+      if (backend == null) {
+        _setState(
+          baseState.copyWith(
+            status: NarrationStatus.error,
+            errorMessage: 'Device speech is not available on this device.',
+          ),
+        );
+        return;
+      }
+      bool available;
+      try {
+        available = await backend.isAvailable();
+      } catch (_) {
+        available = false;
+      }
+      if (_disposed) return;
+      if (!available) {
+        _setState(
+          baseState.copyWith(
+            status: NarrationStatus.error,
+            errorMessage: 'Device speech is not available on this device.',
+          ),
+        );
+        return;
+      }
+      _apiKey = null;
+      _setState(baseState);
+      unawaited(_playCurrent());
+      return;
+    }
+
+    final apiKey = await credentials.readKey(providerId);
+    if (_disposed) return;
     if (apiKey == null || apiKey.isEmpty) {
       _apiKey = null;
       _setState(
@@ -305,6 +369,10 @@ class NarrationEngine {
     final index = _currentIndex;
     final bookId = _bookId;
     if (bookId == null || index < 0 || index >= _segments.length) return;
+    if (_isSystemSession) {
+      await _playSystemCurrent(generation: generation);
+      return;
+    }
     final segment = _segments[index];
     _currentTiming = null;
     _audioLoaded = false;
@@ -382,6 +450,172 @@ class NarrationEngine {
       return;
     }
     _schedulePrefetch(index);
+  }
+
+  Future<void> _playSystemCurrent({required int generation}) async {
+    final backend = systemSpeech;
+    final index = _currentIndex;
+    final segment = _segments[index];
+    _currentTiming = null;
+    _audioLoaded = false;
+    if (backend == null) {
+      _setState(
+        _state.copyWith(
+          status: NarrationStatus.error,
+          errorMessage: 'Device speech is not available on this device.',
+        ),
+      );
+      return;
+    }
+    final text = segment.text;
+    final startLocal = _systemResumeOffset.clamp(0, text.length);
+    if (text.substring(startLocal).trim().isEmpty) {
+      _systemResumeOffset = 0;
+      _onSystemCompleted();
+      return;
+    }
+    _systemSpeakBase = startLocal;
+    final initialBounds = sentenceBoundsAt(text, startLocal);
+    _systemLastSentenceLocal = initialBounds.start;
+    // Until a word/sentence boundary event arrives, the active range covers the
+    // remaining spoken segment (from the bookmark or resume sentence onward).
+    final initialRanges = _rangesForSegment(segment, startLocal, text.length);
+    final effectiveInitial = initialRanges.isEmpty
+        ? _wholeSegmentRanges(segment)
+        : initialRanges;
+    final initialRange = NarrationRange(
+      paragraphId: segment.paragraphId,
+      startOffset: effectiveInitial.first.startOffset,
+      endOffset: effectiveInitial.last.endOffset,
+    );
+    _setState(
+      _state.copyWith(
+        status: NarrationStatus.buffering,
+        segmentIndex: index,
+        currentSegment: segment,
+        activeRange: initialRange,
+        activeRanges: effectiveInitial,
+        errorMessage: null,
+        completed: false,
+      ),
+    );
+    if (_disposed || generation != _generation) return;
+    try {
+      await backend.setSpeed(_speed);
+    } catch (_) {}
+    if (_disposed || generation != _generation) return;
+    final utteranceId = 'sys:$generation:$index:$startLocal';
+    try {
+      await backend.speak(
+        text: startLocal > 0 ? text.substring(startLocal) : text,
+        voiceId: _voice?.id ?? '',
+        speed: _speed,
+        utteranceId: utteranceId,
+      );
+    } catch (error) {
+      if (_disposed || generation != _generation) return;
+      _setState(
+        _state.copyWith(
+          status: NarrationStatus.error,
+          errorMessage: _systemErrorText(error),
+        ),
+      );
+      return;
+    }
+    if (_disposed ||
+        generation != _generation ||
+        _currentIndex != index ||
+        _state.status != NarrationStatus.buffering) {
+      return;
+    }
+    _audioLoaded = true;
+    _setState(
+      _state.copyWith(
+        status: NarrationStatus.playing,
+        activeRange: initialRange,
+        activeRanges: effectiveInitial,
+        errorMessage: null,
+        completed: false,
+      ),
+    );
+  }
+
+  void _onSystemCompleted() {
+    if (_disposed || !_isSystemSession) return;
+    if (_state.status != NarrationStatus.playing &&
+        _state.status != NarrationStatus.buffering) {
+      return;
+    }
+    _systemResumeOffset = 0;
+    final nextIndex = _currentIndex + 1;
+    if (nextIndex < _segments.length) {
+      _currentIndex = nextIndex;
+      unawaited(_playCurrent());
+    } else {
+      unawaited(_finishBook());
+    }
+  }
+
+  void _onSystemBoundary(SystemSpeechBoundary boundary) {
+    if (_disposed || !_isSystemSession) return;
+    if (_state.status != NarrationStatus.playing) return;
+    final segment = _state.currentSegment;
+    if (segment == null || segment.text.isEmpty) return;
+    final text = segment.text;
+    final absLocal = (_systemSpeakBase + boundary.start).clamp(
+      0,
+      text.length - 1,
+    );
+    final bounds = sentenceBoundsAt(text, absLocal);
+    _systemLastSentenceLocal = bounds.start;
+    _updateSystemRange(segment, bounds.start, bounds.end);
+  }
+
+  void _updateSystemRange(TtsSegment segment, int start, int end) {
+    final ranges = _rangesForSegment(segment, start, end);
+    final effective = ranges.isEmpty ? _wholeSegmentRanges(segment) : ranges;
+    final range = NarrationRange(
+      paragraphId: segment.paragraphId,
+      startOffset: effective.first.startOffset,
+      endOffset: effective.last.endOffset,
+    );
+    final rangesChanged =
+        effective.length != _state.activeRanges.length ||
+        (effective.isNotEmpty &&
+            (effective.first != _state.activeRanges.first ||
+                effective.last != _state.activeRanges.last));
+    if (range != _state.activeRange || rangesChanged) {
+      _setState(_state.copyWith(activeRange: range, activeRanges: effective));
+    }
+  }
+
+  void _onSystemError(String message) {
+    if (_disposed || !_isSystemSession) return;
+    if (_state.status != NarrationStatus.playing &&
+        _state.status != NarrationStatus.buffering) {
+      return;
+    }
+    _generation++;
+    _audioLoaded = false;
+    _systemResumeOffset = _systemLastSentenceLocal;
+    _setState(
+      _state.copyWith(
+        status: NarrationStatus.error,
+        errorMessage: message,
+      ),
+    );
+  }
+
+  static String _systemErrorText(Object error) {
+    if (error is TtsException) return error.message;
+    if (error is StateError) {
+      final message = error.message.toString();
+      if (message.startsWith('Bad state: ')) {
+        return message.substring('Bad state: '.length);
+      }
+      if (message.isNotEmpty) return message;
+    }
+    return 'Device speech could not start.';
   }
 
   void _schedulePrefetch(int currentIndex) {
@@ -518,6 +752,7 @@ class NarrationEngine {
 
   void _onAudioCompleted() {
     if (_disposed) return;
+    if (_isSystemSession) return;
     if (_state.status != NarrationStatus.playing) return;
     final nextIndex = _currentIndex + 1;
     if (nextIndex < _segments.length) {
@@ -534,7 +769,11 @@ class NarrationEngine {
     _generation++;
     _cancelQueued();
     try {
-      await audio.stop();
+      if (_isSystemSession) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.stop();
+      }
     } catch (_) {}
     _apiKey = null;
     _segments = [];
@@ -543,6 +782,9 @@ class NarrationEngine {
     _currentTiming = null;
     _audioLoaded = false;
     _prefetchScheduled.clear();
+    _systemSpeakBase = 0;
+    _systemLastSentenceLocal = 0;
+    _systemResumeOffset = 0;
     _setState(
       NarrationState(
         status: NarrationStatus.idle,
@@ -558,6 +800,17 @@ class NarrationEngine {
   Future<void> pause() async {
     if (_disposed || _bookId == null) return;
     if (_state.status == NarrationStatus.playing) {
+      if (_isSystemSession) {
+        _generation++;
+        final length = _state.currentSegment?.text.length ?? 0;
+        _systemResumeOffset = _systemLastSentenceLocal.clamp(0, length);
+        try {
+          await systemSpeech?.stop();
+        } catch (_) {}
+        _audioLoaded = false;
+        _setState(_state.copyWith(status: NarrationStatus.paused));
+        return;
+      }
       try {
         await audio.pause();
       } catch (_) {}
@@ -565,6 +818,13 @@ class NarrationEngine {
     } else if (_state.status == NarrationStatus.buffering) {
       _generation++;
       _cancelQueued();
+      if (_isSystemSession) {
+        try {
+          await systemSpeech?.stop();
+        } catch (_) {}
+        final length = _state.currentSegment?.text.length ?? 0;
+        _systemResumeOffset = _systemLastSentenceLocal.clamp(0, length);
+      }
       _audioLoaded = false;
       _setState(_state.copyWith(status: NarrationStatus.paused));
     }
@@ -577,7 +837,7 @@ class NarrationEngine {
     if (status == NarrationStatus.playing || status == NarrationStatus.buffering) {
       return;
     }
-    if (status == NarrationStatus.paused && _audioLoaded) {
+    if (status == NarrationStatus.paused && _audioLoaded && !_isSystemSession) {
       try {
         await audio.play();
       } catch (_) {
@@ -628,8 +888,15 @@ class NarrationEngine {
     _currentIndex = index.clamp(0, _segments.length - 1);
     _currentTiming = null;
     _audioLoaded = false;
+    _systemResumeOffset = 0;
+    _systemSpeakBase = 0;
+    _systemLastSentenceLocal = 0;
     try {
-      await audio.pause();
+      if (_isSystemSession) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.pause();
+      }
     } catch (_) {}
     if (_state.status == NarrationStatus.idle) return;
     await _playCurrent();
@@ -639,7 +906,24 @@ class NarrationEngine {
     final snapped = TtsSettings.snapSpeed(speed);
     _speed = snapped;
     _setState(_state.copyWith(speed: snapped));
-    if (_audioLoaded) {
+    if (_isSystemSession) {
+      if (_state.status == NarrationStatus.playing) {
+        final length = _state.currentSegment?.text.length ?? 0;
+        _generation++;
+        _systemResumeOffset = _systemLastSentenceLocal.clamp(0, length);
+        try {
+          await systemSpeech?.stop();
+        } catch (_) {}
+        _audioLoaded = false;
+        if (!_disposed && _bookId != null) {
+          unawaited(_playCurrent());
+        }
+      } else {
+        try {
+          await systemSpeech?.setSpeed(snapped);
+        } catch (_) {}
+      }
+    } else if (_audioLoaded) {
       try {
         await audio.setSpeed(snapped);
       } catch (_) {}
@@ -655,7 +939,11 @@ class NarrationEngine {
     _generation++;
     _cancelQueued();
     try {
-      await audio.stop();
+      if (_isSystemSession) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.stop();
+      }
     } catch (_) {}
     _apiKey = null;
     _segments = [];
@@ -667,6 +955,9 @@ class NarrationEngine {
     _currentTiming = null;
     _audioLoaded = false;
     _prefetchScheduled.clear();
+    _systemSpeakBase = 0;
+    _systemLastSentenceLocal = 0;
+    _systemResumeOffset = 0;
     _setState(const NarrationState());
   }
 
@@ -761,53 +1052,8 @@ class NarrationEngine {
     return ranges;
   }
 
-  static ({int start, int end}) _sentenceBoundsAt(String text, int charIndex) {
-    if (text.isEmpty) return (start: 0, end: 0);
-    final idx = charIndex.clamp(0, text.length - 1);
-    bool isTerm(int i) {
-      final c = text.codeUnitAt(i);
-      return c == 0x2E || c == 0x21 || c == 0x3F || c == 0x2026;
-    }
-
-    bool isQuote(int i) {
-      final c = text[i];
-      return c == '"' || c == "'" || c == '\u201D' || c == '\u2019' || c == ')';
-    }
-
-    bool isWs(int i) {
-      final c = text[i];
-      return c == ' ' || c == '\n' || c == '\r' || c == '\t';
-    }
-
-    var start = 0;
-    for (var i = idx - 1; i >= 0; i--) {
-      if (!isTerm(i)) continue;
-      var j = i + 1;
-      while (j < text.length && isQuote(j)) {
-        j++;
-      }
-      if (j <= idx && (j >= text.length || isWs(j))) {
-        start = j;
-        while (start < idx && start < text.length && isWs(start)) {
-          start++;
-        }
-        break;
-      }
-    }
-    var end = text.length;
-    for (var i = idx; i < text.length; i++) {
-      if (!isTerm(i)) continue;
-      var j = i + 1;
-      while (j < text.length && isQuote(j)) {
-        j++;
-      }
-      end = j;
-      break;
-    }
-    if (start > idx) start = 0;
-    if (end <= start) return (start: 0, end: text.length);
-    return (start: start, end: end);
-  }
+  static ({int start, int end}) _sentenceBoundsAt(String text, int charIndex) =>
+      sentenceBoundsAt(text, charIndex);
 
   static NarrationRange _wholeSegmentRange(TtsSegment segment) =>
       NarrationRange(
@@ -830,8 +1076,17 @@ class NarrationEngine {
     _apiKey = null;
     await _positionSub?.cancel();
     await _completedSub?.cancel();
+    await _systemCompletedSub?.cancel();
+    await _systemBoundarySub?.cancel();
+    await _systemErrorSub?.cancel();
+    try {
+      await systemSpeech?.stop();
+    } catch (_) {}
     try {
       await audio.dispose();
+    } catch (_) {}
+    try {
+      await systemSpeech?.dispose();
     } catch (_) {}
     await _stateController.close();
     _stateNotifier.dispose();

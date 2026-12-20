@@ -71,7 +71,13 @@ class NarrationMiniPlayer extends ConsumerWidget {
                         key: const Key('mini-play-pause'),
                         tooltip: playing ? 'Pause narration' : 'Play narration',
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => engine.togglePlayPause(),
+                        onPressed: () {
+                          if (!playing &&
+                              isSystemTtsProvider(state.providerId ?? '')) {
+                            ref.read(systemSpeechBackendProvider).unlock();
+                          }
+                          engine.togglePlayPause();
+                        },
                         icon: Icon(
                           playing
                               ? Icons.pause_rounded
@@ -120,7 +126,16 @@ class NarrationMiniPlayer extends ConsumerWidget {
                                   ),
                                   TextButton(
                                     key: const Key('mini-retry'),
-                                    onPressed: engine.retry,
+                                    onPressed: () {
+                                      if (isSystemTtsProvider(
+                                        state.providerId ?? '',
+                                      )) {
+                                        ref
+                                            .read(systemSpeechBackendProvider)
+                                            .unlock();
+                                      }
+                                      engine.retry();
+                                    },
                                     style: TextButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
                                       padding: const EdgeInsets.symmetric(

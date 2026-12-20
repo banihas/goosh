@@ -168,13 +168,15 @@ class TtsCacheEntries extends Table {
   Set<Column> get primaryKey => {cacheKey};
 }
 
-/// Device-local sync bookkeeping (first bound account and last sync time).
+/// Device-local sync bookkeeping (first bound account, last sync time, and
+/// one-time onboarding markers). Never uploaded to Supabase.
 @DataClassName('SyncStateRow')
 class SyncState extends Table {
   IntColumn get id => integer()();
   TextColumn get userId => text().nullable()();
   TextColumn get boundEmail => text().nullable()();
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
+  BoolColumn get samplePdfSeeded => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -219,7 +221,7 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -234,6 +236,9 @@ class AppDatabase extends _$AppDatabase {
         await migrator.addColumn(appSettings, appSettings.textFilterJson);
         await migrator.createTable(paragraphLayouts);
         await migrator.createTable(figures);
+      }
+      if (from < 4) {
+        await migrator.addColumn(syncState, syncState.samplePdfSeeded);
       }
     },
   );

@@ -2,10 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/data_providers.dart';
 import '../../data/pdf_source.dart';
 import '../extraction/extraction_types.dart';
 import 'file_picker_service.dart';
 import 'import_service.dart';
+import 'sample_pdf.dart';
 
 const _stages = ['Copying', 'Reading pages', 'Building chapters', 'Done'];
 
@@ -35,6 +37,40 @@ Future<void> runImportFlow(
   if (!context.mounted) return;
   if (result != null) {
     context.push('/reader/${result.bookId}');
+  }
+}
+
+/// Loads the bundled sample PDF and runs the normal import pipeline without a
+/// picker, then opens the reader.
+Future<void> runSampleImportFlow(BuildContext context, WidgetRef ref) async {
+  final PickedPdfFile source;
+  try {
+    final bytes = await ref.read(samplePdfBytesLoaderProvider)();
+    source = PickedPdfFile(name: kSamplePdfFileName, bytes: bytes);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Could not load the sample PDF.')),
+      );
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  final service = ref.read(importServiceProvider);
+  final result = await showDialog<ImportResult>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) =>
+        ImportProgressDialog(service: service, source: source),
+  );
+  if (!context.mounted) return;
+  if (result != null) {
+    try {
+      await ref.read(bookRepositoryProvider).markSamplePdfSeeded();
+    } catch (_) {
+      // Marking the local onboarding flag is best-effort.
+    }
+    if (context.mounted) context.push('/reader/${result.bookId}');
   }
 }
 

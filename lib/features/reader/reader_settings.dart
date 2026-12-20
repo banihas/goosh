@@ -29,6 +29,7 @@ const Set<String> kLocalOnlyReaderSettingKeys = {
   'pageLayout',
   'orientation',
   'fixedToc',
+  'pageNavButtons',
 };
 
 /// Persisted reader appearance preferences (`AppSettings.readerJson`).
@@ -42,6 +43,7 @@ class ReaderSettings {
     this.pageLayout = ReaderPageLayout.auto,
     this.orientation = ReaderOrientation.horizontal,
     this.fixedToc = false,
+    this.pageNavButtons = true,
   });
 
   static const allowedFontFamilies = ['Literata', 'Inter'];
@@ -59,6 +61,7 @@ class ReaderSettings {
   final ReaderPageLayout pageLayout;
   final ReaderOrientation orientation;
   final bool fixedToc;
+  final bool pageNavButtons;
 
   ReaderSettings copyWith({
     String? fontFamily,
@@ -68,6 +71,7 @@ class ReaderSettings {
     ReaderPageLayout? pageLayout,
     ReaderOrientation? orientation,
     bool? fixedToc,
+    bool? pageNavButtons,
   }) {
     return ReaderSettings(
       fontFamily: fontFamily ?? this.fontFamily,
@@ -77,6 +81,7 @@ class ReaderSettings {
       pageLayout: pageLayout ?? this.pageLayout,
       orientation: orientation ?? this.orientation,
       fixedToc: fixedToc ?? this.fixedToc,
+      pageNavButtons: pageNavButtons ?? this.pageNavButtons,
     );
   }
 
@@ -91,6 +96,7 @@ class ReaderSettings {
       pageLayout: pageLayout,
       orientation: orientation,
       fixedToc: fixedToc,
+      pageNavButtons: pageNavButtons,
     );
   }
 
@@ -104,6 +110,8 @@ class ReaderSettings {
     if (pageLayout != defaults.pageLayout) 'pageLayout': pageLayout.name,
     if (orientation != defaults.orientation) 'orientation': orientation.name,
     if (fixedToc != defaults.fixedToc) 'fixedToc': fixedToc,
+    if (pageNavButtons != defaults.pageNavButtons)
+      'pageNavButtons': pageNavButtons,
   };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -131,6 +139,9 @@ class ReaderSettings {
       pageLayout: pageLayout,
       orientation: orientation,
       fixedToc: json['fixedToc'] == true,
+      pageNavButtons: json['pageNavButtons'] is bool
+          ? json['pageNavButtons'] == true
+          : defaults.pageNavButtons,
     ).normalized();
   }
 
@@ -158,7 +169,8 @@ class ReaderSettings {
       other.theme == theme &&
       other.pageLayout == pageLayout &&
       other.orientation == orientation &&
-      other.fixedToc == fixedToc;
+      other.fixedToc == fixedToc &&
+      other.pageNavButtons == pageNavButtons;
 
   @override
   int get hashCode => Object.hash(
@@ -169,6 +181,7 @@ class ReaderSettings {
     pageLayout,
     orientation,
     fixedToc,
+    pageNavButtons,
   );
 }
 

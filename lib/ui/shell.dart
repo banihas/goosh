@@ -117,9 +117,18 @@ class _AppShellState extends ConsumerState<AppShell> {
               key: const Key('appbar-overflow'),
               tooltip: 'More',
               onSelected: (value) {
-                if (value == 'settings') context.go('/settings');
+                if (value == 'settings') {
+                  context.go('/settings');
+                } else if (value == 'sample') {
+                  runSampleImportFlow(context, ref);
+                }
               },
               itemBuilder: (context) => const [
+                PopupMenuItem(
+                  key: Key('appbar-try-sample'),
+                  value: 'sample',
+                  child: Text('Try sample PDF'),
+                ),
                 PopupMenuItem(value: 'settings', child: Text('Settings')),
               ],
             ),
@@ -214,8 +223,7 @@ class _Sidebar extends ConsumerWidget {
 
   int get _selectedIndex {
     if (location.startsWith('/library')) return 1;
-    if (location.startsWith('/finished')) return 2;
-    if (location.startsWith('/settings')) return 3;
+    if (location.startsWith('/settings')) return 2;
     return 0;
   }
 
@@ -225,7 +233,6 @@ class _Sidebar extends ConsumerWidget {
     final items = <({IconData icon, String label, String route})>[
       (icon: Icons.home_outlined, label: 'Home', route: '/'),
       (icon: Icons.library_books_outlined, label: 'Library', route: '/library'),
-      (icon: Icons.task_alt_rounded, label: 'Finished', route: '/finished'),
       (icon: Icons.settings_outlined, label: 'Settings', route: '/settings'),
     ];
     final selected = _selectedIndex;
@@ -288,7 +295,16 @@ class _Sidebar extends ConsumerWidget {
                     ),
                   const Spacer(),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+                    child: TextButton.icon(
+                      key: const Key('sidebar-try-sample'),
+                      onPressed: () => runSampleImportFlow(context, ref),
+                      icon: const Icon(Icons.menu_book_outlined, size: 17),
+                      label: const Text('Try sample PDF'),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
                     child: Text(
                       'Local-first reading',
                       style: theme.textTheme.labelSmall?.copyWith(

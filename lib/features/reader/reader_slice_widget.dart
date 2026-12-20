@@ -7,8 +7,8 @@ import 'pagination/paginator.dart';
 
 /// Renders one [PageSlice] as selectable text with highlight spans split at
 /// paragraph-relative highlight offsets. The selection context menu offers
-/// `Highlight` and `Remove highlight` (when overlapping an existing one), plus
-/// `Listen from here` when [onListenFromHere] is supplied.
+/// `Highlight`, `Remove highlight`, `Listen from here`, `Set listening start`,
+/// and `Start from paragraph` when the corresponding callbacks are supplied.
 class ReaderSliceText extends StatelessWidget {
   const ReaderSliceText({
     super.key,
@@ -19,9 +19,13 @@ class ReaderSliceText extends StatelessWidget {
     required this.onHighlight,
     required this.onRemoveHighlights,
     this.onListenFromHere,
+    this.onSetListeningStart,
+    this.onStartFromParagraph,
     this.narrationStart,
     this.narrationEnd,
     this.narrationRanges,
+    this.bookmarkStart,
+    this.bookmarkEnd,
   });
 
   final PageSlice slice;
@@ -31,6 +35,8 @@ class ReaderSliceText extends StatelessWidget {
   final void Function(int startOffset, int endOffset) onHighlight;
   final void Function(int startOffset, int endOffset) onRemoveHighlights;
   final void Function(int charOffset)? onListenFromHere;
+  final void Function(int charOffset)? onSetListeningStart;
+  final VoidCallback? onStartFromParagraph;
 
   /// Active narration range (paragraph-relative) when this slice contains it.
   final int? narrationStart;
@@ -39,6 +45,11 @@ class ReaderSliceText extends StatelessWidget {
   /// Multiple disjoint paragraph-relative narration ranges when filters removed
   /// spans inside the active sentence/segment.
   final List<({int start, int end})>? narrationRanges;
+
+  /// Placement/bookmark cue range (paragraph-relative) for the sentence where
+  /// narration will start when idle or paused.
+  final int? bookmarkStart;
+  final int? bookmarkEnd;
 
   bool _overlapsSlice(Highlight h) =>
       h.paragraphId == slice.paragraphId &&
@@ -86,6 +97,14 @@ class ReaderSliceText extends StatelessWidget {
         if (end > start) codeIntervals.add((start: start, end: end));
       }
     }
+    final bookmarkIntervals = <({int start, int end})>[];
+    final bStart = bookmarkStart;
+    final bEnd = bookmarkEnd;
+    if (bStart != null && bEnd != null && bEnd > bStart) {
+      final start = (bStart - slice.startOffset).clamp(0, length);
+      final end = (bEnd - slice.startOffset).clamp(0, length);
+      if (end > start) bookmarkIntervals.add((start: start, end: end));
+    }
     final boundaries = <int>{0, length};
     for (final interval in intervals) {
       boundaries
@@ -93,6 +112,11 @@ class ReaderSliceText extends StatelessWidget {
         ..add(interval.end);
     }
     for (final interval in narrationIntervals) {
+      boundaries
+        ..add(interval.start)
+        ..add(interval.end);
+    }
+    for (final interval in bookmarkIntervals) {
       boundaries
         ..add(interval.start)
         ..add(interval.end);
@@ -123,6 +147,9 @@ class ReaderSliceText extends StatelessWidget {
       final narrating = narrationIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
+      final bookmarked = bookmarkIntervals.any(
+        (interval) => interval.start <= a && interval.end >= b,
+      );
       final inCode = codeIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
@@ -137,6 +164,17 @@ class ReaderSliceText extends StatelessWidget {
       } else if (highlighted) {
         spanStyle = (spanStyle ?? const TextStyle()).copyWith(
           backgroundColor: palette.highlight,
+        );
+      }
+      if (bookmarked) {
+        final base = spanStyle ?? const TextStyle();
+        spanStyle = base.copyWith(
+          backgroundColor:
+              base.backgroundColor ?? palette.accent.withValues(alpha: 0.10),
+          decoration: TextDecoration.underline,
+          decorationStyle: TextDecorationStyle.dashed,
+          decorationColor: palette.accent,
+          decorationThickness: 1.6,
         );
       }
       spans.add(
@@ -187,6 +225,22 @@ class ReaderSliceText extends StatelessWidget {
                     onPressed: () {
                       editableTextState.hideToolbar();
                       onListenFromHere!(paraStart);
+                    },
+                  ),
+                if (onSetListeningStart != null)
+                  ContextMenuButtonItem(
+                    label: 'Set listening start',
+                    onPressed: () {
+                      editableTextState.hideToolbar();
+                      onSetListeningStart!(paraStart);
+                    },
+                  ),
+                if (onStartFromParagraph != null)
+                  ContextMenuButtonItem(
+                    label: 'Start from paragraph',
+                    onPressed: () {
+                      editableTextState.hideToolbar();
+                      onStartFromParagraph!();
                     },
                   ),
               ];

@@ -249,6 +249,24 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Label(
+                        'Page navigation buttons',
+                        palette: palette,
+                      ),
+                    ),
+                    Switch(
+                      key: const Key('page-nav-buttons-switch'),
+                      value: settings.pageNavButtons,
+                      activeThumbColor: palette.accent,
+                      onChanged: (value) =>
+                          apply(current().copyWith(pageNavButtons: value)),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

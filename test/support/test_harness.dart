@@ -22,6 +22,7 @@ import 'package:pagevoice/features/import/import_service.dart';
 import 'package:pagevoice/features/tts/credential_store.dart';
 import 'package:pagevoice/features/tts/narration_audio_backend.dart';
 import 'package:pagevoice/features/tts/narration_engine.dart';
+import 'package:pagevoice/features/tts/system_speech_backend.dart';
 import 'package:pagevoice/features/tts/tts_cache.dart';
 import 'package:pagevoice/features/tts/tts_provider.dart';
 import 'package:pagevoice/features/tts/tts_providers.dart';
@@ -62,6 +63,7 @@ class TestHarness {
     required this.ttsProviders,
     required this.credentials,
     required this.audioBackend,
+    required this.systemSpeechBackend,
     required this.engine,
   });
 
@@ -74,6 +76,7 @@ class TestHarness {
   final Map<String, TtsProvider> ttsProviders;
   final TtsCredentialStore credentials;
   final NarrationAudioBackend audioBackend;
+  final SystemSpeechBackend systemSpeechBackend;
   final NarrationEngine engine;
 
   static Future<TestHarness> create({
@@ -82,6 +85,7 @@ class TestHarness {
     Map<String, TtsProvider>? ttsProviders,
     TtsCredentialStore? credentials,
     NarrationAudioBackend? audioBackend,
+    SystemSpeechBackend? systemSpeechBackend,
     NarrationEngine? engine,
   }) async {
     final store = MemoryBookStore();
@@ -99,6 +103,7 @@ class TestHarness {
     final providers = ttsProviders ?? const <String, TtsProvider>{};
     final credentialStore = credentials ?? MemoryTtsCredentialStore();
     final audio = audioBackend ?? FakeNarrationAudioBackend();
+    final speech = systemSpeechBackend ?? UnavailableSystemSpeechBackend();
     final engineImpl =
         engine ??
         NarrationEngine(
@@ -106,6 +111,7 @@ class TestHarness {
           providers: providers,
           credentials: credentialStore,
           audio: audio,
+          systemSpeech: speech,
           onSpeedChanged: (speed) => persistTtsSpeed(repo, speed),
         );
     return TestHarness._(
@@ -118,6 +124,7 @@ class TestHarness {
       ttsProviders: providers,
       credentials: credentialStore,
       audioBackend: audio,
+      systemSpeechBackend: speech,
       engine: engineImpl,
     );
   }
@@ -135,6 +142,7 @@ class TestHarness {
       ttsCacheProvider.overrideWithValue(ttsCache),
       ttsProvidersProvider.overrideWithValue(ttsProviders),
       ttsCredentialStoreProvider.overrideWithValue(credentials),
+      systemSpeechBackendProvider.overrideWithValue(systemSpeechBackend),
       narrationEngineProvider.overrideWithValue(engine),
       desktopDropEnabledProvider.overrideWithValue(false),
       ...extra,

@@ -5511,8 +5511,29 @@ class $SyncStateTable extends SyncState
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _samplePdfSeededMeta = const VerificationMeta(
+    'samplePdfSeeded',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, userId, boundEmail, lastSyncedAt];
+  late final GeneratedColumn<bool> samplePdfSeeded = GeneratedColumn<bool>(
+    'sample_pdf_seeded',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("sample_pdf_seeded" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    userId,
+    boundEmail,
+    lastSyncedAt,
+    samplePdfSeeded,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -5549,6 +5570,15 @@ class $SyncStateTable extends SyncState
         ),
       );
     }
+    if (data.containsKey('sample_pdf_seeded')) {
+      context.handle(
+        _samplePdfSeededMeta,
+        samplePdfSeeded.isAcceptableOrUnknown(
+          data['sample_pdf_seeded']!,
+          _samplePdfSeededMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -5574,6 +5604,10 @@ class $SyncStateTable extends SyncState
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_synced_at'],
       ),
+      samplePdfSeeded: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}sample_pdf_seeded'],
+      )!,
     );
   }
 
@@ -5588,11 +5622,13 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
   final String? userId;
   final String? boundEmail;
   final DateTime? lastSyncedAt;
+  final bool samplePdfSeeded;
   const SyncStateRow({
     required this.id,
     this.userId,
     this.boundEmail,
     this.lastSyncedAt,
+    required this.samplePdfSeeded,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5607,6 +5643,7 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
     if (!nullToAbsent || lastSyncedAt != null) {
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt);
     }
+    map['sample_pdf_seeded'] = Variable<bool>(samplePdfSeeded);
     return map;
   }
 
@@ -5622,6 +5659,7 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
       lastSyncedAt: lastSyncedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(lastSyncedAt),
+      samplePdfSeeded: Value(samplePdfSeeded),
     );
   }
 
@@ -5635,6 +5673,7 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
       userId: serializer.fromJson<String?>(json['userId']),
       boundEmail: serializer.fromJson<String?>(json['boundEmail']),
       lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
+      samplePdfSeeded: serializer.fromJson<bool>(json['samplePdfSeeded']),
     );
   }
   @override
@@ -5645,6 +5684,7 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
       'userId': serializer.toJson<String?>(userId),
       'boundEmail': serializer.toJson<String?>(boundEmail),
       'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
+      'samplePdfSeeded': serializer.toJson<bool>(samplePdfSeeded),
     };
   }
 
@@ -5653,11 +5693,13 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
     Value<String?> userId = const Value.absent(),
     Value<String?> boundEmail = const Value.absent(),
     Value<DateTime?> lastSyncedAt = const Value.absent(),
+    bool? samplePdfSeeded,
   }) => SyncStateRow(
     id: id ?? this.id,
     userId: userId.present ? userId.value : this.userId,
     boundEmail: boundEmail.present ? boundEmail.value : this.boundEmail,
     lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
+    samplePdfSeeded: samplePdfSeeded ?? this.samplePdfSeeded,
   );
   SyncStateRow copyWithCompanion(SyncStateCompanion data) {
     return SyncStateRow(
@@ -5669,6 +5711,9 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
       lastSyncedAt: data.lastSyncedAt.present
           ? data.lastSyncedAt.value
           : this.lastSyncedAt,
+      samplePdfSeeded: data.samplePdfSeeded.present
+          ? data.samplePdfSeeded.value
+          : this.samplePdfSeeded,
     );
   }
 
@@ -5678,13 +5723,15 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
           ..write('id: $id, ')
           ..write('userId: $userId, ')
           ..write('boundEmail: $boundEmail, ')
-          ..write('lastSyncedAt: $lastSyncedAt')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('samplePdfSeeded: $samplePdfSeeded')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, userId, boundEmail, lastSyncedAt);
+  int get hashCode =>
+      Object.hash(id, userId, boundEmail, lastSyncedAt, samplePdfSeeded);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5692,7 +5739,8 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
           other.id == this.id &&
           other.userId == this.userId &&
           other.boundEmail == this.boundEmail &&
-          other.lastSyncedAt == this.lastSyncedAt);
+          other.lastSyncedAt == this.lastSyncedAt &&
+          other.samplePdfSeeded == this.samplePdfSeeded);
 }
 
 class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
@@ -5700,29 +5748,34 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
   final Value<String?> userId;
   final Value<String?> boundEmail;
   final Value<DateTime?> lastSyncedAt;
+  final Value<bool> samplePdfSeeded;
   const SyncStateCompanion({
     this.id = const Value.absent(),
     this.userId = const Value.absent(),
     this.boundEmail = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
+    this.samplePdfSeeded = const Value.absent(),
   });
   SyncStateCompanion.insert({
     this.id = const Value.absent(),
     this.userId = const Value.absent(),
     this.boundEmail = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
+    this.samplePdfSeeded = const Value.absent(),
   });
   static Insertable<SyncStateRow> custom({
     Expression<int>? id,
     Expression<String>? userId,
     Expression<String>? boundEmail,
     Expression<DateTime>? lastSyncedAt,
+    Expression<bool>? samplePdfSeeded,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (userId != null) 'user_id': userId,
       if (boundEmail != null) 'bound_email': boundEmail,
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
+      if (samplePdfSeeded != null) 'sample_pdf_seeded': samplePdfSeeded,
     });
   }
 
@@ -5731,12 +5784,14 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
     Value<String?>? userId,
     Value<String?>? boundEmail,
     Value<DateTime?>? lastSyncedAt,
+    Value<bool>? samplePdfSeeded,
   }) {
     return SyncStateCompanion(
       id: id ?? this.id,
       userId: userId ?? this.userId,
       boundEmail: boundEmail ?? this.boundEmail,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      samplePdfSeeded: samplePdfSeeded ?? this.samplePdfSeeded,
     );
   }
 
@@ -5755,6 +5810,9 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
     if (lastSyncedAt.present) {
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
     }
+    if (samplePdfSeeded.present) {
+      map['sample_pdf_seeded'] = Variable<bool>(samplePdfSeeded.value);
+    }
     return map;
   }
 
@@ -5764,7 +5822,8 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
           ..write('id: $id, ')
           ..write('userId: $userId, ')
           ..write('boundEmail: $boundEmail, ')
-          ..write('lastSyncedAt: $lastSyncedAt')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('samplePdfSeeded: $samplePdfSeeded')
           ..write(')'))
         .toString();
   }
@@ -8615,12 +8674,14 @@ typedef $$SyncStateTableCreateCompanionBuilder = SyncStateCompanion Function({
   Value<String?> userId,
   Value<String?> boundEmail,
   Value<DateTime?> lastSyncedAt,
+  Value<bool> samplePdfSeeded,
 });
 typedef $$SyncStateTableUpdateCompanionBuilder = SyncStateCompanion Function({
   Value<int> id,
   Value<String?> userId,
   Value<String?> boundEmail,
   Value<DateTime?> lastSyncedAt,
+  Value<bool> samplePdfSeeded,
 });
 
 class $$SyncStateTableFilterComposer
@@ -8649,6 +8710,11 @@ class $$SyncStateTableFilterComposer
 
   ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
     column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get samplePdfSeeded => $composableBuilder(
+    column: $table.samplePdfSeeded,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8681,6 +8747,11 @@ class $$SyncStateTableOrderingComposer
     column: $table.lastSyncedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get samplePdfSeeded => $composableBuilder(
+    column: $table.samplePdfSeeded,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncStateTableAnnotationComposer
@@ -8705,6 +8776,11 @@ class $$SyncStateTableAnnotationComposer
 
   GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
     column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get samplePdfSeeded => $composableBuilder(
+    column: $table.samplePdfSeeded,
     builder: (column) => column,
   );
 }
@@ -8744,11 +8820,13 @@ class $$SyncStateTableTableManager
                 Value<String?> userId = const Value.absent(),
                 Value<String?> boundEmail = const Value.absent(),
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<bool> samplePdfSeeded = const Value.absent(),
               }) => SyncStateCompanion(
                 id: id,
                 userId: userId,
                 boundEmail: boundEmail,
                 lastSyncedAt: lastSyncedAt,
+                samplePdfSeeded: samplePdfSeeded,
               ),
           createCompanionCallback:
               ({
@@ -8756,11 +8834,13 @@ class $$SyncStateTableTableManager
                 Value<String?> userId = const Value.absent(),
                 Value<String?> boundEmail = const Value.absent(),
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<bool> samplePdfSeeded = const Value.absent(),
               }) => SyncStateCompanion.insert(
                 id: id,
                 userId: userId,
                 boundEmail: boundEmail,
                 lastSyncedAt: lastSyncedAt,
+                samplePdfSeeded: samplePdfSeeded,
               ),
           withReferenceMapper: (p0) => p0
               .map(

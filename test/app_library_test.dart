@@ -71,7 +71,7 @@ void main() {
     return reading;
   }
 
-  testWidgets('macOS sidebar, continue card, library and finished screen', (
+  testWidgets('macOS sidebar, continue card, library and settings screen', (
     tester,
   ) async {
     await seedLibrary();
@@ -82,11 +82,13 @@ void main() {
       platform: TargetPlatform.macOS,
     );
 
-    // macOS translucent sidebar destinations.
+    // macOS translucent sidebar destinations (no Finished section).
     expect(find.text('PageVoice'), findsOneWidget);
-    for (final label in ['Home', 'Library', 'Finished', 'Settings']) {
+    for (final label in ['Home', 'Library', 'Settings']) {
       expect(find.byKey(Key('sidebar-$label')), findsOneWidget);
     }
+    expect(find.byKey(const Key('sidebar-Finished')), findsNothing);
+    expect(find.text('Finished'), findsNothing);
     expect(find.byKey(const Key('sidebar-import-action')), findsOneWidget);
 
     // Continue reading card for the most recently opened unfinished book.
@@ -118,11 +120,10 @@ void main() {
     // Metadata-only cloud tile shows an Import PDF action.
     expect(find.text('Import PDF'), findsWidgets);
 
-    // Finished shelf only lists finished books.
-    await tester.tap(find.byKey(const Key('sidebar-Finished')));
-    await tester.pumpAndSettle();
-    expect(find.text('Finished Book'), findsOneWidget);
-    expect(find.text('Reading Book'), findsNothing);
+    // Finished section and labels are gone; completed books still show
+    // progress and remain in the library.
+    expect(find.text('Finished'), findsNothing);
+    expect(find.text('100% read'), findsOneWidget);
 
     // Settings destination.
     await tester.tap(find.byKey(const Key('sidebar-Settings')));
@@ -162,6 +163,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Speech'), findsOneWidget);
     expect(find.text('Sync & Account'), findsOneWidget);
+    await unmountPageVoiceApp(tester);
+  });
+
+  testWidgets('shell destinations swap immediately with no stale overlap', (
+    tester,
+  ) async {
+    await pumpPageVoiceApp(
+      tester,
+      harness,
+      size: const Size(420, 820),
+      platform: TargetPlatform.android,
+    );
+    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.byKey(const Key('try-sample-pdf-empty')), findsOneWidget);
+
+    // Mobile bottom navigation: the old screen is gone on the next frame, not
+    // just after an animated transition completes.
+    await tester.tap(find.text('Library'));
+    await tester.pump();
+    expect(find.text('Welcome to PageVoice'), findsNothing);
+    expect(find.text('Your library is empty'), findsOneWidget);
+    expect(find.byKey(const Key('try-sample-pdf-empty')), findsOneWidget);
+
+    await tester.tap(find.text('Home'));
+    await tester.pump();
+    expect(find.text('Your library is empty'), findsNothing);
+    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    await unmountPageVoiceApp(tester);
+
+    // Wide sidebar: Home/Library/Settings swap instantaneously with no
+    // cross-fade, slide, or retained outgoing destination.
+    await pumpPageVoiceApp(
+      tester,
+      harness,
+      size: const Size(1280, 860),
+      platform: TargetPlatform.macOS,
+    );
+    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.byKey(const Key('sidebar-try-sample')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sidebar-Library')));
+    await tester.pump();
+    expect(find.text('Welcome to PageVoice'), findsNothing);
+    expect(find.text('Your library is empty'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sidebar-Settings')));
+    await tester.pump();
+    expect(find.text('Your library is empty'), findsNothing);
+    expect(find.byKey(const Key('settings-speech-tile')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sidebar-Home')));
+    await tester.pump();
+    expect(find.byKey(const Key('settings-speech-tile')), findsNothing);
+    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.byKey(const Key('sidebar-Finished')), findsNothing);
     await unmountPageVoiceApp(tester);
   });
 

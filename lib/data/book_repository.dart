@@ -228,6 +228,20 @@ class BookRepository {
     return row;
   }
 
+  /// True once the bundled sample PDF has been seeded (or deliberately skipped
+  /// for an install that already had books). Device-local; never synced.
+  Future<bool> hasSamplePdfSeeded() async {
+    final row = await getSyncState();
+    return row.samplePdfSeeded;
+  }
+
+  Future<void> markSamplePdfSeeded() async {
+    await getSyncState();
+    await (db.update(db.syncState)..where((t) => t.id.equals(1))).write(
+      const SyncStateCompanion(samplePdfSeeded: Value(true)),
+    );
+  }
+
   Future<SyncStateRow> getSyncState() async {
     final query = db.select(db.syncState)..where((t) => t.id.equals(1));
     var row = await query.getSingleOrNull();

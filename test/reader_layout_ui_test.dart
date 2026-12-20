@@ -569,6 +569,139 @@ void main() {
     await unmountPageVoiceApp(tester);
   });
 
+  testWidgets('page navigation buttons toggle, persist, cross chapters, and disable at bounds', (
+    tester,
+  ) async {
+    const hash = 'layout-page-nav';
+    await _seedReader(harness, hash, linesPerParagraph: 4);
+    await pumpPageVoiceApp(
+      tester,
+      harness,
+      initialLocation: '/reader/$hash',
+      size: const Size(420, 800),
+      platform: TargetPlatform.android,
+    );
+    final container = await _container(tester);
+    var controller = container.read(readerControllerProvider(hash).notifier);
+    var state = container.read(readerControllerProvider(hash));
+    expect(state.settings.pageNavButtons, isTrue);
+    expect(find.byKey(const Key('page-nav-bar')), findsOneWidget);
+    expect(find.byTooltip('Previous page'), findsOneWidget);
+    expect(find.byTooltip('Next page'), findsOneWidget);
+
+    // Buttons sit outside the reading view and footer info (no overlap).
+    final pageViewRect = tester.getRect(
+      find.byKey(const Key('reader-page-view')),
+    );
+    final navRect = tester.getRect(find.byKey(const Key('page-nav-bar')));
+    final footerRect = tester.getRect(
+      find.byKey(const Key('reader-footer-page')),
+    );
+    expect(navRect.top, greaterThanOrEqualTo(pageViewRect.bottom - 0.5));
+    expect(footerRect.top, greaterThanOrEqualTo(navRect.bottom - 0.5));
+
+    // At book start Previous is disabled and Next advances pages.
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('previous-page-button')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('next-page-button')))
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.byKey(const Key('next-page-button')));
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.pageIndex, 1);
+    expect(_textOf(tester, 'reader-footer-page'), 'Page 2 of ${state.pageCount}');
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('previous-page-button')))
+          .onPressed,
+      isNotNull,
+    );
+
+    // Buttons cross chapter boundaries in both directions.
+    controller = container.read(readerControllerProvider(hash).notifier);
+    state = container.read(readerControllerProvider(hash));
+    controller.onPageSettled(state.pageCount - 1);
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.chapterIndex, 0);
+    expect(_textOf(tester, 'reader-footer-chapter'), 'Chapter One');
+    await tester.tap(find.byKey(const Key('next-page-button')));
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.chapterIndex, 1);
+    expect(state.pageIndex, 0);
+    expect(_textOf(tester, 'reader-footer-chapter'), 'Chapter Two');
+    await tester.tap(find.byKey(const Key('previous-page-button')));
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.chapterIndex, 0);
+    expect(state.pageIndex, state.pageCount - 1);
+
+    // At the final page of the last chapter Next is disabled.
+    controller = container.read(readerControllerProvider(hash).notifier);
+    state = container.read(readerControllerProvider(hash));
+    await controller.jumpToTocEntry(state.tocEntries.last);
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    controller.onPageSettled(state.pageCount - 1);
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.chapterIndex, state.chapters.length - 1);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('next-page-button')))
+          .onPressed,
+      isNull,
+    );
+
+    // Appearance switch hides the buttons and persists device-locally.
+    await tester.tap(find.byKey(const Key('appearance-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Page navigation buttons'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const Key('page-nav-buttons-switch')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('page-nav-buttons-switch')));
+    await tester.pumpAndSettle();
+    await _settleDb(tester);
+    await _dismissAppearance(tester);
+    await tester.pumpAndSettle();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.settings.pageNavButtons, isFalse);
+    expect(find.byKey(const Key('page-nav-bar')), findsNothing);
+    final row = await harness.repository.getSettings();
+    expect(row.readerJson, contains('"pageNavButtons":false'));
+    expect(row.dirty, isTrue);
+    await unmountPageVoiceApp(tester);
+
+    // Restored after relaunch.
+    await pumpPageVoiceApp(
+      tester,
+      harness,
+      initialLocation: '/reader/$hash',
+      size: const Size(420, 800),
+      platform: TargetPlatform.android,
+    );
+    expect(
+      (await _container(tester))
+          .read(readerControllerProvider(hash))
+          .settings
+          .pageNavButtons,
+      isFalse,
+    );
+    expect(find.byKey(const Key('page-nav-bar')), findsNothing);
+    await unmountPageVoiceApp(tester);
+  });
+
   testWidgets('two-page wide spread crosses chapters and returns to last spread', (
     tester,
   ) async {
@@ -615,7 +748,11 @@ void main() {
     state = container.read(readerControllerProvider(hash));
     expect(state.chapterIndex, 0);
     expect(state.pageIndex, ((firstChapterPages - 1) ~/ 2) * 2);
-    expect(find.byKey(const ValueKey('reader-page-left-0')), findsOneWidget);
+    final lastSpreadIndex = (firstChapterPages - 1) ~/ 2;
+    expect(
+      find.byKey(ValueKey('reader-page-left-$lastSpreadIndex')),
+      findsOneWidget,
+    );
     await unmountPageVoiceApp(tester);
   });
 }

@@ -134,8 +134,18 @@ void main() {
     final position = await harness.repository.getReadingPosition('book-persist');
     expect(position, isNotNull);
     expect(position!.dirty, isTrue);
-    expect(position.paragraphId, state.currentSlices.first.paragraphId);
-    expect(position.charOffset, state.currentSlices.first.startOffset);
+    final bookmark = state.narrationBookmark!;
+    expect(position.paragraphId, bookmark.paragraphId);
+    expect(position.charOffset, bookmark.startOffset);
+    expect(
+      state.currentSlices.any(
+        (s) =>
+            s.paragraphId == position.paragraphId &&
+            position.charOffset >= s.startOffset &&
+            position.charOffset < s.endOffset,
+      ),
+      isTrue,
+    );
     expect(position.finished, isFalse);
     expect(position.percent, greaterThan(0));
     final persistedBook = await harness.repository.getBook('book-persist');
@@ -369,6 +379,8 @@ void main() {
     expect(defaultsJson, isNot(contains('pageLayout')));
     expect(defaultsJson, isNot(contains('orientation')));
     expect(defaultsJson, isNot(contains('fixedToc')));
+    expect(defaultsJson, isNot(contains('pageNavButtons')));
+    expect(ReaderSettings.defaults.pageNavButtons, isTrue);
 
     const settings = ReaderSettings(
       fontFamily: 'Inter',
@@ -378,11 +390,13 @@ void main() {
       pageLayout: ReaderPageLayout.twoPage,
       orientation: ReaderOrientation.vertical,
       fixedToc: true,
+      pageNavButtons: false,
     );
     final encoded = settings.encode();
     expect(encoded, contains('"pageLayout":"twoPage"'));
     expect(encoded, contains('"orientation":"vertical"'));
     expect(encoded, contains('"fixedToc":true'));
+    expect(encoded, contains('"pageNavButtons":false'));
     expect(ReaderSettings.decode(encoded), settings);
 
     final invalid = ReaderSettings.fromJson({
@@ -390,10 +404,12 @@ void main() {
       'pageLayout': 'invalid',
       'orientation': 'diagonal',
       'fixedToc': 'yes',
+      'pageNavButtons': 'no',
     });
     expect(invalid.pageLayout, ReaderPageLayout.auto);
     expect(invalid.orientation, ReaderOrientation.horizontal);
     expect(invalid.fixedToc, isFalse);
+    expect(invalid.pageNavButtons, isTrue);
 
     // Default JSON is untouched; local-only keys are stripped on push.
     expect(stripLocalOnlyReaderSettings(defaultsJson), defaultsJson);
@@ -401,7 +417,9 @@ void main() {
     expect(stripped, isNot(contains('pageLayout')));
     expect(stripped, isNot(contains('orientation')));
     expect(stripped, isNot(contains('fixedToc')));
+    expect(stripped, isNot(contains('pageNavButtons')));
     expect(ReaderSettings.decode(stripped).fontFamily, 'Inter');
+    expect(ReaderSettings.decode(stripped).pageNavButtons, isTrue);
 
     // Pulling remote synced settings keeps this device's local layout prefs.
     final merged = mergeLocalReaderSettings(
@@ -416,6 +434,7 @@ void main() {
     expect(mergedDecoded.pageLayout, ReaderPageLayout.twoPage);
     expect(mergedDecoded.orientation, ReaderOrientation.vertical);
     expect(mergedDecoded.fixedToc, isTrue);
+    expect(mergedDecoded.pageNavButtons, isFalse);
   });
 
   test('controller persists layout, orientation and fixed TOC settings', () async {
@@ -436,6 +455,7 @@ void main() {
         pageLayout: ReaderPageLayout.single,
         orientation: ReaderOrientation.vertical,
         fixedToc: true,
+        pageNavButtons: false,
       ),
     );
     await _flush();
@@ -443,12 +463,14 @@ void main() {
     expect(state.settings.pageLayout, ReaderPageLayout.single);
     expect(state.settings.orientation, ReaderOrientation.vertical);
     expect(state.settings.fixedToc, isTrue);
+    expect(state.settings.pageNavButtons, isFalse);
 
     final row = await harness.repository.getSettings();
     final decoded = ReaderSettings.decode(row.readerJson);
     expect(decoded.pageLayout, ReaderPageLayout.single);
     expect(decoded.orientation, ReaderOrientation.vertical);
     expect(decoded.fixedToc, isTrue);
+    expect(decoded.pageNavButtons, isFalse);
     expect(row.dirty, isTrue);
   });
 }

@@ -192,6 +192,90 @@ List<TtsSegment> buildTtsSegments({
   return segments;
 }
 
+/// Trims a segment so playback can begin at [charOffset] (paragraph-relative
+/// original offset) instead of replaying earlier text in the same segment.
+/// Returns null when the offset is at or before the segment start or outside it.
+TtsSegment? trimTtsSegmentToOffset(TtsSegment segment, int charOffset) {
+  if (charOffset <= segment.startOffset ||
+      !segment.containsOriginalOffset(charOffset)) {
+    return null;
+  }
+  final text = segment.text;
+  if (text.isEmpty) return null;
+  int local;
+  if (segment.offsetSpans.isEmpty) {
+    local = (charOffset - segment.startOffset).clamp(0, text.length);
+  } else {
+    local = -1;
+    for (final span in segment.offsetSpans) {
+      if (span.isGap) continue;
+      if (charOffset >= span.originalStart && charOffset < span.originalEnd) {
+        final spanFiltered = span.filteredEnd - span.filteredStart;
+        final spanOriginal = span.originalEnd - span.originalStart;
+        local = spanOriginal == spanFiltered
+            ? span.filteredStart + (charOffset - span.originalStart)
+            : span.filteredStart;
+        break;
+      }
+    }
+    if (local < 0) return null;
+  }
+  while (local < text.length &&
+      (text[local] == ' ' ||
+          text[local] == '\n' ||
+          text[local] == '\r' ||
+          text[local] == '\t')) {
+    local++;
+  }
+  if (local >= text.length) return null;
+
+  int newStartOffset;
+  List<TtsOffsetSpan> newSpans = const [];
+  if (segment.offsetSpans.isEmpty) {
+    newStartOffset = segment.startOffset + local;
+  } else {
+    int? firstMappedStart;
+    final spans = <TtsOffsetSpan>[];
+    for (final span in segment.offsetSpans) {
+      if (span.isGap) continue;
+      if (span.filteredEnd <= local) continue;
+      final clampedFilteredStart = span.filteredStart < local
+          ? local
+          : span.filteredStart;
+      final spanFiltered = span.filteredEnd - span.filteredStart;
+      final spanOriginal = span.originalEnd - span.originalStart;
+      final originalStart = spanOriginal == spanFiltered
+          ? span.originalStart + (clampedFilteredStart - span.filteredStart)
+          : span.originalStart;
+      firstMappedStart ??= originalStart;
+      final originalEnd = span.originalEnd;
+      if (originalEnd <= originalStart) continue;
+      spans.add(
+        TtsOffsetSpan(
+          filteredStart: clampedFilteredStart - local,
+          filteredEnd: span.filteredEnd - local,
+          originalStart: originalStart,
+          originalEnd: originalEnd,
+        ),
+      );
+    }
+    newStartOffset = firstMappedStart ?? charOffset;
+    newSpans = List.unmodifiable(spans);
+  }
+  final trimmedText = text.substring(local);
+  return TtsSegment(
+    id: '${segment.paragraphId}:$newStartOffset-${segment.endOffset}',
+    paragraphId: segment.paragraphId,
+    chapterId: segment.chapterId,
+    chapterTitle: segment.chapterTitle,
+    sourcePage: segment.sourcePage,
+    startOffset: newStartOffset,
+    endOffset: segment.endOffset,
+    text: trimmedText,
+    offsetSpans: newSpans,
+  );
+}
+
 /// Cache key: SHA-256 over `v1\n<providerId>\n<modelId>\n<voiceId or "">\nmp3\n<text>`.
 /// Playback speed is intentionally excluded because the player applies it.
 String ttsCacheKey({

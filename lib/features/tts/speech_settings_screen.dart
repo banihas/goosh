@@ -3,9 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/platform_info.dart';
 import '../../ui/theme.dart';
 import 'speech_settings_controller.dart';
 import 'tts_providers.dart';
+import 'tts_settings.dart';
 
 const _openRouterKeysUrl = 'https://openrouter.ai/keys';
 const _elevenLabsKeysUrl = 'https://elevenlabs.io/app/settings/api-keys';
@@ -61,6 +63,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
     final theme = Theme.of(context);
     final providerId = state.settings.providerId;
     final providerLabel = ttsProviderLabel(providerId);
+    final isSystem = isSystemTtsProvider(providerId);
     final selectedModel = state.models
         .where((m) => m.id == state.settings.modelId)
         .firstOrNull;
@@ -101,8 +104,12 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                   padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
                   children: [
                     Text(
-                      'AI narration reads your book with OpenRouter or '
-                      'ElevenLabs using a key you provide.',
+                      isSystem
+                          ? 'Device speech reads your book using speech built '
+                                'into this ${isWebTarget ? 'browser' : 'device'}. '
+                                'No API key or account is required.'
+                          : 'AI narration reads your book with OpenRouter or '
+                                'ElevenLabs using a key you provide.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurface.withValues(
                           alpha: 0.65,
@@ -125,33 +132,48 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              SegmentedButton<String>(
-                                key: const Key('speech-provider-segmented'),
-                                showSelectedIcon: false,
-                                segments: const [
-                                  ButtonSegment(
-                                    value: 'openrouter',
-                                    label: Text('OpenRouter'),
-                                  ),
-                                  ButtonSegment(
-                                    value: 'elevenlabs',
-                                    label: Text('ElevenLabs'),
-                                  ),
-                                ],
-                                selected: {providerId},
-                                onSelectionChanged: (selection) {
-                                  _keyController.clear();
-                                  controller.setProvider(selection.first);
-                                },
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: SegmentedButton<String>(
+                                  key: const Key('speech-provider-segmented'),
+                                  showSelectedIcon: false,
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: 'openrouter',
+                                      label: Text('OpenRouter'),
+                                    ),
+                                    ButtonSegment(
+                                      value: 'elevenlabs',
+                                      label: Text('ElevenLabs'),
+                                    ),
+                                    ButtonSegment(
+                                      value: kSystemTtsProviderId,
+                                      label: Text('Device'),
+                                    ),
+                                  ],
+                                  selected: {providerId},
+                                  onSelectionChanged: (selection) {
+                                    _keyController.clear();
+                                    controller.setProvider(selection.first);
+                                  },
+                                ),
                               ),
                               const SizedBox(height: 10),
                               Text(
                                 providerId == 'openrouter'
                                     ? 'Catalog-driven speech models including '
                                           'per-model voices and MP3 output.'
-                                    : 'Direct ElevenLabs speech models with '
+                                    : providerId == 'elevenlabs'
+                                    ? 'Direct ElevenLabs speech models with '
                                           'per-character timestamps for '
-                                          'sentence highlighting.',
+                                          'sentence highlighting.'
+                                    : isWebTarget
+                                    ? 'Uses browser speech synthesis '
+                                          '(Chrome / Web Speech API) with no '
+                                          'API key, model, or network request.'
+                                    : 'Uses Android’s built-in text-to-speech '
+                                          'engine with no API key, model, or '
+                                          'network request.',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurface
                                       .withValues(alpha: 0.62),
@@ -163,6 +185,125 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                         ),
                       ],
                     ),
+                    if (isSystem) ...[
+                      const SizedBox(height: 16),
+                      _SectionCard(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Device speech',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (state
+                                                    .systemSpeechAvailable
+                                                ? PageVoiceTheme.accent
+                                                : theme.colorScheme.error)
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(
+                                        state.systemSpeechAvailable
+                                            ? 'Available'
+                                            : 'Unavailable',
+                                        key: const Key(
+                                          'speech-system-badge',
+                                        ),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color:
+                                                  state.systemSpeechAvailable
+                                                  ? PageVoiceTheme.accent
+                                                  : theme.colorScheme.error,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  state.systemSpeechAvailable
+                                      ? (isWebTarget
+                                            ? 'Browser speech is available. '
+                                                  'Choose a device voice below, '
+                                                  'or keep the system default.'
+                                            : 'Android text-to-speech is '
+                                                  'available. Choose a device '
+                                                  'voice below, or keep the '
+                                                  'system default.')
+                                      : (isWebTarget
+                                            ? "Device speech isn't available "
+                                                  'in this browser. Choose '
+                                                  'OpenRouter or ElevenLabs to '
+                                                  'use AI narration.'
+                                            : "Device speech isn't available "
+                                                  'on this device. Install a '
+                                                  'text-to-speech engine or '
+                                                  'choose OpenRouter or '
+                                                  'ElevenLabs.'),
+                                  key: const Key('speech-system-status'),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: state.systemSpeechAvailable
+                                        ? theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.7)
+                                        : theme.colorScheme.error,
+                                    height: 1.4,
+                                  ),
+                                ),
+                                if (state.systemSpeechAvailable) ...[
+                                  const SizedBox(height: 14),
+                                  DropdownButtonFormField<String>(
+                                    key: const Key('speech-voice-dropdown'),
+                                    initialValue: selectedVoiceId,
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Voice',
+                                    ),
+                                    items: [
+                                      for (final voice in state.voices)
+                                        DropdownMenuItem(
+                                          value: voice.id,
+                                          child: Text(
+                                            voice.name,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged:
+                                        state.voices.isEmpty ||
+                                            selectedVoiceId == null
+                                        ? null
+                                        : (value) {
+                                            if (value != null) {
+                                              controller.selectVoice(value);
+                                            }
+                                          },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (!isSystem) ...[
                     const SizedBox(height: 16),
                     _SectionCard(
                       children: [
@@ -325,6 +466,8 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                         ),
                       ],
                     ),
+                    ],
+                    if (!isSystem) ...[
                     const SizedBox(height: 16),
                     _SectionCard(
                       children: [
@@ -421,6 +564,8 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                         ),
                       ],
                     ),
+                    ],
+                    if (!isSystem) ...[
                     const SizedBox(height: 16),
                     _SectionCard(
                       children: [
@@ -463,6 +608,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                         ),
                       ],
                     ),
+                    ],
                   ],
                 ),
               ),

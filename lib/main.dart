@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart'
@@ -11,12 +13,16 @@ import 'data/book_repository.dart';
 import 'data/book_store.dart';
 import 'data/data_providers.dart';
 import 'data/database.dart';
+import 'features/extraction/pdf_extractor.dart';
+import 'features/import/import_service.dart';
+import 'features/import/sample_pdf.dart';
 import 'features/tts/audio_handler_setup_io.dart'
     if (dart.library.js_interop) 'features/tts/audio_handler_setup_web.dart'
     as platform_audio;
 import 'features/tts/credential_store.dart';
 import 'features/tts/narration_audio_backend.dart';
 import 'features/tts/narration_engine.dart';
+import 'features/tts/system_speech_factory.dart';
 import 'features/tts/tts_cache.dart';
 import 'features/tts/tts_providers.dart';
 
@@ -40,18 +46,26 @@ Future<void> main() async {
   final ttsProviders = createTtsProviders(config, httpClient);
   const credentials = SecureTtsCredentialStore();
   final ttsCache = TtsCache(repository: repository, store: store);
+  final systemSpeech = createSystemSpeechBackend();
   final engine = NarrationEngine(
     cache: ttsCache,
     providers: ttsProviders,
     credentials: credentials,
     audio: JustAudioNarrationBackend(),
+    systemSpeech: systemSpeech,
     onSpeedChanged: (speed) => persistTtsSpeed(repository, speed),
   );
   await platform_audio.initPlatformAudio(engine);
+  final importService = ImportService(
+    repository: repository,
+    store: store,
+    extractor: PdfExtractor(),
+  );
 
   runApp(
     ProviderScope(
       overrides: [
+        importServiceProvider.overrideWithValue(importService),
         appConfigProvider.overrideWithValue(config),
         databaseProvider.overrideWithValue(database),
         bookStoreProvider.overrideWithValue(store),
@@ -59,9 +73,20 @@ Future<void> main() async {
         ttsProvidersProvider.overrideWithValue(ttsProviders),
         ttsCredentialStoreProvider.overrideWithValue(credentials),
         ttsCacheProvider.overrideWithValue(ttsCache),
+        systemSpeechBackendProvider.overrideWithValue(systemSpeech),
         narrationEngineProvider.overrideWithValue(engine),
       ],
       child: const PageVoiceApp(),
     ),
+  );
+
+  // First-run onboarding: seed the bundled sample PDF after the UI starts so a
+  // slow extraction or failure can never block startup. Existing installations
+  // with books are marked handled without importing anything.
+  unawaited(
+    SamplePdfSeeder(
+      repository: repository,
+      importService: importService,
+    ).ensureSeededIfNeeded(),
   );
 }

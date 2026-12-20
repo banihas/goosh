@@ -13,6 +13,7 @@ import '../extraction/extraction_types.dart';
 import '../tts/narration_engine.dart';
 import '../tts/narration_mini_player.dart';
 import '../tts/tts_providers.dart';
+import '../tts/tts_settings.dart';
 import 'appearance_sheet.dart';
 import 'contents_panel.dart';
 import 'original_page_pane.dart';
@@ -155,6 +156,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.hidden) {
       _controllerRef?.persistCurrentPosition();
+      if (isWebTarget) {
+        final engine = ref.read(narrationEngineProvider);
+        if (engine.state.providerId == kSystemTtsProviderId &&
+            engine.state.isPlaying) {
+          unawaited(engine.pause());
+        }
+      }
     } else if (state == AppLifecycleState.resumed) {
       _controllerRef?.refreshNarrationAvailability();
     }
@@ -174,6 +182,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     BuildContext context,
     ReaderController controller,
   ) async {
+    // Establish browser speech permission synchronously inside the click before
+    // any awaits for system speech.
+    controller.unlockSystemSpeechGesture();
     final engine = ref.read(narrationEngineProvider);
     final engineState = engine.state;
     final activeHere =
@@ -528,6 +539,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         showFixedOverlay: fixedTocVisible && !wideWeb,
                       ),
               ),
+              if (settings.pageNavButtons)
+                _buildPageNavBar(state, palette, controller),
               _buildFooter(state, palette, settings),
               NarrationMiniPlayer(palette: palette),
             ],
@@ -724,6 +737,51 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPageNavBar(
+    ReaderState state,
+    ReaderPalette palette,
+    ReaderController controller,
+  ) {
+    final canPrevious = state.canGoPreviousPage;
+    final canNext = state.canGoNextPage;
+    return Container(
+      key: const Key('page-nav-bar'),
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: palette.background,
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            key: const Key('previous-page-button'),
+            tooltip: 'Previous page',
+            visualDensity: VisualDensity.compact,
+            onPressed: canPrevious
+                ? () => controller.previousPage(manual: true)
+                : null,
+            icon: Icon(
+              Icons.chevron_left_rounded,
+              color: canPrevious ? palette.ink : palette.mutedInk,
+            ),
+          ),
+          const SizedBox(width: 24),
+          IconButton(
+            key: const Key('next-page-button'),
+            tooltip: 'Next page',
+            visualDensity: VisualDensity.compact,
+            onPressed: canNext ? () => controller.nextPage(manual: true) : null,
+            icon: Icon(
+              Icons.chevron_right_rounded,
+              color: canNext ? palette.ink : palette.mutedInk,
+            ),
           ),
         ],
       ),
@@ -953,6 +1011,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 // Old controller may already be detached.
               }
             }
+            if (mounted && _pageController.hasClients) {
+              final current = _pageController.page?.round();
+              if (current != targetSpread) {
+                _pageController.jumpToPage(
+                  targetSpread.clamp(
+                    0,
+                    _lastSpreadCount > 0 ? _lastSpreadCount - 1 : 0,
+                  ),
+                );
+              }
+            }
             _pendingJump = false;
           });
         } else {
@@ -1053,6 +1122,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ReaderController controller,
   ) {
     final paginationStyle = paginationStyleFor(settings, palette);
+    final bookmark = state.narrationBookmark;
+    final showBookmark = bookmark != null && !state.narrationPlaying;
     return Align(
       alignment: Alignment.topCenter,
       child: SizedBox(
@@ -1125,6 +1196,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               ),
                           ]
                         : null,
+                    bookmarkStart: showBookmark &&
+                            bookmark.paragraphId == slice.paragraphId
+                        ? bookmark.startOffset
+                        : null,
+                    bookmarkEnd: showBookmark &&
+                            bookmark.paragraphId == slice.paragraphId
+                        ? bookmark.endOffset
+                        : null,
                     onHighlight: (start, end) {
                       controller.addHighlight(
                         paragraphId: slice.paragraphId,
@@ -1141,10 +1220,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     },
                     onListenFromHere: state.canStartNarration
                         ? (charOffset) {
+                            controller.unlockSystemSpeechGesture();
                             controller.listenFromHere(
                               slice.paragraphId,
                               charOffset,
                             );
+                          }
+                        : null,
+                    onSetListeningStart: (charOffset) {
+                      controller.setListeningStart(
+                        slice.paragraphId,
+                        charOffset,
+                      );
+                    },
+                    onStartFromParagraph: state.canStartNarration
+                        ? () {
+                            controller.unlockSystemSpeechGesture();
+                            controller.startFromParagraph(slice.paragraphId);
                           }
                         : null,
                   ),

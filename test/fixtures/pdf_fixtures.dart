@@ -135,6 +135,9 @@ String _escapePdfLiteral(String text) {
       buffer.write('"');
     } else if (rune == 0x2019) {
       buffer.write("'");
+    } else if (rune >= 0xA0 && rune <= 0xFF) {
+      // WinAnsiEncoding matches Latin-1 in this range (for example superscripts).
+      buffer.write('\\${rune.toRadixString(8).padLeft(3, '0')}');
     } else {
       buffer.write('?');
     }
@@ -772,6 +775,387 @@ PdfFixture mixedImagePageFixture() {
       textPage(1),
       const FixturePage(drawImage: true),
       textPage(3),
+    ],
+  );
+}
+
+/// Authored, bundled sample PDF used for first-run onboarding and manual
+/// testing. It includes metadata, a nested outline, running headers/footers,
+/// rich prose, code, a table/formula, links/brackets/superscripts, and an
+/// embedded figure with a caption.
+PdfFixture samplePdfFixture() {
+  const header = 'The PageVoice Field Guide';
+  const sampleSentences = [
+    'The harbor opens at dawn while small boats drift toward the outer pier.',
+    'A quiet reader can follow each paragraph without losing the main thread.',
+    'PageVoice reflows the document into calm pages that fit the screen.',
+    'Reading positions and highlights stay anchored to the original text.',
+    'The narration controls can follow along with the sentence being spoken.',
+    'You can pause at any point and return to the same place later.',
+    'Try selecting a sentence to choose where listening should begin.',
+    'The sample is small enough to import quickly but rich enough to explore.',
+    'Every chapter contains clear headings so the table of contents stays useful.',
+    'When you reach the final page, the reading progress reflects the whole book.',
+  ];
+
+  List<FixtureLine> prose({
+    required List<String> lines,
+    double startY = 700,
+    double step = 18,
+    double x = 60,
+    double fontSize = 11,
+  }) {
+    return [
+      for (var i = 0; i < lines.length; i++)
+        FixtureLine(
+          text: lines[i],
+          x: x,
+          y: startY - i * step,
+          fontSize: fontSize,
+        ),
+    ];
+  }
+
+  FixturePage runningPage(
+    int number,
+    List<FixtureLine> body, {
+    List<FixtureImage> images = const [],
+  }) {
+    return FixturePage(
+      lines: [
+        const FixtureLine(
+          text: header,
+          x: 60,
+          y: 760,
+          fontSize: 10,
+        ),
+        FixtureLine(
+          text: 'Page $number',
+          x: 280,
+          y: 30,
+          fontSize: 10,
+        ),
+        ...body,
+      ],
+      images: images,
+    );
+  }
+
+  final introProse = <String>[
+    'This sample PDF is bundled with PageVoice so new readers can test the app.',
+    'It is a short field guide about reading, highlighting, and listening.',
+    ...sampleSentences,
+    'The document uses ordinary prose, a nested outline, and a few examples.',
+    'Use the contents panel to jump between chapters and subsections.',
+    'Use the appearance controls to change type size, spacing, and theme.',
+    'Use the text selection menu to highlight a passage or set a listening start.',
+    'Use the page navigation buttons or swipe between pages at any time.',
+    'Open the original page view whenever you want to compare the PDF layout.',
+    'The next chapters introduce code, tables, formulas, and an embedded figure.',
+    'A short closing chapter explains how PageVoice remembers where you stopped.',
+  ];
+
+  final chapterOneProse = <String>[
+    ...sampleSentences,
+    'The first chapter is deliberately long enough to span more than one page.',
+    'On a narrow screen the text reflows into several virtual pages.',
+    'On a wide screen two pages may sit side by side like an open book.',
+    'Changing the type size repaginates the chapter while keeping your position.',
+    'The footer shows the chapter, the current subsection, and your progress.',
+    'The header keeps the book title close while you move between chapters.',
+    'Each subsection starts with a clear heading and a fresh paragraph of prose.',
+  ];
+
+  const codeBlock = [
+    ('def reading_minutes(pages, pace=1.0):', 60.0),
+    ('total = 0', 84.0),
+    ('for page in pages:', 84.0),
+    ('total += page', 108.0),
+    ('return total / pace', 84.0),
+  ];
+
+  final pages = <FixturePage>[
+    runningPage(1, [
+      const FixtureLine(
+        text: 'The PageVoice Field Guide',
+        x: 60,
+        y: 700,
+        fontSize: 24,
+        bold: true,
+      ),
+      const FixtureLine(
+        text: 'A Sample PDF for Reading and Listening',
+        x: 60,
+        y: 670,
+        fontSize: 14,
+      ),
+      const FixtureLine(
+        text: 'PageVoice Sample Author',
+        x: 60,
+        y: 644,
+        fontSize: 12,
+      ),
+      const FixtureLine(
+        text: 'Introduction',
+        x: 60,
+        y: 594,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(lines: introProse, startY: 556),
+    ]),
+    runningPage(2, [
+      const FixtureLine(
+        text: 'Chapter 1: Reading on a Screen',
+        x: 60,
+        y: 714,
+        fontSize: 22,
+        bold: true,
+      ),
+      ...prose(lines: chapterOneProse.sublist(0, 9), startY: 672),
+      const FixtureLine(
+        text: 'Finding Your Place',
+        x: 60,
+        y: 468,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(lines: chapterOneProse.sublist(9), startY: 430),
+    ]),
+    runningPage(3, [
+      const FixtureLine(
+        text: 'Code, Brackets, and Links',
+        x: 60,
+        y: 714,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(
+        lines: const [
+          'Call prepare_notes() before you run python sample.py in a terminal.',
+          'See the project page at https://example.com/pagevoice (open in a tab).',
+          'Square brackets [1] and curly braces {key} mark short examples.',
+          'Energy and mass satisfy E = mc², and three squared is 3² = 9.',
+          'The helper returns a list of tuples such as [(page, minutes)].',
+          'These sentences mix ordinary words with inline code and symbols.',
+        ],
+        startY: 674,
+      ),
+      const FixtureLine(
+        text: 'The example below estimates listening time for a list of pages.',
+        x: 60,
+        y: 554,
+        fontSize: 11,
+      ),
+      for (var i = 0; i < codeBlock.length; i++)
+        FixtureLine(
+          text: codeBlock[i].$1,
+          x: codeBlock[i].$2,
+          y: 530 - i * 14,
+          fontSize: 10,
+        ),
+      ...prose(
+        lines: const [
+          'After the code block the guide returns to ordinary narrative prose.',
+          r'Run the shell command by typing "$ python sample.py --pages 12" in a terminal.',
+          'The result is a decimal number of minutes rounded for display.',
+          'Code blocks use indentation that extraction can recognize as a unit.',
+          'Inline code appears between prose words without disturbing reading order.',
+          'Every example sentence remains selectable just like the rest of the page.',
+          'A reader can highlight a snippet or set it as the listening start.',
+          'This paragraph continues for a few more lines to exercise pagination.',
+          'The following chapter moves on to tables, formulas, and figures.',
+        ],
+        startY: 440,
+      ),
+    ]),
+    runningPage(4, [
+      const FixtureLine(
+        text: 'Chapter 2: Tables, Formulas, and Figures',
+        x: 60,
+        y: 714,
+        fontSize: 22,
+        bold: true,
+      ),
+      ...prose(lines: chapterOneProse.sublist(2, 10), startY: 672),
+      const FixtureLine(
+        text: 'Reading a Table',
+        x: 60,
+        y: 508,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(
+        lines: const [
+          'A simple table summarizes how long each chapter takes to read aloud.',
+          'The columns list the chapter, the number of pages, and the minutes.',
+        ],
+        startY: 470,
+      ),
+      ...prose(
+        lines: const [
+          'Table 1. Chapter pacing measurements from a sample read-through.',
+          'Chapter            Pages     Minutes     Words per minute',
+          'One                  12         6                   210',
+          'Two                  10         5                   205',
+          'Three                 8         4                   215',
+        ],
+        startY: 424,
+        step: 17,
+        fontSize: 10,
+      ),
+      ...prose(
+        lines: const [
+          'Formula 1. Average pace = total minutes / total pages.',
+          'For the table above the average pace is 5.0 minutes per chapter.',
+          'Inline symbols such as x² + y² = z² can be read aloud or copied.',
+          'The caption lines above remain ordinary selectable paragraphs.',
+          'Text extraction keeps rows in reading order from top to bottom.',
+          'After the table the chapter continues with one final figure page.',
+          'A careful reader can highlight the formula or table caption directly.',
+          'The next page shows an embedded image and its descriptive caption.',
+          'Keep going to see how the figure is numbered inside the chapter.',
+          'Each block of prose contains complete sentences for narration.',
+          'Spacing between blocks stays comfortable on narrow phone screens.',
+        ],
+        startY: 330,
+      ),
+    ]),
+    runningPage(5, [
+      const FixtureLine(
+        text: 'Figures and Captions',
+        x: 60,
+        y: 714,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(lines: chapterOneProse.sublist(4, 9), startY: 674),
+      const FixtureLine(
+        text: 'Figure 1. A generated gradient image used to test captions.',
+        x: 150,
+        y: 356,
+        fontSize: 11,
+      ),
+      ...prose(
+        lines: const [
+          'The embedded figure above sits between two paragraphs of prose.',
+          'In the reflowed reading view it appears just before its caption.',
+          'The original page view still shows the image in its exact PDF position.',
+          'Resize the window and the figure keeps its proportions without covering text.',
+          'Captions remain selectable and participate in narration just like paragraphs.',
+          'When a figure is taller than the page its height is capped gracefully.',
+          'Text below the caption continues the chapter in a steady reading order.',
+          'A reader can turn pages across this figure without losing their place.',
+          'The figure is generated deterministically so tests remain repeatable.',
+          'Colors vary across a simple gradient to make the image easy to recognize.',
+          'The caption text is written by hand so extraction checks stay meaningful.',
+          'Our field guide ends this chapter with a final paragraph of prose.',
+          'The next chapter explains how narration follows your reading position.',
+        ],
+        startY: 316,
+      ),
+    ], images: const [
+      FixtureImage(
+        x: 150,
+        y: 390,
+        width: 312,
+        height: 190,
+        pixelWidth: 156,
+        pixelHeight: 95,
+        channel: 1,
+      ),
+    ]),
+    runningPage(6, [
+      const FixtureLine(
+        text: 'Chapter 3: Listening to Your Book',
+        x: 60,
+        y: 714,
+        fontSize: 22,
+        bold: true,
+      ),
+      ...prose(lines: chapterOneProse.sublist(0, 10), startY: 672),
+      const FixtureLine(
+        text: 'Speech That Fits Your Device',
+        x: 60,
+        y: 472,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(
+        lines: const [
+          'Choose device speech in Settings to listen without an API key.',
+          'In Chrome the browser provides its built-in SpeechSynthesis voices.',
+          'On Android the system TextToSpeech engine reads the passage aloud.',
+          'AI providers remain available when you want studio-quality voices.',
+          'Press Play and narration begins at your current reading position.',
+          'The active sentence is highlighted while speech moves down the page.',
+          'Pause at any time and resume from the same sentence boundary.',
+          'The mini-player stays visible while you move around the app.',
+        ],
+        startY: 434,
+      ),
+    ]),
+    runningPage(7, [
+      const FixtureLine(
+        text: 'Where You Left Off',
+        x: 60,
+        y: 714,
+        fontSize: 16,
+        bold: true,
+      ),
+      ...prose(
+        lines: const [
+          ...sampleSentences,
+          'PageVoice remembers your reading position when you leave the book.',
+          'The saved position is a bookmark at the sentence where listening starts.',
+          'When you reopen the book it returns to the page containing that sentence.',
+          'A visible marker shows the starting sentence before playback begins.',
+          'Select another sentence or paragraph to move the listening start.',
+          'Listen from here updates the bookmark and starts speaking immediately.',
+          'Set listening start moves the bookmark without starting playback yet.',
+          'Start from paragraph begins at the first sentence of the chosen paragraph.',
+          'During narration the saved position follows each sentence being spoken.',
+          'If you pause and return later, playback resumes at the last sentence.',
+          'Deleting the sample does not bring it back on every launch.',
+          'You can load the sample again from the Try sample PDF action.',
+          'This closing page gives the book enough length to paginate comfortably.',
+          'Thank you for reading and listening to the PageVoice field guide.',
+        ],
+        startY: 672,
+      ),
+    ]),
+  ];
+
+  return PdfFixture(
+    title: 'The PageVoice Field Guide',
+    author: 'PageVoice Sample Author',
+    pages: pages,
+    outline: const [
+      FixtureOutline(title: 'Introduction', pageNumber: 1),
+      FixtureOutline(
+        title: 'Chapter 1: Reading on a Screen',
+        pageNumber: 2,
+        children: [
+          FixtureOutline(title: 'Finding Your Place', pageNumber: 2),
+          FixtureOutline(title: 'Code, Brackets, and Links', pageNumber: 3),
+        ],
+      ),
+      FixtureOutline(
+        title: 'Chapter 2: Tables, Formulas, and Figures',
+        pageNumber: 4,
+        children: [
+          FixtureOutline(title: 'Reading a Table', pageNumber: 4),
+          FixtureOutline(title: 'Figures and Captions', pageNumber: 5),
+        ],
+      ),
+      FixtureOutline(
+        title: 'Chapter 3: Listening to Your Book',
+        pageNumber: 6,
+        children: [
+          FixtureOutline(title: 'Speech That Fits Your Device', pageNumber: 6),
+          FixtureOutline(title: 'Where You Left Off', pageNumber: 7),
+        ],
+      ),
     ],
   );
 }

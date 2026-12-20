@@ -11,11 +11,16 @@ import 'narration_engine.dart';
 import 'openrouter_tts_provider.dart';
 import 'tts_cache.dart';
 import 'tts_models.dart';
+import 'system_speech_backend.dart';
+import 'system_speech_factory.dart';
 import 'tts_provider.dart';
 import 'tts_settings.dart';
 
-String ttsProviderLabel(String providerId) =>
-    providerId == 'elevenlabs' ? 'ElevenLabs' : 'OpenRouter';
+String ttsProviderLabel(String providerId) {
+  if (providerId == 'elevenlabs') return 'ElevenLabs';
+  if (providerId == kSystemTtsProviderId) return 'Device';
+  return 'OpenRouter';
+}
 
 Map<String, TtsProvider> createTtsProviders(
   AppConfig config,
@@ -61,6 +66,12 @@ final narrationAudioBackendProvider = Provider<NarrationAudioBackend>(
   (ref) => JustAudioNarrationBackend(),
 );
 
+/// Browser SpeechSynthesis on web, native Android TextToSpeech on Android.
+/// Overridden in tests with a fake backend.
+final systemSpeechBackendProvider = Provider<SystemSpeechBackend>(
+  (ref) => createSystemSpeechBackend(),
+);
+
 Future<void> persistTtsSpeed(BookRepository repository, double speed) async {
   final row = await repository.getSettings();
   final prefs = TtsSettings.decode(row.ttsJson).copyWith(speed: speed);
@@ -73,7 +84,8 @@ final narrationEngineProvider = Provider<NarrationEngine>((ref) {
     cache: ref.watch(ttsCacheProvider),
     providers: ref.watch(ttsProvidersProvider),
     credentials: ref.watch(ttsCredentialStoreProvider),
-    audio: JustAudioNarrationBackend(),
+    audio: ref.watch(narrationAudioBackendProvider),
+    systemSpeech: ref.watch(systemSpeechBackendProvider),
     onSpeedChanged: (speed) => persistTtsSpeed(repository, speed),
   );
   ref.onDispose(engine.dispose);

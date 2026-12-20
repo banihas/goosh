@@ -21,6 +21,7 @@ dependencies:
   path: ^1.9.1
   crypto: ^3.0.8
   uuid: ^4.7.0
+  web: ^1.1.2
   http: ^1.7.0
   just_audio: ^0.10.6
   audio_session: ^0.2.4
@@ -45,6 +46,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/sample.pdf
   fonts:
     - family: Literata
       fonts:

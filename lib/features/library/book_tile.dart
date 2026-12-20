@@ -132,9 +132,7 @@ class BookTile extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            position.finished
-                ? 'Finished'
-                : '${(position.percent * 100).round()}% read',
+            '${(position.percent * 100).round()}% read',
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
             ),
@@ -145,7 +143,7 @@ class BookTile extends StatelessWidget {
   }
 }
 
-/// Responsive 2:3 cover grid used by Library, Finished and Home recents.
+/// Responsive 2:3 cover grid used by Library and Home recents.
 class BookGrid extends StatelessWidget {
   const BookGrid({
     super.key,

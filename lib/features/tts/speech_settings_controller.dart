@@ -26,6 +26,7 @@ class SpeechSettingsState {
     this.error,
     this.message,
     this.cacheBytes = 0,
+    this.systemSpeechAvailable = false,
   });
 
   final bool loading;
@@ -39,6 +40,9 @@ class SpeechSettingsState {
   final String? message;
   final int cacheBytes;
 
+  /// True when the device/browser system speech backend is usable.
+  final bool systemSpeechAvailable;
+
   SpeechSettingsState copyWith({
     bool? loading,
     TtsSettings? settings,
@@ -50,6 +54,7 @@ class SpeechSettingsState {
     Object? error = _unset,
     Object? message = _unset,
     int? cacheBytes,
+    bool? systemSpeechAvailable,
   }) {
     return SpeechSettingsState(
       loading: loading ?? this.loading,
@@ -62,6 +67,8 @@ class SpeechSettingsState {
       error: error == _unset ? this.error : error as String?,
       message: message == _unset ? this.message : message as String?,
       cacheBytes: cacheBytes ?? this.cacheBytes,
+      systemSpeechAvailable:
+          systemSpeechAvailable ?? this.systemSpeechAvailable,
     );
   }
 }
@@ -95,13 +102,30 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
     try {
       final row = await _repository.getSettings();
       final prefs = TtsSettings.decode(row.ttsJson);
+      final cacheBytes = await _repository.totalTtsCacheBytes();
+      if (isSystemTtsProvider(prefs.providerId)) {
+        final info = await _loadSystemSpeechInfo();
+        if (_sessionKey != null) _sessionKey = null;
+        state = state.copyWith(
+          loading: false,
+          settings: prefs,
+          hasKey: false,
+          models: const [],
+          voices: info.voices,
+          cacheBytes: cacheBytes,
+          error: null,
+          message: null,
+          loadingVoices: false,
+          systemSpeechAvailable: info.available,
+        );
+        return;
+      }
       final storedKey = await _credentials.readKey(prefs.providerId);
       final hasStoredKey = storedKey != null && storedKey.trim().isNotEmpty;
       if (hasStoredKey) _sessionKey = storedKey.trim();
       final cachedModels =
           _catalog.modelsFor(prefs.providerId) ?? const <TtsModel>[];
       final voices = _initialVoices(prefs, cachedModels);
-      final cacheBytes = await _repository.totalTtsCacheBytes();
       state = state.copyWith(
         loading: false,
         settings: prefs,
@@ -111,6 +135,7 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
         cacheBytes: cacheBytes,
         error: null,
         message: null,
+        loadingVoices: false,
       );
       if (hasStoredKey &&
           prefs.providerId == 'elevenlabs' &&
@@ -135,6 +160,25 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
     return model?.supportedVoices ?? const [];
   }
 
+  Future<({bool available, List<TtsVoice> voices})>
+  _loadSystemSpeechInfo() async {
+    final backend = ref.read(systemSpeechBackendProvider);
+    try {
+      final available = await backend.isAvailable();
+      if (!available) return (available: false, voices: const <TtsVoice>[]);
+      final raw = await backend.voices();
+      return (
+        available: true,
+        voices: [
+          const TtsVoice(id: '', name: 'System default'),
+          ...raw.where((voice) => voice.id.isNotEmpty),
+        ],
+      );
+    } catch (_) {
+      return (available: false, voices: const <TtsVoice>[]);
+    }
+  }
+
   TtsModel? _findModel(List<TtsModel> models, String modelId) {
     if (modelId.isEmpty) return null;
     for (final model in models) {
@@ -156,6 +200,20 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
       voiceId: '',
     );
     await _persist(next);
+    if (isSystemTtsProvider(providerId)) {
+      final info = await _loadSystemSpeechInfo();
+      state = state.copyWith(
+        settings: next,
+        models: const [],
+        voices: info.voices,
+        hasKey: false,
+        error: null,
+        message: null,
+        loadingVoices: false,
+        systemSpeechAvailable: info.available,
+      );
+      return;
+    }
     final models = _catalog.modelsFor(providerId) ?? const <TtsModel>[];
     final storedKey = await _credentials.readKey(providerId);
     final hasKey = storedKey != null && storedKey.trim().isNotEmpty;
@@ -168,10 +226,12 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
       error: null,
       message: null,
       loadingVoices: false,
+      systemSpeechAvailable: false,
     );
   }
 
   Future<bool> saveKey(String rawKey) async {
+    if (isSystemTtsProvider(state.settings.providerId)) return false;
     final key = rawKey.trim();
     if (key.isEmpty) {
       state = state.copyWith(
@@ -201,6 +261,7 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
   }
 
   Future<void> removeKey() async {
+    if (isSystemTtsProvider(state.settings.providerId)) return;
     try {
       await _credentials.removeKey(state.settings.providerId);
       _sessionKey = null;
@@ -230,6 +291,7 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
   Future<void> testConnection(String typedKey) async {
     if (state.testing || state.loading) return;
     final providerId = state.settings.providerId;
+    if (isSystemTtsProvider(providerId)) return;
     final provider = _provider(providerId);
     if (provider == null) {
       state = state.copyWith(
@@ -383,6 +445,15 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
     final next = state.settings.copyWith(voiceId: voiceId);
     state = state.copyWith(settings: next, error: null, message: null);
     await _persist(next);
+  }
+
+  /// Re-checks device speech availability and refreshes the voice list.
+  Future<void> refreshSystemSpeech() async {
+    final info = await _loadSystemSpeechInfo();
+    state = state.copyWith(
+      systemSpeechAvailable: info.available,
+      voices: info.available ? info.voices : const [],
+    );
   }
 
   Future<void> clearNarrationCache() async {

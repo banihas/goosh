@@ -156,12 +156,14 @@ class EmptyLibraryView extends StatelessWidget {
     required this.title,
     required this.message,
     required this.onImport,
+    this.onLoadSample,
     this.actionLabel = 'Import PDF',
   });
 
   final String title;
   final String message;
   final VoidCallback onImport;
+  final VoidCallback? onLoadSample;
   final String actionLabel;
 
   @override
@@ -212,6 +214,15 @@ class EmptyLibraryView extends StatelessWidget {
                 icon: const Icon(Icons.file_upload_outlined),
                 label: Text(actionLabel),
               ),
+              if (onLoadSample != null) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('try-sample-pdf-empty'),
+                  onPressed: onLoadSample,
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('Try sample PDF'),
+                ),
+              ],
               if (isWebTarget) ...[
                 const SizedBox(height: 14),
                 Text(
@@ -244,8 +255,9 @@ class HomeScreen extends ConsumerWidget {
             title: 'Welcome to PageVoice',
             message:
                 'Import a text-based PDF to read a clean reflowed edition, '
-                'keep your place, highlight passages, and listen with AI narration.',
+                'keep your place, highlight passages, and listen with narration.',
             onImport: () => runImportFlow(context, ref),
+            onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
         final continueEntry = entries
@@ -292,22 +304,11 @@ class HomeScreen extends ConsumerWidget {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(28, 18, 28, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Recent',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (!isWideBrowserWidth(MediaQuery.sizeOf(context).width))
-                      TextButton(
-                        onPressed: () => context.go('/finished'),
-                        child: const Text('Finished'),
-                      ),
-                  ],
+                child: Text(
+                  'Recent',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -500,6 +501,7 @@ class LibraryScreen extends ConsumerWidget {
                 'Import a text-based PDF to add your first book. '
                 'PageVoice stores your PDFs and reading data on this device.',
             onImport: () => runImportFlow(context, ref),
+            onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
         return Column(
@@ -531,46 +533,3 @@ class LibraryScreen extends ConsumerWidget {
   }
 }
 
-class FinishedScreen extends ConsumerWidget {
-  const FinishedScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(libraryProvider);
-    return library.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(child: Text('Could not load library: $error')),
-      data: (all) {
-        final finished = all.where((entry) => entry.finished).toList();
-        if (finished.isEmpty) {
-          return EmptyLibraryView(
-            title: 'Nothing finished yet',
-            message:
-                'Books you reach the end of will appear here. '
-                'Import a PDF to start reading.',
-            onImport: () => runImportFlow(context, ref),
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _ScreenHeader(
-              title: 'Finished',
-              subtitle:
-                  '${finished.length} ${finished.length == 1 ? 'book' : 'books'}',
-            ),
-            Expanded(
-              child: BookGrid(
-                entries: finished,
-                onOpen: (entry) => openLibraryBook(context, ref, entry),
-                onImportPdf: (_) => runImportFlow(context, ref),
-                onAction: (entry, action) =>
-                    handleBookTileAction(context, ref, entry, action),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}

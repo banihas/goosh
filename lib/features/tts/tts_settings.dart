@@ -2,6 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+const String kSystemTtsProviderId = 'system';
+
+bool isSystemTtsProvider(String providerId) =>
+    providerId == kSystemTtsProviderId;
+
 /// Persisted narration preferences (`AppSettings.ttsJson`). By construction the
 /// serialized JSON contains only provider/model/voice ids and speed — API keys
 /// never enter this model or SQLite.
@@ -55,7 +60,11 @@ class TtsSettings {
     final model = json['modelId'];
     final voice = json['voiceId'];
     final rawSpeed = json['speed'];
-    final providerId = provider is String && (provider == 'openrouter' || provider == 'elevenlabs')
+    final providerId =
+        provider is String &&
+            (provider == 'openrouter' ||
+                provider == 'elevenlabs' ||
+                provider == kSystemTtsProviderId)
         ? provider
         : 'openrouter';
     return TtsSettings(

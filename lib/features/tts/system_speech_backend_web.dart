@@ -1,0 +1,268 @@
+import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:web/web.dart' as web;
+
+import 'system_speech_backend.dart';
+import 'tts_models.dart';
+
+SystemSpeechBackend createPlatformSystemSpeechBackend() =>
+    WebSystemSpeechBackend();
+
+class WebSystemSpeechBackend implements SystemSpeechBackend {
+  final StreamController<void> _completed = StreamController<void>.broadcast();
+  final StreamController<SystemSpeechBoundary> _boundary =
+      StreamController<SystemSpeechBoundary>.broadcast();
+  final StreamController<String> _error = StreamController<String>.broadcast();
+
+  final Map<String, web.SpeechSynthesisVoice> _voicesById = {};
+  web.SpeechSynthesisUtterance? _active;
+  bool _unlocked = false;
+  bool _disposed = false;
+  bool _hasRealUtterance = false;
+
+  bool get _apiAvailable {
+    try {
+      return globalContext.has('speechSynthesis') &&
+          globalContext.has('SpeechSynthesisUtterance');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> isAvailable() async => _apiAvailable;
+
+  List<web.SpeechSynthesisVoice> _currentVoices(web.SpeechSynthesis synth) {
+    return synth.getVoices().toDart.whereType<web.SpeechSynthesisVoice>().toList();
+  }
+
+  @override
+  Future<List<TtsVoice>> voices() async {
+    if (!_apiAvailable) return const [];
+    final synth = web.window.speechSynthesis;
+    try {
+      var raw = _currentVoices(synth);
+      if (raw.isEmpty) {
+        raw = await _waitForVoices(synth);
+      }
+      final sorted = [...raw]..sort((a, b) {
+        if (a.localService != b.localService) {
+          return a.localService ? -1 : 1;
+        }
+        return a.name.compareTo(b.name);
+      });
+      final result = <TtsVoice>[];
+      for (final voice in sorted) {
+        final id = _voiceId(voice);
+        if (id.isEmpty) continue;
+        _voicesById[id] = voice;
+        final lang = voice.lang.trim();
+        result.add(
+          TtsVoice(
+            id: id,
+            name: lang.isEmpty ? voice.name : '${voice.name} ($lang)',
+          ),
+        );
+      }
+      return result;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<web.SpeechSynthesisVoice>> _waitForVoices(
+    web.SpeechSynthesis synth,
+  ) async {
+    final completer = Completer<List<web.SpeechSynthesisVoice>>();
+    void finish() {
+      if (completer.isCompleted) return;
+      completer.complete(_currentVoices(synth));
+    }
+
+    late final web.EventListener listener;
+    listener = ((web.Event _) {
+      if (completer.isCompleted) return;
+      if (_currentVoices(synth).isNotEmpty) {
+        synth.removeEventListener('voiceschanged', listener);
+        finish();
+      }
+    }).toJS;
+    final timer = Timer(const Duration(milliseconds: 900), () {
+      synth.removeEventListener('voiceschanged', listener);
+      finish();
+    });
+    try {
+      synth.addEventListener('voiceschanged', listener);
+    } catch (_) {}
+    final values = await completer.future;
+    timer.cancel();
+    return values;
+  }
+
+  String _voiceId(web.SpeechSynthesisVoice voice) {
+    final uri = voice.voiceURI.trim();
+    if (uri.isNotEmpty) return uri;
+    return '${voice.name}@${voice.lang}';
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {}
+
+  /// Must be called synchronously from the user's click handler before awaits.
+  /// Chrome blocks speechSynthesis.speak outside a user gesture; speaking a
+  /// silent utterance on the gesture unlocks later queued utterances.
+  @override
+  void unlock() {
+    if (_disposed || _unlocked || !_apiAvailable) return;
+    try {
+      final synth = web.window.speechSynthesis;
+      if (synth.paused) synth.resume();
+      final utterance = web.SpeechSynthesisUtterance('');
+      utterance.volume = 0;
+      utterance.rate = 1;
+      synth.speak(utterance);
+      _unlocked = true;
+    } catch (_) {
+      // If the API rejects the unlock, normal availability/error handling
+      // still reports an understandable failure when Play is pressed.
+    }
+  }
+
+  @override
+  Future<void> speak({
+    required String text,
+    required String voiceId,
+    required double speed,
+    required String utteranceId,
+  }) async {
+    if (_disposed || !_apiAvailable) {
+      throw StateError('Browser speech synthesis is not available.');
+    }
+    final synth = web.window.speechSynthesis;
+    final utterance = web.SpeechSynthesisUtterance(text);
+    final rate = speed.clamp(0.75, 2.0).toDouble();
+    utterance.rate = rate;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+    final selected = _resolveVoice(synth, voiceId);
+    if (selected != null) {
+      utterance.voice = selected;
+      final lang = selected.lang.trim();
+      if (lang.isNotEmpty) utterance.lang = lang;
+    }
+    if (_active != null) {
+      synth.cancel();
+    }
+    _active = utterance;
+    _hasRealUtterance = true;
+    utterance.onboundary = ((web.Event event) {
+      if (!identical(_active, utterance) || _disposed) return;
+      final boundary = event as web.SpeechSynthesisEvent;
+      final start = boundary.charIndex;
+      final length = boundary.charLength > 0 ? boundary.charLength : 1;
+      if (!_boundary.isClosed) {
+        _boundary.add(SystemSpeechBoundary(start: start, end: start + length));
+      }
+    }).toJS;
+    utterance.onend = ((web.Event _) {
+      if (!identical(_active, utterance) || _disposed) return;
+      _active = null;
+      if (!_completed.isClosed) _completed.add(null);
+    }).toJS;
+    utterance.onerror = ((web.Event event) {
+      if (!identical(_active, utterance) || _disposed) return;
+      _active = null;
+      String code = 'unknown';
+      try {
+        code = (event as web.SpeechSynthesisErrorEvent).error;
+      } catch (_) {}
+      if (code == 'interrupted' || code == 'canceled') return;
+      if (!_error.isClosed) {
+        _error.add(_describeError(code));
+      }
+    }).toJS;
+    try {
+      synth.speak(utterance);
+    } catch (error) {
+      if (identical(_active, utterance)) _active = null;
+      throw StateError('Could not start browser speech: $error');
+    }
+  }
+
+  web.SpeechSynthesisVoice? _resolveVoice(
+    web.SpeechSynthesis synth,
+    String voiceId,
+  ) {
+    if (voiceId.isEmpty) return null;
+    final cached = _voicesById[voiceId];
+    if (cached != null) return cached;
+    for (final voice in _currentVoices(synth)) {
+      if (_voiceId(voice) == voiceId) {
+        _voicesById[voiceId] = voice;
+        return voice;
+      }
+    }
+    return null;
+  }
+
+  String _describeError(String code) {
+    switch (code) {
+      case 'not-allowed':
+      case 'not-allowed-error':
+        return 'Browser speech was blocked. Press Play again to allow audio.';
+      case 'synthesis-unavailable':
+        return 'Browser speech synthesis is not available.';
+      case 'language-unavailable':
+        return 'The selected voice language is not available.';
+      case 'voice-unavailable':
+        return 'The selected voice is not available.';
+      case 'text-too-long':
+        return 'This passage is too long for browser speech.';
+      case 'synthesis-failed':
+        return 'Browser speech synthesis failed.';
+      default:
+        return 'Browser speech could not read this passage.';
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    _active = null;
+    if (_disposed) return;
+    if (!_apiAvailable) return;
+    try {
+      final synth = web.window.speechSynthesis;
+      // Do not cancel a pending silent unlock utterance before the first real
+      // utterance is queued on the same user gesture.
+      if (_hasRealUtterance || synth.speaking) {
+        synth.cancel();
+      }
+      if (synth.paused) synth.resume();
+      _hasRealUtterance = false;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> pause() => stop();
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    await stop();
+    _disposed = true;
+    await _completed.close();
+    await _boundary.close();
+    await _error.close();
+  }
+
+  @override
+  Stream<void> get completed => _completed.stream;
+
+  @override
+  Stream<SystemSpeechBoundary> get boundary => _boundary.stream;
+
+  @override
+  Stream<String> get error => _error.stream;
+}

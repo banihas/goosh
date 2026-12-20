@@ -102,11 +102,18 @@ void main() {
     );
     final saved = await harness.repository.getReadingPosition(_readerHash);
     expect(saved, isNotNull);
+    final bookmark = stateAfterSwipe.narrationBookmark!;
+    expect(saved!.paragraphId, bookmark.paragraphId);
+    expect(saved.charOffset, bookmark.startOffset);
     expect(
-      saved!.paragraphId,
-      stateAfterSwipe.currentSlices.first.paragraphId,
+      stateAfterSwipe.currentSlices.any(
+        (s) =>
+            s.paragraphId == saved.paragraphId &&
+            saved.charOffset >= s.startOffset &&
+            saved.charOffset < s.endOffset,
+      ),
+      isTrue,
     );
-    expect(saved.charOffset, stateAfterSwipe.currentSlices.first.startOffset);
 
     // Contents sheet: nested TOC rows and jump to Chapter Two.
     await tester.tap(find.byKey(const Key('contents-toggle')));
