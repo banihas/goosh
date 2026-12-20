@@ -50,7 +50,7 @@ class SettingsScreen extends ConsumerWidget {
                   config.supabaseConfigured
                       ? 'Sync reading progress, highlights, and settings with '
                             'your Supabase account.'
-                      : 'Sync isn’t configured in this build. PageVoice runs '
+                      : 'Sync isn’t configured in this build. Goosh runs '
                             'fully on this device.',
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -67,7 +67,7 @@ class SettingsScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'About PageVoice',
+                      'About Goosh',
                       style: PageVoiceType.displayStyle(
                         size: PageVoiceType.title,
                         weight: FontWeight.w600,

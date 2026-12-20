@@ -84,7 +84,7 @@ void main() {
 
     // Wide sidebar is an opaque spine with Home, Library, Settings only and
     // no duplicate Import CTA.
-    expect(find.text('PageVoice'), findsOneWidget);
+    expect(find.text('Goosh'), findsOneWidget);
     for (final label in ['Home', 'Library', 'Settings']) {
       expect(find.byKey(Key('sidebar-$label')), findsOneWidget);
     }
@@ -151,7 +151,7 @@ void main() {
     expect(find.byKey(const Key('appbar-import-action')), findsOneWidget);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
-    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.text('Welcome to Goosh'), findsOneWidget);
     // Drag-and-drop hint is macOS-only.
     expect(find.textContaining('drag a PDF'), findsNothing);
 
@@ -182,21 +182,21 @@ void main() {
       size: const Size(420, 820),
       platform: TargetPlatform.android,
     );
-    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.text('Welcome to Goosh'), findsOneWidget);
     expect(find.byKey(const Key('try-sample-pdf-empty')), findsOneWidget);
 
     // Mobile bottom navigation: the old screen is gone on the next frame, not
     // just after an animated transition completes.
     await tester.tap(find.text('Library'));
     await tester.pump();
-    expect(find.text('Welcome to PageVoice'), findsNothing);
+    expect(find.text('Welcome to Goosh'), findsNothing);
     expect(find.text('Your library is empty'), findsOneWidget);
     expect(find.byKey(const Key('try-sample-pdf-empty')), findsOneWidget);
 
     await tester.tap(find.text('Home'));
     await tester.pump();
     expect(find.text('Your library is empty'), findsNothing);
-    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.text('Welcome to Goosh'), findsOneWidget);
     await unmountPageVoiceApp(tester);
 
     // Wide sidebar: Home/Library/Settings swap instantaneously with no
@@ -207,11 +207,11 @@ void main() {
       size: const Size(1280, 860),
       platform: TargetPlatform.macOS,
     );
-    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.text('Welcome to Goosh'), findsOneWidget);
     expect(find.byKey(const Key('sidebar-try-sample')), findsOneWidget);
     await tester.tap(find.byKey(const Key('sidebar-Library')));
     await tester.pump();
-    expect(find.text('Welcome to PageVoice'), findsNothing);
+    expect(find.text('Welcome to Goosh'), findsNothing);
     expect(find.text('Your library is empty'), findsOneWidget);
     await tester.tap(find.byKey(const Key('sidebar-Settings')));
     await tester.pump();
@@ -220,7 +220,7 @@ void main() {
     await tester.tap(find.byKey(const Key('sidebar-Home')));
     await tester.pump();
     expect(find.byKey(const Key('settings-speech-tile')), findsNothing);
-    expect(find.text('Welcome to PageVoice'), findsOneWidget);
+    expect(find.text('Welcome to Goosh'), findsOneWidget);
     expect(find.byKey(const Key('sidebar-Finished')), findsNothing);
     await unmountPageVoiceApp(tester);
   });

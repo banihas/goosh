@@ -197,7 +197,7 @@ class _UnconfiguredBody extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'PageVoice runs fully on this device. Add SUPABASE_URL and '
+                'Goosh runs fully on this device. Add SUPABASE_URL and '
                 'SUPABASE_ANON_KEY at build time to enable optional cloud '
                 'sync for progress, highlights, metadata, covers, and '
                 'preferences.',

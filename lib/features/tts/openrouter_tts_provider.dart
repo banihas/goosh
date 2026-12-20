@@ -15,7 +15,7 @@ class OpenRouterTtsProvider implements TtsProvider {
       _baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), '');
 
   static const String providerId = 'openrouter';
-  static const String _title = 'PageVoice';
+  static const String _title = 'Goosh';
 
   final http.Client _client;
   final String _baseUrl;

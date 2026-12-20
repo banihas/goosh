@@ -212,7 +212,7 @@ void main() {
     final state = container.read(syncControllerProvider);
     expect(
       state.error,
-      'PageVoice is linked to linked@example.com. Remove local app data to use '
+      'Goosh is linked to linked@example.com. Remove local app data to use '
       'another account.',
     );
     expect(state.signedIn, isFalse);

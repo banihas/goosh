@@ -1646,7 +1646,7 @@ class ReaderController extends Notifier<ReaderState> {
     state = state.copyWith(autoFollow: true, narrationBookmark: _bookmark);
     await _engine.start(
       bookId: bookId,
-      bookTitle: state.book?.title ?? 'PageVoice',
+      bookTitle: state.book?.title ?? 'Goosh',
       segments: playSegments,
       startIndex: startIndex,
       providerId: prefs.providerId,

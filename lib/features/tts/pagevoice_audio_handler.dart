@@ -70,10 +70,10 @@ class PageVoiceAudioHandler extends BaseAudioHandler {
     final segment = state.currentSegment;
     final title = (segment != null && segment.chapterTitle.isNotEmpty)
         ? segment.chapterTitle
-        : (state.bookTitle ?? 'PageVoice');
+        : (state.bookTitle ?? 'Goosh');
     final item = MediaItem(
       id: '${state.bookId}-${state.segmentIndex ?? 0}',
-      album: state.bookTitle ?? 'PageVoice',
+      album: state.bookTitle ?? 'Goosh',
       title: title,
       artist: state.voiceModelLabel,
       extras: {'bookId': state.bookId},

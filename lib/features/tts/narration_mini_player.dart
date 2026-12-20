@@ -164,122 +164,106 @@ class NarrationMiniPlayer extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  flex: 3,
-                                  child: Semantics(
-                                    button: true,
-                                    label:
-                                        'Voice source: $sourceLabel. More info',
-                                    onTap: () => _openSourceInfo(
-                                      context,
-                                      sourceLabel,
-                                      sourceExplanation,
+                            Semantics(
+                              button: true,
+                              label: 'Voice source: $sourceLabel. More info',
+                              onTap: () => _openSourceInfo(
+                                context,
+                                sourceLabel,
+                                sourceExplanation,
+                              ),
+                              excludeSemantics: true,
+                              child: Material(
+                                color: Colors.transparent,
+                                borderRadius: BorderRadius.circular(
+                                  PageVoiceRadii.pill,
+                                ),
+                                child: InkWell(
+                                  key: const Key('voice-source-chip'),
+                                  borderRadius: BorderRadius.circular(
+                                    PageVoiceRadii.pill,
+                                  ),
+                                  onTap: () => _openSourceInfo(
+                                    context,
+                                    sourceLabel,
+                                    sourceExplanation,
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minHeight: target,
+                                      minWidth: target,
                                     ),
-                                    excludeSemantics: true,
-                                    child: Material(
-                                      color: Colors.transparent,
-                                      borderRadius: BorderRadius.circular(
-                                        PageVoiceRadii.pill,
-                                      ),
-                                      child: InkWell(
-                                        key: const Key('voice-source-chip'),
-                                        borderRadius: BorderRadius.circular(
-                                          PageVoiceRadii.pill,
+                                    child: Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
                                         ),
-                                        onTap: () => _openSourceInfo(
-                                          context,
-                                          sourceLabel,
-                                          sourceExplanation,
-                                        ),
-                                        child: ConstrainedBox(
-                                          constraints: BoxConstraints(
-                                            minHeight: target,
-                                            minWidth: target,
+                                        decoration: BoxDecoration(
+                                          color: offline
+                                              ? (palette?.success ??
+                                                        tokens.success)
+                                                    .withValues(alpha: 0.14)
+                                              : theme
+                                                    .colorScheme
+                                                    .surfaceContainerHigh,
+                                          borderRadius: BorderRadius.circular(
+                                            PageVoiceRadii.pill,
                                           ),
-                                          child: Align(
-                                            alignment: AlignmentDirectional
-                                                .centerStart,
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 3,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: offline
-                                                    ? (palette?.success ??
-                                                              tokens.success)
-                                                          .withValues(
-                                                            alpha: 0.14,
-                                                          )
-                                                    : theme
-                                                          .colorScheme
-                                                          .surfaceContainerHigh,
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                      PageVoiceRadii.pill,
-                                                    ),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    offline
-                                                        ? Icons.speaker_rounded
-                                                        : Icons.cloud_outlined,
-                                                    size: 14,
-                                                    color: offline
-                                                        ? (palette?.success ??
-                                                              tokens.success)
-                                                        : muted,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Flexible(
-                                                    child: Text(
-                                                      sourceLabel,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: PageVoiceType.ui(
-                                                        size: PageVoiceType
-                                                            .labelSmall,
-                                                        weight: FontWeight.w600,
-                                                        color: ink,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 2),
-                                                  Icon(
-                                                    Icons.info_outline_rounded,
-                                                    size: 14,
-                                                    color: muted,
-                                                  ),
-                                                ],
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              offline
+                                                  ? Icons.speaker_rounded
+                                                  : Icons.cloud_outlined,
+                                              size: 14,
+                                              color: offline
+                                                  ? (palette?.success ??
+                                                        tokens.success)
+                                                  : muted,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                sourceLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: PageVoiceType.ui(
+                                                  size:
+                                                      PageVoiceType.labelSmall,
+                                                  weight: FontWeight.w600,
+                                                  color: ink,
+                                                ),
                                               ),
                                             ),
-                                          ),
+                                            const SizedBox(width: 2),
+                                            Icon(
+                                              Icons.info_outline_rounded,
+                                              size: 14,
+                                              color: muted,
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: PageVoiceSpace.sm),
-                                Flexible(
-                                  flex: 2,
-                                  child: Text(
-                                    state.voiceModelLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: PageVoiceType.ui(
-                                      size: PageVoiceType.labelSmall,
-                                      weight: FontWeight.w600,
-                                      color: ink,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
+                            ),
+                            const SizedBox(height: PageVoiceSpace.xxs),
+                            Text(
+                              state.voiceModelLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.labelSmall,
+                                weight: FontWeight.w600,
+                                color: ink,
+                              ),
                             ),
                             if (error != null) ...[
                               Text(

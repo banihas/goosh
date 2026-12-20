@@ -784,11 +784,11 @@ PdfFixture mixedImagePageFixture() {
 /// rich prose, code, a table/formula, links/brackets/superscripts, and an
 /// embedded figure with a caption.
 PdfFixture samplePdfFixture() {
-  const header = 'The PageVoice Field Guide';
+  const header = 'The Goosh Field Guide';
   const sampleSentences = [
     'The harbor opens at dawn while small boats drift toward the outer pier.',
     'A quiet reader can follow each paragraph without losing the main thread.',
-    'PageVoice reflows the document into calm pages that fit the screen.',
+    'Goosh reflows the document into calm pages that fit the screen.',
     'Reading positions and highlights stay anchored to the original text.',
     'The narration controls can follow along with the sentence being spoken.',
     'You can pause at any point and return to the same place later.',
@@ -842,7 +842,7 @@ PdfFixture samplePdfFixture() {
   }
 
   final introProse = <String>[
-    'This sample PDF is bundled with PageVoice so new readers can test the app.',
+    'This sample PDF is bundled with Goosh so new readers can test the app.',
     'It is a short field guide about reading, highlighting, and listening.',
     ...sampleSentences,
     'The document uses ordinary prose, a nested outline, and a few examples.',
@@ -852,7 +852,7 @@ PdfFixture samplePdfFixture() {
     'Use the page navigation buttons or swipe between pages at any time.',
     'Open the original page view whenever you want to compare the PDF layout.',
     'The next chapters introduce code, tables, formulas, and an embedded figure.',
-    'A short closing chapter explains how PageVoice remembers where you stopped.',
+    'A short closing chapter explains how Goosh remembers where you stopped.',
   ];
 
   final chapterOneProse = <String>[
@@ -877,7 +877,7 @@ PdfFixture samplePdfFixture() {
   final pages = <FixturePage>[
     runningPage(1, [
       const FixtureLine(
-        text: 'The PageVoice Field Guide',
+        text: 'The Goosh Field Guide',
         x: 60,
         y: 700,
         fontSize: 24,
@@ -890,7 +890,7 @@ PdfFixture samplePdfFixture() {
         fontSize: 14,
       ),
       const FixtureLine(
-        text: 'PageVoice Sample Author',
+        text: 'Goosh Sample Author',
         x: 60,
         y: 644,
         fontSize: 12,
@@ -1106,7 +1106,7 @@ PdfFixture samplePdfFixture() {
       ...prose(
         lines: const [
           ...sampleSentences,
-          'PageVoice remembers your reading position when you leave the book.',
+          'Goosh remembers your reading position when you leave the book.',
           'The saved position is a bookmark at the sentence where listening starts.',
           'When you reopen the book it returns to the page containing that sentence.',
           'A visible marker shows the starting sentence before playback begins.',
@@ -1117,9 +1117,9 @@ PdfFixture samplePdfFixture() {
           'During narration the saved position follows each sentence being spoken.',
           'If you pause and return later, playback resumes at the last sentence.',
           'Deleting the sample does not bring it back on every launch.',
-          'You can load the sample again from the Try sample PDF action.',
+          'You can load the sample again from the Open sample PDF action.',
           'This closing page gives the book enough length to paginate comfortably.',
-          'Thank you for reading and listening to the PageVoice field guide.',
+          'Thank you for reading and listening to the Goosh field guide.',
         ],
         startY: 672,
       ),
@@ -1127,8 +1127,8 @@ PdfFixture samplePdfFixture() {
   ];
 
   return PdfFixture(
-    title: 'The PageVoice Field Guide',
-    author: 'PageVoice Sample Author',
+    title: 'The Goosh Field Guide',
+    author: 'Goosh Sample Author',
     pages: pages,
     outline: const [
       FixtureOutline(title: 'Introduction', pageNumber: 1),

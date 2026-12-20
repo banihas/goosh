@@ -1,8 +1,8 @@
-# PageVoice — Product
+# Goosh — Product
 
 ## Audience
 
-PageVoice is for readers who want a private, calm PDF reading room on their own
+Goosh is for readers who want a private, calm PDF reading room on their own
 devices: people who read long documents, need a reflowed mobile-friendly
 edition, highlight passages, and want text-synced narration without handing a
 library or an API key to a hosted service. It is designed for desktop web as
@@ -15,14 +15,14 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   the narration cache live on the device. The optional sync path matches PDFs
   by content hash and never uploads the PDF files themselves.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
-  PageVoice voice, no account requirement, and no runtime network fetch for
+  Goosh voice, no account requirement, and no runtime network fetch for
   fonts or brand assets.
 - API keys are stored only in platform secure storage. They never enter the
   database, sync payloads, logs, or the UI.
 - Existing local data, schema, and sync compatibility are preserved: legacy
   `Inter` reader preferences decode to the bundled Atkinson Hyperlegible UI
   face, and device-local layout preferences remain stripped from sync.
-- PageVoice is a reading tool first: the generous reading column, original-page
+- Goosh is a reading tool first: the generous reading column, original-page
   view, pagination, Text Filter, highlights, and sentence bookmark remain the
   core artifacts. Chrome furniture (sidebar, contents leaf, transport) stays
   quiet around the page.

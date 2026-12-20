@@ -229,6 +229,7 @@ class _Sidebar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     final items = <({IconData icon, IconData selectedIcon, String label, String route})>[
       (
@@ -286,14 +287,36 @@ class _Sidebar extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(
                   horizontal: PageVoiceSpace.sm,
                 ),
-                child: TextButton.icon(
+                child: TextButton(
                   key: const Key('sidebar-try-sample'),
                   onPressed: () => runSampleImportFlow(context, ref),
-                  icon: const Icon(Icons.auto_stories_outlined, size: 18),
-                  label: const Text('Open sample PDF'),
                   style: TextButton.styleFrom(
-                    foregroundColor: tokens.ink,
+                    foregroundColor: theme.colorScheme.onSurface,
                     alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_stories_outlined,
+                        size: 18,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      const SizedBox(width: PageVoiceSpace.sm),
+                      Flexible(
+                        child: Text(
+                          'Open sample PDF',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.body,
+                            weight: FontWeight.w600,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

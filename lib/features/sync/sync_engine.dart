@@ -106,7 +106,7 @@ class SyncEngine {
           ? syncState.boundEmail!
           : user.email;
       throw SyncAccountMismatchException(
-        'PageVoice is linked to $linked. Remove local app data to use another '
+        'Goosh is linked to $linked. Remove local app data to use another '
         'account.',
       );
     }

@@ -552,7 +552,7 @@ class SyncController extends Notifier<SyncControllerState> {
         codeSent: false,
         pendingEmail: null,
         error:
-            'PageVoice is linked to $linkedEmail. Remove local app data to use '
+            'Goosh is linked to $linkedEmail. Remove local app data to use '
             'another account.',
         message: null,
       );

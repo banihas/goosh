@@ -116,7 +116,7 @@ class PageVoiceWordmark extends StatelessWidget {
         ? tokens.chalk
         : tokens.ink;
     return Semantics(
-      label: 'PageVoice',
+      label: 'Goosh',
       header: true,
       excludeSemantics: true,
       child: Row(
@@ -126,7 +126,7 @@ class PageVoiceWordmark extends StatelessWidget {
           SizedBox(width: compact ? 8 : 10),
           Flexible(
             child: Text(
-              'PageVoice',
+              'Goosh',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: PageVoiceType.displayStyle(

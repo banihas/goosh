@@ -53,8 +53,8 @@ void main() {
       path,
       sourceFileName: kSamplePdfFileName,
     );
-    expect(result.title, 'The PageVoice Field Guide');
-    expect(result.author, 'PageVoice Sample Author');
+    expect(result.title, 'The Goosh Field Guide');
+    expect(result.author, 'Goosh Sample Author');
     expect(result.pageCount, 7);
     expect(
       result.chapters.map((c) => c.title).toList(),
@@ -93,7 +93,7 @@ void main() {
       isTrue,
     );
     // Running header/footer text is stripped from the reflowed paragraphs.
-    expect(allText, isNot(contains('The PageVoice Field Guide\nThe PageVoice')));
+    expect(allText, isNot(contains('The Goosh Field Guide\nThe Goosh')));
     expect(
       result.figures.any(
         (figure) =>
@@ -118,7 +118,7 @@ void main() {
     );
     final seeded = await freshSeeder.ensureSeededIfNeeded();
     expect(seeded, isNotNull);
-    expect(seeded!.title, 'The PageVoice Field Guide');
+    expect(seeded!.title, 'The Goosh Field Guide');
     expect(await fresh.repository.hasSamplePdfSeeded(), isTrue);
     expect(
       (await fresh.repository.getAllBooks(includeDeleted: false)).length,

@@ -660,7 +660,7 @@ void main() {
         isA<SyncAccountMismatchException>().having(
           (error) => error.message,
           'message',
-          'PageVoice is linked to linked@example.com. Remove local app data to '
+          'Goosh is linked to linked@example.com. Remove local app data to '
               'use another account.',
         ),
       ),

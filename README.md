@@ -1,17 +1,8 @@
-# pagevoice
+# Goosh
 
-A new Flutter project.
+Goosh is a private, local-first PDF reading room with reflowed chapters,
+highlights, and text-synced narration on web and Android. PDFs, extracted
+content, and narration caches stay on the device; optional sync matches PDFs by
+content hash and never uploads the PDF files.
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Product context: [PRODUCT.md](PRODUCT.md). Design system: [DESIGN.md](DESIGN.md).

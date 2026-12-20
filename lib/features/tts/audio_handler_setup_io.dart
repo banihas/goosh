@@ -18,7 +18,7 @@ Future<void> initPlatformAudio(NarrationEngine engine) async {
     builder: () => PageVoiceAudioHandler(engine),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.pagevoice.pagevoice.narration',
-      androidNotificationChannelName: 'PageVoice narration',
+      androidNotificationChannelName: 'Goosh narration',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
     ),

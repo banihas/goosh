@@ -7,7 +7,7 @@ import '../../data/book_repository.dart';
 import 'import_service.dart';
 
 const String kSamplePdfAsset = 'assets/sample.pdf';
-const String kSamplePdfFileName = 'PageVoice Sample.pdf';
+const String kSamplePdfFileName = 'Goosh Sample.pdf';
 
 Future<Uint8List> loadSamplePdfAsset() async {
   final data = await rootBundle.load(kSamplePdfAsset);

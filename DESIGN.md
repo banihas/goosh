@@ -1,4 +1,4 @@
-# PageVoice — Design System ("Margin")
+# Goosh — Design System ("Margin")
 
 ## Direction
 
@@ -122,8 +122,9 @@ Rendered page-1 covers remain preferred.
 
 ## Brand assets
 
-The in-app `PageVoiceMark`/`PageVoiceWordmark` (`lib/ui/brand.dart`) matches
-the generated assets: `web/favicon.png`, `web/icons/Icon-192.png`,
+The in-app Goosh mark (`PageVoiceMark`/`PageVoiceWordmark` in
+`lib/ui/brand.dart`) matches the generated assets: `web/favicon.png`,
+`web/icons/Icon-192.png`,
 `Icon-512.png`, `Icon-maskable-192.png`, `Icon-maskable-512.png`, Android
 legacy mipmaps (mdpi–xxxhdpi), adaptive icons
 (`mipmap-anydpi-v26/ic_launcher.xml` with foreground, background, and

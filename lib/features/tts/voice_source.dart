@@ -17,7 +17,7 @@ String voiceSourceExplanation(String? providerId) {
     if (isWebTarget) {
       return 'Uses your browser’s speech voices. Depending on the voice, text '
           'may be sent to the browser’s speech service; there is no '
-          'PageVoice fee.';
+          'Goosh fee.';
     }
     return 'Reads aloud on this device. Your book text never leaves it, and '
         'there is no cost.';

@@ -226,7 +226,7 @@ class PasswordProtectedPdfException extends ExtractionException {
 class ScannedPdfException extends ExtractionException {
   const ScannedPdfException([
     super.message =
-        "This looks like a scanned or image-only PDF. PageVoice needs "
+        "This looks like a scanned or image-only PDF. Goosh needs "
         "text-based PDFs, and OCR isn't supported.",
   ]);
 }
@@ -235,7 +235,7 @@ class InsufficientTextPdfException extends ExtractionException {
   const InsufficientTextPdfException([
     super.message =
         "This PDF doesn't contain enough selectable text to import. "
-        "PageVoice supports text-based PDFs only.",
+        "Goosh supports text-based PDFs only.",
   ]);
 }
 
@@ -248,6 +248,6 @@ class PdfExtractionFailedException extends ExtractionException {
 
 class NotPdfFileException extends ExtractionException {
   const NotPdfFileException([
-    super.message = 'Only PDF files can be imported into PageVoice.',
+    super.message = 'Only PDF files can be imported into Goosh.',
   ]);
 }

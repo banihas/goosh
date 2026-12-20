@@ -219,7 +219,7 @@ void main() {
       expect(request.method, 'GET');
       expect(request.uri.path, '/audio/speech/models');
       expect(request.header('authorization'), 'Bearer $secret');
-      expect(request.header('x-title'), 'PageVoice');
+      expect(request.header('x-title'), 'Goosh');
     });
 
     test('parses object output_modalities and speech key list entries', () async {
@@ -350,7 +350,7 @@ void main() {
       expect(request.method, 'POST');
       expect(request.uri.path, '/audio/speech');
       expect(request.header('authorization'), 'Bearer $secret');
-      expect(request.header('x-title'), 'PageVoice');
+      expect(request.header('x-title'), 'Goosh');
       expect(request.header('content-type'), contains('application/json'));
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body, {

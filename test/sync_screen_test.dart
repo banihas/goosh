@@ -272,7 +272,7 @@ void main() {
       await _settle(tester);
 
       const message =
-          'PageVoice is linked to linked@example.com. Remove local app data to '
+          'Goosh is linked to linked@example.com. Remove local app data to '
           'use another account.';
       expect(find.text(message), findsOneWidget);
       expect(find.byKey(const Key('sync-email-field')), findsOneWidget);

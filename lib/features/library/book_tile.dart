@@ -78,7 +78,7 @@ class BookTile extends StatelessWidget {
                   top: 4,
                   end: 4,
                   child: Material(
-                    color: theme.colorScheme.surface,
+                    color: theme.colorScheme.surfaceContainerHigh,
                     shape: const CircleBorder(),
                     elevation: 1,
                     clipBehavior: Clip.antiAlias,
@@ -90,7 +90,10 @@ class BookTile extends StatelessWidget {
                         tooltip: 'Book actions',
                         padding: EdgeInsets.zero,
                         iconSize: 20,
-                        icon: Icon(Icons.more_horiz_rounded, color: tokens.ink),
+                        icon: Icon(
+                          Icons.more_horiz_rounded,
+                          color: theme.colorScheme.onSurface,
+                        ),
                         onSelected: onAction,
                         itemBuilder: (context) => [
                           if (!metadataOnly)
@@ -148,7 +151,7 @@ class BookTile extends StatelessWidget {
                 children: [
                   Text(
                     book.title,
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: PageVoiceType.ui(
                       size: PageVoiceType.body,
@@ -160,7 +163,7 @@ class BookTile extends StatelessWidget {
                   const SizedBox(height: PageVoiceSpace.xxs),
                   Text(
                     author.isEmpty ? 'Unknown author' : author,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: PageVoiceType.ui(
                       size: PageVoiceType.labelSmall,
@@ -234,7 +237,7 @@ class BookGrid extends StatelessWidget {
         final coverHeight = tileWidth * 1.5;
         // Cover + title + author + progress + spacing, with room for 200%.
         final tileHeight =
-            coverHeight + 104 + (textScale > 1 ? (textScale - 1) * 112 : 0);
+            coverHeight + 104 + (textScale > 1 ? (textScale - 1) * 160 : 0);
         return GridView.builder(
           padding: padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

@@ -70,7 +70,7 @@ class PageVoiceApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return SyncLifecycleObserver(
       child: MaterialApp.router(
-        title: 'PageVoice',
+        title: 'Goosh',
         debugShowCheckedModeBanner: false,
         theme: PageVoiceTheme.libraryLight(),
         darkTheme: PageVoiceTheme.libraryDark(),

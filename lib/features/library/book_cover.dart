@@ -165,7 +165,7 @@ class BookplateCover extends StatelessWidget {
                       ),
                       SizedBox(height: w * 0.035),
                       Text(
-                        cleanAuthor.isEmpty ? 'PageVoice' : cleanAuthor,
+                        cleanAuthor.isEmpty ? 'Goosh' : cleanAuthor,
                         textScaler: TextScaler.noScaling,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

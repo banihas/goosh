@@ -263,7 +263,7 @@ class EmptyLibraryView extends StatelessWidget {
           aspectRatio: 2 / 3,
           child: BookplateCover(
             bookId: 'pagevoice-sample-first-welcome',
-            title: 'The PageVoice Sample',
+            title: 'The Goosh Sample',
             author: 'A short reading room tour',
           ),
         ),
@@ -409,7 +409,7 @@ class HomeScreen extends ConsumerWidget {
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(
-            title: 'Welcome to PageVoice',
+            title: 'Welcome to Goosh',
             message:
                 'Start with the bundled sample: read a clean reflowed edition, '
                 'highlight passages, and listen with device speech. Your PDFs '
@@ -434,7 +434,7 @@ class HomeScreen extends ConsumerWidget {
         final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
         final shelfHeight =
-            (302 + (textScale > 1 ? (textScale - 1) * 130 : 0)).toDouble();
+            (302 + (textScale > 1 ? (textScale - 1) * 150 : 0)).toDouble();
         return CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
