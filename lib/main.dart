@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart'
     show WidgetsFlutterBinding, runApp;
 import 'package:pdfrx/pdfrx.dart' show pdfrxFlutterInitialize;
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 import 'app.dart';
 import 'config/app_config.dart';
@@ -22,6 +23,12 @@ import 'features/tts/tts_providers.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final config = AppConfig.fromEnvironment();
+  if (config.supabaseConfigured) {
+    await Supabase.initialize(
+      url: config.supabaseUrl!,
+      publishableKey: config.supabaseAnonKey!,
+    );
+  }
   await pdfrxFlutterInitialize();
   final database = AppDatabase.open();
   final store = await BookStore.forApp();

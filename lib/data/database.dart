@@ -136,6 +136,7 @@ class TtsCacheEntries extends Table {
 class SyncState extends Table {
   IntColumn get id => integer()();
   TextColumn get userId => text().nullable()();
+  TextColumn get boundEmail => text().nullable()();
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
 
   @override
@@ -179,12 +180,17 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) async {
       await migrator.createAll();
+    },
+    onUpgrade: (migrator, from, to) async {
+      if (from < 2) {
+        await migrator.addColumn(syncState, syncState.boundEmail);
+      }
     },
   );
 }

@@ -45,6 +45,23 @@ class BookRepository {
   final BookStore store;
   final Uuid _uuid;
   final DateTime Function() _clock;
+  final StreamController<void> _mutations = StreamController<void>.broadcast(
+    sync: true,
+  );
+
+  /// Emits after every local mutation of a syncable record (book metadata,
+  /// reading progress, highlights, or settings). Remote-applied rows and
+  /// device-local cache changes do not emit. SyncEngine/Controller listen here
+  /// to schedule debounced pushes and pause flushes.
+  Stream<void> get mutations => _mutations.stream;
+
+  void _notifyMutation() {
+    if (!_mutations.isClosed) _mutations.add(null);
+  }
+
+  Future<void> dispose() async {
+    await _mutations.close();
+  }
 
   // ---------------------------------------------------------------------------
   // Reads
@@ -132,9 +149,7 @@ class BookRepository {
     String chapterId,
   ) {
     final query = db.select(db.paragraphs)
-      ..where(
-        (t) => t.bookId.equals(bookId) & t.chapterId.equals(chapterId),
-      )
+      ..where((t) => t.bookId.equals(bookId) & t.chapterId.equals(chapterId))
       ..orderBy([(t) => OrderingTerm.asc(t.orderIndex)]);
     return query.get();
   }
@@ -175,8 +190,7 @@ class BookRepository {
   }
 
   Future<AppSettingsRow> getSettings() async {
-    final query = db.select(db.appSettings)
-      ..where((t) => t.id.equals(1));
+    final query = db.select(db.appSettings)..where((t) => t.id.equals(1));
     var row = await query.getSingleOrNull();
     if (row == null) {
       await db
@@ -276,8 +290,12 @@ class BookRepository {
         );
       }
 
-      await (db.delete(db.paragraphs)..where((t) => t.bookId.equals(hash))).go();
-      await (db.delete(db.tocEntries)..where((t) => t.bookId.equals(hash))).go();
+      await (db.delete(
+        db.paragraphs,
+      )..where((t) => t.bookId.equals(hash))).go();
+      await (db.delete(
+        db.tocEntries,
+      )..where((t) => t.bookId.equals(hash))).go();
       await (db.delete(db.chapters)..where((t) => t.bookId.equals(hash))).go();
 
       await db.batch((batch) {
@@ -318,12 +336,14 @@ class BookRepository {
         ]);
       });
     });
+    _notifyMutation();
   }
 
   Future<void> updateLastOpened(String bookId) async {
     await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
       BooksCompanion(lastOpenedAt: Value(_clock()), dirty: const Value(true)),
     );
+    _notifyMutation();
   }
 
   Future<void> setBookCoverPath(String bookId, String? coverPath) async {
@@ -360,6 +380,7 @@ class BookRepository {
         BooksCompanion(lastOpenedAt: Value(now), dirty: const Value(true)),
       );
     });
+    _notifyMutation();
   }
 
   Future<Highlight> addHighlight({
@@ -389,20 +410,23 @@ class BookRepository {
           ),
         );
     final row = await getHighlight(id);
+    _notifyMutation();
     return row!;
   }
 
   /// Soft-deletes a highlight (tombstone) and marks it dirty for sync.
   Future<void> removeHighlight(String highlightId) async {
     final now = _clock();
-    await (db.update(db.highlights)..where((t) => t.id.equals(highlightId)))
-        .write(
-          HighlightsCompanion(
-            deletedAt: Value(now),
-            updatedAt: Value(now),
-            dirty: const Value(true),
-          ),
-        );
+    await (db.update(
+      db.highlights,
+    )..where((t) => t.id.equals(highlightId))).write(
+      HighlightsCompanion(
+        deletedAt: Value(now),
+        updatedAt: Value(now),
+        dirty: const Value(true),
+      ),
+    );
+    _notifyMutation();
   }
 
   Future<void> saveReaderSettingsJson(String json) async {
@@ -414,6 +438,7 @@ class BookRepository {
         dirty: const Value(true),
       ),
     );
+    _notifyMutation();
   }
 
   Future<void> saveTtsSettingsJson(String json) async {
@@ -425,6 +450,7 @@ class BookRepository {
         dirty: const Value(true),
       ),
     );
+    _notifyMutation();
   }
 
   // ---------------------------------------------------------------------------
@@ -439,15 +465,20 @@ class BookRepository {
     if (book == null) return;
     final cacheEntries = await _cacheEntriesForBook(bookId);
     await db.transaction(() async {
-      await (db.delete(db.paragraphs)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.tocEntries)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.ttsCacheEntries)..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.paragraphs,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.tocEntries,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.chapters,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.ttsCacheEntries,
+      )..where((t) => t.bookId.equals(bookId))).go();
       await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
-        const BooksCompanion(
-          localPdfPath: Value(null),
-          coverPath: Value(null),
-        ),
+        const BooksCompanion(localPdfPath: Value(null), coverPath: Value(null)),
       );
     });
     await store.deletePdf(bookId);
@@ -464,12 +495,24 @@ class BookRepository {
     final cacheEntries = await _cacheEntriesForBook(bookId);
     final now = _clock();
     await db.transaction(() async {
-      await (db.delete(db.paragraphs)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.tocEntries)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.highlights)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.readingPositions)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.ttsCacheEntries)..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.paragraphs,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.tocEntries,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.chapters,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.highlights,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.readingPositions,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.ttsCacheEntries,
+      )..where((t) => t.bookId.equals(bookId))).go();
       await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
         BooksCompanion(
           deletedAt: Value(now),
@@ -482,6 +525,7 @@ class BookRepository {
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
     await _deleteCacheFiles(cacheEntries);
+    _notifyMutation();
   }
 
   /// Hard-deletes a local book row and all local artifacts (used after a remote
@@ -489,12 +533,24 @@ class BookRepository {
   Future<void> purgeLocalBook(String bookId) async {
     final cacheEntries = await _cacheEntriesForBook(bookId);
     await db.transaction(() async {
-      await (db.delete(db.paragraphs)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.tocEntries)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.highlights)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.readingPositions)..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(db.ttsCacheEntries)..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.paragraphs,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.tocEntries,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.chapters,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.highlights,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.readingPositions,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.ttsCacheEntries,
+      )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(db.books)..where((t) => t.id.equals(bookId))).go();
     });
     await store.deletePdf(bookId);
@@ -534,9 +590,9 @@ class BookRepository {
   }
 
   Future<void> deleteTtsCacheEntry(String cacheKey) async {
-    await (db.delete(db.ttsCacheEntries)
-          ..where((t) => t.cacheKey.equals(cacheKey)))
-        .go();
+    await (db.delete(
+      db.ttsCacheEntries,
+    )..where((t) => t.cacheKey.equals(cacheKey))).go();
   }
 
   Future<void> clearAllTtsCache() async {
@@ -567,8 +623,9 @@ class BookRepository {
   Future<void> clearBooksDirty(Iterable<String> ids) async {
     final list = ids.toList();
     if (list.isEmpty) return;
-    await (db.update(db.books)..where((t) => t.id.isIn(list)))
-        .write(const BooksCompanion(dirty: Value(false)));
+    await (db.update(db.books)..where((t) => t.id.isIn(list))).write(
+      const BooksCompanion(dirty: Value(false)),
+    );
   }
 
   Future<void> clearReadingPositionsDirty(Iterable<String> ids) async {
@@ -581,25 +638,32 @@ class BookRepository {
   Future<void> clearHighlightsDirty(Iterable<String> ids) async {
     final list = ids.toList();
     if (list.isEmpty) return;
-    await (db.update(db.highlights)..where((t) => t.id.isIn(list)))
-        .write(const HighlightsCompanion(dirty: Value(false)));
+    await (db.update(db.highlights)..where((t) => t.id.isIn(list))).write(
+      const HighlightsCompanion(dirty: Value(false)),
+    );
   }
 
   Future<void> clearSettingsDirty() async {
-    await (db.update(db.appSettings)..where((t) => t.id.equals(1)))
-        .write(const AppSettingsCompanion(dirty: Value(false)));
+    await (db.update(db.appSettings)..where((t) => t.id.equals(1))).write(
+      const AppSettingsCompanion(dirty: Value(false)),
+    );
   }
 
-  Future<void> bindSyncUser(String userId) async {
+  Future<void> bindSyncUser(String userId, {String? email}) async {
     await getSyncState();
-    await (db.update(db.syncState)..where((t) => t.id.equals(1)))
-        .write(SyncStateCompanion(userId: Value(userId)));
+    await (db.update(db.syncState)..where((t) => t.id.equals(1))).write(
+      SyncStateCompanion(
+        userId: Value(userId),
+        boundEmail: email == null ? const Value.absent() : Value(email),
+      ),
+    );
   }
 
   Future<void> setLastSyncedAt(DateTime at) async {
     await getSyncState();
-    await (db.update(db.syncState)..where((t) => t.id.equals(1)))
-        .write(SyncStateCompanion(lastSyncedAt: Value(at)));
+    await (db.update(db.syncState)..where((t) => t.id.equals(1))).write(
+      SyncStateCompanion(lastSyncedAt: Value(at)),
+    );
   }
 
   /// Applies a remote book row unless the local row has unsynced edits.

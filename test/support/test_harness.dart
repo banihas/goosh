@@ -128,6 +128,7 @@ class TestHarness {
       appConfigProvider.overrideWithValue(config),
       databaseProvider.overrideWithValue(db),
       bookStoreProvider.overrideWithValue(store),
+      bookRepositoryProvider.overrideWithValue(repository),
       pdfExtractorProvider.overrideWithValue(extractor),
       ttsCacheProvider.overrideWithValue(ttsCache),
       ttsProvidersProvider.overrideWithValue(ttsProviders),

@@ -4191,6 +4191,17 @@ class $SyncStateTable extends SyncState
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _boundEmailMeta = const VerificationMeta(
+    'boundEmail',
+  );
+  @override
+  late final GeneratedColumn<String> boundEmail = GeneratedColumn<String>(
+    'bound_email',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
     'lastSyncedAt',
   );
@@ -4203,7 +4214,7 @@ class $SyncStateTable extends SyncState
     requiredDuringInsert: false,
   );
   @override
-  List<GeneratedColumn> get $columns => [id, userId, lastSyncedAt];
+  List<GeneratedColumn> get $columns => [id, userId, boundEmail, lastSyncedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4223,6 +4234,12 @@ class $SyncStateTable extends SyncState
       context.handle(
         _userIdMeta,
         userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    }
+    if (data.containsKey('bound_email')) {
+      context.handle(
+        _boundEmailMeta,
+        boundEmail.isAcceptableOrUnknown(data['bound_email']!, _boundEmailMeta),
       );
     }
     if (data.containsKey('last_synced_at')) {
@@ -4251,6 +4268,10 @@ class $SyncStateTable extends SyncState
         DriftSqlType.string,
         data['${effectivePrefix}user_id'],
       ),
+      boundEmail: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bound_email'],
+      ),
       lastSyncedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_synced_at'],
@@ -4267,14 +4288,23 @@ class $SyncStateTable extends SyncState
 class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
   final int id;
   final String? userId;
+  final String? boundEmail;
   final DateTime? lastSyncedAt;
-  const SyncStateRow({required this.id, this.userId, this.lastSyncedAt});
+  const SyncStateRow({
+    required this.id,
+    this.userId,
+    this.boundEmail,
+    this.lastSyncedAt,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     if (!nullToAbsent || userId != null) {
       map['user_id'] = Variable<String>(userId);
+    }
+    if (!nullToAbsent || boundEmail != null) {
+      map['bound_email'] = Variable<String>(boundEmail);
     }
     if (!nullToAbsent || lastSyncedAt != null) {
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt);
@@ -4288,6 +4318,9 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
       userId: userId == null && nullToAbsent
           ? const Value.absent()
           : Value(userId),
+      boundEmail: boundEmail == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boundEmail),
       lastSyncedAt: lastSyncedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(lastSyncedAt),
@@ -4302,6 +4335,7 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
     return SyncStateRow(
       id: serializer.fromJson<int>(json['id']),
       userId: serializer.fromJson<String?>(json['userId']),
+      boundEmail: serializer.fromJson<String?>(json['boundEmail']),
       lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
     );
   }
@@ -4311,6 +4345,7 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'userId': serializer.toJson<String?>(userId),
+      'boundEmail': serializer.toJson<String?>(boundEmail),
       'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
     };
   }
@@ -4318,16 +4353,21 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
   SyncStateRow copyWith({
     int? id,
     Value<String?> userId = const Value.absent(),
+    Value<String?> boundEmail = const Value.absent(),
     Value<DateTime?> lastSyncedAt = const Value.absent(),
   }) => SyncStateRow(
     id: id ?? this.id,
     userId: userId.present ? userId.value : this.userId,
+    boundEmail: boundEmail.present ? boundEmail.value : this.boundEmail,
     lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
   );
   SyncStateRow copyWithCompanion(SyncStateCompanion data) {
     return SyncStateRow(
       id: data.id.present ? data.id.value : this.id,
       userId: data.userId.present ? data.userId.value : this.userId,
+      boundEmail: data.boundEmail.present
+          ? data.boundEmail.value
+          : this.boundEmail,
       lastSyncedAt: data.lastSyncedAt.present
           ? data.lastSyncedAt.value
           : this.lastSyncedAt,
@@ -4339,44 +4379,51 @@ class SyncStateRow extends DataClass implements Insertable<SyncStateRow> {
     return (StringBuffer('SyncStateRow(')
           ..write('id: $id, ')
           ..write('userId: $userId, ')
+          ..write('boundEmail: $boundEmail, ')
           ..write('lastSyncedAt: $lastSyncedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, userId, lastSyncedAt);
+  int get hashCode => Object.hash(id, userId, boundEmail, lastSyncedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SyncStateRow &&
           other.id == this.id &&
           other.userId == this.userId &&
+          other.boundEmail == this.boundEmail &&
           other.lastSyncedAt == this.lastSyncedAt);
 }
 
 class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
   final Value<int> id;
   final Value<String?> userId;
+  final Value<String?> boundEmail;
   final Value<DateTime?> lastSyncedAt;
   const SyncStateCompanion({
     this.id = const Value.absent(),
     this.userId = const Value.absent(),
+    this.boundEmail = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
   });
   SyncStateCompanion.insert({
     this.id = const Value.absent(),
     this.userId = const Value.absent(),
+    this.boundEmail = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
   });
   static Insertable<SyncStateRow> custom({
     Expression<int>? id,
     Expression<String>? userId,
+    Expression<String>? boundEmail,
     Expression<DateTime>? lastSyncedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (userId != null) 'user_id': userId,
+      if (boundEmail != null) 'bound_email': boundEmail,
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
     });
   }
@@ -4384,11 +4431,13 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
   SyncStateCompanion copyWith({
     Value<int>? id,
     Value<String?>? userId,
+    Value<String?>? boundEmail,
     Value<DateTime?>? lastSyncedAt,
   }) {
     return SyncStateCompanion(
       id: id ?? this.id,
       userId: userId ?? this.userId,
+      boundEmail: boundEmail ?? this.boundEmail,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
     );
   }
@@ -4402,6 +4451,9 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
     if (userId.present) {
       map['user_id'] = Variable<String>(userId.value);
     }
+    if (boundEmail.present) {
+      map['bound_email'] = Variable<String>(boundEmail.value);
+    }
     if (lastSyncedAt.present) {
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
     }
@@ -4413,6 +4465,7 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateRow> {
     return (StringBuffer('SyncStateCompanion(')
           ..write('id: $id, ')
           ..write('userId: $userId, ')
+          ..write('boundEmail: $boundEmail, ')
           ..write('lastSyncedAt: $lastSyncedAt')
           ..write(')'))
         .toString();
@@ -6605,11 +6658,13 @@ typedef $$TtsCacheEntriesTableProcessedTableManager =
 typedef $$SyncStateTableCreateCompanionBuilder = SyncStateCompanion Function({
   Value<int> id,
   Value<String?> userId,
+  Value<String?> boundEmail,
   Value<DateTime?> lastSyncedAt,
 });
 typedef $$SyncStateTableUpdateCompanionBuilder = SyncStateCompanion Function({
   Value<int> id,
   Value<String?> userId,
+  Value<String?> boundEmail,
   Value<DateTime?> lastSyncedAt,
 });
 
@@ -6629,6 +6684,11 @@ class $$SyncStateTableFilterComposer
 
   ColumnFilters<String> get userId => $composableBuilder(
     column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get boundEmail => $composableBuilder(
+    column: $table.boundEmail,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6657,6 +6717,11 @@ class $$SyncStateTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get boundEmail => $composableBuilder(
+    column: $table.boundEmail,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
     column: $table.lastSyncedAt,
     builder: (column) => ColumnOrderings(column),
@@ -6677,6 +6742,11 @@ class $$SyncStateTableAnnotationComposer
 
   GeneratedColumn<String> get userId =>
       $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get boundEmail => $composableBuilder(
+    column: $table.boundEmail,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
     column: $table.lastSyncedAt,
@@ -6717,20 +6787,24 @@ class $$SyncStateTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<String?> userId = const Value.absent(),
+                Value<String?> boundEmail = const Value.absent(),
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
               }) => SyncStateCompanion(
                 id: id,
                 userId: userId,
+                boundEmail: boundEmail,
                 lastSyncedAt: lastSyncedAt,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 Value<String?> userId = const Value.absent(),
+                Value<String?> boundEmail = const Value.absent(),
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
               }) => SyncStateCompanion.insert(
                 id: id,
                 userId: userId,
+                boundEmail: boundEmail,
                 lastSyncedAt: lastSyncedAt,
               ),
           withReferenceMapper: (p0) => p0
