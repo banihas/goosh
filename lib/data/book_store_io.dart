@@ -173,6 +173,10 @@ class IoBookStore extends BookStore {
   }
 
   @override
+  Future<String?> localFilePathFor(String relativePath) async =>
+      resolveRelative(relativePath);
+
+  @override
   Future<void> deletePdf(String hash) => _deleteIfExists(pdfPathFor(hash));
 
   @override

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'features/library/library_screens.dart';
 import 'features/reader/reader_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/tts/speech_settings_screen.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
@@ -36,11 +37,15 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
           ),
         ],
       ),
-      GoRoute(
-        path: '/reader/:bookId',
-        builder: (context, state) =>
-            ReaderScreen(bookId: state.pathParameters['bookId']!),
-      ),
+    GoRoute(
+      path: '/settings/speech',
+      builder: (context, state) => const SpeechSettingsScreen(),
+    ),
+    GoRoute(
+      path: '/reader/:bookId',
+      builder: (context, state) =>
+          ReaderScreen(bookId: state.pathParameters['bookId']!),
+    ),
     ],
   );
 }

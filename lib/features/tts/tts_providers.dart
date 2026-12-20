@@ -1,0 +1,109 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+
+import '../../config/app_config.dart';
+import '../../data/book_repository.dart';
+import '../../data/data_providers.dart';
+import 'credential_store.dart';
+import 'elevenlabs_tts_provider.dart';
+import 'narration_audio_backend.dart';
+import 'narration_engine.dart';
+import 'openrouter_tts_provider.dart';
+import 'tts_cache.dart';
+import 'tts_models.dart';
+import 'tts_provider.dart';
+import 'tts_settings.dart';
+
+String ttsProviderLabel(String providerId) =>
+    providerId == 'elevenlabs' ? 'ElevenLabs' : 'OpenRouter';
+
+Map<String, TtsProvider> createTtsProviders(
+  AppConfig config,
+  http.Client client,
+) {
+  return {
+    OpenRouterTtsProvider.providerId: OpenRouterTtsProvider(
+      client: client,
+      baseUrl: config.effectiveOpenRouterBaseUrl,
+    ),
+    ElevenLabsTtsProvider.providerId: ElevenLabsTtsProvider(
+      client: client,
+      baseUrl: config.effectiveElevenLabsBaseUrl,
+    ),
+  };
+}
+
+final httpClientProvider = Provider<http.Client>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return client;
+});
+
+final ttsProvidersProvider = Provider<Map<String, TtsProvider>>((ref) {
+  return createTtsProviders(
+    ref.watch(appConfigProvider),
+    ref.watch(httpClientProvider),
+  );
+});
+
+final ttsCredentialStoreProvider = Provider<TtsCredentialStore>(
+  (ref) => const SecureTtsCredentialStore(),
+);
+
+final ttsCacheProvider = Provider<TtsCache>(
+  (ref) => TtsCache(
+    repository: ref.watch(bookRepositoryProvider),
+    store: ref.watch(bookStoreProvider),
+  ),
+);
+
+final narrationAudioBackendProvider = Provider<NarrationAudioBackend>(
+  (ref) => JustAudioNarrationBackend(),
+);
+
+Future<void> persistTtsSpeed(BookRepository repository, double speed) async {
+  final row = await repository.getSettings();
+  final prefs = TtsSettings.decode(row.ttsJson).copyWith(speed: speed);
+  await repository.saveTtsSettingsJson(prefs.encode());
+}
+
+final narrationEngineProvider = Provider<NarrationEngine>((ref) {
+  final repository = ref.watch(bookRepositoryProvider);
+  final engine = NarrationEngine(
+    cache: ref.watch(ttsCacheProvider),
+    providers: ref.watch(ttsProvidersProvider),
+    credentials: ref.watch(ttsCredentialStoreProvider),
+    audio: JustAudioNarrationBackend(),
+    onSpeedChanged: (speed) => persistTtsSpeed(repository, speed),
+  );
+  ref.onDispose(engine.dispose);
+  return engine;
+});
+
+/// In-memory cache of fetched TTS model catalogs shared between the speech
+/// settings screen and the reader's narration model resolution.
+class TtsCatalogCache {
+  final Map<String, List<TtsModel>> _models = {};
+
+  List<TtsModel>? modelsFor(String providerId) => _models[providerId];
+
+  void setModels(String providerId, List<TtsModel> models) {
+    _models[providerId] = List.unmodifiable(models);
+  }
+
+  TtsModel? findModel(String providerId, String modelId) {
+    if (modelId.isEmpty) return null;
+    for (final model in modelsFor(providerId) ?? const <TtsModel>[]) {
+      if (model.id == modelId) return model;
+    }
+    return null;
+  }
+
+  void clear(String providerId) {
+    _models.remove(providerId);
+  }
+}
+
+final ttsCatalogCacheProvider = Provider<TtsCatalogCache>(
+  (ref) => TtsCatalogCache(),
+);

@@ -18,6 +18,8 @@ class ReaderSliceText extends StatelessWidget {
     required this.onHighlight,
     required this.onRemoveHighlights,
     this.onListenFromHere,
+    this.narrationStart,
+    this.narrationEnd,
   });
 
   final PageSlice slice;
@@ -27,6 +29,10 @@ class ReaderSliceText extends StatelessWidget {
   final void Function(int startOffset, int endOffset) onHighlight;
   final void Function(int startOffset, int endOffset) onRemoveHighlights;
   final void Function(int charOffset)? onListenFromHere;
+
+  /// Active narration range (paragraph-relative) when this slice contains it.
+  final int? narrationStart;
+  final int? narrationEnd;
 
   bool _overlapsSlice(Highlight h) =>
       h.paragraphId == slice.paragraphId &&
@@ -49,11 +55,24 @@ class ReaderSliceText extends StatelessWidget {
       if (end > start) intervals.add((start: start, end: end));
     }
 
+    ({int start, int end})? narrationInterval;
+    final nStart = narrationStart;
+    final nEnd = narrationEnd;
+    if (nStart != null && nEnd != null && nEnd > nStart) {
+      final start = (nStart - slice.startOffset).clamp(0, length);
+      final end = (nEnd - slice.startOffset).clamp(0, length);
+      if (end > start) narrationInterval = (start: start, end: end);
+    }
     final boundaries = <int>{0, length};
     for (final interval in intervals) {
       boundaries
         ..add(interval.start)
         ..add(interval.end);
+    }
+    if (narrationInterval != null) {
+      boundaries
+        ..add(narrationInterval.start)
+        ..add(narrationInterval.end);
     }
     final sorted = boundaries.toList()..sort();
     final spans = <InlineSpan>[];
@@ -64,13 +83,20 @@ class ReaderSliceText extends StatelessWidget {
       final highlighted = intervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
+      final narrating =
+          narrationInterval != null &&
+          narrationInterval.start <= a &&
+          narrationInterval.end >= b;
+      TextStyle? spanStyle;
+      if (narrating) {
+        spanStyle = TextStyle(
+          backgroundColor: palette.accent.withValues(alpha: 0.26),
+        );
+      } else if (highlighted) {
+        spanStyle = TextStyle(backgroundColor: palette.highlight);
+      }
       spans.add(
-        TextSpan(
-          text: slice.text.substring(a, b),
-          style: highlighted
-              ? TextStyle(backgroundColor: palette.highlight)
-              : null,
-        ),
+        TextSpan(text: slice.text.substring(a, b), style: spanStyle),
       );
     }
 

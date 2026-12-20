@@ -19,7 +19,15 @@ import 'package:pagevoice/data/memory_book_store.dart';
 import 'package:pagevoice/features/extraction/extraction_types.dart';
 import 'package:pagevoice/features/extraction/pdf_extractor.dart';
 import 'package:pagevoice/features/import/import_service.dart';
+import 'package:pagevoice/features/tts/credential_store.dart';
+import 'package:pagevoice/features/tts/narration_audio_backend.dart';
+import 'package:pagevoice/features/tts/narration_engine.dart';
+import 'package:pagevoice/features/tts/tts_cache.dart';
+import 'package:pagevoice/features/tts/tts_provider.dart';
+import 'package:pagevoice/features/tts/tts_providers.dart';
 import 'package:pagevoice/ui/shell.dart' show desktopDropEnabledProvider;
+
+import 'fake_narration_backend.dart';
 
 bool _fontsLoaded = false;
 
@@ -48,6 +56,11 @@ class TestHarness {
     required this.repository,
     required this.extractor,
     required this.importService,
+    required this.ttsCache,
+    required this.ttsProviders,
+    required this.credentials,
+    required this.audioBackend,
+    required this.engine,
   });
 
   final AppDatabase db;
@@ -55,10 +68,19 @@ class TestHarness {
   final BookRepository repository;
   final PdfExtractor extractor;
   final ImportService importService;
+  final TtsCache ttsCache;
+  final Map<String, TtsProvider> ttsProviders;
+  final TtsCredentialStore credentials;
+  final NarrationAudioBackend audioBackend;
+  final NarrationEngine engine;
 
   static Future<TestHarness> create({
     PdfExtractor? extractor,
     bool renderCovers = false,
+    Map<String, TtsProvider>? ttsProviders,
+    TtsCredentialStore? credentials,
+    NarrationAudioBackend? audioBackend,
+    NarrationEngine? engine,
   }) async {
     final store = MemoryBookStore();
     await store.ensureBaseDirectories();
@@ -71,12 +93,30 @@ class TestHarness {
       store: store,
       extractor: extractorImpl,
     );
+    final cache = TtsCache(repository: repo, store: store);
+    final providers = ttsProviders ?? const <String, TtsProvider>{};
+    final credentialStore = credentials ?? MemoryTtsCredentialStore();
+    final audio = audioBackend ?? FakeNarrationAudioBackend();
+    final engineImpl =
+        engine ??
+        NarrationEngine(
+          cache: cache,
+          providers: providers,
+          credentials: credentialStore,
+          audio: audio,
+          onSpeedChanged: (speed) => persistTtsSpeed(repo, speed),
+        );
     return TestHarness._(
       db: db,
       store: store,
       repository: repo,
       extractor: extractorImpl,
       importService: service,
+      ttsCache: cache,
+      ttsProviders: providers,
+      credentials: credentialStore,
+      audioBackend: audio,
+      engine: engineImpl,
     );
   }
 
@@ -89,12 +129,19 @@ class TestHarness {
       databaseProvider.overrideWithValue(db),
       bookStoreProvider.overrideWithValue(store),
       pdfExtractorProvider.overrideWithValue(extractor),
+      ttsCacheProvider.overrideWithValue(ttsCache),
+      ttsProvidersProvider.overrideWithValue(ttsProviders),
+      ttsCredentialStoreProvider.overrideWithValue(credentials),
+      narrationEngineProvider.overrideWithValue(engine),
       desktopDropEnabledProvider.overrideWithValue(false),
       ...extra,
     ];
   }
 
   Future<void> dispose() async {
+    try {
+      await engine.dispose();
+    } catch (_) {}
     try {
       await db.close().timeout(const Duration(seconds: 2));
     } catch (_) {

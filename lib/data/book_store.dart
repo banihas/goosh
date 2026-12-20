@@ -91,4 +91,8 @@ abstract class BookStore {
   Future<void> deleteProviderTtsCache(String providerId);
 
   Future<void> clearAllTtsFiles();
+
+  /// Absolute filesystem path for a relative blob when the platform has real
+  /// files (Android); null on web/memory so callers pass bytes instead.
+  Future<String?> localFilePathFor(String relativePath) async => null;
 }

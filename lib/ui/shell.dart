@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config/platform_info.dart';
 import '../data/pdf_source.dart';
 import '../features/import/import_flow.dart';
+import '../features/tts/narration_mini_player.dart';
 
 /// Disabled in widget tests where desktop_drop's native/browser host is absent.
 final desktopDropEnabledProvider = Provider<bool>((ref) => true);
@@ -64,15 +65,22 @@ class _AppShellState extends ConsumerState<AppShell> {
     Widget body;
     if (wideBrowser) {
       body = Scaffold(
-        body: Material(
-          color: theme.scaffoldBackgroundColor,
-          child: Row(
-            children: [
-              _Sidebar(location: location),
-              VerticalDivider(width: 1, color: theme.dividerColor),
-              Expanded(child: widget.child),
-            ],
-          ),
+        body: Column(
+          children: [
+            Expanded(
+              child: Material(
+                color: theme.scaffoldBackgroundColor,
+                child: Row(
+                  children: [
+                    _Sidebar(location: location),
+                    VerticalDivider(width: 1, color: theme.dividerColor),
+                    Expanded(child: widget.child),
+                  ],
+                ),
+              ),
+            ),
+            const NarrationMiniPlayer(compact: true),
+          ],
         ),
       );
     } else {
@@ -117,7 +125,14 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           ],
         ),
-        body: Material(color: Colors.transparent, child: widget.child),
+        body: Column(
+          children: [
+            Expanded(
+              child: Material(color: Colors.transparent, child: widget.child),
+            ),
+            const NarrationMiniPlayer(compact: true),
+          ],
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: selectedTab,
           onDestinationSelected: (index) {

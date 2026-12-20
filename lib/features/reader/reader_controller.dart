@@ -10,9 +10,45 @@ import '../../data/database.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
 import '../import/import_service.dart';
+import '../tts/narration_engine.dart';
+import '../tts/tts_chunker.dart';
+import '../tts/tts_models.dart';
+import '../tts/tts_providers.dart';
+import '../tts/tts_provider.dart';
+import '../tts/tts_settings.dart';
 import 'pagination/paginator.dart';
 import 'reader_settings.dart';
 import 'reader_styles.dart';
+
+const Object _unsetReaderState = Object();
+
+/// Active narration highlight in paragraph-relative offsets.
+@immutable
+class NarrationHighlight {
+  const NarrationHighlight({
+    required this.paragraphId,
+    required this.startOffset,
+    required this.endOffset,
+    required this.sourcePage,
+  });
+
+  final String paragraphId;
+  final int startOffset;
+  final int endOffset;
+  final int sourcePage;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NarrationHighlight &&
+      other.paragraphId == paragraphId &&
+      other.startOffset == startOffset &&
+      other.endOffset == endOffset &&
+      other.sourcePage == sourcePage;
+
+  @override
+  int get hashCode =>
+      Object.hash(paragraphId, startOffset, endOffset, sourcePage);
+}
 
 @immutable
 class ReaderState {
@@ -33,6 +69,10 @@ class ReaderState {
     this.twoPage = false,
     this.autoFollow = true,
     this.narrationSourcePage,
+    this.ttsSettings = const TtsSettings(),
+    this.narrationAvailable = false,
+    this.narrationActive = false,
+    this.narrationHighlight,
   });
 
   final bool loading;
@@ -57,6 +97,22 @@ class ReaderState {
   /// original-page view follows it while audio plays.
   final int? narrationSourcePage;
 
+  final TtsSettings ttsSettings;
+
+  /// True when an API key is stored for the selected TTS provider.
+  final bool narrationAvailable;
+
+  /// True while the narration engine has an active session for this book.
+  final bool narrationActive;
+
+  /// Active segment/sentence highlight while narration runs for this book.
+  final NarrationHighlight? narrationHighlight;
+
+  bool get canStartNarration =>
+      narrationAvailable &&
+      ttsSettings.modelId.isNotEmpty &&
+      (ttsSettings.providerId != 'elevenlabs' || ttsSettings.voiceId.isNotEmpty);
+
   Chapter? get currentChapter =>
       chapterIndex >= 0 && chapterIndex < chapters.length
       ? chapters[chapterIndex]
@@ -77,7 +133,8 @@ class ReaderState {
 
   /// Original-page viewer target: narration segment page while playing,
   /// otherwise the current reflowed page's source page.
-  int get originalSourcePage => narrationSourcePage ?? currentSourcePage;
+  int get originalSourcePage =>
+      narrationHighlight?.sourcePage ?? narrationSourcePage ?? currentSourcePage;
 
   ReaderState copyWith({
     bool? loading,
@@ -97,6 +154,10 @@ class ReaderState {
     bool? autoFollow,
     int? narrationSourcePage,
     bool clearNarrationSourcePage = false,
+    TtsSettings? ttsSettings,
+    bool? narrationAvailable,
+    bool? narrationActive,
+    Object? narrationHighlight = _unsetReaderState,
   }) {
     return ReaderState(
       loading: loading ?? this.loading,
@@ -117,6 +178,12 @@ class ReaderState {
       narrationSourcePage: clearNarrationSourcePage
           ? null
           : (narrationSourcePage ?? this.narrationSourcePage),
+      ttsSettings: ttsSettings ?? this.ttsSettings,
+      narrationAvailable: narrationAvailable ?? this.narrationAvailable,
+      narrationActive: narrationActive ?? this.narrationActive,
+      narrationHighlight: narrationHighlight == _unsetReaderState
+          ? this.narrationHighlight
+          : narrationHighlight as NarrationHighlight?,
     );
   }
 }
@@ -146,9 +213,7 @@ class ReaderController extends Notifier<ReaderState> {
   bool _finished = false;
   Future<void> _saveChain = Future.value();
 
-  /// Optional callback invoked when the user manually jumps (TOC/highlight)
-  /// while narration is playing, so playback can clear `autoFollow`.
-  VoidCallback? onManualNavigation;
+  NarrationEngine get _engine => ref.read(narrationEngineProvider);
 
   @override
   ReaderState build() {
@@ -162,6 +227,11 @@ class ReaderController extends Notifier<ReaderState> {
           }
         });
     ref.onDispose(subscription.cancel);
+    final engine = ref.read(narrationEngineProvider);
+    engine.stateListenable.addListener(_onEngineStateChanged);
+    ref.onDispose(
+      () => engine.stateListenable.removeListener(_onEngineStateChanged),
+    );
     Future<void>.microtask(_load);
     return const ReaderState();
   }
@@ -249,6 +319,8 @@ class ReaderController extends Notifier<ReaderState> {
         chapterIndex: chapterIndex < 0 ? 0 : chapterIndex,
       );
       await repository.updateLastOpened(bookId);
+      await refreshNarrationAvailability();
+      _onEngineStateChanged();
       if (_viewportSize != null && !_resumed) {
         _resumeFromSavedPosition();
         _resumed = true;
@@ -487,6 +559,9 @@ class ReaderController extends Notifier<ReaderState> {
     final rawTarget = _twoPage ? spreadIndex * 2 : spreadIndex;
     final target = rawTarget.clamp(0, pageCount - 1);
     if (target != state.pageIndex) {
+      // The PageView moved without controller pre-updating pageIndex: a
+      // manual swipe/turn during narration stops auto-follow.
+      _notifyManualPageTurn();
       state = state.copyWith(
         pageIndex: target,
         bookPercent: _computePercentForPage(target, state.pages),
@@ -495,8 +570,9 @@ class ReaderController extends Notifier<ReaderState> {
     unawaited(_persistPosition());
   }
 
-  void nextPage() {
+  void nextPage({bool manual = false}) {
     if (!state.ready || state.pages.isEmpty) return;
+    if (manual) _notifyManualPageTurn();
     final pageCount = state.pages.length;
     if (_twoPage) {
       final spread = state.pageIndex ~/ 2;
@@ -517,8 +593,9 @@ class ReaderController extends Notifier<ReaderState> {
     unawaited(_persistPosition());
   }
 
-  void previousPage() {
+  void previousPage({bool manual = false}) {
     if (!state.ready || state.pages.isEmpty) return;
+    if (manual) _notifyManualPageTurn();
     if (_twoPage) {
       final spreadStart = (state.pageIndex ~/ 2) * 2;
       final previous = spreadStart - 2;
@@ -615,7 +692,7 @@ class ReaderController extends Notifier<ReaderState> {
           0;
       pageIndex = _spreadStart(pageIndex, pagination.pageCount);
     }
-    onManualNavigation?.call();
+    _notifyManualPageTurn();
     _setPages(chapterIndex, pagination.pages, pageIndex);
     await _persistPosition();
   }
@@ -696,5 +773,300 @@ class ReaderController extends Notifier<ReaderState> {
     final end = highlight.endOffset.clamp(0, text.length);
     final selected = text.substring(start, end).trim();
     return selected.isNotEmpty ? selected : text;
+  }
+
+  // ---------------------------------------------------------------------------
+  // AI narration integration
+  // ---------------------------------------------------------------------------
+
+  /// Re-reads persisted TTS preferences and checks whether a key is stored for
+  /// the selected provider. Returns true when a model (and, for ElevenLabs, a
+  /// voice) is configured as well.
+  Future<bool> refreshNarrationAvailability() async {
+    try {
+      final row = await _repository.getSettings();
+      final prefs = TtsSettings.decode(row.ttsJson);
+      final key = await ref
+          .read(ttsCredentialStoreProvider)
+          .readKey(prefs.providerId);
+      final hasKey = key != null && key.trim().isNotEmpty;
+      if (_loaded && state.ready) {
+        state = state.copyWith(
+          ttsSettings: prefs,
+          narrationAvailable: hasKey,
+        );
+      }
+      return hasKey &&
+          prefs.modelId.isNotEmpty &&
+          (prefs.providerId != 'elevenlabs' || prefs.voiceId.isNotEmpty);
+    } catch (_) {
+      if (_loaded && state.ready) {
+        state = state.copyWith(narrationAvailable: false);
+      }
+      return false;
+    }
+  }
+
+  Future<bool> ensureNarrationReady() => refreshNarrationAvailability();
+
+  void _notifyManualPageTurn() {
+    if (!_loaded || !state.ready) return;
+    if (state.narrationActive && state.autoFollow) {
+      state = state.copyWith(autoFollow: false);
+    }
+  }
+
+  void _onEngineStateChanged() {
+    if (!_loaded || !state.ready) return;
+    final engineState = _engine.state;
+    final sameBook = engineState.bookId == bookId;
+    final active = sameBook && engineState.status != NarrationStatus.idle;
+    if (!sameBook) {
+      if (state.narrationActive || state.narrationHighlight != null) {
+        state = state.copyWith(
+          narrationActive: false,
+          narrationHighlight: null,
+        );
+      }
+      return;
+    }
+    if (engineState.completed) {
+      unawaited(_markFinishedFromNarration());
+    }
+    NarrationHighlight? highlight;
+    if (active) {
+      final range = engineState.activeRange;
+      final segment = engineState.currentSegment;
+      final paragraphId = range?.paragraphId ?? segment?.paragraphId;
+      final paragraph = paragraphId == null ? null : _paragraphById[paragraphId];
+      if (paragraph != null) {
+        if (range != null) {
+          highlight = NarrationHighlight(
+            paragraphId: range.paragraphId,
+            startOffset: range.startOffset,
+            endOffset: range.endOffset,
+            sourcePage: paragraph.sourcePage,
+          );
+        } else if (segment != null) {
+          highlight = NarrationHighlight(
+            paragraphId: segment.paragraphId,
+            startOffset: segment.startOffset,
+            endOffset: segment.endOffset,
+            sourcePage: paragraph.sourcePage,
+          );
+        }
+      }
+    }
+    if (state.narrationActive != active ||
+        state.narrationHighlight != highlight) {
+      state = state.copyWith(
+        narrationActive: active,
+        narrationHighlight: highlight,
+      );
+    }
+    if (active && highlight != null && state.autoFollow) {
+      _followNarrationHighlight(highlight);
+    }
+  }
+
+  void _followNarrationHighlight(NarrationHighlight highlight) {
+    if (!state.ready || _viewportSize == null) return;
+    final paragraph = _paragraphById[highlight.paragraphId];
+    if (paragraph == null) return;
+    final chapterIndex = _chapters.indexWhere(
+      (c) => c.id == paragraph.chapterId,
+    );
+    if (chapterIndex < 0) return;
+    if (chapterIndex != state.chapterIndex || state.pages.isEmpty) {
+      final pagination = _paginateChapter(chapterIndex);
+      if (pagination.pages.isEmpty) return;
+      var pageIndex =
+          pagination.pageForAnchor(highlight.paragraphId, highlight.startOffset) ??
+          pagination.pageForParagraph(highlight.paragraphId) ??
+          0;
+      pageIndex = _spreadStart(pageIndex, pagination.pageCount);
+      _setPages(chapterIndex, pagination.pages, pageIndex);
+      unawaited(_persistPosition());
+      return;
+    }
+    final pagination = PaginationResult(pages: state.pages);
+    var target =
+        pagination.pageForAnchor(highlight.paragraphId, highlight.startOffset) ??
+        pagination.pageForParagraph(highlight.paragraphId);
+    if (target == null) return;
+    target = _spreadStart(target, pagination.pageCount);
+    if (target != state.pageIndex) {
+      state = state.copyWith(
+        pageIndex: target,
+        bookPercent: _computePercentForPage(target, state.pages),
+      );
+      unawaited(_persistPosition());
+    }
+  }
+
+  void enableAutoFollow() {
+    state = state.copyWith(autoFollow: true);
+    final highlight = state.narrationHighlight;
+    if (highlight != null) {
+      _followNarrationHighlight(highlight);
+    }
+  }
+
+  Future<void> _markFinishedFromNarration() async {
+    if (_allParagraphs.isEmpty) return;
+    _finished = true;
+    final last = _allParagraphs.last;
+    if (state.ready) {
+      state = state.copyWith(bookPercent: 1.0);
+    }
+    await _repository.saveReadingPosition(
+      bookId: bookId,
+      chapterId: last.chapterId,
+      paragraphId: last.id,
+      charOffset: last.content.length,
+      percent: 1,
+      finished: true,
+    );
+  }
+
+  Future<TtsModel> _resolveNarrationModel(
+    TtsSettings prefs,
+    String apiKey,
+  ) async {
+    final catalog = ref.read(ttsCatalogCacheProvider);
+    final cached = catalog.findModel(prefs.providerId, prefs.modelId);
+    if (cached != null) return cached;
+    final provider = ref.read(ttsProvidersProvider)[prefs.providerId];
+    if (provider != null) {
+      try {
+        final models = await provider.models(apiKey);
+        catalog.setModels(prefs.providerId, models);
+        final found = catalog.findModel(prefs.providerId, prefs.modelId);
+        if (found != null) return found;
+      } on TtsException {
+        // Offline/cached playback can proceed with the reconstructed model id.
+      } catch (_) {
+        // Fall through to the minimal model description.
+      }
+    }
+    final voiceName = prefs.voiceId.isEmpty ? 'Default voice' : prefs.voiceId;
+    return TtsModel(
+      id: prefs.modelId,
+      name: prefs.modelId,
+      supportedVoices: [
+        TtsVoice(id: prefs.voiceId, name: voiceName),
+      ],
+      supportedFormats: const ['mp3'],
+    );
+  }
+
+  TtsVoice? _voiceForPrefs(TtsSettings prefs, TtsModel model) {
+    if (prefs.voiceId.isEmpty) return null;
+    for (final voice in model.supportedVoices) {
+      if (voice.id == prefs.voiceId) {
+        return voice.id.isEmpty ? null : voice;
+      }
+    }
+    return TtsVoice(id: prefs.voiceId, name: prefs.voiceId);
+  }
+
+  int _segmentIndexFor(
+    String paragraphId,
+    int charOffset,
+    List<TtsSegment> segments,
+  ) {
+    var first = -1;
+    for (var i = 0; i < segments.length; i++) {
+      final segment = segments[i];
+      if (segment.paragraphId != paragraphId) continue;
+      if (first < 0) first = i;
+      if (charOffset >= segment.startOffset && charOffset < segment.endOffset) {
+        return i;
+      }
+    }
+    if (first >= 0) return first;
+    return 0;
+  }
+
+  Future<bool> startNarration({
+    String? fromParagraphId,
+    int? charOffset,
+  }) async {
+    final ready = await refreshNarrationAvailability();
+    if (!ready) return false;
+    final prefs = state.ttsSettings;
+    final apiKey = await ref
+        .read(ttsCredentialStoreProvider)
+        .readKey(prefs.providerId);
+    if (apiKey == null || apiKey.trim().isEmpty) return false;
+    final chapterTitles = {
+      for (final chapter in _chapters) chapter.id: chapter.title,
+    };
+    final segments = buildTtsSegments(
+      paragraphs: _allParagraphs,
+      chapterTitlesById: chapterTitles,
+    );
+    if (segments.isEmpty) return false;
+    final anchor = _currentAnchor();
+    final startParagraphId =
+        fromParagraphId ?? anchor?.paragraphId ?? _allParagraphs.first.id;
+    final startOffset = charOffset ?? anchor?.charOffset ?? 0;
+    final startIndex = _segmentIndexFor(
+      startParagraphId,
+      startOffset,
+      segments,
+    );
+    final model = await _resolveNarrationModel(prefs, apiKey.trim());
+    final voice = _voiceForPrefs(prefs, model);
+    if (!state.ready) return false;
+    state = state.copyWith(autoFollow: true);
+    await _engine.start(
+      bookId: bookId,
+      bookTitle: state.book?.title ?? 'PageVoice',
+      segments: segments,
+      startIndex: startIndex,
+      providerId: prefs.providerId,
+      model: model,
+      voice: voice,
+      speed: prefs.speed,
+    );
+    return true;
+  }
+
+  /// Top-bar / mini-player Play-Pause behavior. When a session for this book
+  /// is active: pause while playing/buffering, otherwise resume/retry (pressing
+  /// Play resets auto-follow). When idle/completed: start from the current
+  /// page's first segment with auto-follow on.
+  Future<void> toggleNarration() async {
+    final engine = _engine;
+    final engineState = engine.state;
+    final activeHere =
+        engineState.bookId == bookId && engineState.hasActiveSession;
+    if (activeHere) {
+      if (engineState.status == NarrationStatus.playing ||
+          engineState.status == NarrationStatus.buffering) {
+        await engine.pause();
+      } else {
+        state = state.copyWith(autoFollow: true);
+        if (engineState.status == NarrationStatus.error) {
+          await engine.retry();
+        } else {
+          await engine.play();
+        }
+      }
+      return;
+    }
+    state = state.copyWith(autoFollow: true);
+    await startNarration();
+  }
+
+  /// "Listen from here" selection action; starts at the segment containing
+  /// [charOffset] within [paragraphId].
+  Future<bool> listenFromHere(String paragraphId, int charOffset) async {
+    state = state.copyWith(autoFollow: true);
+    return startNarration(
+      fromParagraphId: paragraphId,
+      charOffset: charOffset,
+    );
   }
 }

@@ -9,6 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../config/platform_info.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
+import '../tts/narration_engine.dart';
+import '../tts/narration_mini_player.dart';
+import '../tts/tts_providers.dart';
 import 'appearance_sheet.dart';
 import 'contents_panel.dart';
 import 'original_page_pane.dart';
@@ -62,9 +65,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (elapsed > const Duration(milliseconds: 550)) return;
     if (delta.dx.abs() < 48 || delta.dx.abs() < delta.dy.abs() * 1.4) return;
     if (delta.dx < 0) {
-      controller.nextPage();
+      controller.nextPage(manual: true);
     } else {
-      controller.previousPage();
+      controller.previousPage(manual: true);
     }
   }
 
@@ -100,7 +103,40 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.hidden) {
       _controllerRef?.persistCurrentPosition();
+    } else if (state == AppLifecycleState.resumed) {
+      _controllerRef?.refreshNarrationAvailability();
     }
+  }
+
+  Future<void> _openSpeechSettings(
+    BuildContext context,
+    ReaderController controller,
+  ) async {
+    await context.push('/settings/speech');
+    if (mounted) {
+      await controller.refreshNarrationAvailability();
+    }
+  }
+
+  Future<void> _handlePlayPause(
+    BuildContext context,
+    ReaderController controller,
+  ) async {
+    final engine = ref.read(narrationEngineProvider);
+    final engineState = engine.state;
+    final activeHere =
+        engineState.bookId == widget.bookId && engineState.hasActiveSession;
+    if (activeHere) {
+      await controller.toggleNarration();
+      return;
+    }
+    final ready = await controller.ensureNarrationReady();
+    if (!context.mounted) return;
+    if (!ready) {
+      await _openSpeechSettings(context, controller);
+      return;
+    }
+    await controller.toggleNarration();
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
@@ -112,12 +148,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.pageDown) {
-      controller.nextPage();
+      controller.nextPage(manual: true);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.pageUp) {
-      controller.previousPage();
+      controller.previousPage(manual: true);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape && _showContents) {
@@ -299,6 +335,37 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 child: Stack(
                   children: [
                     Positioned.fill(child: readingContent),
+                    if (state.narrationActive && !state.autoFollow)
+                      Positioned(
+                        top: 10,
+                        right: 14,
+                        child: Material(
+                          color: palette.surface,
+                          elevation: 3,
+                          shadowColor: Colors.black38,
+                          borderRadius: BorderRadius.circular(20),
+                          child: ActionChip(
+                            key: const Key('follow-narration-chip'),
+                            avatar: Icon(
+                              Icons.my_location_rounded,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            label: Text(
+                              'Follow narration',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.ink,
+                              ),
+                            ),
+                            backgroundColor: palette.surface,
+                            side: BorderSide(color: palette.divider),
+                            onPressed: controller.enableAutoFollow,
+                          ),
+                        ),
+                      ),
                     if (_showContents && wideWeb)
                       Positioned.fill(
                         child: _buildDesktopContentsOverlay(
@@ -312,6 +379,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 ),
               ),
               _buildFooter(state, palette, settings),
+              NarrationMiniPlayer(palette: palette),
             ],
           ),
         ),
@@ -465,6 +533,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   : Icons.picture_as_pdf_outlined,
               color: state.originalPageVisible ? palette.accent : palette.ink,
             ),
+          ),
+          ValueListenableBuilder<NarrationState>(
+            valueListenable: ref.read(narrationEngineProvider).stateListenable,
+            builder: (context, engineState, _) {
+              final activeHere =
+                  engineState.bookId == widget.bookId &&
+                  engineState.hasActiveSession;
+              final playing = activeHere && engineState.isPlaying;
+              return IconButton(
+                key: const Key('play-pause-button'),
+                tooltip: playing ? 'Pause narration' : 'Play narration',
+                onPressed: () => _handlePlayPause(context, controller),
+                icon: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: palette.ink,
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -766,6 +852,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   },
                   palette: palette,
                   highlights: state.highlights,
+                  narrationStart:
+                      state.narrationHighlight?.paragraphId == slice.paragraphId
+                      ? state.narrationHighlight!.startOffset
+                      : null,
+                  narrationEnd:
+                      state.narrationHighlight?.paragraphId == slice.paragraphId
+                      ? state.narrationHighlight!.endOffset
+                      : null,
                   onHighlight: (start, end) {
                     controller.addHighlight(
                       paragraphId: slice.paragraphId,
@@ -780,6 +874,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                       endOffset: end,
                     );
                   },
+                  onListenFromHere: state.canStartNarration
+                      ? (charOffset) {
+                          controller.listenFromHere(
+                            slice.paragraphId,
+                            charOffset,
+                          );
+                        }
+                      : null,
                 ),
             ],
           ),
