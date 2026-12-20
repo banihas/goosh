@@ -1,0 +1,2 @@
+    <!-- Debug-only cleartext access for the local Supabase stack and mock TTS servers. -->
+    <application android:networkSecurityConfig="@xml/network_security_config"/>

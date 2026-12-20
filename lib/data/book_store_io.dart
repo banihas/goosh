@@ -1,0 +1,223 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+
+import 'book_store.dart';
+import 'byte_hashing.dart';
+import 'pdf_source.dart';
+
+/// Android/IO implementation storing blobs as files under the application
+/// support directory:
+///
+/// * `books/<sha256>.pdf`
+/// * `covers/<sha256>.jpg`
+/// * `tts/<providerId>/<cacheKey>.mp3` and optional `.json`
+class IoBookStore extends BookStore {
+  IoBookStore(this.rootPath);
+
+  final String rootPath;
+
+  String get booksDirectory => p.join(rootPath, 'books');
+  String get coversDirectory => p.join(rootPath, 'covers');
+  String get ttsDirectory => p.join(rootPath, 'tts');
+
+  @override
+  String pdfPathFor(String hash) => p.join(booksDirectory, '$hash.pdf');
+
+  @override
+  String coverPathFor(String hash) => p.join(coversDirectory, '$hash.jpg');
+
+  String resolveRelative(String relativePath) => p.join(rootPath, relativePath);
+
+  String _ttsPathFor(String providerId, String cacheKey, String extension) =>
+      p.join(ttsDirectory, providerId, '$cacheKey.$extension');
+
+  @override
+  Future<void> ensureBaseDirectories() async {
+    await Directory(booksDirectory).create(recursive: true);
+    await Directory(coversDirectory).create(recursive: true);
+    await Directory(ttsDirectory).create(recursive: true);
+  }
+
+  @override
+  Future<bool> hasPdf(String hash) => File(pdfPathFor(hash)).exists();
+
+  @override
+  Future<bool> hasCover(String hash) => File(coverPathFor(hash)).exists();
+
+  @override
+  Future<String> hashPdfSource(
+    PickedPdfFile source, {
+    void Function(int processedBytes, int totalBytes)? onProgress,
+  }) async {
+    final path = source.path;
+    if (path != null) {
+      final file = File(path);
+      final total = await file.length();
+      return hashByteStream(
+        file.openRead(),
+        totalBytes: total,
+        onProgress: onProgress,
+      );
+    }
+    final bytes = source.bytes;
+    if (bytes != null) {
+      return hashBytes(bytes, onProgress: onProgress);
+    }
+    throw ArgumentError('PickedPdfFile has neither path nor bytes');
+  }
+
+  @override
+  Future<String> storePdfSource(PickedPdfFile source, String hash) async {
+    final destination = pdfPathFor(hash);
+    if (await File(destination).exists()) return destination;
+    final sourcePath = source.path;
+    final bytes = source.bytes;
+    if (sourcePath != null) {
+      await File(destination).parent.create(recursive: true);
+      final temp = File(
+        '$destination.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      );
+      try {
+        await File(sourcePath).copy(temp.path);
+        await temp.rename(destination);
+        return destination;
+      } catch (_) {
+        await _deleteIfExists(temp.path);
+        rethrow;
+      }
+    }
+    if (bytes != null) {
+      await writeBytesAtomic(destination, bytes);
+      return destination;
+    }
+    throw ArgumentError('PickedPdfFile has neither path nor bytes');
+  }
+
+  @override
+  Future<String> storePdfBytes(Uint8List bytes, String hash) async {
+    final destination = pdfPathFor(hash);
+    if (await File(destination).exists()) return destination;
+    await writeBytesAtomic(destination, bytes);
+    return destination;
+  }
+
+  @override
+  Future<Uint8List?> readPdfBytes(String hash) async {
+    final file = File(pdfPathFor(hash));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  @override
+  Future<PickedPdfFile> resolvePdfSource(
+    String hash, {
+    required String name,
+  }) async {
+    final path = pdfPathFor(hash);
+    if (!await File(path).exists()) {
+      throw StateError('PDF for $hash is not stored on this device');
+    }
+    return PickedPdfFile(name: name, path: path);
+  }
+
+  @override
+  Future<String> storeCoverBytes(Uint8List bytes, String hash) async {
+    final destination = coverPathFor(hash);
+    await writeBytesAtomic(destination, bytes);
+    return destination;
+  }
+
+  @override
+  Future<Uint8List?> readCoverBytes(String hash) async {
+    final file = File(coverPathFor(hash));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  @override
+  Future<String> storeTtsAudioBytes(
+    String providerId,
+    String cacheKey,
+    Uint8List bytes,
+  ) async {
+    final destination = _ttsPathFor(providerId, cacheKey, 'mp3');
+    await writeBytesAtomic(destination, bytes);
+    return relativeTtsAudioPath(providerId, cacheKey);
+  }
+
+  @override
+  Future<String> storeTtsAlignmentBytes(
+    String providerId,
+    String cacheKey,
+    Uint8List bytes,
+  ) async {
+    final destination = _ttsPathFor(providerId, cacheKey, 'json');
+    await writeBytesAtomic(destination, bytes);
+    return relativeTtsAlignmentPath(providerId, cacheKey);
+  }
+
+  @override
+  Future<Uint8List?> readTtsAudioBytes(String relativePath) async {
+    final file = File(resolveRelative(relativePath));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  @override
+  Future<String?> readTtsAlignmentJson(String relativePath) async {
+    final file = File(resolveRelative(relativePath));
+    if (!await file.exists()) return null;
+    return file.readAsString();
+  }
+
+  @override
+  Future<void> deletePdf(String hash) => _deleteIfExists(pdfPathFor(hash));
+
+  @override
+  Future<void> deleteCover(String hash) => _deleteIfExists(coverPathFor(hash));
+
+  @override
+  Future<void> deleteTtsFile(String relativePath) =>
+      _deleteIfExists(resolveRelative(relativePath));
+
+  @override
+  Future<void> deleteProviderTtsCache(String providerId) async {
+    final dir = Directory(p.join(ttsDirectory, providerId));
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  @override
+  Future<void> clearAllTtsFiles() async {
+    final dir = Directory(ttsDirectory);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+    await Directory(ttsDirectory).create(recursive: true);
+  }
+
+  Future<void> writeBytesAtomic(String destination, Uint8List bytes) async {
+    final destFile = File(destination);
+    await destFile.parent.create(recursive: true);
+    final temp = File(
+      '$destination.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    try {
+      await temp.writeAsBytes(bytes, flush: true);
+      await temp.rename(destination);
+    } catch (_) {
+      await _deleteIfExists(temp.path);
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteIfExists(String path) async {
+    final file = File(path);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+}

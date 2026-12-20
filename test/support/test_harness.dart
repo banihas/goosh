@@ -1,0 +1,301 @@
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Size, SizedBox;
+import 'package:pagevoice/app.dart';
+import 'package:pagevoice/config/app_config.dart';
+import 'package:pagevoice/config/platform_info.dart'
+    show debugWebOverride;
+import 'package:pagevoice/data/book_repository.dart';
+import 'package:pagevoice/data/data_providers.dart';
+import 'package:pagevoice/data/database.dart';
+import 'package:pagevoice/data/memory_book_store.dart';
+import 'package:pagevoice/features/extraction/extraction_types.dart';
+import 'package:pagevoice/features/extraction/pdf_extractor.dart';
+import 'package:pagevoice/features/import/import_service.dart';
+import 'package:pagevoice/ui/shell.dart' show desktopDropEnabledProvider;
+
+bool _fontsLoaded = false;
+
+/// Loads the bundled Literata/Inter fonts so widget tests paginate with the
+/// real typefaces instead of the test fallback font.
+Future<void> loadTestFonts() async {
+  if (_fontsLoaded) return;
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final literata = FontLoader('Literata')
+    ..addFont(rootBundle.load('assets/fonts/Literata-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Literata-Italic.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Literata-Medium.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Literata-SemiBold.ttf'));
+  final inter = FontLoader('Inter')
+    ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-Medium.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-SemiBold.ttf'));
+  await Future.wait([literata.load(), inter.load()]);
+  _fontsLoaded = true;
+}
+
+class TestHarness {
+  TestHarness._({
+    required this.db,
+    required this.store,
+    required this.repository,
+    required this.extractor,
+    required this.importService,
+  });
+
+  final AppDatabase db;
+  final MemoryBookStore store;
+  final BookRepository repository;
+  final PdfExtractor extractor;
+  final ImportService importService;
+
+  static Future<TestHarness> create({
+    PdfExtractor? extractor,
+    bool renderCovers = false,
+  }) async {
+    final store = MemoryBookStore();
+    await store.ensureBaseDirectories();
+    final db = AppDatabase(NativeDatabase.memory());
+    final repo = BookRepository(db: db, store: store);
+    final extractorImpl =
+        extractor ?? PdfExtractor(renderCovers: renderCovers);
+    final service = ImportService(
+      repository: repo,
+      store: store,
+      extractor: extractorImpl,
+    );
+    return TestHarness._(
+      db: db,
+      store: store,
+      repository: repo,
+      extractor: extractorImpl,
+      importService: service,
+    );
+  }
+
+  List<Override> overrides({
+    AppConfig config = const AppConfig(),
+    List<Override> extra = const [],
+  }) {
+    return [
+      appConfigProvider.overrideWithValue(config),
+      databaseProvider.overrideWithValue(db),
+      bookStoreProvider.overrideWithValue(store),
+      pdfExtractorProvider.overrideWithValue(extractor),
+      desktopDropEnabledProvider.overrideWithValue(false),
+      ...extra,
+    ];
+  }
+
+  Future<void> dispose() async {
+    try {
+      await db.close().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // A failed widget test may leave a pending drift stream timer.
+    }
+  }
+}
+
+/// Seeds a book directly through the repository (no PDF extraction required).
+Future<ExtractionResult> seedBook(
+  TestHarness harness, {
+  required String hash,
+  required String title,
+  String author = 'Test Author',
+  required List<ExtractedChapter> chapters,
+  required List<ExtractedParagraph> paragraphs,
+  List<ExtractedTocEntry> tocEntries = const [],
+  bool metadataOnly = false,
+  bool createPdf = true,
+  String? coverPath,
+}) async {
+  final result = ExtractionResult(
+    title: title,
+    author: author,
+    pageCount: 1,
+    chapters: chapters,
+    paragraphs: paragraphs,
+    tocEntries: tocEntries,
+    coverJpeg: null,
+  );
+  if (metadataOnly) {
+    await harness.repository.applyRemoteBook(
+      id: hash,
+      title: title,
+      author: author,
+      pageCount: 1,
+      sourceFileName: '$title.pdf',
+      addedAt: DateTime.now().toUtc(),
+    );
+    return result;
+  }
+  final pdfPath = harness.store.pdfPathFor(hash);
+  if (createPdf) {
+    await harness.store.storePdfBytes(
+      Uint8List.fromList(const [0x25, 0x50, 0x44, 0x46]),
+      hash,
+    );
+  }
+  await harness.repository.persistExtraction(
+    hash: hash,
+    result: result,
+    sourceFileName: '$title.pdf',
+    localPdfPath: pdfPath,
+    coverPath: coverPath,
+    extractionVersion: kExtractionVersion,
+  );
+  return result;
+}
+
+/// Builds chapters/paragraphs from a simple map of chapter titles to body
+/// paragraphs. IDs are deterministic (`c0001`, `p000001`, `t0001`).
+ExtractionResult simpleBook({
+  required String title,
+  String author = 'Test Author',
+  required Map<String, List<String>> chaptersToParagraphs,
+  List<String>? tocTitles,
+}) {
+  final chapters = <ExtractedChapter>[];
+  final paragraphs = <ExtractedParagraph>[];
+  final toc = <ExtractedTocEntry>[];
+  var paragraphOrder = 0;
+  var chapterOrder = 0;
+  var tocOrder = 0;
+  chaptersToParagraphs.forEach((chapterTitle, bodyParagraphs) {
+    final chapterId = 'c${(chapterOrder + 1).toString().padLeft(4, '0')}';
+    chapters.add(
+      ExtractedChapter(
+        id: chapterId,
+        title: chapterTitle,
+        orderIndex: chapterOrder,
+        startPage: chapterOrder + 1,
+      ),
+    );
+    final headingId = 'p${(paragraphOrder + 1).toString().padLeft(6, '0')}';
+    paragraphs.add(
+      ExtractedParagraph(
+        id: headingId,
+        chapterId: chapterId,
+        orderIndex: paragraphOrder,
+        kind: ParagraphKind.heading,
+        text: chapterTitle,
+        sourcePage: chapterOrder + 1,
+      ),
+    );
+    paragraphOrder++;
+    for (final body in bodyParagraphs) {
+      paragraphs.add(
+        ExtractedParagraph(
+          id: 'p${(paragraphOrder + 1).toString().padLeft(6, '0')}',
+          chapterId: chapterId,
+          orderIndex: paragraphOrder,
+          kind: ParagraphKind.body,
+          text: body,
+          sourcePage: chapterOrder + 1,
+        ),
+      );
+      paragraphOrder++;
+    }
+    if (tocTitles == null || tocTitles.contains(chapterTitle)) {
+      toc.add(
+        ExtractedTocEntry(
+          id: 't${(tocOrder + 1).toString().padLeft(4, '0')}',
+          parentId: null,
+          title: chapterTitle,
+          depth: 0,
+          orderIndex: tocOrder,
+          targetChapterId: chapterId,
+          targetParagraphId: headingId,
+        ),
+      );
+      tocOrder++;
+    }
+    chapterOrder++;
+  });
+  return ExtractionResult(
+    title: title,
+    author: author,
+    pageCount: chapterOrder,
+    chapters: chapters,
+    paragraphs: paragraphs,
+    tocEntries: toc,
+    coverJpeg: null,
+  );
+}
+
+Future<void> seedSimpleBook(
+  TestHarness harness, {
+  required String hash,
+  required ExtractionResult book,
+  bool metadataOnly = false,
+  String? coverPath,
+}) async {
+  await seedBook(
+    harness,
+    hash: hash,
+    title: book.title,
+    author: book.author,
+    chapters: book.chapters,
+    paragraphs: book.paragraphs,
+    tocEntries: book.tocEntries,
+    metadataOnly: metadataOnly,
+    coverPath: coverPath,
+  );
+}
+
+String longParagraph(String seed, {int lines = 40}) {
+  return List.generate(
+    lines,
+    (i) =>
+        '$seed sentence number $i carries enough words to fill a comfortable reading line and flow into the next page cleanly.',
+  ).join(' ');
+}
+
+Future<void> pumpPageVoiceApp(
+  WidgetTester tester,
+  TestHarness harness, {
+  String initialLocation = '/',
+  Size size = const Size(1280, 800),
+  TargetPlatform platform = TargetPlatform.android,
+  AppConfig config = const AppConfig(),
+  List<Override> extraOverrides = const [],
+}) async {
+  // Tests use `TargetPlatform.macOS` as shorthand for a web browser target so
+  // they can exercise wide/narrow browser layouts on the Dart VM.
+  debugWebOverride = platform == TargetPlatform.macOS;
+  debugDefaultTargetPlatformOverride = platform;
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    debugWebOverride = null;
+  });
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: harness.overrides(config: config, extra: extraOverrides),
+      child: PageVoiceApp(
+        routerConfig: createAppRouter(initialLocation: initialLocation),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Unmounts the app inside the test body so Riverpod disposes drift stream
+/// queries (which schedule a zero-duration timer) before invariant checks.
+Future<void> unmountPageVoiceApp(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(milliseconds: 10));
+  await tester.pump();
+}
+
+Uint8List multiByte(List<int> bytes) => Uint8List.fromList(bytes);

@@ -1,0 +1,190 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+import 'database_location_io.dart'
+    if (dart.library.js_interop) 'database_location_web.dart'
+    as db_location;
+
+part 'database.g.dart';
+
+/// Syncable book metadata. Device-local columns: [localPdfPath], [coverPath],
+/// [extractionVersion] and [dirty] are never uploaded to Supabase.
+@DataClassName('Book')
+class Books extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get author => text()();
+  IntColumn get pageCount => integer()();
+  TextColumn get sourceFileName => text()();
+  TextColumn get localPdfPath => text().nullable()();
+  TextColumn get coverPath => text().nullable()();
+  IntColumn get extractionVersion => integer().withDefault(const Constant(1))();
+  DateTimeColumn get addedAt => dateTime()();
+  DateTimeColumn get lastOpenedAt => dateTime().nullable()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  BoolColumn get dirty => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('Chapter')
+class Chapters extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  IntColumn get orderIndex => integer()();
+  IntColumn get startPage => integer()();
+
+  @override
+  Set<Column> get primaryKey => {bookId, id};
+}
+
+@DataClassName('TocEntry')
+class TocEntries extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get id => text()();
+  TextColumn get parentId => text().nullable()();
+  TextColumn get title => text()();
+  IntColumn get depth => integer()();
+  IntColumn get orderIndex => integer()();
+  TextColumn get targetChapterId => text()();
+  TextColumn get targetParagraphId => text()();
+
+  @override
+  Set<Column> get primaryKey => {bookId, id};
+}
+
+@DataClassName('Paragraph')
+class Paragraphs extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get id => text()();
+  TextColumn get chapterId => text()();
+  IntColumn get orderIndex => integer()();
+  TextColumn get kind => text()();
+  // SQL column is named `text`; the Dart getter avoids Table.text().
+  TextColumn get content => text().named('text')();
+  IntColumn get sourcePage => integer()();
+
+  @override
+  Set<Column> get primaryKey => {bookId, id};
+}
+
+@DataClassName('ReadingPosition')
+class ReadingPositions extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get chapterId => text()();
+  TextColumn get paragraphId => text()();
+  IntColumn get charOffset => integer().withDefault(const Constant(0))();
+  RealColumn get percent => real().withDefault(const Constant(0))();
+  BoolColumn get finished => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get dirty => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {bookId};
+}
+
+@DataClassName('Highlight')
+class Highlights extends Table {
+  TextColumn get id => text()();
+  TextColumn get bookId => text()();
+  TextColumn get chapterId => text()();
+  TextColumn get paragraphId => text()();
+  IntColumn get startOffset => integer()();
+  IntColumn get endOffset => integer()();
+  TextColumn get color => text().withDefault(const Constant('yellow'))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  BoolColumn get dirty => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('AppSettingsRow')
+class AppSettings extends Table {
+  IntColumn get id => integer()();
+  TextColumn get readerJson => text().withDefault(const Constant('{}'))();
+  TextColumn get ttsJson => text().withDefault(const Constant('{}'))();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get dirty => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('TtsCacheEntry')
+class TtsCacheEntries extends Table {
+  TextColumn get cacheKey => text()();
+  TextColumn get bookId => text()();
+  TextColumn get providerId => text()();
+  TextColumn get modelId => text()();
+  TextColumn get voiceId => text()();
+  TextColumn get relativeAudioPath => text()();
+  TextColumn get relativeAlignmentPath => text().nullable()();
+  IntColumn get bytes => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {cacheKey};
+}
+
+/// Device-local sync bookkeeping (first bound account and last sync time).
+@DataClassName('SyncStateRow')
+class SyncState extends Table {
+  IntColumn get id => integer()();
+  TextColumn get userId => text().nullable()();
+  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(
+  tables: [
+    Books,
+    Chapters,
+    TocEntries,
+    Paragraphs,
+    ReadingPositions,
+    Highlights,
+    AppSettings,
+    TtsCacheEntries,
+    SyncState,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase(super.executor);
+
+  /// Opens the local database: SQLite in the Android application support
+  /// directory, or WasmDatabase backed by IndexedDB/OPFS on the web.
+  AppDatabase.open()
+    : super(
+        driftDatabase(
+          name: 'pagevoice',
+          web: DriftWebOptions(
+            sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+            driftWorker: Uri.parse('drift_worker.js'),
+          ),
+          native: DriftNativeOptions(
+            databaseDirectory: db_location.databaseDirectoryPath,
+          ),
+        ),
+      );
+
+  @override
+  DriftDatabaseOptions get options =>
+      const DriftDatabaseOptions(storeDateTimeAsText: true);
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (migrator) async {
+      await migrator.createAll();
+    },
+  );
+}

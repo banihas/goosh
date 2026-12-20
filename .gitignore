@@ -1,0 +1,6 @@
+# PageVoice local-only secrets and generated state
+env/*.json
+!env/example.json
+.supabase/
+supabase/.branches/
+supabase/.temp/

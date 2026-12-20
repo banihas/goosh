@@ -1,0 +1,441 @@
+import 'dart:math' as math;
+
+import 'package:flutter/painting.dart';
+
+import '../../extraction/extraction_types.dart';
+
+/// One ordered block of reflowed content for a single chapter.
+class FlowBlock {
+  const FlowBlock({
+    required this.paragraphId,
+    required this.text,
+    required this.kind,
+    required this.sourcePage,
+  });
+
+  final String paragraphId;
+  final String text;
+  final ParagraphKind kind;
+  final int sourcePage;
+}
+
+/// A contiguous slice of one paragraph rendered on a virtual page.
+class PageSlice {
+  const PageSlice({
+    required this.paragraphId,
+    required this.text,
+    required this.startOffset,
+    required this.endOffset,
+    required this.blockKind,
+    required this.sourcePage,
+    this.spacingBefore = 0,
+  });
+
+  final String paragraphId;
+
+  /// Text to paint for this slice (paragraph-relative offsets [startOffset] to
+  /// [endOffset], minus a trailing newline).
+  final String text;
+  final int startOffset;
+  final int endOffset;
+  final ParagraphKind blockKind;
+  final int sourcePage;
+
+  /// Vertical gap inserted before this slice on its page.
+  final double spacingBefore;
+
+  bool containsOffset(int offset) =>
+      offset >= startOffset && offset < endOffset;
+
+  @override
+  String toString() =>
+      'PageSlice($paragraphId[$startOffset:$endOffset] "${text.length > 24 ? '${text.substring(0, 24)}…' : text}")';
+}
+
+class PaginationStyle {
+  const PaginationStyle({
+    required this.bodyStyle,
+    required this.headingStyle,
+    required this.quoteStyle,
+    this.paragraphSpacing = 12,
+    this.headingSpacing = 18,
+  });
+
+  final TextStyle bodyStyle;
+  final TextStyle headingStyle;
+  final TextStyle quoteStyle;
+  final double paragraphSpacing;
+  final double headingSpacing;
+}
+
+class PaginationResult {
+  const PaginationResult({required this.pages});
+
+  /// Each page is an ordered list of slices.
+  final List<List<PageSlice>> pages;
+
+  int get pageCount => pages.length;
+
+  bool get isEmpty => pages.isEmpty;
+
+  int? pageForAnchor(String paragraphId, int charOffset) {
+    int? paragraphPage;
+    for (var p = 0; p < pages.length; p++) {
+      for (final slice in pages[p]) {
+        if (slice.paragraphId != paragraphId) continue;
+        paragraphPage ??= p;
+        if (charOffset >= slice.startOffset &&
+            (charOffset < slice.endOffset ||
+                (charOffset == slice.startOffset &&
+                    slice.startOffset == slice.endOffset))) {
+          return p;
+        }
+      }
+    }
+    return paragraphPage;
+  }
+
+  int? pageForParagraph(String paragraphId) {
+    for (var p = 0; p < pages.length; p++) {
+      for (final slice in pages[p]) {
+        if (slice.paragraphId == paragraphId) return p;
+      }
+    }
+    return null;
+  }
+}
+
+class _LineChunk {
+  const _LineChunk({
+    required this.startOffset,
+    required this.endOffset,
+    required this.height,
+  });
+
+  final int startOffset;
+  final int endOffset;
+  final double height;
+}
+
+class _BlockLayout {
+  _BlockLayout({
+    required this.block,
+    required this.style,
+    required this.lines,
+  });
+
+  final FlowBlock block;
+  final TextStyle style;
+  final List<_LineChunk> lines;
+
+  double get height =>
+      lines.fold<double>(0, (sum, line) => sum + line.height);
+}
+
+/// Pure pagination: turns a chapter's [FlowBlock]s into virtual pages using
+/// [TextPainter] line metrics. Headings stay with the next two body lines and
+/// splits avoid one-line widows/orphans.
+class Paginator {
+  const Paginator();
+
+  /// Character-measure helper: the reading column is capped at 70 characters
+  /// (at 0.5em average advance) and kept at 32 characters when the viewport is
+  /// wide enough.
+  static double measureWidth({
+    required double viewportWidth,
+    required double fontSize,
+    double minChars = 32,
+    double maxChars = 70,
+  }) {
+    final charWidth = fontSize * 0.5;
+    final minWidth = minChars * charWidth;
+    final maxWidth = maxChars * charWidth;
+    if (viewportWidth <= minWidth) return math.max(0, viewportWidth);
+    return math.min(viewportWidth, maxWidth);
+  }
+
+  PaginationResult paginate({
+    required List<FlowBlock> blocks,
+    required Size viewportSize,
+    required PaginationStyle style,
+  }) {
+    if (blocks.isEmpty ||
+        viewportSize.width <= 0 ||
+        viewportSize.height <= 0) {
+      return const PaginationResult(pages: []);
+    }
+
+    final layouts = <_BlockLayout>[];
+    for (final block in blocks) {
+      final blockStyle = _styleFor(block.kind, style);
+      final tp = _layout(block.text, blockStyle, viewportSize.width);
+      try {
+        layouts.add(
+          _BlockLayout(
+            block: block,
+            style: blockStyle,
+            lines: _extractLines(tp, block.text),
+          ),
+        );
+      } finally {
+        tp.dispose();
+      }
+    }
+
+    final pages = <List<PageSlice>>[];
+    var current = <PageSlice>[];
+    var used = 0.0;
+    final pageHeight = viewportSize.height;
+    ParagraphKind? previousKind;
+
+    void newPage() {
+      if (current.isNotEmpty) {
+        pages.add(current);
+        current = <PageSlice>[];
+        used = 0;
+      }
+      previousKind = null;
+    }
+
+    double gapFor(ParagraphKind kind) {
+      if (current.isEmpty) return 0;
+      final prev = previousKind;
+      if (prev == ParagraphKind.heading || kind == ParagraphKind.heading) {
+        return style.headingSpacing;
+      }
+      return style.paragraphSpacing;
+    }
+
+    PageSlice sliceFor(
+      _BlockLayout layout,
+      int startLine,
+      int endLine, {
+      double spacingBefore = 0,
+    }) {
+      final start = layout.lines[startLine].startOffset;
+      final end = layout.lines[endLine].endOffset;
+      var text = layout.block.text.substring(start, end);
+      if (text.endsWith('\n')) {
+        text = text.substring(0, text.length - 1);
+      }
+      return PageSlice(
+        paragraphId: layout.block.paragraphId,
+        text: text,
+        startOffset: start,
+        endOffset: end,
+        blockKind: layout.block.kind,
+        sourcePage: layout.block.sourcePage,
+        spacingBefore: spacingBefore,
+      );
+    }
+
+    double linesHeight(_BlockLayout layout, int startLine, int endLine) {
+      var h = 0.0;
+      for (var i = startLine; i <= endLine; i++) {
+        h += layout.lines[i].height;
+      }
+      return h;
+    }
+
+    for (var blockIndex = 0; blockIndex < layouts.length; blockIndex++) {
+      final layout = layouts[blockIndex];
+      final total = layout.lines.length;
+      if (total == 0) continue;
+
+      final isHeading = layout.block.kind == ParagraphKind.heading;
+
+      if (isHeading) {
+        // Keep headings with the next two body lines.
+        var needed = linesHeight(layout, 0, total - 1);
+        var gap = gapFor(layout.block.kind);
+        if (blockIndex + 1 < layouts.length) {
+          final next = layouts[blockIndex + 1];
+          final nextCount = math.min(2, next.lines.length);
+          if (nextCount > 0) {
+            needed += style.headingSpacing;
+            needed += linesHeight(next, 0, nextCount - 1);
+          }
+        }
+        if (current.isNotEmpty && used + gap + needed > pageHeight) {
+          newPage();
+          gap = 0;
+        }
+        final headingHeight = linesHeight(layout, 0, total - 1);
+        if (used + gap + headingHeight <= pageHeight + 0.01) {
+          current.add(sliceFor(layout, 0, total - 1, spacingBefore: gap));
+          used += gap + headingHeight;
+          previousKind = layout.block.kind;
+          continue;
+        }
+        // Heading taller than a page: fall through to line splitting.
+      }
+
+      var lineCursor = 0;
+      while (lineCursor < total) {
+        var gap = gapFor(layout.block.kind);
+        final remaining = pageHeight - used - gap;
+        // Count how many remaining lines fit on this page.
+        var fitHeight = 0.0;
+        var fitCount = 0;
+        for (var i = lineCursor; i < total; i++) {
+          final lineH = layout.lines[i].height;
+          if (fitHeight + lineH <= remaining + 0.01) {
+            fitHeight += lineH;
+            fitCount++;
+          } else {
+            break;
+          }
+        }
+
+        final linesLeft = total - lineCursor;
+        if (fitCount >= linesLeft) {
+          current.add(
+            sliceFor(layout, lineCursor, total - 1, spacingBefore: gap),
+          );
+          used += gap + fitHeight;
+          previousKind = layout.block.kind;
+          break;
+        }
+
+        // Split point is within the paragraph.
+        var take = fitCount;
+        final pageHasContent = current.isNotEmpty;
+
+        // Avoid a one-line widow at the bottom of the current page.
+        if (take == 1 && pageHasContent && linesLeft > 1) {
+          take = 0;
+        }
+        // Avoid a one-line orphan at the top of the next page by moving
+        // another line to the next page (2+2 instead of 3+1). When only three
+        // lines remain and two fit, a 2+1 split is unavoidable.
+        if (take > 0 && linesLeft - take == 1 && linesLeft >= 4) {
+          take -= 1;
+        }
+        // A single remaining line on a non-empty page must move the whole
+        // block to the next page; on an empty page it must still progress.
+        if (take == 0 && !pageHasContent) {
+          take = 1;
+        }
+
+        if (take == 0) {
+          newPage();
+          continue;
+        }
+
+        current.add(
+          sliceFor(
+            layout,
+            lineCursor,
+            lineCursor + take - 1,
+            spacingBefore: gap,
+          ),
+        );
+        used += gap + linesHeight(layout, lineCursor, lineCursor + take - 1);
+        previousKind = layout.block.kind;
+        lineCursor += take;
+        if (lineCursor < total) {
+          newPage();
+        }
+      }
+    }
+
+    if (current.isNotEmpty) {
+      pages.add(current);
+    }
+    return PaginationResult(pages: pages);
+  }
+
+  static TextStyle _styleFor(ParagraphKind kind, PaginationStyle style) {
+    switch (kind) {
+      case ParagraphKind.heading:
+        return style.headingStyle;
+      case ParagraphKind.quote:
+        return style.quoteStyle;
+      case ParagraphKind.body:
+      case ParagraphKind.listItem:
+      case ParagraphKind.pagePlaceholder:
+        return style.bodyStyle;
+    }
+  }
+
+  static TextPainter _layout(String text, TextStyle style, double width) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: null,
+      textWidthBasis: TextWidthBasis.parent,
+    );
+    tp.layout(maxWidth: width);
+    return tp;
+  }
+
+  static List<_LineChunk> _extractLines(TextPainter tp, String text) {
+    if (text.isEmpty) return const [];
+    final metrics = tp.computeLineMetrics();
+    if (metrics.isEmpty) {
+      return [
+        _LineChunk(
+          startOffset: 0,
+          endOffset: text.length,
+          height: tp.height,
+        ),
+      ];
+    }
+
+    // Resolve each visual line's text range from the caret position at the
+    // start and end of the line's vertical center. This handles both soft
+    // wraps and explicit newlines (where getLineBoundary can merge lines).
+    final rawStarts = <int>[];
+    final rawEnds = <int>[];
+    var yTop = 0.0;
+    for (final metric in metrics) {
+      final yMid = yTop + metric.height / 2;
+      yTop += metric.height;
+      rawStarts.add(
+        tp.getPositionForOffset(Offset(0, yMid)).offset.clamp(0, text.length),
+      );
+      rawEnds.add(
+        tp
+            .getPositionForOffset(Offset(tp.width + 4, yMid))
+            .offset
+            .clamp(0, text.length),
+      );
+    }
+
+    final chunks = <_LineChunk>[];
+    var cursor = 0;
+    for (var i = 0; i < metrics.length; i++) {
+      final start = i == 0 ? 0 : cursor;
+      var end = rawEnds[i];
+      if (end < start) end = start;
+      // Include the newline/gap between this line and the next in this
+      // chunk so slice offsets stay contiguous.
+      if (i + 1 < metrics.length && rawStarts[i + 1] > end) {
+        end = rawStarts[i + 1];
+      }
+      if (end <= start && start < text.length) {
+        end = math.min(text.length, start + 1);
+      }
+      end = end.clamp(start, text.length);
+      chunks.add(
+        _LineChunk(
+          startOffset: start,
+          endOffset: end,
+          height: metrics[i].height,
+        ),
+      );
+      cursor = end;
+    }
+    if (chunks.isNotEmpty && cursor < text.length) {
+      final last = chunks.removeLast();
+      chunks.add(
+        _LineChunk(
+          startOffset: last.startOffset,
+          endOffset: text.length,
+          height: last.height,
+        ),
+      );
+    }
+    return chunks;
+  }
+}
