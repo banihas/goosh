@@ -43,141 +43,216 @@ class AppearanceSheet extends ConsumerWidget {
     return Material(
       color: palette.surface,
       child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        18,
-        24,
-        24 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          18,
+          24,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    'Appearance',
-                    style: TextStyle(
-                      fontFamily: 'Literata',
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: palette.ink,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Appearance',
+                        style: TextStyle(
+                          fontFamily: 'Literata',
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('appearance-reset'),
+                      onPressed: () => apply(ReaderSettings.defaults),
+                      child: Text(
+                        'Reset',
+                        style: TextStyle(color: palette.accent),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _Label('Typeface', palette: palette),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  key: const Key('font-family-segment'),
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: palette.ink,
+                    selectedForegroundColor: palette.accent,
+                    selectedBackgroundColor: palette.accent.withValues(
+                      alpha: 0.14,
+                    ),
+                    side: BorderSide(color: palette.divider),
+                  ),
+                  segments: const [
+                    ButtonSegment(value: 'Literata', label: Text('Literata')),
+                    ButtonSegment(value: 'Inter', label: Text('Inter')),
+                  ],
+                  selected: {settings.fontFamily},
+                  onSelectionChanged: (selection) {
+                    apply(current().copyWith(fontFamily: selection.first));
+                  },
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    _Label('Text size', palette: palette),
+                    const Spacer(),
+                    Text(
+                      '${settings.fontSize.round()} pt',
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12.5,
+                        color: palette.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const Key('font-size-slider'),
+                  value: settings.fontSize.clamp(
+                    ReaderSettings.minFontSize,
+                    ReaderSettings.maxFontSize,
+                  ),
+                  min: ReaderSettings.minFontSize,
+                  max: ReaderSettings.maxFontSize,
+                  divisions: 20,
+                  activeColor: palette.accent,
+                  label: '${settings.fontSize.round()} pt',
+                  onChanged: (value) =>
+                      apply(current().copyWith(fontSize: value)),
+                ),
+                Row(
+                  children: [
+                    _Label('Line spacing', palette: palette),
+                    const Spacer(),
+                    Text(
+                      settings.lineHeight.toStringAsFixed(2),
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12.5,
+                        color: palette.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const Key('line-height-slider'),
+                  value: settings.lineHeight.clamp(
+                    ReaderSettings.minLineHeight,
+                    ReaderSettings.maxLineHeight,
+                  ),
+                  min: ReaderSettings.minLineHeight,
+                  max: ReaderSettings.maxLineHeight,
+                  divisions: 10,
+                  activeColor: palette.accent,
+                  label: settings.lineHeight.toStringAsFixed(2),
+                  onChanged: (value) =>
+                      apply(current().copyWith(lineHeight: value)),
+                ),
+                const SizedBox(height: 8),
+                _Label('Theme', palette: palette),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final kind in ReaderThemeKind.values) ...[
+                      Expanded(
+                        child: _ThemeSwatch(
+                          kind: kind,
+                          selected: settings.theme == kind,
+                          onTap: () => apply(current().copyWith(theme: kind)),
+                        ),
+                      ),
+                      if (kind != ReaderThemeKind.values.last)
+                        const SizedBox(width: 10),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _Label('Page layout', palette: palette),
+                const SizedBox(height: 8),
+                SegmentedButton<ReaderPageLayout>(
+                  key: const Key('page-layout-segment'),
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: palette.ink,
+                    selectedForegroundColor: palette.accent,
+                    selectedBackgroundColor: palette.accent.withValues(
+                      alpha: 0.14,
+                    ),
+                    side: BorderSide(color: palette.divider),
+                    textStyle: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
+                  segments: [
+                    for (final layout in ReaderPageLayout.values)
+                      ButtonSegment(value: layout, label: Text(layout.label)),
+                  ],
+                  selected: {settings.pageLayout},
+                  onSelectionChanged: (selection) {
+                    apply(current().copyWith(pageLayout: selection.first));
+                  },
                 ),
-                TextButton(
-                  key: const Key('appearance-reset'),
-                  onPressed: () => apply(ReaderSettings.defaults),
-                  child: Text(
-                    'Reset',
-                    style: TextStyle(color: palette.accent),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _Label('Typeface', palette: palette),
-            const SizedBox(height: 8),
-            SegmentedButton<String>(
-              key: const Key('font-family-segment'),
-              showSelectedIcon: false,
-              style: SegmentedButton.styleFrom(
-                foregroundColor: palette.ink,
-                selectedForegroundColor: palette.accent,
-                selectedBackgroundColor: palette.accent.withValues(
-                  alpha: 0.14,
-                ),
-                side: BorderSide(color: palette.divider),
-              ),
-              segments: const [
-                ButtonSegment(value: 'Literata', label: Text('Literata')),
-                ButtonSegment(value: 'Inter', label: Text('Inter')),
-              ],
-              selected: {settings.fontFamily},
-              onSelectionChanged: (selection) {
-                apply(current().copyWith(fontFamily: selection.first));
-              },
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                _Label('Text size', palette: palette),
-                const Spacer(),
-                Text(
-                  '${settings.fontSize.round()} pt',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 12.5,
-                    color: palette.mutedInk,
-                  ),
-                ),
-              ],
-            ),
-            Slider(
-              key: const Key('font-size-slider'),
-              value: settings.fontSize.clamp(
-                ReaderSettings.minFontSize,
-                ReaderSettings.maxFontSize,
-              ),
-              min: ReaderSettings.minFontSize,
-              max: ReaderSettings.maxFontSize,
-              divisions: 20,
-              activeColor: palette.accent,
-              label: '${settings.fontSize.round()} pt',
-              onChanged: (value) => apply(current().copyWith(fontSize: value)),
-            ),
-            Row(
-              children: [
-                _Label('Line spacing', palette: palette),
-                const Spacer(),
-                Text(
-                  settings.lineHeight.toStringAsFixed(2),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 12.5,
-                    color: palette.mutedInk,
-                  ),
-                ),
-              ],
-            ),
-            Slider(
-              key: const Key('line-height-slider'),
-              value: settings.lineHeight.clamp(
-                ReaderSettings.minLineHeight,
-                ReaderSettings.maxLineHeight,
-              ),
-              min: ReaderSettings.minLineHeight,
-              max: ReaderSettings.maxLineHeight,
-              divisions: 10,
-              activeColor: palette.accent,
-              label: settings.lineHeight.toStringAsFixed(2),
-              onChanged: (value) =>
-                  apply(current().copyWith(lineHeight: value)),
-            ),
-            const SizedBox(height: 8),
-            _Label('Theme', palette: palette),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                for (final kind in ReaderThemeKind.values) ...[
-                  Expanded(
-                    child: _ThemeSwatch(
-                      kind: kind,
-                      selected: settings.theme == kind,
-                      onTap: () => apply(current().copyWith(theme: kind)),
+                const SizedBox(height: 16),
+                _Label('Orientation', palette: palette),
+                const SizedBox(height: 8),
+                SegmentedButton<ReaderOrientation>(
+                  key: const Key('orientation-segment'),
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: palette.ink,
+                    selectedForegroundColor: palette.accent,
+                    selectedBackgroundColor: palette.accent.withValues(
+                      alpha: 0.14,
                     ),
+                    side: BorderSide(color: palette.divider),
                   ),
-                  if (kind != ReaderThemeKind.values.last)
-                    const SizedBox(width: 10),
-                ],
+                  segments: [
+                    for (final orientation in ReaderOrientation.values)
+                      ButtonSegment(
+                        value: orientation,
+                        label: Text(orientation.label),
+                      ),
+                  ],
+                  selected: {settings.orientation},
+                  onSelectionChanged: (selection) {
+                    apply(current().copyWith(orientation: selection.first));
+                  },
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Label(
+                        'Fixed table of contents',
+                        palette: palette,
+                      ),
+                    ),
+                    Switch(
+                      key: const Key('fixed-toc-switch'),
+                      value: settings.fixedToc,
+                      activeThumbColor: palette.accent,
+                      onChanged: (value) =>
+                          apply(current().copyWith(fixedToc: value)),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -217,9 +292,8 @@ class _ThemeSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = PageVoiceTheme.readerPalette(kind);
-    final activeAccent = PageVoiceTheme.readerPalette(
-      ReaderThemeKind.paper,
-    ).accent;
+    final activeAccent = PageVoiceTheme.readerPalette(ReaderThemeKind.paper)
+        .accent;
     return InkWell(
       key: Key('theme-${kind.name}'),
       borderRadius: BorderRadius.circular(12),
