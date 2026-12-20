@@ -22,6 +22,13 @@ abstract interface class NarrationAudioBackend {
   Future<void> pause();
   Future<void> stop();
   Future<void> setSpeed(double speed);
+
+  /// Known duration of the loaded source, or null when the platform cannot
+  /// report one. Used for elapsed/remaining time and timeline/media progress.
+  Future<Duration?> getDuration();
+
+  /// Seeks within the loaded source. Backends that cannot seek may no-op.
+  Future<void> seek(Duration position);
   Stream<void> get completed;
   Stream<Duration> get position;
   Future<void> dispose();
@@ -69,6 +76,12 @@ class JustAudioNarrationBackend implements NarrationAudioBackend {
 
   @override
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
+
+  @override
+  Future<Duration?> getDuration() async => _player.duration;
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
 
   @override
   Future<void> dispose() => _player.dispose();

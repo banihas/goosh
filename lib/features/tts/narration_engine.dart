@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import 'credential_store.dart';
 import 'narration_audio_backend.dart';
+import 'narration_time.dart';
 import 'sentence_bounds.dart';
 import 'system_speech_backend.dart';
 import 'tts_cache.dart';
@@ -13,6 +15,69 @@ import 'tts_provider.dart';
 import 'tts_settings.dart';
 
 enum NarrationStatus { idle, buffering, playing, paused, error }
+
+/// Sleep timer choices. Timed modes pause playback after the wall-clock
+/// duration; boundary modes pause at the next sentence/chapter start and reset
+/// the timer. Timer expiry is deterministic and testable via the engine's
+/// injectable timer factory.
+enum SleepTimerMode {
+  off('Off', null),
+  fiveMinutes('5 minutes', Duration(minutes: 5)),
+  tenMinutes('10 minutes', Duration(minutes: 10)),
+  fifteenMinutes('15 minutes', Duration(minutes: 15)),
+  thirtyMinutes('30 minutes', Duration(minutes: 30)),
+  endOfSentence('End of sentence', null),
+  endOfChapter('End of chapter', null);
+
+  const SleepTimerMode(this.label, this.duration);
+  final String label;
+  final Duration? duration;
+}
+
+enum NarrationRepeatMode {
+  off('Off'),
+  sentence('Sentence'),
+  paragraph('Paragraph');
+
+  const NarrationRepeatMode(this.label);
+  final String label;
+}
+
+/// One sentence in the current narration session, in reading order. Used by
+/// the transport timeline, sentence stepping, repeat/sleep boundaries, and
+/// platform media progress.
+@immutable
+class NarrationSentence {
+  const NarrationSentence({
+    required this.index,
+    required this.segmentIndex,
+    required this.localStart,
+    required this.localEnd,
+    required this.paragraphId,
+    required this.chapterId,
+    required this.chapterTitle,
+    required this.sourcePage,
+    required this.startOffset,
+    required this.endOffset,
+    required this.text,
+  });
+
+  final int index;
+  final int segmentIndex;
+
+  /// Filtered offsets inside the canonical segment text.
+  final int localStart;
+  final int localEnd;
+  final String paragraphId;
+  final String chapterId;
+  final String chapterTitle;
+  final int sourcePage;
+
+  /// Original paragraph-relative offsets for highlights/listening anchors.
+  final int startOffset;
+  final int endOffset;
+  final String text;
+}
 
 @immutable
 class NarrationRange {
@@ -58,6 +123,13 @@ class NarrationState {
     this.speed = 1.0,
     this.errorMessage,
     this.completed = false,
+    this.duration,
+    this.position = Duration.zero,
+    this.sentenceIndex = 0,
+    this.sentenceCount = 0,
+    this.sentenceText,
+    this.sleepTimer = SleepTimerMode.off,
+    this.repeatMode = NarrationRepeatMode.off,
   });
 
   final NarrationStatus status;
@@ -80,6 +152,20 @@ class NarrationState {
   final double speed;
   final String? errorMessage;
   final bool completed;
+
+  /// Actual duration of the loaded audio segment when the platform reports one.
+  final Duration? duration;
+
+  /// Current position inside the active segment (actual audio position for
+  /// cached playback, boundary/estimate-based for device speech).
+  final Duration position;
+
+  /// Global sentence cursor within the active session timeline.
+  final int sentenceIndex;
+  final int sentenceCount;
+  final String? sentenceText;
+  final SleepTimerMode sleepTimer;
+  final NarrationRepeatMode repeatMode;
 
   /// True while a session has a non-idle state (playing, buffering, paused, or
   /// paused with an error). Idle/completed sessions are hidden from controls.
@@ -113,6 +199,13 @@ class NarrationState {
     double? speed,
     Object? errorMessage = _unset,
     bool? completed,
+    Object? duration = _unset,
+    Duration? position,
+    int? sentenceIndex,
+    int? sentenceCount,
+    Object? sentenceText = _unset,
+    SleepTimerMode? sleepTimer,
+    NarrationRepeatMode? repeatMode,
   }) {
     return NarrationState(
       status: status ?? this.status,
@@ -141,6 +234,15 @@ class NarrationState {
           ? this.errorMessage
           : errorMessage as String?,
       completed: completed ?? this.completed,
+      duration: duration == _unset ? this.duration : duration as Duration?,
+      position: position ?? this.position,
+      sentenceIndex: sentenceIndex ?? this.sentenceIndex,
+      sentenceCount: sentenceCount ?? this.sentenceCount,
+      sentenceText: sentenceText == _unset
+          ? this.sentenceText
+          : sentenceText as String?,
+      sleepTimer: sleepTimer ?? this.sleepTimer,
+      repeatMode: repeatMode ?? this.repeatMode,
     );
   }
 }
@@ -178,7 +280,10 @@ class NarrationEngine {
     required this.audio,
     this.systemSpeech,
     this.onSpeedChanged,
-  }) : _providers = Map.unmodifiable(providers) {
+    Timer Function(Duration, void Function())? timerFactory,
+  }) : _providers = Map.unmodifiable(providers),
+       _timerFactory =
+           timerFactory ?? ((duration, callback) => Timer(duration, callback)) {
     _positionSub = audio.position.listen(_onPosition);
     _completedSub = audio.completed.listen((_) => _onAudioCompleted());
     _systemCompletedSub = systemSpeech?.completed.listen(
@@ -194,6 +299,7 @@ class NarrationEngine {
   final NarrationAudioBackend audio;
   final SystemSpeechBackend? systemSpeech;
   Future<void> Function(double speed)? onSpeedChanged;
+  final Timer Function(Duration, void Function()) _timerFactory;
 
   final ValueNotifier<NarrationState> _stateNotifier =
       ValueNotifier<NarrationState>(const NarrationState());
@@ -225,12 +331,157 @@ class NarrationEngine {
   CharacterTiming? _currentTiming;
   final Set<int> _prefetchScheduled = <int>{};
 
+  // Sentence timeline for the current session (canonical segments, in reading
+  // order) plus the active canonical segment-local start offset.
+  List<NarrationSentence> _sentences = const [];
+  List<int> _sentencePrefixChars = const [];
+  List<int> _segmentPrefixChars = const [];
+  List<int> _segmentTotalChars = const [];
+  int _totalSentenceChars = 0;
+  int _currentLocalStart = 0;
+  int _currentSentenceIndex = 0;
+  Duration? _audioDuration;
+  Duration _position = Duration.zero;
+  SleepTimerMode _sleepTimer = SleepTimerMode.off;
+  NarrationRepeatMode _repeatMode = NarrationRepeatMode.off;
+  Timer? _sleepTimerHandle;
+
   // System-speech segment-local offsets: how far into the current segment's
   // text the utterance started, the sentence boundary where it last was, and
   // where a paused session should resume.
   int _systemSpeakBase = 0;
   int _systemLastSentenceLocal = 0;
   int _systemResumeOffset = 0;
+  bool _systemTransitioning = false;
+
+  /// Canonical sentence timeline for the active narration session.
+  List<NarrationSentence> get sentences => _sentences;
+
+  NarrationSentence? get currentSentence {
+    if (_currentSentenceIndex < 0 ||
+        _currentSentenceIndex >= _sentences.length) {
+      return null;
+    }
+    return _sentences[_currentSentenceIndex];
+  }
+
+  Duration? get audioDuration => _audioDuration;
+
+  void _rebuildSentenceCharIndex() {
+    final prefix = <int>[];
+    var total = 0;
+    for (final sentence in _sentences) {
+      prefix.add(total);
+      total += sentence.text.length;
+    }
+    _sentencePrefixChars = List.unmodifiable(prefix);
+    _totalSentenceChars = total;
+    final segmentPrefix = List<int>.filled(_segments.length, 0);
+    final segmentTotal = List<int>.filled(_segments.length, 0);
+    var running = 0;
+    var cursor = 0;
+    for (
+      var segmentIndex = 0;
+      segmentIndex < _segments.length;
+      segmentIndex++
+    ) {
+      segmentPrefix[segmentIndex] = running;
+      while (cursor < _sentences.length &&
+          _sentences[cursor].segmentIndex == segmentIndex) {
+        final length = _sentences[cursor].text.length;
+        running += length;
+        segmentTotal[segmentIndex] += length;
+        cursor++;
+      }
+    }
+    _segmentPrefixChars = List.unmodifiable(segmentPrefix);
+    _segmentTotalChars = List.unmodifiable(segmentTotal);
+  }
+
+  int _skippedCharsInCurrentSegment() {
+    if (_currentLocalStart <= 0 || _sentences.isEmpty) return 0;
+    var skipped = 0;
+    for (final sentence in _sentences) {
+      if (sentence.segmentIndex != _currentIndex) continue;
+      if (sentence.localEnd <= _currentLocalStart) {
+        skipped += sentence.text.length;
+      }
+    }
+    return skipped;
+  }
+
+  bool get _hasActualAudioTiming =>
+      !_isSystemSession &&
+      _audioLoaded &&
+      _audioDuration != null &&
+      _audioDuration! > Duration.zero;
+
+  /// Estimated whole-session duration. Uses the actual duration for the active
+  /// audio segment when available and a deterministic text estimate otherwise.
+  Duration get estimatedTotalDuration {
+    if (_hasActualAudioTiming && _segments.isNotEmpty) {
+      final index = _currentIndex.clamp(0, _segments.length - 1);
+      final priorChars =
+          (_segmentPrefixChars.isNotEmpty ? _segmentPrefixChars[index] : 0) +
+          _skippedCharsInCurrentSegment();
+      final afterChars =
+          _totalSentenceChars -
+          (_segmentPrefixChars.isNotEmpty ? _segmentPrefixChars[index] : 0) -
+          (_segmentTotalChars.isNotEmpty ? _segmentTotalChars[index] : 0);
+      return estimateCharsDuration(priorChars, speed: _speed) +
+          _audioDuration! +
+          estimateCharsDuration(math.max(0, afterChars), speed: _speed);
+    }
+    return estimateCharsDuration(_totalSentenceChars, speed: _speed);
+  }
+
+  /// Elapsed time across the session timeline. Uses the actual audio position
+  /// and alignment when available, otherwise a deterministic text estimate.
+  Duration get estimatedElapsed {
+    if (_sentences.isEmpty) return Duration.zero;
+    final state = _state;
+    if (_hasActualAudioTiming && _segments.isNotEmpty) {
+      final index = _currentIndex.clamp(0, _segments.length - 1);
+      final priorChars =
+          (_segmentPrefixChars.isNotEmpty ? _segmentPrefixChars[index] : 0) +
+          _skippedCharsInCurrentSegment();
+      final position = state.position.isNegative
+          ? Duration.zero
+          : (state.position > _audioDuration!
+                ? _audioDuration!
+                : state.position);
+      return estimateCharsDuration(priorChars, speed: _speed) + position;
+    }
+    final index = state.sentenceIndex.clamp(0, _sentences.length - 1);
+    final sentence = _sentences[index];
+    final baseChars = index < _sentencePrefixChars.length
+        ? _sentencePrefixChars[index]
+        : 0;
+    var withinChars = 0.0;
+    if (_isSystemSession) {
+      final estimatedStart = estimateCharsDuration(
+        sentence.localStart,
+        speed: _speed,
+      );
+      final estimatedLength = estimateCharsDuration(
+        sentence.text.length,
+        speed: _speed,
+      );
+      final relative = state.position - estimatedStart;
+      if (estimatedLength.inMilliseconds > 0) {
+        withinChars =
+            (relative.inMilliseconds / estimatedLength.inMilliseconds).clamp(
+              0.0,
+              1.0,
+            ) *
+            sentence.text.length;
+      }
+    }
+    return estimateCharsDuration(
+      (baseChars + withinChars).round(),
+      speed: _speed,
+    );
+  }
 
   final List<_SynthTask> _priorityQueue = <_SynthTask>[];
   final List<_SynthTask> _prefetchQueue = <_SynthTask>[];
@@ -257,6 +508,199 @@ class NarrationEngine {
     text: segment.text,
   );
 
+  List<NarrationSentence> _buildSentenceTimeline(List<TtsSegment> segments) {
+    final sentences = <NarrationSentence>[];
+    for (var s = 0; s < segments.length; s++) {
+      final segment = segments[s];
+      final spans = sentenceSpans(segment.text);
+      if (spans.isEmpty) {
+        final fallback = segment.text.trim();
+        if (fallback.isEmpty) continue;
+        sentences.add(
+          NarrationSentence(
+            index: sentences.length,
+            segmentIndex: s,
+            localStart: 0,
+            localEnd: segment.text.length,
+            paragraphId: segment.paragraphId,
+            chapterId: segment.chapterId,
+            chapterTitle: segment.chapterTitle,
+            sourcePage: segment.sourcePage,
+            startOffset: segment.startOffset,
+            endOffset: segment.endOffset,
+            text: fallback,
+          ),
+        );
+        continue;
+      }
+      for (final span in spans) {
+        final text = segment.text.substring(span.start, span.end).trim();
+        if (text.isEmpty) continue;
+        final ranges = segment.originalRangesForFiltered(span.start, span.end);
+        final startOffset = ranges.isNotEmpty
+            ? ranges.first.start
+            : (segment.startOffset + span.start).clamp(
+                segment.startOffset,
+                segment.endOffset,
+              );
+        final endOffset = ranges.isNotEmpty
+            ? ranges.last.end
+            : (segment.startOffset + span.end).clamp(
+                startOffset,
+                segment.endOffset,
+              );
+        sentences.add(
+          NarrationSentence(
+            index: sentences.length,
+            segmentIndex: s,
+            localStart: span.start,
+            localEnd: span.end,
+            paragraphId: segment.paragraphId,
+            chapterId: segment.chapterId,
+            chapterTitle: segment.chapterTitle,
+            sourcePage: segment.sourcePage,
+            startOffset: startOffset,
+            endOffset: endOffset,
+            text: text,
+          ),
+        );
+      }
+    }
+    return List.unmodifiable(sentences);
+  }
+
+  int _sentenceIndexForLocal(int segmentIndex, int localOffset) {
+    if (_sentences.isEmpty) return 0;
+    var fallback = -1;
+    for (final sentence in _sentences) {
+      if (sentence.segmentIndex != segmentIndex) continue;
+      if (fallback < 0) fallback = sentence.index;
+      if (localOffset < sentence.localStart) return sentence.index;
+      if (localOffset < sentence.localEnd) return sentence.index;
+      fallback = sentence.index;
+    }
+    if (fallback >= 0) return fallback;
+    return _currentSentenceIndex.clamp(0, _sentences.length - 1);
+  }
+
+  int _firstSentenceIndexForSegment(int segmentIndex) {
+    for (final sentence in _sentences) {
+      if (sentence.segmentIndex == segmentIndex) return sentence.index;
+    }
+    return _currentSentenceIndex.clamp(0, math.max(0, _sentences.length - 1));
+  }
+
+  int _lastSentenceIndexForSegment(int segmentIndex) {
+    var found = -1;
+    for (final sentence in _sentences) {
+      if (sentence.segmentIndex == segmentIndex) found = sentence.index;
+    }
+    if (found >= 0) return found;
+    return _currentSentenceIndex.clamp(0, math.max(0, _sentences.length - 1));
+  }
+
+  int _firstSentenceOfParagraph(int sentenceIndex) {
+    if (sentenceIndex < 0 || sentenceIndex >= _sentences.length) {
+      return sentenceIndex;
+    }
+    final paragraphId = _sentences[sentenceIndex].paragraphId;
+    var first = sentenceIndex;
+    while (first > 0 && _sentences[first - 1].paragraphId == paragraphId) {
+      first--;
+    }
+    return first;
+  }
+
+  TtsSegment _activeSegmentView() {
+    if (_segments.isEmpty) {
+      throw StateError('No narration segments are loaded.');
+    }
+    final index = _currentIndex.clamp(0, _segments.length - 1);
+    final segment = _segments[index];
+    if (_currentLocalStart <= 0) return segment;
+    return trimTtsSegmentToFilteredOffset(segment, _currentLocalStart);
+  }
+
+  NarrationRange _initialRangeFor(TtsSegment segment, int localStart) {
+    if (localStart <= 0) return _wholeSegmentRange(segment);
+    final ranges = _rangesForSegment(
+      segment,
+      localStart.clamp(0, segment.text.length),
+      segment.text.length,
+    );
+    if (ranges.isEmpty) return _wholeSegmentRange(segment);
+    return NarrationRange(
+      paragraphId: segment.paragraphId,
+      startOffset: ranges.first.startOffset,
+      endOffset: ranges.last.endOffset,
+    );
+  }
+
+  List<NarrationRange> _initialRangesFor(TtsSegment segment, int localStart) {
+    if (localStart <= 0) return _wholeSegmentRanges(segment);
+    final ranges = _rangesForSegment(
+      segment,
+      localStart.clamp(0, segment.text.length),
+      segment.text.length,
+    );
+    return ranges.isEmpty ? _wholeSegmentRanges(segment) : ranges;
+  }
+
+  NarrationRange _rangeForSentence(NarrationSentence sentence) {
+    final segment = _segments[sentence.segmentIndex];
+    final ranges = _rangesForSegment(
+      segment,
+      sentence.localStart,
+      sentence.localEnd,
+    );
+    if (ranges.isEmpty) {
+      return NarrationRange(
+        paragraphId: sentence.paragraphId,
+        startOffset: sentence.startOffset,
+        endOffset: sentence.endOffset,
+      );
+    }
+    return NarrationRange(
+      paragraphId: sentence.paragraphId,
+      startOffset: ranges.first.startOffset,
+      endOffset: ranges.last.endOffset,
+    );
+  }
+
+  List<NarrationRange> _rangesForSentence(NarrationSentence sentence) {
+    final segment = _segments[sentence.segmentIndex];
+    final ranges = _rangesForSegment(
+      segment,
+      sentence.localStart,
+      sentence.localEnd,
+    );
+    if (ranges.isEmpty) {
+      return [
+        NarrationRange(
+          paragraphId: sentence.paragraphId,
+          startOffset: sentence.startOffset,
+          endOffset: sentence.endOffset,
+        ),
+      ];
+    }
+    return ranges;
+  }
+
+  String? _sentenceTextForIndex(int index) {
+    if (index < 0 || index >= _sentences.length) return null;
+    return _sentences[index].text;
+  }
+
+  /// Current duration for time displays: actual audio duration when known,
+  /// otherwise a deterministic text estimate for the active segment.
+  Duration _effectiveSegmentDuration(TtsSegment segment) {
+    final audioDuration = _audioDuration;
+    if (audioDuration != null && audioDuration > Duration.zero) {
+      return audioDuration;
+    }
+    return estimateNarrationDuration(segment.text, speed: _speed);
+  }
+
   /// Starts a new narration session, replacing any current one.
   Future<void> start({
     required String bookId,
@@ -267,10 +711,14 @@ class NarrationEngine {
     required TtsModel model,
     TtsVoice? voice,
     double speed = 1.0,
+    int startLocalOffset = 0,
   }) async {
     if (segments.isEmpty || _disposed) return;
     _generation++;
     _cancelQueued();
+    _cancelSleepTimer();
+    _sleepTimer = SleepTimerMode.off;
+    _repeatMode = NarrationRepeatMode.off;
     final isSystem = isSystemTtsProvider(providerId);
     try {
       if (isSystem) {
@@ -280,20 +728,30 @@ class NarrationEngine {
       }
     } catch (_) {}
 
-    _segments = segments;
+    _segments = List<TtsSegment>.of(segments);
+    _sentences = _buildSentenceTimeline(_segments);
+    _rebuildSentenceCharIndex();
     _bookId = bookId;
     _providerId = providerId;
     _model = model;
     _voice = (voice != null && voice.id.isNotEmpty) ? voice : null;
-    _speed = TtsSettings.snapSpeed(speed);
-    _currentIndex = startIndex.clamp(0, segments.length - 1);
+    _speed = TtsSettings.snapSpeed(speed, providerId: providerId);
+    _currentIndex = startIndex.clamp(0, _segments.length - 1);
+    final firstSegment = _segments[_currentIndex];
+    _currentLocalStart = startLocalOffset.clamp(0, firstSegment.text.length);
+    _currentSentenceIndex = _sentenceIndexForLocal(
+      _currentIndex,
+      _currentLocalStart,
+    );
     _currentTiming = null;
     _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
     _prefetchScheduled.clear();
-    _systemSpeakBase = 0;
-    _systemLastSentenceLocal = 0;
-    _systemResumeOffset = 0;
-    final firstSegment = segments[_currentIndex];
+    _systemSpeakBase = _currentLocalStart;
+    _systemLastSentenceLocal = _currentLocalStart;
+    _systemResumeOffset = _currentLocalStart;
+    _systemTransitioning = false;
     final baseState = NarrationState(
       status: NarrationStatus.buffering,
       bookId: bookId,
@@ -305,11 +763,18 @@ class NarrationEngine {
       voiceName: _voice?.name,
       currentSegment: firstSegment,
       segmentIndex: _currentIndex,
-      segmentCount: segments.length,
-      activeRange: _wholeSegmentRange(firstSegment),
-      activeRanges: _wholeSegmentRanges(firstSegment),
+      segmentCount: _segments.length,
+      activeRange: _initialRangeFor(firstSegment, _currentLocalStart),
+      activeRanges: _initialRangesFor(firstSegment, _currentLocalStart),
       speed: _speed,
       completed: false,
+      sentenceIndex: _currentSentenceIndex,
+      sentenceCount: _sentences.length,
+      sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
+      sleepTimer: SleepTimerMode.off,
+      repeatMode: NarrationRepeatMode.off,
+      duration: null,
+      position: Duration.zero,
     );
     if (isSystem) {
       final backend = systemSpeech;
@@ -372,24 +837,33 @@ class NarrationEngine {
   Future<void> _playCurrent() async {
     if (_disposed) return;
     final generation = _generation;
-    final index = _currentIndex;
+    final index = _currentIndex.clamp(0, _segments.length - 1);
     final bookId = _bookId;
-    if (bookId == null || index < 0 || index >= _segments.length) return;
+    if (bookId == null || _segments.isEmpty) return;
     if (_isSystemSession) {
       await _playSystemCurrent(generation: generation);
       return;
     }
-    final segment = _segments[index];
+    final canonical = _segments[index];
+    final segment = _activeSegmentView();
     _currentTiming = null;
     _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
     final cacheKey = _cacheKeyFor(segment);
+    _currentSentenceIndex = _sentenceIndexForLocal(index, _currentLocalStart);
     _setState(
       _state.copyWith(
         status: NarrationStatus.buffering,
         segmentIndex: index,
-        currentSegment: segment,
-        activeRange: _wholeSegmentRange(segment),
-        activeRanges: _wholeSegmentRanges(segment),
+        currentSegment: canonical,
+        sentenceIndex: _currentSentenceIndex,
+        sentenceCount: _sentences.length,
+        sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
+        activeRange: _initialRangeFor(canonical, _currentLocalStart),
+        activeRanges: _initialRangesFor(canonical, _currentLocalStart),
+        duration: null,
+        position: Duration.zero,
         errorMessage: null,
         completed: false,
       ),
@@ -418,9 +892,13 @@ class NarrationEngine {
     try {
       await audio.stop();
       await audio.setSource(
-        NarrationAudioSource(bytes: cached.audioBytes, filePath: cached.filePath),
+        NarrationAudioSource(
+          bytes: cached.audioBytes,
+          filePath: cached.filePath,
+        ),
       );
       await audio.setSpeed(_speed);
+      _audioDuration = await audio.getDuration();
     } catch (_) {
       if (_disposed || generation != _generation) return;
       _setState(
@@ -433,12 +911,24 @@ class NarrationEngine {
     }
     if (_disposed || generation != _generation) return;
     _audioLoaded = true;
-    final playRanges = _rangesAtPosition(0, segment, cached.timing);
+    _position = Duration.zero;
+    final timing = cached.timing;
+    final playRanges = _rangesAtPosition(0, segment, timing);
+    final playRange = _rangeAtPosition(0, segment, timing);
+    _currentSentenceIndex = _sentenceIndexForLocal(
+      _currentIndex,
+      _currentLocalStart,
+    );
     _setState(
       _state.copyWith(
         status: NarrationStatus.playing,
-        activeRange: _rangeAtPosition(0, segment, cached.timing),
+        sentenceIndex: _currentSentenceIndex,
+        sentenceCount: _sentences.length,
+        sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
+        activeRange: playRange,
         activeRanges: playRanges,
+        duration: _audioDuration,
+        position: Duration.zero,
         errorMessage: null,
         completed: false,
       ),
@@ -460,10 +950,12 @@ class NarrationEngine {
 
   Future<void> _playSystemCurrent({required int generation}) async {
     final backend = systemSpeech;
-    final index = _currentIndex;
+    final index = _currentIndex.clamp(0, _segments.length - 1);
     final segment = _segments[index];
+    _systemTransitioning = false;
     _currentTiming = null;
     _audioLoaded = false;
+    _audioDuration = null;
     if (backend == null) {
       _setState(
         _state.copyWith(
@@ -477,15 +969,20 @@ class NarrationEngine {
       return;
     }
     final text = segment.text;
-    final startLocal = _systemResumeOffset.clamp(0, text.length);
+    final startLocal = math
+        .max(_systemResumeOffset, _currentLocalStart)
+        .clamp(0, text.length);
     if (text.substring(startLocal).trim().isEmpty) {
       _systemResumeOffset = 0;
       _onSystemCompleted();
       return;
     }
+    _currentLocalStart = startLocal;
+    _currentSentenceIndex = _sentenceIndexForLocal(index, startLocal);
     _systemSpeakBase = startLocal;
     final initialBounds = sentenceBoundsAt(text, startLocal);
     _systemLastSentenceLocal = initialBounds.start;
+    _position = Duration.zero;
     // Until a word/sentence boundary event arrives, the active range covers the
     // remaining spoken segment (from the bookmark or resume sentence onward).
     final initialRanges = _rangesForSegment(segment, startLocal, text.length);
@@ -502,8 +999,13 @@ class NarrationEngine {
         status: NarrationStatus.buffering,
         segmentIndex: index,
         currentSegment: segment,
+        sentenceIndex: _currentSentenceIndex,
+        sentenceCount: _sentences.length,
+        sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
         activeRange: initialRange,
         activeRanges: effectiveInitial,
+        duration: null,
+        position: Duration.zero,
         errorMessage: null,
         completed: false,
       ),
@@ -538,11 +1040,17 @@ class NarrationEngine {
       return;
     }
     _audioLoaded = true;
+    _position = Duration.zero;
     _setState(
       _state.copyWith(
         status: NarrationStatus.playing,
+        sentenceIndex: _currentSentenceIndex,
+        sentenceCount: _sentences.length,
+        sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
         activeRange: initialRange,
         activeRanges: effectiveInitial,
+        duration: null,
+        position: Duration.zero,
         errorMessage: null,
         completed: false,
       ),
@@ -550,23 +1058,105 @@ class NarrationEngine {
   }
 
   void _onSystemCompleted() {
-    if (_disposed || !_isSystemSession) return;
+    if (_disposed || !_isSystemSession || _systemTransitioning) return;
     if (_state.status != NarrationStatus.playing &&
         _state.status != NarrationStatus.buffering) {
       return;
     }
+    if (_sentences.isEmpty) {
+      _systemResumeOffset = 0;
+      final nextIndex = _currentIndex + 1;
+      if (nextIndex < _segments.length) {
+        _currentIndex = nextIndex;
+        _currentLocalStart = 0;
+        unawaited(_playCurrent());
+      } else {
+        unawaited(_finishBook());
+      }
+      return;
+    }
+    final lastIndex = _lastSentenceIndexForSegment(_currentIndex);
+    _currentSentenceIndex = lastIndex;
+    final last = _sentences[lastIndex];
+    final nextIndex = lastIndex + 1 < _sentences.length ? lastIndex + 1 : null;
+    if (_sleepTimer == SleepTimerMode.endOfSentence) {
+      _disarmSleepTimer();
+      if (nextIndex != null) {
+        unawaited(_parkAtSentence(nextIndex));
+      } else {
+        unawaited(_finishBook());
+      }
+      return;
+    }
+    if (_repeatMode == NarrationRepeatMode.sentence) {
+      _restartSystemAtSentence(lastIndex);
+      return;
+    }
+    if (_repeatMode == NarrationRepeatMode.paragraph) {
+      final continues =
+          nextIndex != null &&
+          _sentences[nextIndex].paragraphId == last.paragraphId;
+      if (!continues) {
+        _restartSystemAtSentence(_firstSentenceOfParagraph(lastIndex));
+        return;
+      }
+    }
+    if (_sleepTimer == SleepTimerMode.endOfChapter &&
+        nextIndex != null &&
+        _sentences[nextIndex].chapterId != last.chapterId) {
+      _disarmSleepTimer();
+      unawaited(_parkAtSentence(nextIndex));
+      return;
+    }
     _systemResumeOffset = 0;
-    final nextIndex = _currentIndex + 1;
-    if (nextIndex < _segments.length) {
-      _currentIndex = nextIndex;
+    if (nextIndex != null) {
+      final next = _sentences[nextIndex];
+      _currentIndex = next.segmentIndex;
+      _currentLocalStart = next.localStart;
+      _currentSentenceIndex = next.index;
+      _systemSpeakBase = next.localStart;
+      _systemLastSentenceLocal = next.localStart;
+      _systemResumeOffset = next.localStart;
+      _position = Duration.zero;
       unawaited(_playCurrent());
     } else {
       unawaited(_finishBook());
     }
   }
 
+  void _restartSystemAtSentence(int sentenceIndex) {
+    if (_disposed || _sentences.isEmpty || _bookId == null) return;
+    final target = _sentences[sentenceIndex.clamp(0, _sentences.length - 1)];
+    _systemTransitioning = true;
+    _generation++;
+    _cancelQueued();
+    _prefetchScheduled.clear();
+    _currentIndex = target.segmentIndex;
+    _currentLocalStart = target.localStart;
+    _currentSentenceIndex = target.index;
+    _currentTiming = null;
+    _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
+    _systemSpeakBase = target.localStart;
+    _systemLastSentenceLocal = target.localStart;
+    _systemResumeOffset = target.localStart;
+    unawaited(() async {
+      try {
+        await systemSpeech?.stop();
+      } catch (_) {}
+      if (_disposed ||
+          _bookId == null ||
+          _state.status == NarrationStatus.idle) {
+        _systemTransitioning = false;
+        return;
+      }
+      await _playCurrent();
+    }());
+  }
+
   void _onSystemBoundary(SystemSpeechBoundary boundary) {
-    if (_disposed || !_isSystemSession) return;
+    if (_disposed || !_isSystemSession || _systemTransitioning) return;
     if (_state.status != NarrationStatus.playing) return;
     final segment = _state.currentSegment;
     if (segment == null || segment.text.isEmpty) return;
@@ -575,12 +1165,42 @@ class NarrationEngine {
       0,
       text.length - 1,
     );
+    final sentenceIndex = _sentenceIndexForLocal(_currentIndex, absLocal);
+    final oldIndex = _currentSentenceIndex;
+    if (sentenceIndex > oldIndex && oldIndex < _sentences.length) {
+      final oldSentence = _sentences[oldIndex];
+      final newSentence = _sentences[sentenceIndex];
+      if (_sleepTimer == SleepTimerMode.endOfSentence) {
+        _disarmSleepTimer();
+        unawaited(_parkAtSentence(sentenceIndex));
+        return;
+      }
+      if (_repeatMode == NarrationRepeatMode.sentence) {
+        _restartSystemAtSentence(oldIndex);
+        return;
+      }
+      if (_repeatMode == NarrationRepeatMode.paragraph &&
+          oldSentence.paragraphId != newSentence.paragraphId) {
+        _restartSystemAtSentence(_firstSentenceOfParagraph(oldIndex));
+        return;
+      }
+      _currentSentenceIndex = sentenceIndex;
+      _systemLastSentenceLocal = newSentence.localStart;
+    } else if (sentenceIndex < oldIndex) {
+      _currentSentenceIndex = sentenceIndex;
+    } else if (sentenceIndex < _sentences.length) {
+      _systemLastSentenceLocal = _sentences[sentenceIndex].localStart;
+    }
     final bounds = sentenceBoundsAt(text, absLocal);
-    _systemLastSentenceLocal = bounds.start;
-    _updateSystemRange(segment, bounds.start, bounds.end);
+    _updateSystemRange(segment, bounds.start, bounds.end, absLocal);
   }
 
-  void _updateSystemRange(TtsSegment segment, int start, int end) {
+  void _updateSystemRange(
+    TtsSegment segment,
+    int start,
+    int end, [
+    int? localPosition,
+  ]) {
     final ranges = _rangesForSegment(segment, start, end);
     final effective = ranges.isEmpty ? _wholeSegmentRanges(segment) : ranges;
     final range = NarrationRange(
@@ -593,25 +1213,43 @@ class NarrationEngine {
         (effective.isNotEmpty &&
             (effective.first != _state.activeRanges.first ||
                 effective.last != _state.activeRanges.last));
-    if (range != _state.activeRange || rangesChanged) {
-      _setState(_state.copyWith(activeRange: range, activeRanges: effective));
+    final sentenceIndex = _sentenceIndexForLocal(_currentIndex, start);
+    final sentenceText = _sentenceTextForIndex(sentenceIndex);
+    final position = localPosition == null
+        ? _state.position
+        : estimateCharsDuration(localPosition, speed: _speed);
+    if (range != _state.activeRange ||
+        rangesChanged ||
+        sentenceIndex != _state.sentenceIndex ||
+        sentenceText != _state.sentenceText ||
+        position != _state.position) {
+      _currentSentenceIndex = sentenceIndex;
+      _setState(
+        _state.copyWith(
+          activeRange: range,
+          activeRanges: effective,
+          sentenceIndex: sentenceIndex,
+          sentenceCount: _sentences.length,
+          sentenceText: sentenceText,
+          position: position,
+          duration: null,
+        ),
+      );
     }
   }
 
   void _onSystemError(String message) {
-    if (_disposed || !_isSystemSession) return;
+    if (_disposed || !_isSystemSession || _systemTransitioning) return;
     if (_state.status != NarrationStatus.playing &&
         _state.status != NarrationStatus.buffering) {
       return;
     }
     _generation++;
     _audioLoaded = false;
+    _systemTransitioning = false;
     _systemResumeOffset = _systemLastSentenceLocal;
     _setState(
-      _state.copyWith(
-        status: NarrationStatus.error,
-        errorMessage: message,
-      ),
+      _state.copyWith(status: NarrationStatus.error, errorMessage: message),
     );
   }
 
@@ -677,7 +1315,8 @@ class NarrationEngine {
 
   Future<void> _drainWorker() async {
     try {
-      while (!_disposed && (_priorityQueue.isNotEmpty || _prefetchQueue.isNotEmpty)) {
+      while (!_disposed &&
+          (_priorityQueue.isNotEmpty || _prefetchQueue.isNotEmpty)) {
         final task = _priorityQueue.isNotEmpty
             ? _priorityQueue.removeAt(0)
             : _prefetchQueue.removeAt(0);
@@ -700,7 +1339,8 @@ class NarrationEngine {
       }
     } finally {
       _workerRunning = false;
-      if (!_disposed && (_priorityQueue.isNotEmpty || _prefetchQueue.isNotEmpty)) {
+      if (!_disposed &&
+          (_priorityQueue.isNotEmpty || _prefetchQueue.isNotEmpty)) {
         _scheduleWorker();
       }
     }
@@ -763,9 +1403,56 @@ class NarrationEngine {
     if (_disposed) return;
     if (_isSystemSession) return;
     if (_state.status != NarrationStatus.playing) return;
-    final nextIndex = _currentIndex + 1;
-    if (nextIndex < _segments.length) {
-      _currentIndex = nextIndex;
+    if (_sentences.isEmpty) {
+      final nextIndex = _currentIndex + 1;
+      if (nextIndex < _segments.length) {
+        _currentIndex = nextIndex;
+        _currentLocalStart = 0;
+        unawaited(_playCurrent());
+      } else {
+        unawaited(_finishBook());
+      }
+      return;
+    }
+    final lastIndex = _lastSentenceIndexForSegment(_currentIndex);
+    _currentSentenceIndex = lastIndex;
+    final last = _sentences[lastIndex];
+    final nextIndex = lastIndex + 1 < _sentences.length ? lastIndex + 1 : null;
+    if (_sleepTimer == SleepTimerMode.endOfSentence) {
+      _disarmSleepTimer();
+      if (nextIndex != null) {
+        unawaited(_parkAtSentence(nextIndex));
+      } else {
+        unawaited(_finishBook());
+      }
+      return;
+    }
+    if (_repeatMode == NarrationRepeatMode.sentence) {
+      unawaited(_restartAudioSentence(lastIndex));
+      return;
+    }
+    if (_repeatMode == NarrationRepeatMode.paragraph) {
+      final continues =
+          nextIndex != null &&
+          _sentences[nextIndex].paragraphId == last.paragraphId;
+      if (!continues) {
+        unawaited(_restartAudioSentence(_firstSentenceOfParagraph(lastIndex)));
+        return;
+      }
+    }
+    if (_sleepTimer == SleepTimerMode.endOfChapter &&
+        nextIndex != null &&
+        _sentences[nextIndex].chapterId != last.chapterId) {
+      _disarmSleepTimer();
+      unawaited(_parkAtSentence(nextIndex));
+      return;
+    }
+    if (nextIndex != null) {
+      final next = _sentences[nextIndex];
+      _currentIndex = next.segmentIndex;
+      _currentLocalStart = next.localStart;
+      _currentSentenceIndex = next.index;
+      _position = Duration.zero;
       unawaited(_playCurrent());
     } else {
       unawaited(_finishBook());
@@ -777,6 +1464,9 @@ class NarrationEngine {
     final speed = _speed;
     _generation++;
     _cancelQueued();
+    _cancelSleepTimer();
+    _sleepTimer = SleepTimerMode.off;
+    _repeatMode = NarrationRepeatMode.off;
     try {
       if (_isSystemSession) {
         await systemSpeech?.stop();
@@ -786,20 +1476,230 @@ class NarrationEngine {
     } catch (_) {}
     _apiKey = null;
     _segments = [];
+    _sentences = const [];
+    _sentencePrefixChars = const [];
+    _segmentPrefixChars = const [];
+    _segmentTotalChars = const [];
+    _totalSentenceChars = 0;
     _bookId = null;
     _currentIndex = -1;
+    _currentLocalStart = 0;
+    _currentSentenceIndex = 0;
     _currentTiming = null;
     _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
     _prefetchScheduled.clear();
     _systemSpeakBase = 0;
     _systemLastSentenceLocal = 0;
     _systemResumeOffset = 0;
+    _systemTransitioning = false;
     _setState(
       NarrationState(
         status: NarrationStatus.idle,
         bookId: finishedBookId,
         completed: true,
         speed: speed,
+      ),
+    );
+  }
+
+  Future<void> _parkAtSentence(int sentenceIndex) async {
+    if (_disposed) return;
+    if (_sentences.isEmpty) {
+      await _finishBook();
+      return;
+    }
+    final target = _sentences[sentenceIndex.clamp(0, _sentences.length - 1)];
+    _generation++;
+    _cancelQueued();
+    _prefetchScheduled.clear();
+    if (_isSystemSession) _systemTransitioning = true;
+    _currentTiming = null;
+    _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
+    _currentIndex = target.segmentIndex;
+    _currentLocalStart = target.localStart;
+    _currentSentenceIndex = target.index;
+    if (_isSystemSession) {
+      _systemSpeakBase = target.localStart;
+      _systemLastSentenceLocal = target.localStart;
+      _systemResumeOffset = target.localStart;
+    } else {
+      _systemSpeakBase = 0;
+      _systemLastSentenceLocal = 0;
+      _systemResumeOffset = 0;
+    }
+    try {
+      if (_isSystemSession) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.stop();
+      }
+    } catch (_) {}
+    if (_disposed) return;
+    if (_state.status == NarrationStatus.idle) {
+      _systemTransitioning = false;
+      return;
+    }
+    final segment = _segments[_currentIndex.clamp(0, _segments.length - 1)];
+    _setState(
+      _state.copyWith(
+        status: NarrationStatus.paused,
+        currentSegment: segment,
+        segmentIndex: _currentIndex,
+        sentenceIndex: target.index,
+        sentenceCount: _sentences.length,
+        sentenceText: target.text,
+        activeRange: _rangeForSentence(target),
+        activeRanges: _rangesForSentence(target),
+        duration: null,
+        position: Duration.zero,
+        errorMessage: null,
+        completed: false,
+        sleepTimer: _sleepTimer,
+        repeatMode: _repeatMode,
+      ),
+    );
+  }
+
+  Future<void> _restartAudioSentence(int sentenceIndex) async {
+    if (_disposed || _sentences.isEmpty || _bookId == null) return;
+    final target = _sentences[sentenceIndex.clamp(0, _sentences.length - 1)];
+    if (!_isSystemSession &&
+        target.segmentIndex == _currentIndex &&
+        _audioLoaded) {
+      final position = _positionForLocalOffset(target.localStart);
+      if (position != null) {
+        await _seekAudioTo(
+          position,
+          keepPlaying: true,
+          sentenceIndex: target.index,
+        );
+        return;
+      }
+    }
+    _generation++;
+    _cancelQueued();
+    _prefetchScheduled.clear();
+    _currentIndex = target.segmentIndex;
+    _currentLocalStart = target.localStart;
+    _currentSentenceIndex = target.index;
+    _currentTiming = null;
+    _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
+    if (_isSystemSession) {
+      _systemSpeakBase = target.localStart;
+      _systemLastSentenceLocal = target.localStart;
+      _systemResumeOffset = target.localStart;
+      _systemTransitioning = true;
+    }
+    try {
+      if (_isSystemSession) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.stop();
+      }
+    } catch (_) {}
+    if (_disposed) return;
+    if (_state.status == NarrationStatus.idle) {
+      _systemTransitioning = false;
+      return;
+    }
+    await _playCurrent();
+  }
+
+  Duration? _positionForLocalOffset(int localOffset) {
+    if (!_audioLoaded) {
+      final timing = _currentTiming;
+      if (timing == null || !timing.isValid) return null;
+    }
+    final effective = _activeSegmentView();
+    final localInEffective = localOffset - _currentLocalStart;
+    if (localInEffective <= 0) return Duration.zero;
+    final timing = _currentTiming;
+    if (timing != null && timing.isValid) {
+      final index = localInEffective.clamp(0, timing.characters.length - 1);
+      return Duration(milliseconds: timing.startMs[index]);
+    }
+    final duration = _audioDuration;
+    if (duration != null &&
+        duration > Duration.zero &&
+        effective.text.isNotEmpty) {
+      final fraction = (localInEffective / effective.text.length).clamp(
+        0.0,
+        1.0,
+      );
+      return Duration(
+        milliseconds: (duration.inMilliseconds * fraction).round(),
+      );
+    }
+    return null;
+  }
+
+  Future<void> _seekAudioTo(
+    Duration position, {
+    required bool keepPlaying,
+    int? sentenceIndex,
+  }) async {
+    if (_disposed) return;
+    var target = position.isNegative ? Duration.zero : position;
+    final duration = _audioDuration;
+    if (duration != null && target > duration) target = duration;
+    try {
+      await audio.seek(target);
+    } catch (_) {}
+    if (_disposed) return;
+    _position = target;
+    final effective = _activeSegmentView();
+    final timing = _currentTiming;
+    final hasTiming = timing != null && timing.isValid;
+    final ranges = hasTiming
+        ? _rangesAtPosition(target.inMilliseconds, effective, timing)
+        : _state.activeRanges;
+    final range = hasTiming
+        ? _rangeAtPosition(target.inMilliseconds, effective, timing)
+        : _state.activeRange;
+    if (sentenceIndex != null) {
+      _currentSentenceIndex = sentenceIndex.clamp(
+        0,
+        math.max(0, _sentences.length - 1),
+      );
+    } else if (hasTiming) {
+      final charIndex =
+          (timing.activeCharacterIndex(target.inMilliseconds) ?? 0) +
+          _currentLocalStart;
+      _currentSentenceIndex = _sentenceIndexForLocal(_currentIndex, charIndex);
+    } else if (_audioDuration != null && effective.text.isNotEmpty) {
+      final fraction = _audioDuration!.inMilliseconds <= 0
+          ? 0.0
+          : (target.inMilliseconds / _audioDuration!.inMilliseconds).clamp(
+              0.0,
+              1.0,
+            );
+      final local =
+          _currentLocalStart + (fraction * effective.text.length).floor();
+      _currentSentenceIndex = _sentenceIndexForLocal(_currentIndex, local);
+    }
+    if (keepPlaying) {
+      try {
+        await audio.play();
+      } catch (_) {}
+    }
+    if (_disposed) return;
+    _setState(
+      _state.copyWith(
+        status: keepPlaying ? NarrationStatus.playing : NarrationStatus.paused,
+        activeRange: range,
+        activeRanges: ranges,
+        duration: _audioDuration,
+        position: target,
+        sentenceIndex: _currentSentenceIndex,
+        sentenceCount: _sentences.length,
+        sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
+        errorMessage: null,
       ),
     );
   }
@@ -811,6 +1711,7 @@ class NarrationEngine {
     if (_state.status == NarrationStatus.playing) {
       if (_isSystemSession) {
         _generation++;
+        _systemTransitioning = true;
         final length = _state.currentSegment?.text.length ?? 0;
         _systemResumeOffset = _systemLastSentenceLocal.clamp(0, length);
         try {
@@ -828,6 +1729,7 @@ class NarrationEngine {
       _generation++;
       _cancelQueued();
       if (_isSystemSession) {
+        _systemTransitioning = true;
         try {
           await systemSpeech?.stop();
         } catch (_) {}
@@ -843,7 +1745,8 @@ class NarrationEngine {
   Future<void> play() async {
     if (_disposed || _bookId == null) return;
     final status = _state.status;
-    if (status == NarrationStatus.playing || status == NarrationStatus.buffering) {
+    if (status == NarrationStatus.playing ||
+        status == NarrationStatus.buffering) {
       return;
     }
     if (status == NarrationStatus.paused && _audioLoaded && !_isSystemSession) {
@@ -858,7 +1761,9 @@ class NarrationEngine {
         );
         return;
       }
-      _setState(_state.copyWith(status: NarrationStatus.playing, errorMessage: null));
+      _setState(
+        _state.copyWith(status: NarrationStatus.playing, errorMessage: null),
+      );
       return;
     }
     await _playCurrent();
@@ -889,17 +1794,170 @@ class NarrationEngine {
     await _jumpToIndex(_currentIndex - 1);
   }
 
+  Future<void> nextSentence() async {
+    if (_bookId == null || _sentences.isEmpty) return;
+    if (_currentSentenceIndex + 1 >= _sentences.length) return;
+    await jumpToSentence(_currentSentenceIndex + 1);
+  }
+
+  Future<void> previousSentence() async {
+    if (_bookId == null || _sentences.isEmpty) return;
+    if (_currentSentenceIndex <= 0) return;
+    await jumpToSentence(_currentSentenceIndex - 1);
+  }
+
+  Future<void> jumpToSentence(int targetIndex) async {
+    if (_disposed || _bookId == null || _sentences.isEmpty) return;
+    if (_state.status == NarrationStatus.idle) return;
+    final clamped = targetIndex.clamp(0, _sentences.length - 1);
+    final target = _sentences[clamped];
+    if (!_state.isPlaying) {
+      await _parkAtSentence(clamped);
+      return;
+    }
+    if (!_isSystemSession &&
+        target.segmentIndex == _currentIndex &&
+        _audioLoaded) {
+      final position = _positionForLocalOffset(target.localStart);
+      if (position != null) {
+        await _seekAudioTo(
+          position,
+          keepPlaying: true,
+          sentenceIndex: target.index,
+        );
+        return;
+      }
+    }
+    _generation++;
+    _cancelQueued();
+    _prefetchScheduled.clear();
+    _currentIndex = target.segmentIndex;
+    _currentLocalStart = target.localStart;
+    _currentSentenceIndex = target.index;
+    _currentTiming = null;
+    _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
+    if (_isSystemSession) {
+      _systemSpeakBase = target.localStart;
+      _systemLastSentenceLocal = target.localStart;
+      _systemResumeOffset = target.localStart;
+      _systemTransitioning = true;
+    }
+    try {
+      if (_isSystemSession) {
+        await systemSpeech?.stop();
+      } else {
+        await audio.stop();
+      }
+    } catch (_) {}
+    if (_disposed) return;
+    await _playCurrent();
+  }
+
+  /// Seeks within the active segment (cached audio) or deterministically maps
+  /// the requested elapsed time to the nearest sentence for device speech.
+  Future<void> seekTo(Duration position) async {
+    if (_disposed || _bookId == null || _state.status == NarrationStatus.idle) {
+      return;
+    }
+    if (!_isSystemSession && _audioLoaded && _audioDuration != null) {
+      await _seekAudioTo(position, keepPlaying: _state.isPlaying);
+      return;
+    }
+    final effective = _activeSegmentView();
+    final estimated = _effectiveSegmentDuration(effective);
+    final fraction = estimated.inMilliseconds <= 0
+        ? 0.0
+        : (position.inMilliseconds / estimated.inMilliseconds).clamp(0.0, 1.0);
+    final local =
+        _currentLocalStart +
+        (fraction * effective.text.length).round().clamp(
+          0,
+          effective.text.length,
+        );
+    final sentenceIndex = _sentenceIndexForLocal(_currentIndex, local);
+    if (_state.status == NarrationStatus.paused) {
+      await _parkAtSentence(sentenceIndex);
+      return;
+    }
+    if (_state.isPlaying) {
+      if (sentenceIndex == _currentSentenceIndex) {
+        if (_isSystemSession) {
+          _restartSystemAtSentence(sentenceIndex);
+        } else {
+          await _restartAudioSentence(sentenceIndex);
+        }
+      } else {
+        await jumpToSentence(sentenceIndex);
+      }
+    }
+  }
+
+  Future<void> setSleepTimer(SleepTimerMode mode) async {
+    if (_disposed) return;
+    _cancelSleepTimer();
+    _sleepTimer = mode;
+    if (mode != SleepTimerMode.off) {
+      _setState(_state.copyWith(sleepTimer: mode));
+    } else {
+      _setState(_state.copyWith(sleepTimer: SleepTimerMode.off));
+    }
+    final duration = mode.duration;
+    if (duration != null) {
+      _sleepTimerHandle = _timerFactory(duration, () {
+        unawaited(_onSleepTimerElapsed());
+      });
+    }
+  }
+
+  Future<void> _onSleepTimerElapsed() async {
+    if (_disposed) return;
+    _sleepTimerHandle = null;
+    if (_sleepTimer == SleepTimerMode.off) return;
+    _sleepTimer = SleepTimerMode.off;
+    if (_state.hasActiveSession && _state.isPlaying) {
+      await pause();
+    }
+    if (!_disposed) {
+      _setState(_state.copyWith(sleepTimer: SleepTimerMode.off));
+    }
+  }
+
+  void _cancelSleepTimer() {
+    _sleepTimerHandle?.cancel();
+    _sleepTimerHandle = null;
+  }
+
+  void _disarmSleepTimer() {
+    _cancelSleepTimer();
+    _sleepTimer = SleepTimerMode.off;
+  }
+
+  Future<void> setRepeatMode(NarrationRepeatMode mode) async {
+    if (_disposed) return;
+    _repeatMode = mode;
+    _setState(_state.copyWith(repeatMode: mode));
+  }
+
   Future<void> _jumpToIndex(int index) async {
     if (_bookId == null) return;
     _generation++;
     _cancelQueued();
     _prefetchScheduled.clear();
     _currentIndex = index.clamp(0, _segments.length - 1);
+    _currentLocalStart = 0;
+    _currentSentenceIndex = _firstSentenceIndexForSegment(_currentIndex);
     _currentTiming = null;
     _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
     _systemResumeOffset = 0;
     _systemSpeakBase = 0;
-    _systemLastSentenceLocal = 0;
+    if (_isSystemSession) {
+      _systemLastSentenceLocal = 0;
+      _systemTransitioning = true;
+    }
     try {
       if (_isSystemSession) {
         await systemSpeech?.stop();
@@ -907,18 +1965,22 @@ class NarrationEngine {
         await audio.pause();
       }
     } catch (_) {}
-    if (_state.status == NarrationStatus.idle) return;
+    if (_state.status == NarrationStatus.idle) {
+      _systemTransitioning = false;
+      return;
+    }
     await _playCurrent();
   }
 
   Future<void> setSpeed(double speed) async {
-    final snapped = TtsSettings.snapSpeed(speed);
+    final snapped = TtsSettings.snapSpeed(speed, providerId: _providerId ?? '');
     _speed = snapped;
     _setState(_state.copyWith(speed: snapped));
     if (_isSystemSession) {
       if (_state.status == NarrationStatus.playing) {
         final length = _state.currentSegment?.text.length ?? 0;
         _generation++;
+        _systemTransitioning = true;
         _systemResumeOffset = _systemLastSentenceLocal.clamp(0, length);
         try {
           await systemSpeech?.stop();
@@ -995,11 +2057,23 @@ class NarrationEngine {
     _apiKey = null;
     _currentTiming = null;
     _audioLoaded = false;
-    _systemSpeakBase = 0;
-    _systemLastSentenceLocal = 0;
-    _systemResumeOffset = 0;
-    final index = _currentIndex.clamp(0, _segments.length - 1);
-    _currentIndex = index;
+    _audioDuration = null;
+    _position = Duration.zero;
+    _systemTransitioning = false;
+    final sentence = currentSentence;
+    if (sentence != null) {
+      _currentIndex = sentence.segmentIndex.clamp(0, _segments.length - 1);
+      _currentLocalStart = sentence.localStart;
+      _currentSentenceIndex = sentence.index;
+    } else {
+      _currentIndex = _currentIndex.clamp(0, _segments.length - 1);
+      _currentLocalStart = 0;
+      _currentSentenceIndex = _firstSentenceIndexForSegment(_currentIndex);
+    }
+    _systemSpeakBase = _currentLocalStart;
+    _systemLastSentenceLocal = _currentLocalStart;
+    _systemResumeOffset = _currentLocalStart;
+    final index = _currentIndex;
     final segment = _segments[index];
     _setState(
       _state.copyWith(
@@ -1012,8 +2086,13 @@ class NarrationEngine {
         currentSegment: segment,
         segmentIndex: index,
         segmentCount: _segments.length,
-        activeRange: _wholeSegmentRange(segment),
-        activeRanges: _wholeSegmentRanges(segment),
+        sentenceIndex: _currentSentenceIndex,
+        sentenceCount: _sentences.length,
+        sentenceText: _sentenceTextForIndex(_currentSentenceIndex),
+        activeRange: _initialRangeFor(segment, _currentLocalStart),
+        activeRanges: _initialRangesFor(segment, _currentLocalStart),
+        duration: null,
+        position: Duration.zero,
         errorMessage: null,
         completed: false,
       ),
@@ -1026,6 +2105,9 @@ class NarrationEngine {
   Future<void> stop() async {
     _generation++;
     _cancelQueued();
+    _cancelSleepTimer();
+    _sleepTimer = SleepTimerMode.off;
+    _repeatMode = NarrationRepeatMode.off;
     try {
       if (_isSystemSession) {
         await systemSpeech?.stop();
@@ -1035,37 +2117,109 @@ class NarrationEngine {
     } catch (_) {}
     _apiKey = null;
     _segments = [];
+    _sentences = const [];
+    _sentencePrefixChars = const [];
+    _segmentPrefixChars = const [];
+    _segmentTotalChars = const [];
+    _totalSentenceChars = 0;
     _bookId = null;
     _providerId = null;
     _model = null;
     _voice = null;
     _currentIndex = -1;
+    _currentLocalStart = 0;
+    _currentSentenceIndex = 0;
     _currentTiming = null;
     _audioLoaded = false;
+    _audioDuration = null;
+    _position = Duration.zero;
     _prefetchScheduled.clear();
     _systemSpeakBase = 0;
     _systemLastSentenceLocal = 0;
     _systemResumeOffset = 0;
+    _systemTransitioning = false;
     _setState(const NarrationState());
   }
 
   void _onPosition(Duration position) {
-    if (_disposed || _state.status != NarrationStatus.playing) return;
-    final segment = _state.currentSegment;
-    if (segment == null) return;
+    if (_disposed ||
+        _isSystemSession ||
+        _state.status != NarrationStatus.playing) {
+      return;
+    }
+    if (_segments.isEmpty) return;
     final timing = _currentTiming;
-    if (timing == null || !timing.isValid) return;
-    final range = _rangeAtPosition(position.inMilliseconds, segment, timing);
-    final ranges = _rangesAtPosition(position.inMilliseconds, segment, timing);
+    final effective = _activeSegmentView();
+    final hasTiming = timing != null && timing.isValid;
+    final ms = position.inMilliseconds;
+    if (position != _position) _position = position;
+    var nextSentenceIndex = _currentSentenceIndex;
+    if (hasTiming) {
+      final charIndex =
+          (timing.activeCharacterIndex(ms) ?? 0) + _currentLocalStart;
+      nextSentenceIndex = _sentenceIndexForLocal(_currentIndex, charIndex);
+    } else if (_audioDuration != null &&
+        _audioDuration!.inMilliseconds > 0 &&
+        effective.text.isNotEmpty) {
+      final fraction = (ms / _audioDuration!.inMilliseconds).clamp(0.0, 1.0);
+      final local =
+          _currentLocalStart +
+          (fraction * effective.text.length).floor().clamp(
+            0,
+            effective.text.length - 1,
+          );
+      nextSentenceIndex = _sentenceIndexForLocal(_currentIndex, local);
+    }
+    if (nextSentenceIndex > _currentSentenceIndex &&
+        _currentSentenceIndex < _sentences.length) {
+      final oldIndex = _currentSentenceIndex;
+      final oldSentence = _sentences[oldIndex];
+      final newSentence = _sentences[nextSentenceIndex];
+      if (_sleepTimer == SleepTimerMode.endOfSentence) {
+        _disarmSleepTimer();
+        unawaited(_parkAtSentence(nextSentenceIndex));
+        return;
+      }
+      if (_repeatMode == NarrationRepeatMode.sentence) {
+        unawaited(_restartAudioSentence(oldIndex));
+        return;
+      }
+      if (_repeatMode == NarrationRepeatMode.paragraph &&
+          oldSentence.paragraphId != newSentence.paragraphId) {
+        unawaited(_restartAudioSentence(_firstSentenceOfParagraph(oldIndex)));
+        return;
+      }
+      _currentSentenceIndex = nextSentenceIndex;
+    } else if (nextSentenceIndex < _currentSentenceIndex) {
+      _currentSentenceIndex = nextSentenceIndex;
+    }
+    var range = _state.activeRange;
+    var ranges = _state.activeRanges;
+    if (hasTiming) {
+      range = _rangeAtPosition(ms, effective, timing);
+      ranges = _rangesAtPosition(ms, effective, timing);
+    }
     final rangesChanged =
         ranges.length != _state.activeRanges.length ||
         (ranges.isNotEmpty &&
             (ranges.first != _state.activeRanges.first ||
                 ranges.last != _state.activeRanges.last));
-    if (range != null &&
-        (range != _state.activeRange || rangesChanged)) {
+    final sentenceText = _sentenceTextForIndex(_currentSentenceIndex);
+    if (position != _state.position ||
+        (range != null && (range != _state.activeRange || rangesChanged)) ||
+        _currentSentenceIndex != _state.sentenceIndex ||
+        sentenceText != _state.sentenceText ||
+        _audioDuration != _state.duration) {
       _setState(
-        _state.copyWith(activeRange: range, activeRanges: ranges),
+        _state.copyWith(
+          activeRange: range,
+          activeRanges: ranges,
+          duration: _audioDuration,
+          position: position,
+          sentenceIndex: _currentSentenceIndex,
+          sentenceCount: _sentences.length,
+          sentenceText: sentenceText,
+        ),
       );
     }
   }
@@ -1161,6 +2315,7 @@ class NarrationEngine {
     _disposed = true;
     _generation++;
     _cancelQueued();
+    _cancelSleepTimer();
     _apiKey = null;
     await _positionSub?.cancel();
     await _completedSub?.cancel();

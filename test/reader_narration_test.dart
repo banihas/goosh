@@ -117,9 +117,7 @@ void main() {
 
   setUp(() async {
     provider = ReaderFakeTtsProvider();
-    harness = await TestHarness.create(
-      ttsProviders: {'openrouter': provider},
-    );
+    harness = await TestHarness.create(ttsProviders: {'openrouter': provider});
     credentials = harness.credentials as MemoryTtsCredentialStore;
     audio = harness.audioBackend as FakeNarrationAudioBackend;
   });
@@ -188,7 +186,10 @@ void main() {
       await tester.tap(find.byKey(const Key('voice-source-info-close')));
       await tester.pumpAndSettle();
       expect(find.text('1.0x'), findsOneWidget);
-      expect(_renderedTextContaining('sk-reader-narration-secret'), findsNothing);
+      expect(
+        _renderedTextContaining('sk-reader-narration-secret'),
+        findsNothing,
+      );
       expect(
         (await harness.repository.getSettings()).ttsJson.contains(
           'sk-reader-narration-secret',
@@ -197,8 +198,7 @@ void main() {
       );
 
       // Active segment highlight is rendered on the visible slice.
-      final activeParagraph =
-          harness.engine.state.currentSegment!.paragraphId;
+      final activeParagraph = harness.engine.state.currentSegment!.paragraphId;
       final highlighted = tester
           .widgetList<ReaderSliceText>(find.byType(ReaderSliceText))
           .where(
@@ -256,8 +256,7 @@ void main() {
         reason: 'second segment playing',
       );
       expect(find.textContaining('Paragraph 2 of'), findsOneWidget);
-      final secondParagraph =
-          harness.engine.state.currentSegment!.paragraphId;
+      final secondParagraph = harness.engine.state.currentSegment!.paragraphId;
       final secondHighlight = tester
           .widgetList<ReaderSliceText>(find.byType(ReaderSliceText))
           .where(
@@ -368,10 +367,7 @@ void main() {
     expect(harness.engine.state.errorMessage, 'Narration failed on Alpha0.');
     expect(find.text('Narration failed on Alpha0.'), findsOneWidget);
     expect(find.byKey(const Key('mini-retry')), findsOneWidget);
-    expect(
-      find.textContaining('sk-reader-narration-secret'),
-      findsNothing,
-    );
+    expect(find.textContaining('sk-reader-narration-secret'), findsNothing);
 
     provider.failAlpha0 = false;
     await tester.tap(find.byKey(const Key('mini-retry')));
@@ -463,68 +459,81 @@ void main() {
     },
   );
 
-  testWidgets('finishing the last segment marks the book finished', (
-    tester,
-  ) async {
-    await configureNarration();
-    await _seedNarrationBook(harness);
-    await pumpPageVoiceApp(
-      tester,
-      harness,
-      initialLocation: '/reader/$_narrationHash',
-      size: const Size(420, 800),
-      platform: TargetPlatform.android,
-    );
-    await tester.tap(find.byKey(const Key('play-pause-button')));
-    await _pumpUntil(
-      tester,
-      () => harness.engine.state.status == NarrationStatus.playing,
-      reason: 'narration playing',
-    );
-    await tester.runAsync(() async {
-      for (var i = 0; i < 20 && !harness.engine.state.completed; i++) {
-        final beforeIndex = harness.engine.state.segmentIndex;
-        if (harness.engine.state.status != NarrationStatus.playing) break;
-        audio.completeSegment();
+  testWidgets(
+    'finishing narration updates listening position without overwriting reading',
+    (tester) async {
+      await configureNarration();
+      await _seedNarrationBook(harness);
+      final seeded = await harness.repository.getParagraphs(_narrationHash);
+      final firstParagraph = seeded.first;
+      await harness.repository.saveReadingPosition(
+        bookId: _narrationHash,
+        chapterId: firstParagraph.chapterId,
+        paragraphId: firstParagraph.id,
+        charOffset: 0,
+        percent: 0.15,
+        finished: false,
+      );
+      await pumpPageVoiceApp(
+        tester,
+        harness,
+        initialLocation: '/reader/$_narrationHash',
+        size: const Size(420, 800),
+        platform: TargetPlatform.android,
+      );
+      await tester.tap(find.byKey(const Key('play-pause-button')));
+      await _pumpUntil(
+        tester,
+        () => harness.engine.state.status == NarrationStatus.playing,
+        reason: 'narration playing',
+      );
+      await tester.runAsync(() async {
+        for (var i = 0; i < 20 && !harness.engine.state.completed; i++) {
+          final beforeIndex = harness.engine.state.segmentIndex;
+          if (harness.engine.state.status != NarrationStatus.playing) break;
+          audio.completeSegment();
+          final deadline = DateTime.now().add(const Duration(seconds: 3));
+          while (!harness.engine.state.completed &&
+              harness.engine.state.status != NarrationStatus.error &&
+              !(harness.engine.state.status == NarrationStatus.playing &&
+                  harness.engine.state.segmentIndex != beforeIndex)) {
+            if (DateTime.now().isAfter(deadline)) {
+              fail('Timed out advancing narration after segment $beforeIndex.');
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 2));
+          }
+          if (harness.engine.state.status == NarrationStatus.error) {
+            fail('Narration error: ${harness.engine.state.errorMessage}');
+          }
+        }
+      });
+      expect(harness.engine.state.completed, isTrue);
+      final listening = await tester.runAsync(() async {
         final deadline = DateTime.now().add(const Duration(seconds: 3));
-        while (!harness.engine.state.completed &&
-            harness.engine.state.status != NarrationStatus.error &&
-            !(harness.engine.state.status == NarrationStatus.playing &&
-                harness.engine.state.segmentIndex != beforeIndex)) {
-          if (DateTime.now().isAfter(deadline)) {
-            fail('Timed out advancing narration after segment $beforeIndex.');
+        while (true) {
+          final position = await harness.repository.getListeningPosition(
+            _narrationHash,
+          );
+          if (position?.paragraphId == seeded.last.id ||
+              DateTime.now().isAfter(deadline)) {
+            return position;
           }
           await Future<void>.delayed(const Duration(milliseconds: 2));
         }
-        if (harness.engine.state.status == NarrationStatus.error) {
-          fail('Narration error: ${harness.engine.state.errorMessage}');
-        }
-      }
-    });
-    expect(harness.engine.state.completed, isTrue);
-    await _pumpUntil(
-      tester,
-      () => _containerFinished(tester),
-      reason: 'finished position saved',
-    );
-    final saved = await tester.runAsync(() async {
-      final deadline = DateTime.now().add(const Duration(seconds: 3));
-      while (true) {
-        final position = await harness.repository.getReadingPosition(
-          _narrationHash,
-        );
-        if ((position?.finished ?? false) ||
-            DateTime.now().isAfter(deadline)) {
-          return position;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 2));
-      }
-    });
-    expect(saved, isNotNull);
-    expect(saved!.finished, isTrue);
-    expect(saved.percent, 1.0);
-    await unmountPageVoiceApp(tester);
-  });
+      });
+      expect(listening, isNotNull);
+      expect(listening!.percent, greaterThan(0.9));
+      expect(listening.paragraphId, seeded.last.id);
+      final reading = await harness.repository.getReadingPosition(
+        _narrationHash,
+      );
+      expect(reading, isNotNull);
+      expect(reading!.finished, isFalse);
+      expect(reading.percent, 0.15);
+      expect(reading.paragraphId, firstParagraph.id);
+      await unmountPageVoiceApp(tester);
+    },
+  );
 
   testWidgets('ReaderSliceText splits spans for the active narration range', (
     tester,
@@ -565,16 +574,4 @@ void main() {
     );
     expect(spans[1].style?.backgroundColor, isNull);
   });
-}
-
-/// True once the reader controller has recorded the finished book percent; the
-/// async DB check is performed by the test after the pump loop.
-bool _containerFinished(WidgetTester tester) {
-  final container = ProviderScope.containerOf(
-    tester.element(find.byType(ReaderScreen)),
-  );
-  return container
-          .read(readerControllerProvider(_narrationHash))
-          .bookPercent ==
-      1.0;
 }

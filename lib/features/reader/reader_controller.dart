@@ -121,6 +121,9 @@ class ReaderState {
     this.narrationPlaying = false,
     this.narrationHighlight,
     this.narrationBookmark,
+    this.listeningPercent = 0,
+    this.listeningSentenceIndex = 0,
+    this.listeningSentenceCount = 0,
   });
 
   final bool loading;
@@ -167,8 +170,15 @@ class ReaderState {
   final NarrationHighlight? narrationHighlight;
 
   /// Persistent sentence-granular starting point used when narration is idle
-  /// or paused and as the exact anchor where Play begins.
+  /// or paused and as the exact anchor where Play begins. This is the
+  /// listening position, persisted separately from reading progress.
   final NarrationBookmark? narrationBookmark;
+
+  /// Whole-book listening progress (0..1) and global sentence cursor used by
+  /// the Listening Ribbon and its slider semantics.
+  final double listeningPercent;
+  final int listeningSentenceIndex;
+  final int listeningSentenceCount;
 
   bool get canStartNarration {
     if (!narrationAvailable) return false;
@@ -218,7 +228,9 @@ class ReaderState {
   /// Original-page viewer target: narration segment page while playing,
   /// otherwise the current reflowed page's source page.
   int get originalSourcePage =>
-      narrationHighlight?.sourcePage ?? narrationSourcePage ?? currentSourcePage;
+      narrationHighlight?.sourcePage ??
+      narrationSourcePage ??
+      currentSourcePage;
 
   ReaderState copyWith({
     bool? loading,
@@ -246,6 +258,9 @@ class ReaderState {
     bool? narrationPlaying,
     Object? narrationHighlight = _unsetReaderState,
     Object? narrationBookmark = _unsetReaderState,
+    double? listeningPercent,
+    int? listeningSentenceIndex,
+    int? listeningSentenceCount,
   }) {
     return ReaderState(
       loading: loading ?? this.loading,
@@ -280,6 +295,11 @@ class ReaderState {
       narrationBookmark: narrationBookmark == _unsetReaderState
           ? this.narrationBookmark
           : narrationBookmark as NarrationBookmark?,
+      listeningPercent: listeningPercent ?? this.listeningPercent,
+      listeningSentenceIndex:
+          listeningSentenceIndex ?? this.listeningSentenceIndex,
+      listeningSentenceCount:
+          listeningSentenceCount ?? this.listeningSentenceCount,
     );
   }
 }
@@ -312,21 +332,24 @@ class ReaderController extends Notifier<ReaderState> {
   bool _resumed = false;
   bool _loaded = false;
   bool _finished = false;
+  bool _readingDirty = false;
   Future<void> _saveChain = Future.value();
+  Future<void> _listeningSaveChain = Future.value();
+  List<({String paragraphId, int start, int end})> _bookSentences = const [];
 
   NarrationEngine get _engine => ref.read(narrationEngineProvider);
 
   @override
   ReaderState build() {
     final repository = ref.read(bookRepositoryProvider);
-    final subscription = repository
-        .watchActiveHighlights(bookId)
-        .listen((highlights) {
-          _highlights = highlights;
-          if (_loaded) {
-            state = state.copyWith(highlights: highlights);
-          }
-        });
+    final subscription = repository.watchActiveHighlights(bookId).listen((
+      highlights,
+    ) {
+      _highlights = highlights;
+      if (_loaded) {
+        state = state.copyWith(highlights: highlights);
+      }
+    });
     ref.onDispose(subscription.cancel);
     final engine = ref.read(narrationEngineProvider);
     engine.stateListenable.addListener(_onEngineStateChanged);
@@ -364,8 +387,7 @@ class ReaderController extends Notifier<ReaderState> {
         state = state.copyWith(
           loading: false,
           ready: false,
-          error:
-              "The PDF for this book isn't on this device. Import it from your library to read it.",
+          error: "The PDF for this book isn't on this device. Import it from your library to read it.",
         );
         return;
       }
@@ -379,15 +401,14 @@ class ReaderController extends Notifier<ReaderState> {
 
       final settingsRow = await repository.getSettings();
       final settings = ReaderSettings.decode(settingsRow.readerJson);
-      final textFilter = TextFilterSettings.decode(
-        settingsRow.textFilterJson,
-      );
+      final textFilter = TextFilterSettings.decode(settingsRow.textFilterJson);
       final chapters = await repository.getChapters(bookId);
       final tocEntries = await repository.getTocEntries(bookId);
       final paragraphs = await repository.getParagraphs(bookId);
       final layoutRows = await repository.getParagraphLayouts(bookId);
       final figures = await repository.getFigures(bookId);
       final position = await repository.getReadingPosition(bookId);
+      final listeningRow = await repository.getListeningPosition(bookId);
 
       _chapters = chapters;
       _tocEntries = tocEntries;
@@ -421,11 +442,22 @@ class ReaderController extends Notifier<ReaderState> {
             .putIfAbsent(figure.chapterId, () => <Figure>[])
             .add(figure);
       }
+      _bookSentences = _buildBookSentences(paragraphs);
       _position = position;
       _finished = position?.finished ?? false;
       _bookmark = null;
-      if (position != null && _paragraphById.containsKey(position.paragraphId)) {
+      if (listeningRow != null &&
+          _paragraphById.containsKey(listeningRow.paragraphId)) {
+        _assignBookmark(listeningRow.paragraphId, listeningRow.charOffset);
+      } else if (position != null &&
+          _paragraphById.containsKey(position.paragraphId)) {
+        // Legacy migration: the existing persisted bookmark/position seeds the
+        // initial listening anchor without moving or losing reading progress.
         _assignBookmark(position.paragraphId, position.charOffset);
+        final migrated = _bookmark;
+        if (migrated != null) {
+          await _saveListeningBookmark(migrated);
+        }
       }
       _loaded = true;
 
@@ -447,6 +479,10 @@ class ReaderController extends Notifier<ReaderState> {
           settings: settings,
           textFilter: textFilter,
           chapterIndex: chapterIndex < 0 ? 0 : chapterIndex,
+          narrationBookmark: _bookmark,
+          listeningPercent: _listeningPercentForBookmark(_bookmark),
+          listeningSentenceIndex: _bookSentenceIndexForBookmark(_bookmark),
+          listeningSentenceCount: _bookSentences.length,
         ),
       );
       await repository.updateLastOpened(bookId);
@@ -459,7 +495,10 @@ class ReaderController extends Notifier<ReaderState> {
     } on ExtractionException catch (error) {
       state = state.copyWith(loading: false, error: error.message);
     } catch (_) {
-      state = state.copyWith(loading: false, error: 'Could not open this book.');
+      state = state.copyWith(
+        loading: false,
+        error: 'Could not open this book.',
+      );
     }
   }
 
@@ -522,14 +561,30 @@ class ReaderController extends Notifier<ReaderState> {
           twoPage: _twoPage,
           bookPercent: 0,
           narrationBookmark: null,
+          listeningPercent: 0,
+          listeningSentenceIndex: 0,
+          listeningSentenceCount: _bookSentences.length,
         ),
       );
       return;
     }
     final saved = _position;
+    // Prefer the reading position when resuming the view; if none exists yet,
+    // fall back to the persisted listening anchor so a listen-first book opens
+    // where the reader left listening (without overwriting reading progress).
+    final listeningAnchor = _bookmark;
+    String? anchorChapterId = saved?.chapterId;
+    String? anchorParagraphId = saved?.paragraphId;
+    int? anchorOffset = saved?.charOffset;
+    if (anchorParagraphId == null && listeningAnchor != null) {
+      final paragraph = _paragraphById[listeningAnchor.paragraphId];
+      anchorChapterId = paragraph?.chapterId;
+      anchorParagraphId = listeningAnchor.paragraphId;
+      anchorOffset = listeningAnchor.startOffset;
+    }
     var chapterIndex = 0;
-    if (saved != null) {
-      final index = _chapters.indexWhere((c) => c.id == saved.chapterId);
+    if (anchorChapterId != null) {
+      final index = _chapters.indexWhere((c) => c.id == anchorChapterId);
       if (index >= 0) chapterIndex = index;
     }
     // If the saved chapter has no content, fall back to the first paragraph of
@@ -542,29 +597,20 @@ class ReaderController extends Notifier<ReaderState> {
     }
     final pagination = _paginateChapter(chapterIndex);
     var pageIndex = 0;
-    if (saved != null && pagination.pages.isNotEmpty) {
-      final bookmark = _bookmark;
-      if (bookmark != null) {
-        pageIndex =
-            pagination.pageForAnchor(
-              bookmark.paragraphId,
-              bookmark.startOffset,
-            ) ??
-            pagination.pageForParagraph(bookmark.paragraphId) ??
-            pagination.pageForAnchor(saved.paragraphId, saved.charOffset) ??
-            pagination.pageForParagraph(saved.paragraphId) ??
-            0;
-      } else {
-        pageIndex =
-            pagination.pageForAnchor(saved.paragraphId, saved.charOffset) ??
-            pagination.pageForParagraph(saved.paragraphId) ??
-            0;
-      }
+    if (anchorParagraphId != null && pagination.pages.isNotEmpty) {
+      pageIndex =
+          pagination.pageForAnchor(anchorParagraphId, anchorOffset ?? 0) ??
+          pagination.pageForParagraph(anchorParagraphId) ??
+          0;
     }
     if (pagination.pages.isNotEmpty) {
       pageIndex = _spreadStart(pageIndex, pagination.pageCount);
       if (_bookmark == null) {
         _setBookmarkFromPage(pageIndex, pagination.pages);
+        final initial = _bookmark;
+        if (initial != null) {
+          unawaited(_queuePersistListening(initial));
+        }
       }
     }
     _setPages(chapterIndex, pagination.pages, pageIndex);
@@ -650,14 +696,8 @@ class ReaderController extends Notifier<ReaderState> {
     );
   }
 
-  void _setPages(
-    int chapterIndex,
-    List<List<PageSlice>> pages,
-    int pageIndex,
-  ) {
-    final clamped = pages.isEmpty
-        ? 0
-        : pageIndex.clamp(0, pages.length - 1);
+  void _setPages(int chapterIndex, List<List<PageSlice>> pages, int pageIndex) {
+    final clamped = pages.isEmpty ? 0 : pageIndex.clamp(0, pages.length - 1);
     state = _withActiveToc(
       state.copyWith(
         chapterIndex: chapterIndex,
@@ -666,6 +706,9 @@ class ReaderController extends Notifier<ReaderState> {
         twoPage: _twoPage,
         bookPercent: _computePercentForPage(clamped, pages),
         narrationBookmark: _bookmark,
+        listeningPercent: _listeningPercentForBookmark(_bookmark),
+        listeningSentenceIndex: _bookSentenceIndexForBookmark(_bookmark),
+        listeningSentenceCount: _bookSentences.length,
       ),
     );
   }
@@ -695,8 +738,7 @@ class ReaderController extends Notifier<ReaderState> {
       paragraphOrderById: _paragraphOrderById,
       paragraphChapterById: _paragraphChapterById,
       anchorParagraphId:
-          _pinnedTocAnchorParagraphId ??
-          _anchorParagraphIdForActiveToc(next),
+          _pinnedTocAnchorParagraphId ?? _anchorParagraphIdForActiveToc(next),
     );
     return next.copyWith(activeTocEntryId: active);
   }
@@ -750,6 +792,84 @@ class ReaderController extends Notifier<ReaderState> {
     final first = _firstTextSlice(slices);
     if (first == null) return null;
     return (paragraphId: first.paragraphId, charOffset: first.startOffset);
+  }
+
+  List<({String paragraphId, int start, int end})> _buildBookSentences(
+    List<Paragraph> paragraphs,
+  ) {
+    final ordered = [...paragraphs]
+      ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    final sentences = <({String paragraphId, int start, int end})>[];
+    for (final paragraph in ordered) {
+      if (ParagraphKind.fromWire(paragraph.kind) ==
+          ParagraphKind.pagePlaceholder) {
+        continue;
+      }
+      for (final span in sentenceSpans(paragraph.content)) {
+        final text = paragraph.content.substring(span.start, span.end).trim();
+        if (text.isEmpty) continue;
+        sentences.add((
+          paragraphId: paragraph.id,
+          start: span.start,
+          end: span.end,
+        ));
+      }
+    }
+    return sentences;
+  }
+
+  int _bookSentenceIndexForBookmark(NarrationBookmark? bookmark) {
+    if (_bookSentences.isEmpty || bookmark == null) return 0;
+    var fallback = -1;
+    for (var i = 0; i < _bookSentences.length; i++) {
+      final sentence = _bookSentences[i];
+      if (sentence.paragraphId != bookmark.paragraphId) continue;
+      if (fallback < 0) fallback = i;
+      if (bookmark.startOffset >= sentence.start &&
+          bookmark.startOffset < sentence.end) {
+        return i;
+      }
+      if (bookmark.startOffset <= sentence.start) return i;
+      fallback = i;
+    }
+    return fallback >= 0 ? fallback : 0;
+  }
+
+  double _listeningPercentForBookmark(NarrationBookmark? bookmark) {
+    if (_allParagraphs.isEmpty || bookmark == null) return 0;
+    final order = _paragraphOrderById[bookmark.paragraphId];
+    if (order == null) return 0;
+    final paragraph = _paragraphById[bookmark.paragraphId];
+    final length = paragraph?.content.length ?? 0;
+    final within = length <= 0
+        ? 0.0
+        : (bookmark.startOffset / length).clamp(0.0, 1.0);
+    return ((order + within) / _allParagraphs.length).clamp(0.0, 1.0);
+  }
+
+  Future<void> _saveListeningBookmark(NarrationBookmark bookmark) async {
+    final paragraph = _paragraphById[bookmark.paragraphId];
+    if (paragraph == null) return;
+    await _repository.saveListeningPosition(
+      bookId: bookId,
+      chapterId: paragraph.chapterId,
+      paragraphId: bookmark.paragraphId,
+      charOffset: bookmark.startOffset,
+      percent: _listeningPercentForBookmark(bookmark),
+    );
+  }
+
+  Future<void> _queuePersistListening(NarrationBookmark bookmark) {
+    _listeningSaveChain = _listeningSaveChain
+        .catchError((Object _) {})
+        .then((_) => _saveListeningBookmark(bookmark));
+    return _listeningSaveChain;
+  }
+
+  Future<void> _persistListeningPosition() {
+    final bookmark = _bookmark;
+    if (bookmark == null) return Future.value();
+    return _queuePersistListening(bookmark);
   }
 
   /// Assigns the narration bookmark, snapping [rawOffset] to the start of the
@@ -838,29 +958,20 @@ class ReaderController extends Notifier<ReaderState> {
 
   void _syncBookmarkState() {
     if (!_loaded || !state.ready) return;
-    if (state.narrationBookmark != _bookmark) {
-      state = state.copyWith(narrationBookmark: _bookmark);
+    final percent = _listeningPercentForBookmark(_bookmark);
+    final index = _bookSentenceIndexForBookmark(_bookmark);
+    final count = _bookSentences.length;
+    if (state.narrationBookmark != _bookmark ||
+        state.listeningPercent != percent ||
+        state.listeningSentenceIndex != index ||
+        state.listeningSentenceCount != count) {
+      state = state.copyWith(
+        narrationBookmark: _bookmark,
+        listeningPercent: percent,
+        listeningSentenceIndex: index,
+        listeningSentenceCount: count,
+      );
     }
-  }
-
-  bool _bookmarkOnSpread(List<List<PageSlice>> pages, int pageIndex) {
-    final bookmark = _bookmark;
-    if (bookmark == null) return false;
-    final candidates = <int>[
-      pageIndex,
-      if (_twoPage) pageIndex + 1,
-    ];
-    for (final p in candidates) {
-      if (p < 0 || p >= pages.length) continue;
-      for (final slice in pages[p]) {
-        if (slice.paragraphId != bookmark.paragraphId) continue;
-        if (bookmark.startOffset >= slice.startOffset &&
-            bookmark.startOffset <= slice.endOffset) {
-          return true;
-        }
-      }
-    }
-    return false;
   }
 
   bool _containsLastParagraph(int pageIndex, List<List<PageSlice>> pages) {
@@ -890,20 +1001,15 @@ class ReaderController extends Notifier<ReaderState> {
     if (slices.isEmpty) return null;
     final chapterIndex = state.chapterIndex.clamp(0, _chapters.length - 1);
     final chapter = _chapters[chapterIndex];
-    if (_bookmark == null || !_bookmarkOnSpread(state.pages, p)) {
-      _setBookmarkForCurrentPage();
-    }
-    final bookmark = _bookmark;
     final first = _textAnchorSliceForPage(p, state.pages);
-    final paragraphId = bookmark?.paragraphId ?? first?.paragraphId;
-    final charOffset = bookmark?.startOffset ?? first?.startOffset;
+    final paragraphId = first?.paragraphId;
+    final charOffset = first?.startOffset;
     if (paragraphId == null || charOffset == null) return null;
     if (_containsLastParagraph(p, state.pages)) _finished = true;
     final percent = _finished
         ? 1.0
         : _percentForParagraph(paragraphId).clamp(0.0, 1.0);
-    final chapterId =
-        _paragraphById[paragraphId]?.chapterId ?? chapter.id;
+    final chapterId = _paragraphById[paragraphId]?.chapterId ?? chapter.id;
     return (
       chapterId: chapterId,
       paragraphId: paragraphId,
@@ -916,6 +1022,7 @@ class ReaderController extends Notifier<ReaderState> {
   Future<void> _persistPosition() {
     final snapshot = _snapshotCurrentPosition();
     if (snapshot == null) return Future.value();
+    _readingDirty = false;
     final repository = _repository;
     _saveChain = _saveChain
         .catchError((Object _) {})
@@ -932,8 +1039,13 @@ class ReaderController extends Notifier<ReaderState> {
     return _saveChain;
   }
 
-  /// Persist the current position; called on app pause and when leaving.
-  Future<void> persistCurrentPosition() => _persistPosition();
+  /// Persist the current reading position; called on app pause and when
+  /// leaving. Listening-only auto-follow never overwrites an existing reading
+  /// position: only reading navigation marks it dirty.
+  Future<void> persistCurrentPosition() {
+    if (_readingDirty || _position == null) return _persistPosition();
+    return Future.value();
+  }
 
   /// Called when the PageView settles on a spread.
   void onPageSettled(int spreadIndex) {
@@ -953,9 +1065,9 @@ class ReaderController extends Notifier<ReaderState> {
           narrationBookmark: _bookmark,
         ),
       );
-      _setBookmarkForCurrentPage();
+      _readingDirty = true;
+      unawaited(_persistPosition());
     }
-    unawaited(_persistPosition());
   }
 
   void _moveToPage(int target) {
@@ -1015,7 +1127,7 @@ class ReaderController extends Notifier<ReaderState> {
       }
     }
     if (moved) {
-      _setBookmarkForCurrentPage();
+      _readingDirty = true;
       unawaited(_persistPosition());
     }
   }
@@ -1042,7 +1154,7 @@ class ReaderController extends Notifier<ReaderState> {
       }
     }
     if (moved) {
-      _setBookmarkForCurrentPage();
+      _readingDirty = true;
       unawaited(_persistPosition());
     }
   }
@@ -1098,8 +1210,7 @@ class ReaderController extends Notifier<ReaderState> {
       final range = engineState.activeRange;
       final segment = engineState.currentSegment;
       final paragraphId = range?.paragraphId ?? segment?.paragraphId;
-      final charOffset =
-          range?.startOffset ?? segment?.startOffset ?? 0;
+      final charOffset = range?.startOffset ?? segment?.startOffset ?? 0;
       await startNarration(
         fromParagraphId: paragraphId,
         charOffset: charOffset,
@@ -1154,7 +1265,7 @@ class ReaderController extends Notifier<ReaderState> {
     _notifyManualPageTurn();
     _pinnedTocAnchorParagraphId = paragraphId;
     _setPages(chapterIndex, pagination.pages, pageIndex);
-    _setBookmarkForCurrentPage();
+    _readingDirty = true;
     await _persistPosition();
   }
 
@@ -1176,10 +1287,8 @@ class ReaderController extends Notifier<ReaderState> {
       startOffset: start,
       endOffset: end,
     );
-    _highlights = [
-      ..._highlights.where((h) => h.id != highlight.id),
-      highlight,
-    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _highlights = [..._highlights.where((h) => h.id != highlight.id), highlight]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     state = state.copyWith(highlights: _highlights);
     return highlight;
   }
@@ -1250,9 +1359,7 @@ class ReaderController extends Notifier<ReaderState> {
       if (isSystemTtsProvider(prefs.providerId)) {
         bool available;
         try {
-          available = await ref
-              .read(systemSpeechBackendProvider)
-              .isAvailable();
+          available = await ref.read(systemSpeechBackendProvider).isAvailable();
         } catch (_) {
           available = false;
         }
@@ -1269,10 +1376,7 @@ class ReaderController extends Notifier<ReaderState> {
           .readKey(prefs.providerId);
       final hasKey = key != null && key.trim().isNotEmpty;
       if (_loaded && state.ready) {
-        state = state.copyWith(
-          ttsSettings: prefs,
-          narrationAvailable: hasKey,
-        );
+        state = state.copyWith(ttsSettings: prefs, narrationAvailable: hasKey);
       }
       return hasKey &&
           prefs.modelId.isNotEmpty &&
@@ -1288,8 +1392,7 @@ class ReaderController extends Notifier<ReaderState> {
   /// Establishes the browser speech unlock synchronously from a user gesture
   /// (Play / Listen from here / Start from paragraph) before any awaits.
   void unlockSystemSpeechGesture() {
-    final providerId =
-        _engine.state.providerId ?? state.ttsSettings.providerId;
+    final providerId = _engine.state.providerId ?? state.ttsSettings.providerId;
     if (!isSystemTtsProvider(providerId)) return;
     try {
       ref.read(systemSpeechBackendProvider).unlock();
@@ -1315,11 +1418,13 @@ class ReaderController extends Notifier<ReaderState> {
       if (state.narrationActive ||
           state.narrationHighlight != null ||
           state.narrationPlaying) {
+        final shouldPersist = state.narrationActive || state.narrationPlaying;
         state = state.copyWith(
           narrationActive: false,
           narrationHighlight: null,
           narrationPlaying: false,
         );
+        if (shouldPersist) unawaited(_persistListeningPosition());
       }
       return;
     }
@@ -1331,10 +1436,13 @@ class ReaderController extends Notifier<ReaderState> {
       final range = engineState.activeRange;
       final segment = engineState.currentSegment;
       final activeRanges = engineState.activeRanges;
-      final paragraphId = range?.paragraphId ??
+      final paragraphId =
+          range?.paragraphId ??
           (activeRanges.isNotEmpty ? activeRanges.first.paragraphId : null) ??
           segment?.paragraphId;
-      final paragraph = paragraphId == null ? null : _paragraphById[paragraphId];
+      final paragraph = paragraphId == null
+          ? null
+          : _paragraphById[paragraphId];
       if (paragraph != null) {
         List<NarrationRange> ranges = activeRanges.isNotEmpty
             ? activeRanges
@@ -1376,32 +1484,45 @@ class ReaderController extends Notifier<ReaderState> {
       }
     }
     var bookmarkChanged = false;
-    if (active && highlight != null) {
+    if (active) {
       final previous = _bookmark;
-      _assignBookmark(highlight.paragraphId, highlight.startOffset);
+      final engineSentence = _engine.currentSentence;
+      if (engineSentence != null &&
+          _paragraphById.containsKey(engineSentence.paragraphId)) {
+        _assignBookmark(engineSentence.paragraphId, engineSentence.startOffset);
+      } else if (highlight != null) {
+        _assignBookmark(highlight.paragraphId, highlight.startOffset);
+      }
       bookmarkChanged = _bookmark != previous;
     }
     final wasPlaying = state.narrationPlaying;
+    final listeningPercent = _listeningPercentForBookmark(_bookmark);
+    final listeningSentenceIndex = _bookSentenceIndexForBookmark(_bookmark);
+    final listeningSentenceCount = _bookSentences.length;
     if (state.narrationActive != active ||
         state.narrationHighlight != highlight ||
         state.narrationPlaying != playing ||
-        (bookmarkChanged && state.narrationBookmark != _bookmark)) {
+        (bookmarkChanged && state.narrationBookmark != _bookmark) ||
+        state.listeningPercent != listeningPercent ||
+        state.listeningSentenceIndex != listeningSentenceIndex ||
+        state.listeningSentenceCount != listeningSentenceCount) {
       state = state.copyWith(
         narrationActive: active,
         narrationHighlight: highlight,
         narrationPlaying: playing,
         narrationBookmark: _bookmark,
+        listeningPercent: listeningPercent,
+        listeningSentenceIndex: listeningSentenceIndex,
+        listeningSentenceCount: listeningSentenceCount,
       );
     }
     if (active && playing && highlight != null && state.autoFollow) {
       _followNarrationHighlight(highlight);
     }
-    // Persist bookmark/reading position as narration crosses sentences and
-    // when playback pauses so reopening resumes at the last narrated sentence.
-    if (bookmarkChanged ||
-        (wasPlaying && !playing && active) ||
-        (active && !playing && engineState.status == NarrationStatus.paused)) {
-      unawaited(_persistPosition());
+    // Listening progress and pause/stop update only the persisted listening
+    // position; reading progress is never overwritten by narration.
+    if (bookmarkChanged || (wasPlaying && !playing)) {
+      unawaited(_persistListeningPosition());
     }
   }
 
@@ -1418,17 +1539,22 @@ class ReaderController extends Notifier<ReaderState> {
       final pagination = _paginateChapter(chapterIndex);
       if (pagination.pages.isEmpty) return;
       var pageIndex =
-          pagination.pageForAnchor(highlight.paragraphId, highlight.startOffset) ??
+          pagination.pageForAnchor(
+            highlight.paragraphId,
+            highlight.startOffset,
+          ) ??
           pagination.pageForParagraph(highlight.paragraphId) ??
           0;
       pageIndex = _spreadStart(pageIndex, pagination.pageCount);
       _setPages(chapterIndex, pagination.pages, pageIndex);
-      unawaited(_persistPosition());
       return;
     }
     final pagination = PaginationResult(pages: state.pages);
     var target =
-        pagination.pageForAnchor(highlight.paragraphId, highlight.startOffset) ??
+        pagination.pageForAnchor(
+          highlight.paragraphId,
+          highlight.startOffset,
+        ) ??
         pagination.pageForParagraph(highlight.paragraphId);
     if (target == null) return;
     target = _spreadStart(target, pagination.pageCount);
@@ -1438,9 +1564,11 @@ class ReaderController extends Notifier<ReaderState> {
           pageIndex: target,
           bookPercent: _computePercentForPage(target, state.pages),
           narrationBookmark: _bookmark,
+          listeningPercent: _listeningPercentForBookmark(_bookmark),
+          listeningSentenceIndex: _bookSentenceIndexForBookmark(_bookmark),
+          listeningSentenceCount: _bookSentences.length,
         ),
       );
-      unawaited(_persistPosition());
     } else {
       final next = _withActiveToc(state);
       if (next.activeTocEntryId != state.activeTocEntryId) {
@@ -1459,24 +1587,19 @@ class ReaderController extends Notifier<ReaderState> {
 
   Future<void> _markFinishedFromNarration() async {
     if (_allParagraphs.isEmpty) return;
-    _finished = true;
     final last = _allParagraphs.last;
     _assignBookmark(last.id, last.content.length);
     if (state.ready) {
       state = state.copyWith(
-        bookPercent: 1.0,
         narrationBookmark: _bookmark,
+        listeningPercent: _listeningPercentForBookmark(_bookmark),
+        listeningSentenceIndex: _bookSentenceIndexForBookmark(_bookmark),
+        listeningSentenceCount: _bookSentences.length,
       );
     }
-    final bookmark = _bookmark;
-    await _repository.saveReadingPosition(
-      bookId: bookId,
-      chapterId: last.chapterId,
-      paragraphId: bookmark?.paragraphId ?? last.id,
-      charOffset: bookmark?.startOffset ?? last.content.length,
-      percent: 1,
-      finished: true,
-    );
+    // Completing narration finishes the listening position only; the reader's
+    // separate reading position (and finished state) stays untouched.
+    await _persistListeningPosition();
   }
 
   Future<TtsModel> _resolveNarrationModel(
@@ -1503,9 +1626,7 @@ class ReaderController extends Notifier<ReaderState> {
     return TtsModel(
       id: prefs.modelId,
       name: prefs.modelId,
-      supportedVoices: [
-        TtsVoice(id: prefs.voiceId, name: voiceName),
-      ],
+      supportedVoices: [TtsVoice(id: prefs.voiceId, name: voiceName)],
       supportedFormats: const ['mp3'],
     );
   }
@@ -1580,13 +1701,13 @@ class ReaderController extends Notifier<ReaderState> {
     final system = isSystemTtsProvider(prefs.providerId);
     String? apiKey;
     if (!system) {
-      apiKey = (await ref
-              .read(ttsCredentialStoreProvider)
-              .readKey(prefs.providerId))
-          ?.trim();
+      apiKey =
+          (await ref.read(ttsCredentialStoreProvider).readKey(prefs.providerId))
+              ?.trim();
       if (apiKey == null || apiKey.isEmpty) return false;
     }
     final explicitSelection = fromParagraphId != null || charOffset != null;
+    var bookmarkSelection = false;
     if (explicitSelection) {
       final pid =
           fromParagraphId ??
@@ -1595,9 +1716,15 @@ class ReaderController extends Notifier<ReaderState> {
       if (pid != null) {
         _assignBookmark(pid, charOffset ?? 0);
         _syncBookmarkState();
+        bookmarkSelection = true;
       }
     } else if (_bookmark == null) {
       _setBookmarkForCurrentPage();
+      _syncBookmarkState();
+      bookmarkSelection = true;
+    }
+    if (bookmarkSelection) {
+      await _persistListeningPosition();
     }
     final chapterTitles = {
       for (final chapter in _chapters) chapter.id: chapter.title,
@@ -1629,10 +1756,8 @@ class ReaderController extends Notifier<ReaderState> {
       }
       return false;
     }
-    final trimmed = trimTtsSegmentToOffset(segments[startIndex], startOffset);
-    final playSegments = trimmed == null
-        ? segments
-        : (List<TtsSegment>.of(segments)..[startIndex] = trimmed);
+    final startLocalOffset =
+        filteredOffsetForOriginalOffset(segments[startIndex], startOffset) ?? 0;
     final TtsModel model;
     final TtsVoice? voice;
     if (system) {
@@ -1643,12 +1768,19 @@ class ReaderController extends Notifier<ReaderState> {
       voice = _voiceForPrefs(prefs, model);
     }
     if (!state.ready) return false;
-    state = state.copyWith(autoFollow: true, narrationBookmark: _bookmark);
+    state = state.copyWith(
+      autoFollow: true,
+      narrationBookmark: _bookmark,
+      listeningPercent: _listeningPercentForBookmark(_bookmark),
+      listeningSentenceIndex: _bookSentenceIndexForBookmark(_bookmark),
+      listeningSentenceCount: _bookSentences.length,
+    );
     await _engine.start(
       bookId: bookId,
       bookTitle: state.book?.title ?? 'Goosh',
-      segments: playSegments,
+      segments: segments,
       startIndex: startIndex,
+      startLocalOffset: startLocalOffset,
       providerId: prefs.providerId,
       model: model,
       voice: voice,
@@ -1731,7 +1863,7 @@ class ReaderController extends Notifier<ReaderState> {
     if (engineState.bookId == bookId && engineState.hasActiveSession) {
       await _engine.stop();
     }
-    await _persistPosition();
+    await _persistListeningPosition();
     return bookmark;
   }
 
@@ -1744,6 +1876,7 @@ class ReaderController extends Notifier<ReaderState> {
     }
     final bookmark = await _selectBookmark(paragraphId, charOffset);
     if (bookmark == null) return false;
+    await _persistListeningPosition();
     state = state.copyWith(autoFollow: true);
     return startNarration(
       fromParagraphId: bookmark.paragraphId,
@@ -1757,5 +1890,100 @@ class ReaderController extends Notifier<ReaderState> {
     final paragraph = _paragraphById[paragraphId];
     if (paragraph == null) return false;
     return listenFromHere(paragraph.id, 0);
+  }
+
+  /// Starts/restarts playback from the persisted listening anchor. Used by the
+  /// Listening Ribbon's "Listen from here" action.
+  Future<bool> startListeningFromBookmark() async {
+    final bookmark = _bookmark;
+    if (bookmark == null) return startNarration();
+    return listenFromHere(bookmark.paragraphId, bookmark.startOffset);
+  }
+
+  /// Reveals the persisted listening anchor in the reading view without
+  /// moving or persisting the reading position.
+  Future<void> showListeningPosition() async {
+    final bookmark = _bookmark;
+    if (bookmark == null) return;
+    await _selectBookmark(bookmark.paragraphId, bookmark.startOffset);
+  }
+
+  String? currentListeningChapterTitle() {
+    final bookmark = _bookmark;
+    if (bookmark == null) return null;
+    final paragraph = _paragraphById[bookmark.paragraphId];
+    if (paragraph == null) return null;
+    for (final chapter in _chapters) {
+      if (chapter.id == paragraph.chapterId) return chapter.title;
+    }
+    return null;
+  }
+
+  /// Current listening sentence excerpt for the ribbon panel when idle.
+  String? currentListeningExcerpt() {
+    final bookmark = _bookmark;
+    if (bookmark == null) return null;
+    final paragraph = _paragraphById[bookmark.paragraphId];
+    if (paragraph == null) return null;
+    final text = paragraph.content;
+    final start = bookmark.startOffset.clamp(0, text.length);
+    final end = bookmark.endOffset.clamp(start, text.length);
+    final snippet = text.substring(start, end).trim();
+    return snippet.isEmpty ? text : snippet;
+  }
+
+  /// Moves the listening anchor by whole-book sentences. While narration is
+  /// active this jumps/seeks the session; otherwise it updates the persisted
+  /// bookmark and reveals its page (reading progress stays untouched).
+  Future<void> moveListeningBySentence(int delta) async {
+    if (_bookSentences.isEmpty || !state.ready) return;
+    final current = _bookSentenceIndexForBookmark(_bookmark);
+    final target = (current + delta).clamp(0, _bookSentences.length - 1);
+    if (target == current) return;
+    await _setListeningToBookSentence(target);
+  }
+
+  /// Slider-style mapping from a 0..1 book fraction to the nearest sentence.
+  Future<void> seekListeningToFraction(double fraction) async {
+    if (_bookSentences.isEmpty || !state.ready) return;
+    final clamped = fraction.clamp(0.0, 1.0);
+    final target = ((_bookSentences.length - 1) * clamped).round();
+    await _setListeningToBookSentence(target);
+  }
+
+  Future<void> seekListeningToEdge({required bool end}) async {
+    if (_bookSentences.isEmpty || !state.ready) return;
+    await _setListeningToBookSentence(end ? _bookSentences.length - 1 : 0);
+  }
+
+  Future<void> _setListeningToBookSentence(int index) async {
+    if (_bookSentences.isEmpty) return;
+    final sentence = _bookSentences[index.clamp(0, _bookSentences.length - 1)];
+    final engineState = _engine.state;
+    final activeHere =
+        engineState.bookId == bookId && engineState.hasActiveSession;
+    if (activeHere) {
+      final engineSentences = _engine.sentences;
+      final engineIndex = engineSentences.indexWhere(
+        (s) =>
+            s.paragraphId == sentence.paragraphId &&
+            s.startOffset <= sentence.start &&
+            sentence.start < s.endOffset,
+      );
+      final bookmark = await _selectBookmark(
+        sentence.paragraphId,
+        sentence.start,
+      );
+      if (bookmark == null) return;
+      await _persistListeningPosition();
+      if (engineIndex >= 0) {
+        await _engine.jumpToSentence(engineIndex);
+        _syncBookmarkState();
+        return;
+      }
+      await listenFromHere(sentence.paragraphId, sentence.start);
+      return;
+    }
+    await setListeningStart(sentence.paragraphId, sentence.start);
   }
 }

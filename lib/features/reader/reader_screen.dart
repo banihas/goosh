@@ -12,10 +12,12 @@ import '../../ui/brand.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
+import '../tts/listening_ribbon.dart';
 import '../tts/narration_engine.dart';
 import '../tts/narration_mini_player.dart';
 import '../tts/tts_providers.dart';
 import '../tts/tts_settings.dart';
+import '../tts/voice_source.dart';
 import 'appearance_sheet.dart';
 import 'contents_panel.dart';
 import 'original_page_pane.dart';
@@ -25,6 +27,7 @@ import 'reader_figure.dart';
 import 'reader_settings.dart';
 import 'reader_slice_widget.dart';
 import 'reader_styles.dart';
+import 'sentence_gutter_ticks.dart';
 import 'text_filter_sheet.dart';
 
 /// True when keyboard focus sits in editable/selection text that consumes
@@ -38,9 +41,17 @@ bool readerTextEditingHasFocus() {
 }
 
 class ReaderScreen extends ConsumerStatefulWidget {
-  const ReaderScreen({super.key, required this.bookId});
+  const ReaderScreen({
+    super.key,
+    required this.bookId,
+    this.autoListen = false,
+  });
 
   final String bookId;
+
+  /// When opened from Home's Continue Listening row, reveal the listening
+  /// anchor and begin playback there without moving the reading position.
+  final bool autoListen;
 
   @override
   ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
@@ -67,6 +78,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Duration? _swipeStartTime;
   double _wheelAccum = 0;
   Duration? _lastWheelTurn;
+  bool _clearDesk = false;
+  bool _chromeRevealed = false;
+  bool _autoListenHandled = false;
 
   void _onPointerDown(PointerDownEvent event) {
     if (_swipePointer != null) return;
@@ -117,9 +131,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final dy = event.scrollDelta.dy;
     if (dx == 0 && dy == 0) return;
     final vertical = _orientation == ReaderOrientation.vertical;
-    final delta = vertical
-        ? dy
-        : (dx.abs() > dy.abs() ? dx : dy);
+    final delta = vertical ? dy : (dx.abs() > dy.abs() ? dx : dy);
     if (delta == 0) return;
     final last = _lastWheelTurn;
     if (last != null &&
@@ -214,6 +226,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     await controller.toggleNarration();
   }
 
+  bool _isShortcutContextFree() => !readerTextEditingHasFocus();
+
+  void _toggleClearDesk() {
+    setState(() {
+      _clearDesk = !_clearDesk;
+      _chromeRevealed = false;
+    });
+  }
+
+  void _revealChrome() {
+    if (!_clearDesk || _chromeRevealed) return;
+    setState(() => _chromeRevealed = true);
+  }
+
+  void _exitClearDesk() {
+    if (!_clearDesk && !_chromeRevealed) return;
+    setState(() {
+      _clearDesk = false;
+      _chromeRevealed = false;
+    });
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -222,11 +256,39 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (controller == null) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.space) {
-      if (event is KeyDownEvent && !readerTextEditingHasFocus()) {
+      if (event is KeyDownEvent && _isShortcutContextFree()) {
         unawaited(_handlePlayPause(context, controller));
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent &&
+        _isShortcutContextFree() &&
+        (key == LogicalKeyboardKey.keyJ || key == LogicalKeyboardKey.keyK)) {
+      final delta = key == LogicalKeyboardKey.keyJ ? -1 : 1;
+      unawaited(controller.moveListeningBySentence(delta));
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent &&
+        _isShortcutContextFree() &&
+        key == LogicalKeyboardKey.keyF) {
+      _toggleClearDesk();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      final state = ref.read(readerControllerProvider(widget.bookId));
+      if (_clearDesk) {
+        _exitClearDesk();
+        return KeyEventResult.handled;
+      }
+      if (state.settings.fixedToc && (_fixedContentsOpen ?? true)) {
+        setState(() => _fixedContentsOpen = false);
+        return KeyEventResult.handled;
+      }
+      if (_showContents) {
+        setState(() => _showContents = false);
+        return KeyEventResult.handled;
+      }
     }
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.arrowDown ||
@@ -240,18 +302,46 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       controller.previousPage(manual: true);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.escape) {
-      final state = ref.read(readerControllerProvider(widget.bookId));
-      if (state.settings.fixedToc && (_fixedContentsOpen ?? true)) {
-        setState(() => _fixedContentsOpen = false);
-        return KeyEventResult.handled;
-      }
-      if (_showContents) {
-        setState(() => _showContents = false);
-        return KeyEventResult.handled;
-      }
-    }
     return KeyEventResult.ignored;
+  }
+
+  Future<void> _startListeningAtSentence(
+    BuildContext context,
+    ReaderController controller,
+    String paragraphId,
+    int offset,
+  ) async {
+    controller.unlockSystemSpeechGesture();
+    final ready = await controller.ensureNarrationReady();
+    if (!context.mounted) return;
+    if (!ready) {
+      await _openSpeechSettings(context, controller);
+      return;
+    }
+    await controller.listenFromHere(paragraphId, offset);
+  }
+
+  Future<void> _startListeningFromBookmark(
+    BuildContext context,
+    ReaderController controller,
+  ) async {
+    controller.unlockSystemSpeechGesture();
+    final engine = ref.read(narrationEngineProvider);
+    if (engine.state.bookId == widget.bookId && engine.state.hasActiveSession) {
+      await controller.showListeningPosition();
+      if (engine.state.status == NarrationStatus.paused ||
+          engine.state.status == NarrationStatus.error) {
+        await controller.toggleNarration();
+      }
+      return;
+    }
+    final ready = await controller.ensureNarrationReady();
+    if (!context.mounted) return;
+    if (!ready) {
+      await _openSpeechSettings(context, controller);
+      return;
+    }
+    await controller.startListeningFromBookmark();
   }
 
   void _scheduleSpreadJump(int targetSpread) {
@@ -343,6 +433,105 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     );
   }
 
+  Future<void> _openRibbonTransport(
+    BuildContext context,
+    ReaderController controller,
+    ReaderPalette palette,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
+      sheetAnimationStyle: PageVoiceMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (sheetContext) => Consumer(
+        builder: (context, ref, _) {
+          final state = ref.watch(readerControllerProvider(widget.bookId));
+          final currentController = ref.read(
+            readerControllerProvider(widget.bookId).notifier,
+          );
+          final engine = ref.watch(narrationEngineProvider);
+          final pal = PageVoiceTheme.readerPalette(state.settings.theme);
+          return ValueListenableBuilder<NarrationState>(
+            valueListenable: engine.stateListenable,
+            builder: (context, engineState, _) {
+              final activeHere =
+                  engineState.bookId == widget.bookId &&
+                  engineState.hasActiveSession;
+              final playing = activeHere && engineState.isPlaying;
+              final excerpt =
+                  (activeHere ? engineState.sentenceText : null) ??
+                  currentController.currentListeningExcerpt() ??
+                  'Narration';
+              final percent = state.listeningPercent;
+              final sentenceIndex = state.listeningSentenceIndex;
+              final count = state.listeningSentenceCount;
+              final chapter = currentController.currentListeningChapterTitle();
+              final progressParts = [
+                if (chapter != null && chapter.trim().isNotEmpty)
+                  chapter.trim(),
+                if (count > 0) 'Sentence ${sentenceIndex + 1} of $count',
+                '${(percent * 100).round()}% listening',
+              ];
+              final progressText = progressParts.join(' · ');
+              final statusText = engineState.status == NarrationStatus.buffering
+                  ? 'Preparing sentence…'
+                  : activeHere && engineState.providerId != null
+                  ? voiceSourceLabel(engineState.providerId)
+                  : null;
+              return RibbonTransportPanel(
+                palette: pal,
+                excerpt: excerpt,
+                percent: percent,
+                progressText: progressText,
+                playing: playing,
+                hasActiveSession: activeHere,
+                statusText: statusText,
+                errorText: engineState.status == NarrationStatus.error
+                    ? engineState.errorMessage
+                    : null,
+                close: () => Navigator.of(sheetContext).pop(),
+                onStop: () => unawaited(engine.stop()),
+                onListenFromHere: () async {
+                  currentController.unlockSystemSpeechGesture();
+                  final ready = await currentController.ensureNarrationReady();
+                  if (!sheetContext.mounted) return;
+                  if (!ready) {
+                    Navigator.of(sheetContext).pop();
+                    if (mounted) {
+                      await _openSpeechSettings(context, currentController);
+                    }
+                    return;
+                  }
+                  await currentController.startListeningFromBookmark();
+                },
+                onTogglePlayPause: () async {
+                  currentController.unlockSystemSpeechGesture();
+                  if (activeHere) {
+                    await currentController.toggleNarration();
+                    return;
+                  }
+                  final ready = await currentController.ensureNarrationReady();
+                  if (!sheetContext.mounted) return;
+                  if (!ready) {
+                    Navigator.of(sheetContext).pop();
+                    if (mounted) {
+                      await _openSpeechSettings(context, currentController);
+                    }
+                    return;
+                  }
+                  await currentController.startListeningFromBookmark();
+                },
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(readerControllerProvider(widget.bookId));
@@ -400,13 +589,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
     Widget readingStack({bool showFixedOverlay = false}) {
       final tokens = PageVoiceTokens.of(context);
+      final ribbonWidth = PageVoiceTargets.min(context);
+      final hasListeningAnchor = state.narrationBookmark != null;
+      final ribbonReserve = hasListeningAnchor ? ribbonWidth : 0.0;
       return Stack(
         children: [
           Positioned.fill(child: readingContent),
           if (state.narrationActive && !state.autoFollow)
             PositionedDirectional(
               top: 10,
-              end: 14,
+              end: 14 + ribbonReserve,
               child: Semantics(
                 button: true,
                 label: 'Follow narration',
@@ -459,6 +651,36 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 ),
               ),
             ),
+          if (hasListeningAnchor)
+            PositionedDirectional(
+              end: 0,
+              top: 0,
+              bottom: 0,
+              width: ribbonWidth,
+              child: ListeningRibbon(
+                key: const Key('listening-ribbon'),
+                percent: state.listeningPercent,
+                sentenceIndex: state.listeningSentenceIndex,
+                sentenceCount: state.listeningSentenceCount,
+                palette: palette,
+                valueText: _ribbonValueText(state),
+                onOpenTransport: () {
+                  unawaited(_openRibbonTransport(context, controller, palette));
+                },
+                onMoveSentence: (delta) {
+                  unawaited(controller.moveListeningBySentence(delta));
+                },
+                onSeekFraction: (fraction) {
+                  unawaited(controller.seekListeningToFraction(fraction));
+                },
+                onSeekStart: () {
+                  unawaited(controller.seekListeningToEdge(end: false));
+                },
+                onSeekEnd: () {
+                  unawaited(controller.seekListeningToEdge(end: true));
+                },
+              ),
+            ),
           if (!settings.fixedToc && _showContents && wideWeb)
             Positioned.fill(
               child: _buildDesktopContentsOverlay(
@@ -474,8 +696,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 children: [
                   ModalBarrier(
                     dismissible: true,
-                    onDismiss: () =>
-                        setState(() => _fixedContentsOpen = false),
+                    onDismiss: () => setState(() => _fixedContentsOpen = false),
                     color: tokens.scrim,
                     semanticsLabel: 'Close contents',
                   ),
@@ -508,9 +729,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               ),
                               child: buildContents(
                                 closeOnSelect: false,
-                                onClose: () => setState(
-                                  () => _fixedContentsOpen = false,
-                                ),
+                                onClose: () =>
+                                    setState(() => _fixedContentsOpen = false),
                               ),
                             ),
                           ),
@@ -526,12 +746,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
 
     if (state.originalPageVisible && hasLocalPdf && !wideWeb) {
-      readingContent = OriginalPagePane(
-        bookId: widget.bookId,
-        targetPage: state.originalSourcePage,
-        palette: palette,
-        showReadingViewButton: true,
-        onReadingView: controller.toggleOriginalPage,
+      final ribbonReserve = state.narrationBookmark != null
+          ? PageVoiceTargets.min(context)
+          : 0.0;
+      readingContent = Padding(
+        padding: EdgeInsetsDirectional.only(end: ribbonReserve),
+        child: OriginalPagePane(
+          bookId: widget.bookId,
+          targetPage: state.originalSourcePage,
+          palette: palette,
+          showReadingViewButton: true,
+          onReadingView: controller.toggleOriginalPage,
+        ),
       );
     } else if (state.originalPageVisible && hasLocalPdf && wideWeb) {
       readingContent = LayoutBuilder(
@@ -574,57 +800,93 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       );
     }
 
+    final chromeHidden = _clearDesk && !_chromeRevealed;
+    if (widget.autoListen && !_autoListenHandled && state.ready) {
+      _autoListenHandled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || !context.mounted) return;
+        await controller.showListeningPosition();
+        if (!mounted || !context.mounted) return;
+        await _startListeningFromBookmark(context, controller);
+      });
+    }
+
     return Scaffold(
       backgroundColor: palette.background,
       body: Material(
         color: palette.background,
         child: SafeArea(
-        child: Focus(
-          autofocus: true,
-          onKeyEvent: _handleKeyEvent,
-          child: Column(
-            children: [
-              _buildTopBar(
-                context,
-                state,
-                palette,
-                controller,
-              ),
-              Expanded(
-                child: wideWeb && fixedTocVisible
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            width: 320,
-                            child: PageSettle(
-                              child: Material(
-                                key: const Key('fixed-toc-panel'),
-                                color: palette.surface,
-                                child: buildContents(
-                                  closeOnSelect: false,
-                                  onClose: () => setState(
-                                    () => _fixedContentsOpen = false,
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: _handleKeyEvent,
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    if (!chromeHidden)
+                      _buildTopBar(context, state, palette, controller)
+                    else
+                      _buildFocusRunningHead(state, palette),
+                    Expanded(
+                      child: !chromeHidden && wideWeb && fixedTocVisible
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: 320,
+                                  child: PageSettle(
+                                    child: Material(
+                                      key: const Key('fixed-toc-panel'),
+                                      color: palette.surface,
+                                      child: buildContents(
+                                        closeOnSelect: false,
+                                        onClose: () => setState(
+                                          () => _fixedContentsOpen = false,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
+                                Container(width: 1, color: palette.divider),
+                                Expanded(child: readingStack()),
+                              ],
+                            )
+                          : readingStack(
+                              showFixedOverlay:
+                                  !chromeHidden && fixedTocVisible && !wideWeb,
                             ),
-                          ),
-                          Container(width: 1, color: palette.divider),
-                          Expanded(child: readingStack()),
-                        ],
-                      )
-                    : readingStack(
-                        showFixedOverlay: fixedTocVisible && !wideWeb,
-                      ),
-              ),
-              if (settings.pageNavButtons)
-                _buildPageNavBar(state, palette, controller),
-              _buildFooter(state, palette, settings),
-              NarrationMiniPlayer(palette: palette),
-            ],
+                    ),
+                    if (!chromeHidden && settings.pageNavButtons)
+                      _buildPageNavBar(state, palette, controller),
+                    if (!chromeHidden) _buildFooter(state, palette, settings),
+                    if (!chromeHidden) NarrationMiniPlayer(palette: palette),
+                  ],
+                ),
+                if (chromeHidden) ...[
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    top: 0,
+                    height: 20,
+                    child: _EdgeRevealZone(
+                      key: const Key('clear-desk-top-edge'),
+                      onReveal: _revealChrome,
+                    ),
+                  ),
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    bottom: 0,
+                    height: 20,
+                    child: _EdgeRevealZone(
+                      key: const Key('clear-desk-bottom-edge'),
+                      onReveal: _revealChrome,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -689,6 +951,80 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     );
   }
 
+  String _ribbonValueText(ReaderState state) {
+    final parts = <String>[
+      '${(state.listeningPercent.clamp(0.0, 1.0) * 100).round()}%',
+      if (state.listeningSentenceCount > 0)
+        'Sentence ${state.listeningSentenceIndex.clamp(0, state.listeningSentenceCount - 1) + 1} '
+            'of ${state.listeningSentenceCount}',
+    ];
+    return parts.join(' · ');
+  }
+
+  Widget _buildFocusRunningHead(ReaderState state, ReaderPalette palette) {
+    final bookTitle = state.book?.title.trim() ?? '';
+    final chapterTitle = state.currentChapter?.title.trim() ?? '';
+    final running = [
+      if (bookTitle.isNotEmpty) bookTitle,
+      if (chapterTitle.isNotEmpty) chapterTitle,
+    ].join(' · ');
+    return Container(
+      key: const Key('clear-desk-running-head'),
+      padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+      decoration: BoxDecoration(
+        color: palette.background,
+        border: Border(
+          bottom: BorderSide(color: palette.divider.withValues(alpha: 0.7)),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  running.isEmpty ? 'Goosh' : running,
+                  key: const Key('clear-desk-running-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.labelSmall,
+                    weight: FontWeight.w600,
+                    color: palette.ink,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const Key('clear-desk-hint'),
+                tooltip: 'Show controls (Esc or F)',
+                onPressed: _revealChrome,
+                icon: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: palette.ink,
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8, bottom: 4),
+            child: Text(
+              'Clear desk · Esc or F to show controls',
+              key: const Key('clear-desk-hint-text'),
+              style: PageVoiceType.ui(
+                size: PageVoiceType.labelSmall,
+                color: palette.mutedInk,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTopBar(
     BuildContext context,
     ReaderState state,
@@ -697,8 +1033,142 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   ) {
     final bookTitle = state.book?.title ?? '';
     final chapterTitle = state.currentChapter?.title ?? '';
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          bookTitle,
+          key: const Key('reader-book-title'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: PageVoiceType.ui(
+            size: PageVoiceType.labelSmall,
+            color: palette.mutedInk,
+            height: 1.2,
+          ),
+        ),
+        Text(
+          chapterTitle,
+          key: const Key('reader-chapter-title'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: PageVoiceType.displayStyle(
+            size: PageVoiceType.title,
+            weight: FontWeight.w600,
+            color: palette.ink,
+            height: 1.25,
+          ),
+        ),
+      ],
+    );
+    final backButton = IconButton(
+      key: const Key('reader-back-button'),
+      tooltip: 'Back',
+      onPressed: _leaveReader,
+      icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
+    );
+    final actions = <Widget>[
+      IconButton(
+        key: const Key('contents-toggle'),
+        tooltip: 'Contents',
+        onPressed: () => _openContents(context, state.settings),
+        icon: Icon(Icons.format_list_bulleted_rounded, color: palette.ink),
+      ),
+      IconButton(
+        key: const Key('appearance-toggle'),
+        tooltip: 'Appearance',
+        onPressed: () => showAppearanceSheet(context, bookId: widget.bookId),
+        icon: Icon(Icons.text_fields_rounded, color: palette.ink),
+      ),
+      Semantics(
+        button: true,
+        selected: state.originalPageVisible,
+        label: 'Original page',
+        onTap: controller.toggleOriginalPage,
+        excludeSemantics: true,
+        child: IconButton(
+          key: const Key('original-page-toggle'),
+          tooltip: 'Original page',
+          onPressed: controller.toggleOriginalPage,
+          icon: Icon(
+            state.originalPageVisible
+                ? Icons.auto_stories_rounded
+                : Icons.picture_as_pdf_outlined,
+            color: state.originalPageVisible ? palette.accent : palette.ink,
+          ),
+        ),
+      ),
+      ValueListenableBuilder<NarrationState>(
+        valueListenable: ref.read(narrationEngineProvider).stateListenable,
+        builder: (context, engineState, _) {
+          final activeHere =
+              engineState.bookId == widget.bookId &&
+              engineState.hasActiveSession;
+          final playing = activeHere && engineState.isPlaying;
+          return Semantics(
+            button: true,
+            label: playing ? 'Pause narration' : 'Play narration',
+            onTap: () => _handlePlayPause(context, controller),
+            excludeSemantics: true,
+            child: IconButton(
+              key: const Key('play-pause-button'),
+              tooltip: playing ? 'Pause narration' : 'Play narration',
+              onPressed: () => _handlePlayPause(context, controller),
+              icon: Icon(
+                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                color: palette.ink,
+              ),
+            ),
+          );
+        },
+      ),
+      Semantics(
+        button: true,
+        selected: _clearDesk,
+        label: 'Clear desk',
+        onTap: _toggleClearDesk,
+        excludeSemantics: true,
+        child: IconButton(
+          key: const Key('clear-desk-toggle'),
+          tooltip: 'Clear desk (F)',
+          onPressed: _toggleClearDesk,
+          icon: Icon(
+            _clearDesk
+                ? Icons.fullscreen_exit_rounded
+                : Icons.fullscreen_rounded,
+            color: _clearDesk ? palette.accent : palette.ink,
+          ),
+        ),
+      ),
+      PopupMenuButton<String>(
+        key: const Key('reader-more-menu'),
+        tooltip: 'More options',
+        icon: Icon(Icons.more_vert, color: palette.ink),
+        onSelected: (value) {
+          if (value == 'text-filter') {
+            showTextFilterSheet(context, bookId: widget.bookId);
+          }
+        },
+        itemBuilder: (context) => [
+          PopupMenuItem<String>(
+            key: const Key('text-filter-menu-item'),
+            value: 'text-filter',
+            child: Row(
+              children: [
+                Icon(Icons.filter_alt_outlined, size: 18),
+                const SizedBox(width: 10),
+                const Text('Text Filter'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ];
     // Thin running head (book · chapter) with intrinsic height so 200% text
-    // scale grows the bar instead of clipping.
+    // scale grows the bar instead of clipping. On very narrow widths actions
+    // wrap to a second run rather than overflowing the 6–7 48 dp targets.
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       decoration: BoxDecoration(
@@ -707,133 +1177,37 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           bottom: BorderSide(color: palette.divider.withValues(alpha: 0.7)),
         ),
       ),
-      child: Row(
-        children: [
-          IconButton(
-            key: const Key('reader-back-button'),
-            tooltip: 'Back',
-            onPressed: _leaveReader,
-            icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
-          ),
-          const SizedBox(width: 2),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackActions = constraints.maxWidth < 348;
+          if (stackActions) {
+            return Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  bookTitle,
-                  key: const Key('reader-book-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PageVoiceType.ui(
-                    size: PageVoiceType.labelSmall,
-                    color: palette.mutedInk,
-                    height: 1.2,
-                  ),
-                ),
-                Text(
-                  chapterTitle,
-                  key: const Key('reader-chapter-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PageVoiceType.displayStyle(
-                    size: PageVoiceType.title,
-                    weight: FontWeight.w600,
-                    color: palette.ink,
-                    height: 1.25,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            key: const Key('contents-toggle'),
-            tooltip: 'Contents',
-            onPressed: () => _openContents(context, state.settings),
-            icon: Icon(
-              Icons.format_list_bulleted_rounded,
-              color: palette.ink,
-            ),
-          ),
-          IconButton(
-            key: const Key('appearance-toggle'),
-            tooltip: 'Appearance',
-            onPressed: () => showAppearanceSheet(
-              context,
-              bookId: widget.bookId,
-            ),
-            icon: Icon(Icons.text_fields_rounded, color: palette.ink),
-          ),
-          Semantics(
-            button: true,
-            selected: state.originalPageVisible,
-            label: 'Original page',
-            onTap: controller.toggleOriginalPage,
-            excludeSemantics: true,
-            child: IconButton(
-              key: const Key('original-page-toggle'),
-              tooltip: 'Original page',
-              onPressed: controller.toggleOriginalPage,
-              icon: Icon(
-                state.originalPageVisible
-                    ? Icons.auto_stories_rounded
-                    : Icons.picture_as_pdf_outlined,
-                color: state.originalPageVisible
-                    ? palette.accent
-                    : palette.ink,
-              ),
-            ),
-          ),
-          ValueListenableBuilder<NarrationState>(
-            valueListenable: ref.read(narrationEngineProvider).stateListenable,
-            builder: (context, engineState, _) {
-              final activeHere =
-                  engineState.bookId == widget.bookId &&
-                  engineState.hasActiveSession;
-              final playing = activeHere && engineState.isPlaying;
-              return Semantics(
-                button: true,
-                label: playing ? 'Pause narration' : 'Play narration',
-                onTap: () => _handlePlayPause(context, controller),
-                excludeSemantics: true,
-                child: IconButton(
-                  key: const Key('play-pause-button'),
-                  tooltip: playing ? 'Pause narration' : 'Play narration',
-                  onPressed: () => _handlePlayPause(context, controller),
-                  icon: Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: palette.ink,
-                  ),
-                ),
-              );
-            },
-          ),
-          PopupMenuButton<String>(
-            key: const Key('reader-more-menu'),
-            tooltip: 'More options',
-            icon: Icon(Icons.more_vert, color: palette.ink),
-            onSelected: (value) {
-              if (value == 'text-filter') {
-                showTextFilterSheet(context, bookId: widget.bookId);
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                key: const Key('text-filter-menu-item'),
-                value: 'text-filter',
-                child: Row(
+                Row(
                   children: [
-                    Icon(Icons.filter_alt_outlined, size: 18),
-                    const SizedBox(width: 10),
-                    const Text('Text Filter'),
+                    backButton,
+                    const SizedBox(width: 2),
+                    Expanded(child: titleBlock),
                   ],
                 ),
-              ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Wrap(alignment: WrapAlignment.end, children: actions),
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              backButton,
+              const SizedBox(width: 2),
+              Expanded(child: titleBlock),
+              ...actions,
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -989,7 +1363,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   ],
                 ),
                 const SizedBox(height: PageVoiceSpace.xxs),
-                Align(alignment: AlignmentDirectional.centerEnd, child: pageWidget),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: pageWidget,
+                ),
               ],
             );
           }
@@ -1083,7 +1460,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     bool isWeb,
     ReaderController controller,
   ) {
-    return LayoutBuilder(
+    final ribbonReserve = state.narrationBookmark != null
+        ? PageVoiceTargets.min(context)
+        : 0.0;
+    final layout = LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth;
         final availableHeight = constraints.maxHeight;
@@ -1109,13 +1489,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         } else {
           outer = 16;
           gutter = 0;
-          slotWidth = math.max(80, (availableWidth - outer * 2).floorToDouble());
+          slotWidth = math.max(
+            80,
+            (availableWidth - outer * 2).floorToDouble(),
+          );
         }
 
+        final leadingGutter = PageVoiceTargets.min(context);
+        final textViewportWidth = math.max(40.0, slotWidth - leadingGutter);
         final textWidth = Paginator.measureWidth(
-          viewportWidth: slotWidth,
+          viewportWidth: textViewportWidth,
           fontSize: settings.fontSize,
-        ).clamp(40.0, slotWidth);
+        ).clamp(40.0, textViewportWidth);
         const verticalPad = 18.0;
         final contentHeight = math.max(
           40.0,
@@ -1209,9 +1594,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     child: _buildSinglePage(
                       context,
                       state,
-                      leftIndex < pages.length
-                          ? pages[leftIndex]
-                          : const [],
+                      leftIndex < pages.length ? pages[leftIndex] : const [],
                       textWidth,
                       palette,
                       settings,
@@ -1262,6 +1645,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         );
       },
     );
+    if (ribbonReserve <= 0) return layout;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(end: ribbonReserve),
+      child: layout,
+    );
   }
 
   Widget _buildSinglePage(
@@ -1276,125 +1664,264 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final paginationStyle = paginationStyleFor(settings, palette);
     final bookmark = state.narrationBookmark;
     final showBookmark = bookmark != null && !state.narrationPlaying;
+    final leadingGutter = PageVoiceTargets.min(context);
+    String? preferredParagraphId;
+    String? bodyFallbackParagraphId;
+    String? anyFallbackParagraphId;
+    final activeParagraphId = state.narrationActive
+        ? state.narrationHighlight?.paragraphId
+        : null;
+    final bookmarkParagraphId = state.narrationBookmark?.paragraphId;
+    for (final slice in slices) {
+      if (slice.isFigure || slice.text.trim().isEmpty) continue;
+      anyFallbackParagraphId ??= slice.paragraphId;
+      final isBody = slice.blockKind != ParagraphKind.heading;
+      if (isBody) bodyFallbackParagraphId ??= slice.paragraphId;
+      if (activeParagraphId != null && slice.paragraphId == activeParagraphId) {
+        preferredParagraphId = activeParagraphId;
+        break;
+      }
+      if (preferredParagraphId == null &&
+          bookmarkParagraphId != null &&
+          slice.paragraphId == bookmarkParagraphId &&
+          isBody) {
+        preferredParagraphId = bookmarkParagraphId;
+      }
+    }
+    final currentParagraphId =
+        preferredParagraphId ??
+        bodyFallbackParagraphId ??
+        anyFallbackParagraphId;
+    // Measure the current paragraph slice's top offset so page-level gutter
+    // ticks align near its sentence lines while target boxes may extend within
+    // the page's reserved gutter without clipping or altering text layout.
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    PageSlice? tickSlice;
+    TextStyle? tickStyle;
+    double? tickTextTop;
+    var cursorY = 0.0;
+    for (final slice in slices) {
+      if (slice.isFigure && slice.figure != null) {
+        final figureHeight =
+            slice.figureHeight ??
+            Paginator.figureHeightFor(
+              slice.figure!,
+              width: textWidth,
+              pageHeight: MediaQuery.sizeOf(context).height,
+            );
+        cursorY += slice.spacingBefore + math.max(40.0, figureHeight);
+        continue;
+      }
+      final style = _sliceStyleFor(slice, paginationStyle);
+      final isCode = slice.blockKind == ParagraphKind.code;
+      final layoutWidth = isCode
+          ? math.max(24.0, textWidth - 2 * kCodeBlockHorizontalPadding)
+          : textWidth;
+      final painter = TextPainter(
+        text: TextSpan(text: slice.text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: null,
+      )..layout(maxWidth: layoutWidth);
+      final sliceHeight =
+          slice.spacingBefore +
+          painter.height +
+          (isCode ? 2 * kCodeBlockVerticalPadding : 0);
+      if (tickSlice == null &&
+          slice.paragraphId == currentParagraphId &&
+          !isCode &&
+          slice.text.trim().isNotEmpty) {
+        tickSlice = slice;
+        tickStyle = style;
+        tickTextTop = cursorY + slice.spacingBefore;
+      }
+      painter.dispose();
+      cursorY += sliceHeight;
+    }
+    final tickParagraph = tickSlice == null
+        ? null
+        : controller.paragraphById(tickSlice.paragraphId);
+    Widget? tickOverlay;
+    if (tickSlice != null &&
+        tickStyle != null &&
+        tickParagraph != null &&
+        tickTextTop != null) {
+      final slice = tickSlice;
+      final activeOffset =
+          state.narrationHighlight?.paragraphId == slice.paragraphId
+          ? state.narrationHighlight!.startOffset
+          : (state.narrationBookmark?.paragraphId == slice.paragraphId
+                ? state.narrationBookmark!.startOffset
+                : null);
+      tickOverlay = PositionedDirectional(
+        start: 0,
+        top: 0,
+        bottom: 0,
+        width: leadingGutter,
+        child: SentenceGutterTicks(
+          key: Key('sentence-gutter-${slice.paragraphId}'),
+          slice: slice,
+          paragraphContent: tickParagraph.content,
+          style: tickStyle,
+          textWidth: textWidth,
+          palette: palette,
+          topOffset: tickTextTop,
+          activeOffset: activeOffset,
+          onListenFromSentence: (offset) {
+            unawaited(
+              _startListeningAtSentence(
+                context,
+                controller,
+                slice.paragraphId,
+                offset,
+              ),
+            );
+          },
+        ),
+      );
+    }
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final slice in slices)
+          if (slice.isFigure && slice.figure != null)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: leadingGutter),
+              child: ReaderFigureBlock(
+                key: Key('figure-${slice.figure!.id}'),
+                figure: slice.figure!,
+                height:
+                    slice.figureHeight ??
+                    Paginator.figureHeightFor(
+                      slice.figure!,
+                      width: textWidth,
+                      pageHeight: MediaQuery.sizeOf(context).height,
+                    ),
+                spacingBefore: slice.spacingBefore,
+                palette: palette,
+              ),
+            )
+          else
+            _buildTextSlice(
+              context,
+              state,
+              slice,
+              leadingGutter,
+              paginationStyle,
+              palette,
+              bookmark,
+              showBookmark,
+              controller,
+            ),
+      ],
+    );
     return Align(
       alignment: Alignment.topCenter,
       child: SizedBox(
-        width: textWidth,
+        width: leadingGutter + textWidth,
         child: SingleChildScrollView(
           physics: const NeverScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final slice in slices)
-                if (slice.isFigure && slice.figure != null)
-                  ReaderFigureBlock(
-                    key: Key('figure-${slice.figure!.id}'),
-                    figure: slice.figure!,
-                    height:
-                        slice.figureHeight ??
-                        Paginator.figureHeightFor(
-                          slice.figure!,
-                          width: textWidth,
-                          pageHeight: MediaQuery.sizeOf(context).height,
-                        ),
-                    spacingBefore: slice.spacingBefore,
-                    palette: palette,
-                  )
-                else
-                  ReaderSliceText(
-                    key: Key(
-                      'slice-${slice.paragraphId}-${slice.startOffset}',
-                    ),
-                    slice: slice,
-                    style: switch (slice.blockKind) {
-                      ParagraphKind.heading => paginationStyle.headingStyle,
-                      ParagraphKind.quote => paginationStyle.quoteStyle,
-                      ParagraphKind.code =>
-                        paginationStyle.codeStyle ??
-                            paginationStyle.bodyStyle.copyWith(
-                              fontFamily: kCodeFontFamily,
-                              letterSpacing: 0,
-                            ),
-                      _ => paginationStyle.bodyStyle,
-                    },
-                    palette: palette,
-                    highlights: state.highlights,
-                    narrationStart:
-                        state.narrationHighlight?.paragraphId ==
-                            slice.paragraphId
-                        ? state.narrationHighlight!.startOffset
-                        : null,
-                    narrationEnd:
-                        state.narrationHighlight?.paragraphId ==
-                            slice.paragraphId
-                        ? state.narrationHighlight!.endOffset
-                        : null,
-                    narrationRanges:
-                        state.narrationHighlight?.paragraphId ==
-                            slice.paragraphId
-                        ? [
-                            for (final range
-                                in state.narrationHighlight!.ranges)
-                              if (range.paragraphId == slice.paragraphId)
-                                (
-                                  start: range.startOffset,
-                                  end: range.endOffset,
-                                ),
-                            if (state.narrationHighlight!.ranges.isEmpty)
-                              (
-                                start: state.narrationHighlight!.startOffset,
-                                end: state.narrationHighlight!.endOffset,
-                              ),
-                          ]
-                        : null,
-                    bookmarkStart: showBookmark &&
-                            bookmark.paragraphId == slice.paragraphId
-                        ? bookmark.startOffset
-                        : null,
-                    bookmarkEnd: showBookmark &&
-                            bookmark.paragraphId == slice.paragraphId
-                        ? bookmark.endOffset
-                        : null,
-                    onHighlight: (start, end) {
-                      controller.addHighlight(
-                        paragraphId: slice.paragraphId,
-                        startOffset: start,
-                        endOffset: end,
-                      );
-                    },
-                    onRemoveHighlights: (start, end) {
-                      controller.removeHighlightsOverlapping(
-                        paragraphId: slice.paragraphId,
-                        startOffset: start,
-                        endOffset: end,
-                      );
-                    },
-                    onListenFromHere: state.canStartNarration
-                        ? (charOffset) {
-                            controller.unlockSystemSpeechGesture();
-                            controller.listenFromHere(
-                              slice.paragraphId,
-                              charOffset,
-                            );
-                          }
-                        : null,
-                    onSetListeningStart: (charOffset) {
-                      controller.setListeningStart(
-                        slice.paragraphId,
-                        charOffset,
-                      );
-                    },
-                    onStartFromParagraph: state.canStartNarration
-                        ? () {
-                            controller.unlockSystemSpeechGesture();
-                            controller.startFromParagraph(slice.paragraphId);
-                          }
-                        : null,
-                  ),
-            ],
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [column, ?tickOverlay],
           ),
         ),
+      ),
+    );
+  }
+
+  TextStyle _sliceStyleFor(PageSlice slice, PaginationStyle paginationStyle) {
+    return switch (slice.blockKind) {
+      ParagraphKind.heading => paginationStyle.headingStyle,
+      ParagraphKind.quote => paginationStyle.quoteStyle,
+      ParagraphKind.code =>
+        paginationStyle.codeStyle ??
+            paginationStyle.bodyStyle.copyWith(
+              fontFamily: kCodeFontFamily,
+              letterSpacing: 0,
+            ),
+      _ => paginationStyle.bodyStyle,
+    };
+  }
+
+  Widget _buildTextSlice(
+    BuildContext context,
+    ReaderState state,
+    PageSlice slice,
+    double leadingGutter,
+    PaginationStyle paginationStyle,
+    ReaderPalette palette,
+    NarrationBookmark? bookmark,
+    bool showBookmark,
+    ReaderController controller,
+  ) {
+    final sliceStyle = _sliceStyleFor(slice, paginationStyle);
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: leadingGutter),
+      child: ReaderSliceText(
+        key: Key('slice-${slice.paragraphId}-${slice.startOffset}'),
+        slice: slice,
+        style: sliceStyle,
+        palette: palette,
+        highlights: state.highlights,
+        narrationStart:
+            state.narrationHighlight?.paragraphId == slice.paragraphId
+            ? state.narrationHighlight!.startOffset
+            : null,
+        narrationEnd: state.narrationHighlight?.paragraphId == slice.paragraphId
+            ? state.narrationHighlight!.endOffset
+            : null,
+        narrationRanges:
+            state.narrationHighlight?.paragraphId == slice.paragraphId
+            ? [
+                for (final range in state.narrationHighlight!.ranges)
+                  if (range.paragraphId == slice.paragraphId)
+                    (start: range.startOffset, end: range.endOffset),
+                if (state.narrationHighlight!.ranges.isEmpty)
+                  (
+                    start: state.narrationHighlight!.startOffset,
+                    end: state.narrationHighlight!.endOffset,
+                  ),
+              ]
+            : null,
+        bookmarkStart:
+            showBookmark && bookmark?.paragraphId == slice.paragraphId
+            ? bookmark!.startOffset
+            : null,
+        bookmarkEnd: showBookmark && bookmark?.paragraphId == slice.paragraphId
+            ? bookmark!.endOffset
+            : null,
+        onHighlight: (start, end) {
+          controller.addHighlight(
+            paragraphId: slice.paragraphId,
+            startOffset: start,
+            endOffset: end,
+          );
+        },
+        onRemoveHighlights: (start, end) {
+          controller.removeHighlightsOverlapping(
+            paragraphId: slice.paragraphId,
+            startOffset: start,
+            endOffset: end,
+          );
+        },
+        onListenFromHere: state.canStartNarration
+            ? (charOffset) {
+                controller.unlockSystemSpeechGesture();
+                controller.listenFromHere(slice.paragraphId, charOffset);
+              }
+            : null,
+        onSetListeningStart: (charOffset) {
+          controller.setListeningStart(slice.paragraphId, charOffset);
+        },
+        onStartFromParagraph: state.canStartNarration
+            ? () {
+                controller.unlockSystemSpeechGesture();
+                controller.startFromParagraph(slice.paragraphId);
+              }
+            : null,
       ),
     );
   }
@@ -1470,6 +1997,32 @@ class _ReaderLoadingSkeleton extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Invisible top/bottom edge zone used in Clear desk to reveal chrome on
+/// hover, tap/click, or keyboard focus without requesting focus itself.
+class _EdgeRevealZone extends StatelessWidget {
+  const _EdgeRevealZone({super.key, required this.onReveal});
+
+  final VoidCallback onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: true,
+      onFocusChange: (focused) {
+        if (focused) onReveal();
+      },
+      child: MouseRegion(
+        onEnter: (_) => onReveal(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: onReveal,
+          child: const SizedBox.expand(),
         ),
       ),
     );

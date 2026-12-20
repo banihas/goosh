@@ -85,6 +85,24 @@ class ReadingPositions extends Table {
   Set<Column> get primaryKey => {bookId};
 }
 
+/// Device-local listening position/anchor, kept separate from the reading
+/// position so reading ahead and listening ahead never overwrite each other.
+/// Existing persisted reading positions seed it once on first open (migration).
+/// Never uploaded to Supabase; sync compatibility is preserved by leaving the
+/// table outside the sync gateway/engine.
+@DataClassName('ListeningPosition')
+class ListeningPositions extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get chapterId => text()();
+  TextColumn get paragraphId => text()();
+  IntColumn get charOffset => integer().withDefault(const Constant(0))();
+  RealColumn get percent => real().withDefault(const Constant(0))();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {bookId};
+}
+
 @DataClassName('Highlight')
 class Highlights extends Table {
   TextColumn get id => text()();
@@ -176,7 +194,8 @@ class SyncState extends Table {
   TextColumn get userId => text().nullable()();
   TextColumn get boundEmail => text().nullable()();
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
-  BoolColumn get samplePdfSeeded => boolean().withDefault(const Constant(false))();
+  BoolColumn get samplePdfSeeded =>
+      boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -189,6 +208,7 @@ class SyncState extends Table {
     TocEntries,
     Paragraphs,
     ReadingPositions,
+    ListeningPositions,
     Highlights,
     AppSettings,
     ParagraphLayouts,
@@ -221,7 +241,7 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -239,6 +259,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 4) {
         await migrator.addColumn(syncState, syncState.samplePdfSeeded);
+      }
+      if (from < 5) {
+        await migrator.createTable(listeningPositions);
       }
     },
   );

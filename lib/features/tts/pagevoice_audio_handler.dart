@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 
 import 'narration_engine.dart';
+import 'narration_time.dart';
 
 /// Android media notification / lock-screen handler wrapping the shared
 /// [NarrationEngine]. Publishes book/chapter title, voice/model label,
@@ -22,10 +23,26 @@ class PageVoiceAudioHandler extends BaseAudioHandler {
   Future<void> pause() => engine.pause();
 
   @override
-  Future<void> skipToNext() => engine.next();
+  Future<void> skipToNext() => engine.nextSentence();
 
   @override
-  Future<void> skipToPrevious() => engine.previous();
+  Future<void> skipToPrevious() => engine.previousSentence();
+
+  @override
+  Future<void> seek(Duration position) => engine.seekTo(position);
+
+  @override
+  Future<void> seekBackward(bool begin) async {
+    if (begin) return;
+    final target = engine.state.position - const Duration(seconds: 10);
+    await engine.seekTo(target.isNegative ? Duration.zero : target);
+  }
+
+  @override
+  Future<void> seekForward(bool begin) async {
+    if (begin) return;
+    await engine.seekTo(engine.state.position + const Duration(seconds: 10));
+  }
 
   @override
   Future<void> stop() async {
@@ -71,12 +88,27 @@ class PageVoiceAudioHandler extends BaseAudioHandler {
     final title = (segment != null && segment.chapterTitle.isNotEmpty)
         ? segment.chapterTitle
         : (state.bookTitle ?? 'Goosh');
+    final estimated = estimateNarrationDuration(
+      segment?.text ?? state.sentenceText ?? '',
+      speed: state.speed,
+    );
+    final knownDuration = state.duration;
+    final mediaDuration =
+        (knownDuration != null && knownDuration > Duration.zero)
+        ? knownDuration
+        : (estimated > Duration.zero ? estimated : null);
     final item = MediaItem(
       id: '${state.bookId}-${state.segmentIndex ?? 0}',
       album: state.bookTitle ?? 'Goosh',
       title: title,
       artist: state.voiceModelLabel,
-      extras: {'bookId': state.bookId},
+      duration: mediaDuration,
+      extras: {
+        'bookId': state.bookId,
+        'paragraphId': segment?.paragraphId,
+        'sentenceIndex': state.sentenceIndex,
+        'sentenceCount': state.sentenceCount,
+      },
     );
     mediaItem.add(item);
     final processingState = switch (state.status) {
@@ -98,11 +130,17 @@ class PageVoiceAudioHandler extends BaseAudioHandler {
           MediaControl.skipToNext,
           MediaControl.stop,
         ],
-        systemActions: const <MediaAction>{},
+        systemActions: const <MediaAction>{
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
         androidCompactActionIndices: const <int>[0, 1, 2],
         processingState: processingState,
         playing: playing,
-        updatePosition: Duration.zero,
+        updatePosition: state.position,
+        bufferedPosition: mediaDuration ?? Duration.zero,
+        speed: state.speed,
         queueIndex: state.segmentIndex,
       ),
     );

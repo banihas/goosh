@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
+import 'speech_chunking.dart';
 import 'system_speech_backend.dart';
 import 'tts_models.dart';
 
@@ -21,6 +22,10 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
   bool _unlocked = false;
   bool _disposed = false;
   bool _hasRealUtterance = false;
+  String _fullText = '';
+  String _speakVoiceId = '';
+  double _speakSpeed = 1.0;
+  List<({int start, int end})> _chunks = const [];
 
   bool get _apiAvailable {
     try {
@@ -35,7 +40,11 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
   Future<bool> isAvailable() async => _apiAvailable;
 
   List<web.SpeechSynthesisVoice> _currentVoices(web.SpeechSynthesis synth) {
-    return synth.getVoices().toDart.whereType<web.SpeechSynthesisVoice>().toList();
+    return synth
+        .getVoices()
+        .toDart
+        .whereType<web.SpeechSynthesisVoice>()
+        .toList();
   }
 
   @override
@@ -47,12 +56,13 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
       if (raw.isEmpty) {
         raw = await _waitForVoices(synth);
       }
-      final sorted = [...raw]..sort((a, b) {
-        if (a.localService != b.localService) {
-          return a.localService ? -1 : 1;
-        }
-        return a.name.compareTo(b.name);
-      });
+      final sorted = [...raw]
+        ..sort((a, b) {
+          if (a.localService != b.localService) {
+            return a.localService ? -1 : 1;
+          }
+          return a.name.compareTo(b.name);
+        });
       final result = <TtsVoice>[];
       for (final voice in sorted) {
         final id = _voiceId(voice);
@@ -141,33 +151,62 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
       throw StateError('Browser speech synthesis is not available.');
     }
     final synth = web.window.speechSynthesis;
+    _fullText = text;
+    _speakVoiceId = voiceId;
+    _speakSpeed = speed.clamp(0.75, 3.0).toDouble();
+    _chunks = splitSpeechUtterances(text);
+    if (_active != null) {
+      synth.cancel();
+    }
+    if (_chunks.isEmpty) {
+      _active = null;
+      if (!_completed.isClosed) _completed.add(null);
+      return;
+    }
+    _speakChunk(0);
+  }
+
+  /// Speaks one short chunk at a time and chains the next chunk on completion.
+  /// Chrome silently stalls on long utterances (~15 s), so chunking at
+  /// sentence/word boundaries keeps long paragraphs reliable while boundary
+  /// and completion events stay relative to the full segment text.
+  void _speakChunk(int index) {
+    if (_disposed || !_apiAvailable) return;
+    final synth = web.window.speechSynthesis;
+    final chunk = _chunks[index];
+    final text = _fullText.substring(chunk.start, chunk.end);
     final utterance = web.SpeechSynthesisUtterance(text);
-    final rate = speed.clamp(0.75, 2.0).toDouble();
-    utterance.rate = rate;
+    utterance.rate = _speakSpeed;
     utterance.pitch = 1;
     utterance.volume = 1;
-    final selected = _resolveVoice(synth, voiceId);
+    final selected = _resolveVoice(synth, _speakVoiceId);
     if (selected != null) {
       utterance.voice = selected;
       final lang = selected.lang.trim();
       if (lang.isNotEmpty) utterance.lang = lang;
-    }
-    if (_active != null) {
-      synth.cancel();
     }
     _active = utterance;
     _hasRealUtterance = true;
     utterance.onboundary = ((web.Event event) {
       if (!identical(_active, utterance) || _disposed) return;
       final boundary = event as web.SpeechSynthesisEvent;
-      final start = boundary.charIndex;
+      final start = (chunk.start + boundary.charIndex).clamp(
+        0,
+        _fullText.length,
+      );
       final length = boundary.charLength > 0 ? boundary.charLength : 1;
+      final end = (start + length).clamp(start, _fullText.length);
       if (!_boundary.isClosed) {
-        _boundary.add(SystemSpeechBoundary(start: start, end: start + length));
+        _boundary.add(SystemSpeechBoundary(start: start, end: end));
       }
     }).toJS;
     utterance.onend = ((web.Event _) {
       if (!identical(_active, utterance) || _disposed) return;
+      if (index + 1 < _chunks.length) {
+        _active = null;
+        _speakChunk(index + 1);
+        return;
+      }
       _active = null;
       if (!_completed.isClosed) _completed.add(null);
     }).toJS;
@@ -230,6 +269,7 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
   @override
   Future<void> stop() async {
     _active = null;
+    _chunks = const [];
     if (_disposed) return;
     if (!_apiAvailable) return;
     try {

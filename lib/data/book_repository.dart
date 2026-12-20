@@ -10,10 +10,13 @@ import 'book_store.dart';
 import 'database.dart';
 
 class LibraryBook {
-  const LibraryBook({required this.book, this.position});
+  const LibraryBook({required this.book, this.position, this.listening});
 
   final Book book;
   final ReadingPosition? position;
+
+  /// Device-local listening anchor, kept separate from [position].
+  final ListeningPosition? listening;
 
   double get percent => position?.percent ?? 0;
   bool get finished => position?.finished ?? false;
@@ -75,6 +78,10 @@ class BookRepository {
         db.readingPositions,
         db.readingPositions.bookId.equalsExp(db.books.id),
       ),
+      leftOuterJoin(
+        db.listeningPositions,
+        db.listeningPositions.bookId.equalsExp(db.books.id),
+      ),
     ]);
     if (!includeDeleted) {
       query.where(db.books.deletedAt.isNull());
@@ -89,6 +96,7 @@ class BookRepository {
           LibraryBook(
             book: row.readTable(db.books),
             position: row.readTableOrNull(db.readingPositions),
+            listening: row.readTableOrNull(db.listeningPositions),
           ),
       ],
     );
@@ -174,6 +182,12 @@ class BookRepository {
 
   Future<ReadingPosition?> getReadingPosition(String bookId) {
     final query = db.select(db.readingPositions)
+      ..where((t) => t.bookId.equals(bookId));
+    return query.getSingleOrNull();
+  }
+
+  Future<ListeningPosition?> getListeningPosition(String bookId) {
+    final query = db.select(db.listeningPositions)
       ..where((t) => t.bookId.equals(bookId));
     return query.getSingleOrNull();
   }
@@ -328,9 +342,7 @@ class BookRepository {
       await (db.delete(
         db.paragraphLayouts,
       )..where((t) => t.bookId.equals(hash))).go();
-      await (db.delete(
-        db.figures,
-      )..where((t) => t.bookId.equals(hash))).go();
+      await (db.delete(db.figures)..where((t) => t.bookId.equals(hash))).go();
       await (db.delete(
         db.tocEntries,
       )..where((t) => t.bookId.equals(hash))).go();
@@ -402,14 +414,16 @@ class BookRepository {
                 imagePath: Value(figure.relativeImagePath),
                 label: figure.label,
                 captionParagraphId: Value(figure.captionParagraphId),
-                structuralJson: Value(figure.structural.isEmpty
-                    ? '{}'
-                    : jsonEncode({
-                        'structural': [
-                          for (final category in figure.structural)
-                            category.wireName,
-                        ],
-                      })),
+                structuralJson: Value(
+                  figure.structural.isEmpty
+                      ? '{}'
+                      : jsonEncode({
+                          'structural': [
+                            for (final category in figure.structural)
+                              category.wireName,
+                          ],
+                        }),
+                ),
               ),
           ]);
         }
@@ -460,6 +474,29 @@ class BookRepository {
       );
     });
     _notifyMutation();
+  }
+
+  /// Persists the device-local listening position without touching the reading
+  /// position or sync bookkeeping (the column is never uploaded).
+  Future<void> saveListeningPosition({
+    required String bookId,
+    required String chapterId,
+    required String paragraphId,
+    required int charOffset,
+    required double percent,
+  }) async {
+    await db
+        .into(db.listeningPositions)
+        .insertOnConflictUpdate(
+          ListeningPositionsCompanion.insert(
+            bookId: bookId,
+            chapterId: chapterId,
+            paragraphId: paragraphId,
+            charOffset: Value(charOffset),
+            percent: Value(percent.clamp(0, 1).toDouble()),
+            updatedAt: _clock(),
+          ),
+        );
   }
 
   Future<Highlight> addHighlight({
@@ -562,9 +599,7 @@ class BookRepository {
       await (db.delete(
         db.paragraphLayouts,
       )..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(
-        db.figures,
-      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(db.figures)..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.tocEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
@@ -599,9 +634,7 @@ class BookRepository {
       await (db.delete(
         db.paragraphLayouts,
       )..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(
-        db.figures,
-      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(db.figures)..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.tocEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
@@ -613,6 +646,9 @@ class BookRepository {
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.readingPositions,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.listeningPositions,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.ttsCacheEntries,
@@ -644,9 +680,7 @@ class BookRepository {
       await (db.delete(
         db.paragraphLayouts,
       )..where((t) => t.bookId.equals(bookId))).go();
-      await (db.delete(
-        db.figures,
-      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(db.figures)..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.tocEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
@@ -658,6 +692,9 @@ class BookRepository {
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.readingPositions,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.listeningPositions,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.ttsCacheEntries,

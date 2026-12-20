@@ -20,16 +20,38 @@ class TtsSettings {
   });
 
   static const List<double> speedOptions = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  /// Device/browser voices can run faster than 2x for accessibility and study
+  /// use; the platform speech bridges clamp to [maxDeviceSpeed].
+  static const List<double> deviceSpeedOptions = [
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+    2.5,
+    3.0,
+  ];
   static const double minSpeed = 0.75;
   static const double maxSpeed = 2.0;
+  static const double maxDeviceSpeed = 3.0;
 
   final String providerId;
   final String modelId;
   final String voiceId;
   final double speed;
 
-  static double snapSpeed(double value) {
-    final clamped = value.clamp(minSpeed, maxSpeed).toDouble();
+  /// Speed ceiling for a provider: cloud providers stay at 2x; device/browser
+  /// speech supports up to 3x (engine clamps gracefully if it reports less).
+  static double maxSpeedFor(String? providerId) =>
+      providerId == kSystemTtsProviderId ? maxDeviceSpeed : maxSpeed;
+
+  static List<double> speedOptionsFor(String? providerId) =>
+      providerId == kSystemTtsProviderId ? deviceSpeedOptions : speedOptions;
+
+  static double snapSpeed(double value, {String? providerId}) {
+    final clamped = value.clamp(minSpeed, maxSpeedFor(providerId)).toDouble();
     return (clamped * 4).round() / 4;
   }
 
@@ -39,11 +61,12 @@ class TtsSettings {
     String? voiceId,
     double? speed,
   }) {
+    final nextProvider = providerId ?? this.providerId;
     return TtsSettings(
-      providerId: providerId ?? this.providerId,
+      providerId: nextProvider,
       modelId: modelId ?? this.modelId,
       voiceId: voiceId ?? this.voiceId,
-      speed: speed == null ? this.speed : snapSpeed(speed),
+      speed: snapSpeed(speed ?? this.speed, providerId: nextProvider),
     );
   }
 
@@ -51,7 +74,7 @@ class TtsSettings {
     'providerId': providerId,
     'modelId': modelId,
     'voiceId': voiceId,
-    'speed': snapSpeed(speed),
+    'speed': snapSpeed(speed, providerId: providerId),
   };
 
   factory TtsSettings.fromJson(Map<String, dynamic>? json) {
@@ -71,7 +94,9 @@ class TtsSettings {
       providerId: providerId,
       modelId: model is String ? model : '',
       voiceId: voice is String ? voice : '',
-      speed: rawSpeed is num ? snapSpeed(rawSpeed.toDouble()) : 1.0,
+      speed: rawSpeed is num
+          ? snapSpeed(rawSpeed.toDouble(), providerId: providerId)
+          : 1.0,
     );
   }
 

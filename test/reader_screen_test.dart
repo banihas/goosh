@@ -14,10 +14,7 @@ import 'support/test_harness.dart';
 Override _originalPageStub() {
   return originalPageContentBuilderProvider.overrideWithValue(
     (context, pdfPath, targetPage, palette) => Center(
-      child: Text(
-        'PDF page $targetPage',
-        key: const Key('pdf-stub-page'),
-      ),
+      child: Text('PDF page $targetPage', key: const Key('pdf-stub-page')),
     ),
   );
 }
@@ -37,7 +34,10 @@ Future<ProviderContainer> _readerContainer(WidgetTester tester) async {
 
 const _readerHash = 'book-reader';
 
-Future<void> _seedReaderBook(TestHarness harness, {int bodyParagraphs = 3}) async {
+Future<void> _seedReaderBook(
+  TestHarness harness, {
+  int bodyParagraphs = 3,
+}) async {
   final book = simpleBook(
     title: 'Reader Book',
     chaptersToParagraphs: {
@@ -66,148 +66,154 @@ void main() {
     await harness.dispose();
   });
 
-  testWidgets('Android reader: swipe, footer, highlights, contents, original, appearance', (
-    tester,
-  ) async {
-    await _seedReaderBook(harness);
-    await pumpPageVoiceApp(
-      tester,
-      harness,
-      initialLocation: '/reader/$_readerHash',
-      size: const Size(420, 800),
-      platform: TargetPlatform.android,
-      extraOverrides: [_originalPageStub()],
-    );
+  testWidgets(
+    'Android reader: swipe, footer, highlights, contents, original, appearance',
+    (tester) async {
+      await _seedReaderBook(harness);
+      await pumpPageVoiceApp(
+        tester,
+        harness,
+        initialLocation: '/reader/$_readerHash',
+        size: const Size(420, 800),
+        platform: TargetPlatform.android,
+        extraOverrides: [_originalPageStub()],
+      );
 
-    expect(find.byKey(const Key('reader-page-view')), findsOneWidget);
-    expect(_textOf(tester, 'reader-book-title'), 'Reader Book');
-    expect(_textOf(tester, 'reader-chapter-title'), 'Chapter One');
-    final firstFooter = _textOf(tester, 'reader-footer-page');
-    expect(firstFooter, startsWith('Page 1 of '));
-    final totalPages = int.parse(firstFooter.split(' of ').last);
-    expect(totalPages, greaterThan(2));
-    expect(find.byKey(const Key('reader-footer-chapter')), findsOneWidget);
+      expect(find.byKey(const Key('reader-page-view')), findsOneWidget);
+      expect(_textOf(tester, 'reader-book-title'), 'Reader Book');
+      expect(_textOf(tester, 'reader-chapter-title'), 'Chapter One');
+      final firstFooter = _textOf(tester, 'reader-footer-page');
+      expect(firstFooter, startsWith('Page 1 of '));
+      final totalPages = int.parse(firstFooter.split(' of ').last);
+      expect(totalPages, greaterThan(2));
+      expect(find.byKey(const Key('reader-footer-chapter')), findsOneWidget);
 
-    // Touch swipe turns to the next page and persists the reading position.
-    await tester.drag(
-      find.byKey(const Key('reader-page-view')),
-      const Offset(-380, 0),
-    );
-    await tester.pumpAndSettle();
-    expect(_textOf(tester, 'reader-footer-page'), 'Page 2 of $totalPages');
-    await _settleDb(tester);
-    final container = await _readerContainer(tester);
-    final stateAfterSwipe = container.read(
-      readerControllerProvider(_readerHash),
-    );
-    final saved = await harness.repository.getReadingPosition(_readerHash);
-    expect(saved, isNotNull);
-    final bookmark = stateAfterSwipe.narrationBookmark!;
-    expect(saved!.paragraphId, bookmark.paragraphId);
-    expect(saved.charOffset, bookmark.startOffset);
-    expect(
-      stateAfterSwipe.currentSlices.any(
-        (s) =>
-            s.paragraphId == saved.paragraphId &&
-            saved.charOffset >= s.startOffset &&
-            saved.charOffset < s.endOffset,
-      ),
-      isTrue,
-    );
+      // Touch swipe turns to the next page and persists the reading position.
+      await tester.drag(
+        find.byKey(const Key('reader-page-view')),
+        const Offset(-380, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(_textOf(tester, 'reader-footer-page'), 'Page 2 of $totalPages');
+      await _settleDb(tester);
+      final container = await _readerContainer(tester);
+      final stateAfterSwipe = container.read(
+        readerControllerProvider(_readerHash),
+      );
+      final saved = await harness.repository.getReadingPosition(_readerHash);
+      expect(saved, isNotNull);
+      final firstSlice = stateAfterSwipe.currentSlices.first;
+      expect(saved!.paragraphId, firstSlice.paragraphId);
+      expect(saved.charOffset, firstSlice.startOffset);
+      // Listening anchor stays where it was; reading ahead never moves it.
+      final listening = await harness.repository.getListeningPosition(
+        _readerHash,
+      );
+      expect(listening, isNotNull);
+      expect(
+        stateAfterSwipe.narrationBookmark!.paragraphId,
+        listening!.paragraphId,
+      );
+      expect(
+        stateAfterSwipe.narrationBookmark!.startOffset,
+        listening.charOffset,
+      );
 
-    // Contents sheet: nested TOC rows and jump to Chapter Two.
-    await tester.tap(find.byKey(const Key('contents-toggle')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('toc-t0001')), findsOneWidget);
-    expect(find.byKey(const Key('toc-t0002')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('toc-t0002')));
-    await tester.pumpAndSettle();
-    expect(_textOf(tester, 'reader-chapter-title'), 'Chapter Two');
-    expect(find.byKey(const Key('toc-t0002')), findsNothing);
-    final afterToc = container.read(readerControllerProvider(_readerHash));
-    expect(afterToc.chapterIndex, 1);
-    expect(_textOf(tester, 'reader-footer-page'), startsWith('Page 1 of '));
+      // Contents sheet: nested TOC rows and jump to Chapter Two.
+      await tester.tap(find.byKey(const Key('contents-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('toc-t0001')), findsOneWidget);
+      expect(find.byKey(const Key('toc-t0002')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('toc-t0002')));
+      await tester.pumpAndSettle();
+      expect(_textOf(tester, 'reader-chapter-title'), 'Chapter Two');
+      expect(find.byKey(const Key('toc-t0002')), findsNothing);
+      final afterToc = container.read(readerControllerProvider(_readerHash));
+      expect(afterToc.chapterIndex, 1);
+      expect(_textOf(tester, 'reader-footer-page'), startsWith('Page 1 of '));
 
-    // Android original-page toggle replaces the reflowed pane and offers a
-    // Reading view button.
-    await tester.tap(find.byKey(const Key('original-page-toggle')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('pdf-stub-page')), findsOneWidget);
-    expect(find.text('PDF page 2'), findsOneWidget);
-    expect(find.byKey(const Key('reader-page-view')), findsNothing);
-    expect(find.byKey(const Key('reading-view-button')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('reading-view-button')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('reader-page-view')), findsOneWidget);
-    expect(find.byKey(const Key('pdf-stub-page')), findsNothing);
+      // Android original-page toggle replaces the reflowed pane and offers a
+      // Reading view button.
+      await tester.tap(find.byKey(const Key('original-page-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pdf-stub-page')), findsOneWidget);
+      expect(find.text('PDF page 2'), findsOneWidget);
+      expect(find.byKey(const Key('reader-page-view')), findsNothing);
+      expect(find.byKey(const Key('reading-view-button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reading-view-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('reader-page-view')), findsOneWidget);
+      expect(find.byKey(const Key('pdf-stub-page')), findsNothing);
 
-    // Appearance sheet: controls and instant theme persistence.
-    await tester.tap(find.byKey(const Key('appearance-toggle')));
-    await tester.pumpAndSettle();
-    expect(find.text('Appearance'), findsOneWidget);
-    expect(find.byKey(const Key('appearance-reset')), findsOneWidget);
-    expect(find.byKey(const Key('font-family-segment')), findsOneWidget);
-    expect(find.byKey(const Key('font-size-slider')), findsOneWidget);
-    expect(find.byKey(const Key('line-height-slider')), findsOneWidget);
-    expect(find.byKey(const Key('theme-paper')), findsOneWidget);
-    expect(find.byKey(const Key('theme-sepia')), findsOneWidget);
-    expect(find.byKey(const Key('theme-night')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('theme-sepia')));
-    await tester.pumpAndSettle();
-    await _settleDb(tester);
-    final settingsRow = await harness.repository.getSettings();
-    final decoded = jsonDecode(settingsRow.readerJson) as Map<String, dynamic>;
-    expect(decoded['theme'], 'sepia');
-    expect(settingsRow.dirty, isTrue);
-    // Dismiss the modal sheet.
-    await tester.tapAt(const Offset(8, 8));
-    await tester.pumpAndSettle();
-    expect(find.text('Appearance'), findsNothing);
+      // Appearance sheet: controls and instant theme persistence.
+      await tester.tap(find.byKey(const Key('appearance-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.byKey(const Key('appearance-reset')), findsOneWidget);
+      expect(find.byKey(const Key('font-family-segment')), findsOneWidget);
+      expect(find.byKey(const Key('font-size-slider')), findsOneWidget);
+      expect(find.byKey(const Key('line-height-slider')), findsOneWidget);
+      expect(find.byKey(const Key('theme-paper')), findsOneWidget);
+      expect(find.byKey(const Key('theme-sepia')), findsOneWidget);
+      expect(find.byKey(const Key('theme-night')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('theme-sepia')));
+      await tester.pumpAndSettle();
+      await _settleDb(tester);
+      final settingsRow = await harness.repository.getSettings();
+      final decoded =
+          jsonDecode(settingsRow.readerJson) as Map<String, dynamic>;
+      expect(decoded['theme'], 'sepia');
+      expect(settingsRow.dirty, isTrue);
+      // Dismiss the modal sheet.
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
+      expect(find.text('Appearance'), findsNothing);
 
-    // Highlight add, highlights panel row, and delete (tombstone).
-    final current = container.read(readerControllerProvider(_readerHash));
-    final slice = current.currentSlices.first;
-    final controller = container.read(
-      readerControllerProvider(_readerHash).notifier,
-    );
-    final highlight = await controller.addHighlight(
-      paragraphId: slice.paragraphId,
-      startOffset: slice.startOffset,
-      endOffset: slice.startOffset + 5,
-    );
-    expect(highlight, isNotNull);
-    await tester.pumpAndSettle();
-    expect(
-      container.read(readerControllerProvider(_readerHash)).highlights,
-      hasLength(1),
-    );
+      // Highlight add, highlights panel row, and delete (tombstone).
+      final current = container.read(readerControllerProvider(_readerHash));
+      final slice = current.currentSlices.first;
+      final controller = container.read(
+        readerControllerProvider(_readerHash).notifier,
+      );
+      final highlight = await controller.addHighlight(
+        paragraphId: slice.paragraphId,
+        startOffset: slice.startOffset,
+        endOffset: slice.startOffset + 5,
+      );
+      expect(highlight, isNotNull);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(readerControllerProvider(_readerHash)).highlights,
+        hasLength(1),
+      );
 
-    await tester.tap(find.byKey(const Key('contents-toggle')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Highlights'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(ValueKey('highlight-row-${highlight!.id}')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byTooltip('Remove highlight'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(ValueKey('highlight-row-${highlight.id}')),
-      findsNothing,
-    );
-    expect(
-      container.read(readerControllerProvider(_readerHash)).highlights,
-      isEmpty,
-    );
-    final tombstone = await harness.repository.getHighlight(highlight.id);
-    expect(tombstone!.deletedAt, isNotNull);
-    expect(tombstone.dirty, isTrue);
-    await tester.tap(find.byTooltip('Close contents'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('contents-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Highlights'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('highlight-row-${highlight!.id}')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Remove highlight'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('highlight-row-${highlight.id}')),
+        findsNothing,
+      );
+      expect(
+        container.read(readerControllerProvider(_readerHash)).highlights,
+        isEmpty,
+      );
+      final tombstone = await harness.repository.getHighlight(highlight.id);
+      expect(tombstone!.deletedAt, isNotNull);
+      expect(tombstone.dirty, isTrue);
+      await tester.tap(find.byTooltip('Close contents'));
+      await tester.pumpAndSettle();
 
-    await unmountPageVoiceApp(tester);
-  });
+      await unmountPageVoiceApp(tester);
+    },
+  );
 
   testWidgets('macOS wide reader: two-page spread and keyboard navigation', (
     tester,
@@ -233,19 +239,31 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
-    expect(_textOf(tester, 'reader-footer-page'), 'Page 3 of ${state.pageCount}');
+    expect(
+      _textOf(tester, 'reader-footer-page'),
+      'Page 3 of ${state.pageCount}',
+    );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
     await tester.pumpAndSettle();
-    expect(_textOf(tester, 'reader-footer-page'), 'Page 5 of ${state.pageCount}');
+    expect(
+      _textOf(tester, 'reader-footer-page'),
+      'Page 5 of ${state.pageCount}',
+    );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
-    expect(_textOf(tester, 'reader-footer-page'), 'Page 3 of ${state.pageCount}');
+    expect(
+      _textOf(tester, 'reader-footer-page'),
+      'Page 3 of ${state.pageCount}',
+    );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
     await tester.pumpAndSettle();
-    expect(_textOf(tester, 'reader-footer-page'), 'Page 1 of ${state.pageCount}');
+    expect(
+      _textOf(tester, 'reader-footer-page'),
+      'Page 1 of ${state.pageCount}',
+    );
 
     await unmountPageVoiceApp(tester);
   });
@@ -294,7 +312,10 @@ void main() {
       extraOverrides: [_originalPageStub()],
     );
     final container = await _readerContainer(tester);
-    expect(container.read(readerControllerProvider(_readerHash)).twoPage, isFalse);
+    expect(
+      container.read(readerControllerProvider(_readerHash)).twoPage,
+      isFalse,
+    );
     await tester.tap(find.byKey(const Key('original-page-toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pdf-stub-page')), findsOneWidget);

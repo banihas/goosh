@@ -179,7 +179,7 @@ class SystemSpeechBridge(private val context: Context) :
                 val text = call.argument<String>("text") ?: ""
                 val voiceId = call.argument<String>("voiceId") ?: ""
                 val speed = (call.argument<Number>("speed")?.toFloat() ?: 1f)
-                    .coerceIn(0.75f, 2.0f)
+                    .coerceIn(0.75f, 3.0f)
                 val utteranceId = call.argument<String>("utteranceId") ?: ""
                 ensureReady { ok ->
                     val engine = tts
@@ -241,7 +241,7 @@ class SystemSpeechBridge(private val context: Context) :
             }
             "setSpeed" -> {
                 val speed = (call.argument<Number>("speed")?.toFloat() ?: 1f)
-                    .coerceIn(0.75f, 2.0f)
+                    .coerceIn(0.75f, 3.0f)
                 try {
                     tts?.setSpeechRate(speed)
                 } catch (_: Throwable) {

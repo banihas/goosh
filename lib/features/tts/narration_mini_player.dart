@@ -4,16 +4,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../config/platform_info.dart';
 import '../../data/data_providers.dart';
 import '../../ui/theme.dart';
+import 'narration_crossfade.dart';
 import 'narration_engine.dart';
+import 'narration_time.dart';
+import 'narration_timeline.dart';
 import 'tts_providers.dart';
 import 'tts_settings.dart';
 import 'voice_source.dart';
 
-/// Compact narration surface shown at the bottom of the reader and in the
-/// library shell while a session is active. Controls: previous/play/next,
-/// source chip ("Device voice · offline", "Chrome · online", etc.), human
-/// chapter/paragraph subtitle, speed menu, buffering bar, and inline Retry +
-/// "Use device voice" recovery.
+/// Narrator transport shared by the reader and the library shell. Absorbs the
+/// former mini-player: primary play/pause and sentence steps, stop, sentence
+/// timeline/scrubber with ticks and keyboard/slider semantics, elapsed and
+/// remaining time, current sentence excerpt, human chapter/paragraph wording,
+/// speed (cloud up to 2x, device voice up to 3x), voice-source chip, sleep
+/// timer, repeat, and inline error recovery.
 class NarrationMiniPlayer extends ConsumerWidget {
   const NarrationMiniPlayer({super.key, this.compact = false, this.palette});
 
@@ -74,13 +78,16 @@ class NarrationMiniPlayer extends ConsumerWidget {
     final muted = palette?.mutedInk ?? tokens.mutedText;
     final accent = palette?.accent ?? tokens.accentText;
     final divider = palette?.divider ?? tokens.hairline;
+    final success = palette?.success ?? tokens.success;
     final target = PageVoiceTargets.min(context);
+    final dense = compact || MediaQuery.textScalerOf(context).scale(1.0) > 1.4;
 
     return ValueListenableBuilder<NarrationState>(
       valueListenable: engine.stateListenable,
       builder: (context, state, _) {
         if (!state.hasActiveSession) return const SizedBox.shrink();
         final playing = state.isPlaying;
+        final buffering = state.status == NarrationStatus.buffering;
         final error = state.status == NarrationStatus.error
             ? state.errorMessage
             : null;
@@ -88,25 +95,145 @@ class NarrationMiniPlayer extends ConsumerWidget {
         final sourceLabel = voiceSourceLabel(providerId);
         final sourceExplanation = voiceSourceExplanation(providerId);
         final offline = providerId == kSystemTtsProviderId && !isWebTarget;
+        final chipFill = offline
+            ? success.withValues(alpha: 0.14)
+            : (palette?.background ?? theme.colorScheme.surfaceContainerHigh);
         final canUseDeviceVoice =
             providerId != null && !isSystemTtsProvider(providerId);
-        final bufferBar = state.status == NarrationStatus.buffering
-            ? LinearProgressIndicator(
-                minHeight: 2,
-                color: accent,
-                backgroundColor: accent.withValues(alpha: 0.14),
-              )
-            : const SizedBox(height: 2);
         final subtitle = _subtitleFor(state);
+        final excerptSource = state.sentenceText?.trim();
+        final excerpt = (excerptSource != null && excerptSource.isNotEmpty)
+            ? excerptSource
+            : (state.currentSegment?.text.trim() ?? 'Narration');
         final crossfade = PageVoiceMotion.resolve(
           context,
           PageVoiceMotion.ribbonCrossfade,
         );
+        final total = engine.estimatedTotalDuration;
+        var elapsed = engine.estimatedElapsed;
+        if (elapsed > total && total > Duration.zero) elapsed = total;
+        final remaining = total - elapsed;
+        final sentenceCount = state.sentenceCount > 0
+            ? state.sentenceCount
+            : engine.sentences.length;
+        final sentenceIndex = sentenceCount > 0
+            ? state.sentenceIndex.clamp(0, sentenceCount - 1)
+            : 0;
+        final speedOptions = TtsSettings.speedOptionsFor(providerId);
         final buttonStyle = IconButton.styleFrom(
           minimumSize: Size(target, target),
           padding: EdgeInsets.zero,
           tapTargetSize: MaterialTapTargetSize.padded,
         );
+        final activeSleep = state.sleepTimer != SleepTimerMode.off;
+        final activeRepeat = state.repeatMode != NarrationRepeatMode.off;
+        final sleepShort = _sleepShortLabel(state.sleepTimer);
+        final timeTextStyle = PageVoiceType.ui(
+          size: PageVoiceType.labelSmall,
+          weight: FontWeight.w600,
+          color: muted,
+        );
+        final menuTextStyle = PageVoiceType.ui(
+          size: PageVoiceType.body,
+          color: ink,
+        );
+
+        Widget labelledIconButton({
+          required Key key,
+          required String label,
+          required VoidCallback onPressed,
+          required IconData icon,
+          required Color color,
+        }) {
+          return Semantics(
+            button: true,
+            label: label,
+            onTap: onPressed,
+            excludeSemantics: true,
+            child: IconButton(
+              key: key,
+              tooltip: label,
+              style: buttonStyle,
+              onPressed: onPressed,
+              icon: Icon(icon, color: color),
+            ),
+          );
+        }
+
+        final chip = Semantics(
+          button: true,
+          label: 'Voice source: $sourceLabel. More info',
+          onTap: () => _openSourceInfo(context, sourceLabel, sourceExplanation),
+          excludeSemantics: true,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+            child: InkWell(
+              key: const Key('voice-source-chip'),
+              borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+              onTap: () =>
+                  _openSourceInfo(context, sourceLabel, sourceExplanation),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: target,
+                  minWidth: target,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: chipFill,
+                        border: palette != null && !offline
+                            ? Border.all(color: divider)
+                            : null,
+                        borderRadius: BorderRadius.circular(
+                          PageVoiceRadii.pill,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            offline
+                                ? Icons.speaker_rounded
+                                : Icons.cloud_outlined,
+                            size: 14,
+                            color: offline ? success : muted,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              sourceLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.labelSmall,
+                                weight: FontWeight.w600,
+                                color: ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 14,
+                            color: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
         return Material(
           key: const Key('narration-mini-player'),
           color: background,
@@ -117,253 +244,387 @@ class NarrationMiniPlayer extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                bufferBar,
+                if (buffering)
+                  Container(height: 2, color: accent.withValues(alpha: 0.35)),
                 Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: compact ? 8 : 12,
-                    vertical: 6,
+                    vertical: dense ? 2 : 4,
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      IconButton(
-                        key: const Key('mini-previous'),
-                        tooltip: 'Previous paragraph',
-                        style: buttonStyle,
-                        onPressed: engine.previous,
-                        icon: Icon(Icons.skip_previous_rounded, color: ink),
-                      ),
-                      IconButton(
-                        key: const Key('mini-play-pause'),
-                        tooltip: playing ? 'Pause narration' : 'Play narration',
-                        style: buttonStyle,
-                        onPressed: () {
-                          if (!playing &&
-                              isSystemTtsProvider(providerId ?? '')) {
-                            ref.read(systemSpeechBackendProvider).unlock();
-                          }
-                          engine.togglePlayPause();
-                        },
-                        icon: Icon(
-                          playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          color: accent,
+                      if (sentenceCount > 0)
+                        NarrationTimeline(
+                          key: const Key('narration-timeline'),
+                          sentenceCount: sentenceCount,
+                          sentenceIndex: sentenceIndex,
+                          palette: palette,
+                          sentenceLabelBuilder: (index) =>
+                              'Sentence ${index + 1} of $sentenceCount',
+                          sentenceExcerptBuilder: (index) {
+                            final sentences = engine.sentences;
+                            if (index < 0 || index >= sentences.length) {
+                              return null;
+                            }
+                            return sentences[index].text;
+                          },
+                          valueSuffix:
+                              '${formatNarrationTime(elapsed)} elapsed, '
+                              '${formatNarrationRemaining(remaining)}',
+                          onJumpToSentence: (index) {
+                            engine.jumpToSentence(index);
+                          },
                         ),
-                      ),
-                      IconButton(
-                        key: const Key('mini-next'),
-                        tooltip: 'Next paragraph',
-                        style: buttonStyle,
-                        onPressed: engine.next,
-                        icon: Icon(Icons.skip_next_rounded, color: ink),
-                      ),
-                      const SizedBox(width: PageVoiceSpace.xs),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
                           children: [
-                            Semantics(
-                              button: true,
-                              label: 'Voice source: $sourceLabel. More info',
-                              onTap: () => _openSourceInfo(
-                                context,
-                                sourceLabel,
-                                sourceExplanation,
-                              ),
-                              excludeSemantics: true,
-                              child: Material(
-                                color: Colors.transparent,
-                                borderRadius: BorderRadius.circular(
-                                  PageVoiceRadii.pill,
-                                ),
-                                child: InkWell(
-                                  key: const Key('voice-source-chip'),
-                                  borderRadius: BorderRadius.circular(
-                                    PageVoiceRadii.pill,
-                                  ),
-                                  onTap: () => _openSourceInfo(
-                                    context,
-                                    sourceLabel,
-                                    sourceExplanation,
-                                  ),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: target,
-                                      minWidth: target,
-                                    ),
-                                    child: Align(
-                                      alignment:
-                                          AlignmentDirectional.centerStart,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: offline
-                                              ? (palette?.success ??
-                                                        tokens.success)
-                                                    .withValues(alpha: 0.14)
-                                              : theme
-                                                    .colorScheme
-                                                    .surfaceContainerHigh,
-                                          borderRadius: BorderRadius.circular(
-                                            PageVoiceRadii.pill,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              offline
-                                                  ? Icons.speaker_rounded
-                                                  : Icons.cloud_outlined,
-                                              size: 14,
-                                              color: offline
-                                                  ? (palette?.success ??
-                                                        tokens.success)
-                                                  : muted,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Flexible(
-                                              child: Text(
-                                                sourceLabel,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: PageVoiceType.ui(
-                                                  size:
-                                                      PageVoiceType.labelSmall,
-                                                  weight: FontWeight.w600,
-                                                  color: ink,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 2),
-                                            Icon(
-                                              Icons.info_outline_rounded,
-                                              size: 14,
-                                              color: muted,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: PageVoiceSpace.xxs),
                             Text(
-                              state.voiceModelLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: PageVoiceType.ui(
-                                size: PageVoiceType.labelSmall,
-                                weight: FontWeight.w600,
-                                color: ink,
-                              ),
+                              formatNarrationTime(elapsed),
+                              key: const Key('transport-elapsed'),
+                              style: timeTextStyle,
                             ),
-                            if (error != null) ...[
-                              Text(
-                                error,
-                                maxLines: compact ? 2 : 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: PageVoiceType.ui(
-                                  size: PageVoiceType.labelSmall,
-                                  color: theme.colorScheme.error,
-                                  height: 1.35,
-                                ),
-                              ),
-                              Wrap(
-                                spacing: 2,
-                                runSpacing: 2,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  TextButton(
-                                    key: const Key('mini-retry'),
-                                    onPressed: () {
-                                      if (isSystemTtsProvider(
-                                        providerId ?? '',
-                                      )) {
-                                        ref
-                                            .read(systemSpeechBackendProvider)
-                                            .unlock();
-                                      }
-                                      engine.retry();
-                                    },
-                                    style: TextButton.styleFrom(
-                                      minimumSize: Size(48, target),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
-                                    ),
-                                    child: const Text('Retry'),
-                                  ),
-                                  if (canUseDeviceVoice)
-                                    TextButton(
-                                      key: const Key('mini-use-device-voice'),
-                                      onPressed: () =>
-                                          _useDeviceVoice(ref, state),
-                                      style: TextButton.styleFrom(
-                                        minimumSize: Size(48, target),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                        ),
-                                      ),
-                                      child: const Text('Use device voice'),
-                                    ),
-                                ],
-                              ),
-                            ] else
-                              _SubtitleCrossfade(
-                                text: subtitle,
-                                duration: crossfade,
-                                maxLines: compact ? 1 : 2,
-                                style: PageVoiceType.ui(
-                                  size: PageVoiceType.labelSmall,
-                                  color: muted,
-                                  height: 1.3,
-                                ),
-                              ),
+                            const Spacer(),
+                            Text(
+                              formatNarrationRemaining(remaining),
+                              key: const Key('transport-remaining'),
+                              style: timeTextStyle,
+                            ),
                           ],
                         ),
                       ),
-                      PopupMenuButton<double>(
-                        key: const Key('mini-speed-menu'),
-                        tooltip: 'Playback speed',
-                        initialValue: state.speed,
-                        onSelected: engine.setSpeed,
-                        itemBuilder: (context) => [
-                          for (final option in TtsSettings.speedOptions)
-                            PopupMenuItem<double>(
-                              value: option,
-                              child: Text('${_speedLabel(option)} speed'),
-                            ),
-                        ],
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minWidth: target,
-                            minHeight: target,
+                      const SizedBox(height: 2),
+                      NarrationCrossfadeText(
+                        key: const Key('transport-excerpt'),
+                        text: excerpt,
+                        duration: crossfade,
+                        maxLines: dense ? 1 : 2,
+                        style: PageVoiceType.displayStyle(
+                          size: PageVoiceType.bodyLarge,
+                          weight: FontWeight.w500,
+                          color: ink,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      NarrationCrossfadeText(
+                        key: const Key('transport-subtitle'),
+                        text: subtitle,
+                        duration: crossfade,
+                        maxLines: dense ? 1 : 2,
+                        style: PageVoiceType.ui(
+                          size: PageVoiceType.labelSmall,
+                          color: muted,
+                          height: 1.3,
+                        ),
+                      ),
+                      if (!dense)
+                        Text(
+                          state.voiceModelLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.labelSmall,
+                            weight: FontWeight.w600,
+                            color: ink,
                           ),
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                        ),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 0,
+                        runSpacing: 0,
+                        children: [
+                          labelledIconButton(
+                            key: const Key('mini-previous'),
+                            label: 'Previous sentence',
+                            onPressed: engine.previousSentence,
+                            icon: Icons.skip_previous_rounded,
+                            color: ink,
+                          ),
+                          labelledIconButton(
+                            key: const Key('mini-play-pause'),
+                            label: playing
+                                ? 'Pause narration'
+                                : 'Play narration',
+                            onPressed: () {
+                              if (!playing &&
+                                  isSystemTtsProvider(providerId ?? '')) {
+                                ref.read(systemSpeechBackendProvider).unlock();
+                              }
+                              engine.togglePlayPause();
+                            },
+                            icon: playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: accent,
+                          ),
+                          labelledIconButton(
+                            key: const Key('mini-next'),
+                            label: 'Next sentence',
+                            onPressed: engine.nextSentence,
+                            icon: Icons.skip_next_rounded,
+                            color: ink,
+                          ),
+                          labelledIconButton(
+                            key: const Key('mini-stop'),
+                            label: 'Stop narration',
+                            onPressed: engine.stop,
+                            icon: Icons.stop_rounded,
+                            color: ink,
+                          ),
+                          PopupMenuButton<SleepTimerMode>(
+                            key: const Key('mini-sleep-menu'),
+                            color: background,
+                            tooltip: 'Sleep timer: ${state.sleepTimer.label}',
+                            initialValue: state.sleepTimer,
+                            onSelected: engine.setSleepTimer,
+                            itemBuilder: (context) => [
+                              for (final mode in SleepTimerMode.values)
+                                PopupMenuItem<SleepTimerMode>(
+                                  value: mode,
+                                  key: Key('sleep-option-${mode.name}'),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 22,
+                                        child: mode == state.sleepTimer
+                                            ? Icon(
+                                                Icons.check_rounded,
+                                                size: 16,
+                                                color: accent,
+                                              )
+                                            : null,
+                                      ),
+                                      Flexible(
+                                        child: Text(
+                                          mode.label,
+                                          style: menuTextStyle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: target,
+                                minHeight: target,
                               ),
-                              child: Text(
-                                _speedLabel(state.speed),
-                                style: PageVoiceType.ui(
-                                  size: PageVoiceType.label,
-                                  weight: FontWeight.w600,
-                                  color: ink,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.bedtime_outlined,
+                                      size: 20,
+                                      color: activeSleep ? accent : ink,
+                                    ),
+                                    if (activeSleep) ...[
+                                      const SizedBox(width: 4),
+                                      ExcludeSemantics(
+                                        child: Text(
+                                          sleepShort,
+                                          style: PageVoiceType.ui(
+                                            size: PageVoiceType.labelSmall,
+                                            weight: FontWeight.w600,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          PopupMenuButton<NarrationRepeatMode>(
+                            key: const Key('mini-repeat-menu'),
+                            color: background,
+                            tooltip: 'Repeat: ${state.repeatMode.label}',
+                            initialValue: state.repeatMode,
+                            onSelected: engine.setRepeatMode,
+                            itemBuilder: (context) => [
+                              for (final mode in NarrationRepeatMode.values)
+                                PopupMenuItem<NarrationRepeatMode>(
+                                  value: mode,
+                                  key: Key('repeat-option-${mode.name}'),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 22,
+                                        child: mode == state.repeatMode
+                                            ? Icon(
+                                                Icons.check_rounded,
+                                                size: 16,
+                                                color: accent,
+                                              )
+                                            : null,
+                                      ),
+                                      Flexible(
+                                        child: Text(
+                                          mode.label,
+                                          style: menuTextStyle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: target,
+                                minHeight: target,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.repeat_rounded,
+                                      size: 20,
+                                      color: activeRepeat ? accent : ink,
+                                    ),
+                                    if (activeRepeat) ...[
+                                      const SizedBox(width: 4),
+                                      ExcludeSemantics(
+                                        child: Text(
+                                          state.repeatMode.label,
+                                          style: PageVoiceType.ui(
+                                            size: PageVoiceType.labelSmall,
+                                            weight: FontWeight.w600,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<double>(
+                            key: const Key('mini-speed-menu'),
+                            color: background,
+                            tooltip: 'Playback speed',
+                            initialValue: state.speed,
+                            onSelected: engine.setSpeed,
+                            itemBuilder: (context) => [
+                              for (final option in speedOptions)
+                                PopupMenuItem<double>(
+                                  value: option,
+                                  key: Key('speed-option-$option'),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 22,
+                                        child: option == state.speed
+                                            ? Icon(
+                                                Icons.check_rounded,
+                                                size: 16,
+                                                color: accent,
+                                              )
+                                            : null,
+                                      ),
+                                      Flexible(
+                                        child: Text(
+                                          '${_speedLabel(option)} speed',
+                                          style: menuTextStyle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: target,
+                                minHeight: target,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _speedLabel(state.speed),
+                                      style: PageVoiceType.ui(
+                                        size: PageVoiceType.label,
+                                        weight: FontWeight.w600,
+                                        color: ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          chip,
+                        ],
                       ),
+                      if (error != null) ...[
+                        const SizedBox(height: PageVoiceSpace.xs),
+                        Text(
+                          error,
+                          key: const Key('transport-error'),
+                          maxLines: compact ? 2 : 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.labelSmall,
+                            color: theme.colorScheme.error,
+                            height: 1.35,
+                          ),
+                        ),
+                        Wrap(
+                          spacing: 2,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton(
+                              key: const Key('mini-retry'),
+                              onPressed: () {
+                                if (isSystemTtsProvider(providerId ?? '')) {
+                                  ref
+                                      .read(systemSpeechBackendProvider)
+                                      .unlock();
+                                }
+                                engine.retry();
+                              },
+                              style: TextButton.styleFrom(
+                                minimumSize: Size(48, target),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
+                              child: const Text('Retry'),
+                            ),
+                            if (canUseDeviceVoice)
+                              TextButton(
+                                key: const Key('mini-use-device-voice'),
+                                onPressed: () => _useDeviceVoice(ref, state),
+                                style: TextButton.styleFrom(
+                                  minimumSize: Size(48, target),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                child: const Text('Use device voice'),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -376,22 +637,37 @@ class NarrationMiniPlayer extends ConsumerWidget {
   }
 
   static String _subtitleFor(NarrationState state) {
-    final segment = state.currentSegment;
-    if (segment == null) {
-      return state.status == NarrationStatus.buffering
-          ? 'Preparing narration…'
-          : 'Narration';
+    if (state.status == NarrationStatus.buffering) {
+      return 'Preparing sentence…';
     }
-    final index = (state.segmentIndex ?? 0) + 1;
+    final segment = state.currentSegment;
+    if (segment == null) return 'Narration';
     final chapter = segment.chapterTitle.trim();
-    final location = state.segmentCount > 1
-        ? 'Paragraph $index of ${state.segmentCount}'
-        : '';
-    final parts = [
-      if (chapter.isNotEmpty) chapter,
-      if (location.isNotEmpty) location,
-    ];
-    return parts.isEmpty ? 'Narration' : parts.join(' · ');
+    final index = (state.segmentIndex ?? 0) + 1;
+    final count = state.segmentCount;
+    final location = count > 1
+        ? 'Paragraph $index of $count'
+        : 'Paragraph $index';
+    return chapter.isEmpty ? location : '$chapter · $location';
+  }
+
+  static String _sleepShortLabel(SleepTimerMode mode) {
+    switch (mode) {
+      case SleepTimerMode.off:
+        return '';
+      case SleepTimerMode.fiveMinutes:
+        return '5 min';
+      case SleepTimerMode.tenMinutes:
+        return '10 min';
+      case SleepTimerMode.fifteenMinutes:
+        return '15 min';
+      case SleepTimerMode.thirtyMinutes:
+        return '30 min';
+      case SleepTimerMode.endOfSentence:
+        return 'Sentence end';
+      case SleepTimerMode.endOfChapter:
+        return 'Chapter end';
+    }
   }
 
   static String _speedLabel(double speed) {
@@ -399,55 +675,5 @@ class NarrationMiniPlayer extends ConsumerWidget {
         ? speed.toStringAsFixed(1)
         : speed.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
     return '${text}x';
-  }
-}
-
-/// Crossfades sentence/paragraph subtitle changes with a fresh key per change
-/// so reducing motion yields an instant cut and rapid changes never create
-/// duplicate AnimatedSwitcher keys.
-class _SubtitleCrossfade extends StatefulWidget {
-  const _SubtitleCrossfade({
-    required this.text,
-    required this.duration,
-    required this.maxLines,
-    required this.style,
-  });
-
-  final String text;
-  final Duration duration;
-  final int maxLines;
-  final TextStyle style;
-
-  @override
-  State<_SubtitleCrossfade> createState() => _SubtitleCrossfadeState();
-}
-
-class _SubtitleCrossfadeState extends State<_SubtitleCrossfade> {
-  int _generation = 0;
-  late String _text = widget.text;
-
-  @override
-  void didUpdateWidget(covariant _SubtitleCrossfade oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) {
-      _text = widget.text;
-      _generation++;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: widget.duration,
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      child: Text(
-        _text,
-        key: ValueKey(_generation),
-        maxLines: widget.maxLines,
-        overflow: TextOverflow.ellipsis,
-        style: widget.style,
-      ),
-    );
   }
 }

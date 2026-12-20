@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -10,8 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Size, SizedBox;
 import 'package:pagevoice/app.dart';
 import 'package:pagevoice/config/app_config.dart';
-import 'package:pagevoice/config/platform_info.dart'
-    show debugWebOverride;
+import 'package:pagevoice/config/platform_info.dart' show debugWebOverride;
 import 'package:pagevoice/data/book_repository.dart';
 import 'package:pagevoice/data/data_providers.dart';
 import 'package:pagevoice/data/database.dart';
@@ -46,7 +46,9 @@ Future<void> loadTestFonts() async {
     ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-Regular.ttf'))
     ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-Italic.ttf'))
     ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-Bold.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegible-BoldItalic.ttf'));
+    ..addFont(
+      rootBundle.load('assets/fonts/AtkinsonHyperlegible-BoldItalic.ttf'),
+    );
   final mono = FontLoader('RobotoMono')
     ..addFont(rootBundle.load('assets/fonts/RobotoMono-Regular.ttf'));
   await Future.wait([literata.load(), atkinson.load(), mono.load()]);
@@ -88,13 +90,13 @@ class TestHarness {
     NarrationAudioBackend? audioBackend,
     SystemSpeechBackend? systemSpeechBackend,
     NarrationEngine? engine,
+    Timer Function(Duration, void Function())? timerFactory,
   }) async {
     final store = MemoryBookStore();
     await store.ensureBaseDirectories();
     final db = AppDatabase(NativeDatabase.memory());
     final repo = BookRepository(db: db, store: store);
-    final extractorImpl =
-        extractor ?? PdfExtractor(renderCovers: renderCovers);
+    final extractorImpl = extractor ?? PdfExtractor(renderCovers: renderCovers);
     final service = ImportService(
       repository: repo,
       store: store,
@@ -114,6 +116,7 @@ class TestHarness {
           audio: audio,
           systemSpeech: speech,
           onSpeedChanged: (speed) => persistTtsSpeed(repo, speed),
+          timerFactory: timerFactory,
         );
     return TestHarness._(
       db: db,

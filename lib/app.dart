@@ -52,8 +52,10 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
       ),
       GoRoute(
         path: '/reader/:bookId',
-        builder: (context, state) =>
-            ReaderScreen(bookId: state.pathParameters['bookId']!),
+        builder: (context, state) => ReaderScreen(
+          bookId: state.pathParameters['bookId']!,
+          autoListen: state.uri.queryParameters['listen'] == '1',
+        ),
       ),
     ],
   );

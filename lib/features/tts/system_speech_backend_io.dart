@@ -15,9 +15,11 @@ class AndroidSystemSpeechBackend implements SystemSpeechBackend {
   AndroidSystemSpeechBackend({
     MethodChannel? methodChannel,
     EventChannel? eventChannel,
-  }) : _method = methodChannel ??
+  }) : _method =
+           methodChannel ??
            const MethodChannel('com.pagevoice.pagevoice/system_speech'),
-       _events = eventChannel ??
+       _events =
+           eventChannel ??
            const EventChannel('com.pagevoice.pagevoice/system_speech/events') {
     _eventSub = _events.receiveBroadcastStream().listen(
       _onEvent,
@@ -86,10 +88,7 @@ class AndroidSystemSpeechBackend implements SystemSpeechBackend {
         final name = item['name'];
         if (id is! String || id.isEmpty) continue;
         voices.add(
-          TtsVoice(
-            id: id,
-            name: name is String && name.isNotEmpty ? name : id,
-          ),
+          TtsVoice(id: id, name: name is String && name.isNotEmpty ? name : id),
         );
       }
       return voices;
@@ -114,7 +113,7 @@ class AndroidSystemSpeechBackend implements SystemSpeechBackend {
       await _method.invokeMethod<void>('speak', <String, Object>{
         'text': text,
         'voiceId': voiceId,
-        'speed': speed.clamp(0.75, 2.0).toDouble(),
+        'speed': speed.clamp(0.75, 3.0).toDouble(),
         'utteranceId': utteranceId,
       });
     } on PlatformException catch (error) {
@@ -144,7 +143,7 @@ class AndroidSystemSpeechBackend implements SystemSpeechBackend {
     if (!Platform.isAndroid) return;
     try {
       await _method.invokeMethod<void>('setSpeed', <String, Object>{
-        'speed': speed.clamp(0.75, 2.0).toDouble(),
+        'speed': speed.clamp(0.75, 3.0).toDouble(),
       });
     } catch (_) {}
   }

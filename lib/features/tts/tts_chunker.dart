@@ -71,9 +71,7 @@ int? _lastSentenceBreak(String text, int start, int limitEnd) {
   for (var i = limitEnd - 1; i >= start; i--) {
     if (!_isSentenceEnd(text[i])) continue;
     var j = i + 1;
-    while (j < text.length &&
-        j < limitEnd + 8 &&
-        _isClosingQuote(text[j])) {
+    while (j < text.length && j < limitEnd + 8 && _isClosingQuote(text[j])) {
       j++;
     }
     if (j >= text.length || _isWhitespace(text[j])) {
@@ -190,6 +188,103 @@ List<TtsSegment> buildTtsSegments({
     }
   }
   return segments;
+}
+
+/// Maps a paragraph-relative original [charOffset] to a segment-local filtered
+/// offset. Returns 0 for offsets at or before the segment start and
+/// `text.length` for offsets at or past the segment end; returns null when a
+/// filtered segment has no span covering the offset.
+int? filteredOffsetForOriginalOffset(TtsSegment segment, int charOffset) {
+  if (charOffset <= segment.startOffset) return 0;
+  if (charOffset >= segment.endOffset) return segment.text.length;
+  final text = segment.text;
+  if (text.isEmpty) return 0;
+  if (segment.offsetSpans.isEmpty) {
+    return (charOffset - segment.startOffset).clamp(0, text.length);
+  }
+  for (final span in segment.offsetSpans) {
+    if (span.isGap) continue;
+    if (charOffset >= span.originalStart && charOffset < span.originalEnd) {
+      final spanFiltered = span.filteredEnd - span.filteredStart;
+      final spanOriginal = span.originalEnd - span.originalStart;
+      final local = spanOriginal == spanFiltered
+          ? span.filteredStart + (charOffset - span.originalStart)
+          : span.filteredStart;
+      return local.clamp(0, text.length);
+    }
+  }
+  // Intersect with the next mapped span if the offset fell inside a removed
+  // gap; otherwise start at the first kept span.
+  for (final span in segment.offsetSpans) {
+    if (span.isGap) continue;
+    if (span.originalEnd > charOffset) {
+      return span.filteredStart.clamp(0, text.length);
+    }
+  }
+  return null;
+}
+
+/// Trims a segment to begin at segment-local filtered offset [localStart].
+/// When [localStart] <= 0 the original segment is returned unchanged.
+TtsSegment trimTtsSegmentToFilteredOffset(TtsSegment segment, int localStart) {
+  final text = segment.text;
+  if (text.isEmpty) return segment;
+  var local = localStart.clamp(0, text.length);
+  while (local < text.length &&
+      (text[local] == ' ' ||
+          text[local] == '\n' ||
+          text[local] == '\r' ||
+          text[local] == '\t')) {
+    local++;
+  }
+  if (local <= 0) return segment;
+  if (local >= text.length) return segment;
+
+  int newStartOffset;
+  List<TtsOffsetSpan> newSpans = const [];
+  if (segment.offsetSpans.isEmpty) {
+    newStartOffset = segment.startOffset + local;
+  } else {
+    int? firstMappedStart;
+    final spans = <TtsOffsetSpan>[];
+    for (final span in segment.offsetSpans) {
+      if (span.isGap) continue;
+      if (span.filteredEnd <= local) continue;
+      final clampedFilteredStart = span.filteredStart < local
+          ? local
+          : span.filteredStart;
+      final spanFiltered = span.filteredEnd - span.filteredStart;
+      final spanOriginal = span.originalEnd - span.originalStart;
+      final originalStart = spanOriginal == spanFiltered
+          ? span.originalStart + (clampedFilteredStart - span.filteredStart)
+          : span.originalStart;
+      firstMappedStart ??= originalStart;
+      final originalEnd = span.originalEnd;
+      if (originalEnd <= originalStart) continue;
+      spans.add(
+        TtsOffsetSpan(
+          filteredStart: clampedFilteredStart - local,
+          filteredEnd: span.filteredEnd - local,
+          originalStart: originalStart,
+          originalEnd: originalEnd,
+        ),
+      );
+    }
+    newStartOffset = firstMappedStart ?? segment.startOffset + local;
+    newSpans = List.unmodifiable(spans);
+  }
+  final trimmedText = text.substring(local);
+  return TtsSegment(
+    id: '${segment.paragraphId}:$newStartOffset-${segment.endOffset}',
+    paragraphId: segment.paragraphId,
+    chapterId: segment.chapterId,
+    chapterTitle: segment.chapterTitle,
+    sourcePage: segment.sourcePage,
+    startOffset: newStartOffset,
+    endOffset: segment.endOffset,
+    text: trimmedText,
+    offsetSpans: newSpans,
+  );
 }
 
 /// Trims a segment so playback can begin at [charOffset] (paragraph-relative

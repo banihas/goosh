@@ -14,6 +14,10 @@ commitment on web and TalkBack plus 200% text support on Android per release.
 - PDFs, extracted chapters, figures, covers, highlights, reading progress, and
   the narration cache live on the device. The optional sync path matches PDFs
   by content hash and never uploads the PDF files themselves.
+- Reading progress and the listening position are stored separately so reading
+  ahead and listening ahead do not overwrite each other. The listening position
+  is device-local (not synced); an existing reading bookmark seeds it once on
+  first open without moving or losing reading progress.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
   Goosh voice, no account requirement, and no runtime network fetch for
   fonts or brand assets.
@@ -49,6 +53,9 @@ commitment on web and TalkBack plus 200% text support on Android per release.
 - **Contents leaf:** the contents/highlights panel styled as a paper leaf with
   an active notch; fixed TOC opens it as a docked column on wide web and a
   modal drawer on narrow layouts.
+- **Listening ribbon / Clear desk:** the page-edge voice ribbon marks the
+  persisted listening anchor and opens a compact transport; Clear desk hides
+  chrome until the top/bottom edge, Esc, or F reveals it.
 - **Voice source:** the active narration engine, shown as a chip:
   `Device voice · offline`, `Chrome · online`, `ElevenLabs · online`, or
   `OpenRouter · online`.

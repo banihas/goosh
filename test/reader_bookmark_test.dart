@@ -40,9 +40,7 @@ Future<({ProviderContainer container, ReaderController controller})> _openBook(
   addTearDown(container.dispose);
   container.listen(readerControllerProvider(hash), (_, _) {});
   await _waitReady(container, hash);
-  final controller = container.read(
-    readerControllerProvider(hash).notifier,
-  );
+  final controller = container.read(readerControllerProvider(hash).notifier);
   controller.updateLayout(viewport, twoPage: twoPage);
   await _flush();
   return (container: container, controller: controller);
@@ -115,148 +113,148 @@ void main() {
     await harness.dispose();
   });
 
-  test(
-    'new book bookmark defaults to first visible sentence and page turns keep position aligned',
-    () async {
-      const hash = 'bm-default';
-      final opened = await _openBook(
-        harness,
-        hash,
-        multiSectionBook(linesPerParagraph: 6),
-      );
-      final container = opened.container;
-      final controller = opened.controller;
-      var state = container.read(readerControllerProvider(hash));
-      expect(state.narrationBookmark, isNotNull);
-      expect(
+  test('new book bookmark defaults to first visible sentence and page turns keep position aligned', () async {
+    const hash = 'bm-default';
+    final opened = await _openBook(
+      harness,
+      hash,
+      multiSectionBook(linesPerParagraph: 6),
+    );
+    final container = opened.container;
+    final controller = opened.controller;
+    var state = container.read(readerControllerProvider(hash));
+    expect(state.narrationBookmark, isNotNull);
+    expect(
+      state.narrationBookmark!.paragraphId,
+      state.currentSlices.first.paragraphId,
+    );
+    expect(state.narrationBookmark!.startOffset, 0);
+    expect(state.narrationBookmark!.endOffset, greaterThan(0));
+
+    final initialBookmark = state.narrationBookmark!;
+    controller.nextPage();
+    await _flush();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.pageIndex, 1);
+    // Reading ahead persists reading progress but does not move the
+    // separately persisted listening anchor.
+    expect(state.narrationBookmark, initialBookmark);
+    final saved = await harness.repository.getReadingPosition(hash);
+    expect(saved, isNotNull);
+    expect(saved!.paragraphId, state.currentSlices.first.paragraphId);
+    expect(saved.charOffset, state.currentSlices.first.startOffset);
+    final listening = await harness.repository.getListeningPosition(hash);
+    expect(listening, isNotNull);
+    expect(listening!.paragraphId, initialBookmark.paragraphId);
+    expect(listening.charOffset, initialBookmark.startOffset);
+
+    controller.previousPage();
+    await _flush();
+    state = container.read(readerControllerProvider(hash));
+    expect(state.pageIndex, 0);
+    expect(
+      _hasSliceAt(
+        state,
         state.narrationBookmark!.paragraphId,
-        state.currentSlices.first.paragraphId,
-      );
-      expect(state.narrationBookmark!.startOffset, 0);
-      expect(state.narrationBookmark!.endOffset, greaterThan(0));
+        state.narrationBookmark!.startOffset,
+      ),
+      isTrue,
+    );
+  });
 
-      controller.nextPage();
-      await _flush();
-      state = container.read(readerControllerProvider(hash));
-      expect(state.pageIndex, 1);
-      final bookmark = state.narrationBookmark!;
-      expect(_hasSliceAt(state, bookmark.paragraphId, bookmark.startOffset), isTrue);
-      final saved = await harness.repository.getReadingPosition(hash);
-      expect(saved, isNotNull);
-      expect(saved!.paragraphId, bookmark.paragraphId);
-      expect(saved.charOffset, bookmark.startOffset);
+  test('set listening start snaps to sentence start, updates position, and restores across reopen', () async {
+    const hash = 'bm-select';
+    final opened = await _openBook(
+      harness,
+      hash,
+      multiSectionBook(linesPerParagraph: 8),
+    );
+    final container = opened.container;
+    final controller = opened.controller;
+    final paragraphs = await harness.repository.getParagraphs(hash);
+    final target = _paragraph(paragraphs, 'p000016');
+    final sentenceOffset = _sentenceIndex(target, 1);
 
-      controller.previousPage();
-      await _flush();
-      state = container.read(readerControllerProvider(hash));
-      expect(state.pageIndex, 0);
-      expect(
-        _hasSliceAt(
-          state,
-          state.narrationBookmark!.paragraphId,
-          state.narrationBookmark!.startOffset,
-        ),
-        isTrue,
-      );
-    },
-  );
+    final bookmark = await controller.setListeningStart(
+      target.id,
+      sentenceOffset,
+    );
+    expect(bookmark, isNotNull);
+    expect(bookmark!.paragraphId, target.id);
+    expect(bookmark.startOffset, sentenceOffset);
+    expect(bookmark.endOffset, greaterThan(bookmark.startOffset));
+    expect(
+      _hasSliceAt(
+        container.read(readerControllerProvider(hash)),
+        bookmark.paragraphId,
+        bookmark.startOffset,
+      ),
+      isTrue,
+    );
+    var saved = await harness.repository.getListeningPosition(hash);
+    expect(saved, isNotNull);
+    expect(saved!.paragraphId, target.id);
+    expect(saved.charOffset, bookmark.startOffset);
+    // Explicit listening selection does not overwrite reading progress.
+    expect(await harness.repository.getReadingPosition(hash), isNull);
 
-  test(
-    'set listening start snaps to sentence start, updates position, and restores across reopen',
-    () async {
-      const hash = 'bm-select';
-      final opened = await _openBook(
-        harness,
-        hash,
-        multiSectionBook(linesPerParagraph: 8),
-      );
-      final container = opened.container;
-      final controller = opened.controller;
-      final paragraphs = await harness.repository.getParagraphs(hash);
-      final target = _paragraph(paragraphs, 'p000016');
-      final sentenceOffset = _sentenceIndex(target, 1);
+    // Moving to another sentence inside the same paragraph updates the
+    // bookmark to that exact sentence start.
+    final nextSentence = _sentenceIndex(target, 2);
+    final moved = await controller.setListeningStart(target.id, nextSentence);
+    expect(moved!.startOffset, nextSentence);
+    expect(moved.endOffset, greaterThan(nextSentence));
 
-      final bookmark = await controller.setListeningStart(
-        target.id,
-        sentenceOffset,
-      );
-      expect(bookmark, isNotNull);
-      expect(bookmark!.paragraphId, target.id);
-      expect(bookmark.startOffset, sentenceOffset);
-      expect(bookmark.endOffset, greaterThan(bookmark.startOffset));
-      expect(
-        _hasSliceAt(
-          container.read(readerControllerProvider(hash)),
-          bookmark.paragraphId,
-          bookmark.startOffset,
-        ),
-        isTrue,
-      );
-      var saved = await harness.repository.getReadingPosition(hash);
-      expect(saved, isNotNull);
-      expect(saved!.paragraphId, target.id);
-      expect(saved.charOffset, bookmark.startOffset);
+    // Explicitly selecting the paragraph start moves the bookmark to offset 0.
+    final paragraphStart = await controller.setListeningStart(target.id, 0);
+    expect(paragraphStart, isNotNull);
+    expect(paragraphStart!.startOffset, 0);
+    await _flush();
+    saved = await harness.repository.getListeningPosition(hash);
+    expect(saved!.paragraphId, target.id);
+    expect(saved.charOffset, 0);
+    expect(
+      container
+          .read(readerControllerProvider(hash))
+          .narrationBookmark!
+          .startOffset,
+      0,
+    );
+  });
 
-      // Moving to another sentence inside the same paragraph updates the
-      // bookmark to that exact sentence start.
-      final nextSentence = _sentenceIndex(target, 2);
-      final moved = await controller.setListeningStart(target.id, nextSentence);
-      expect(moved!.startOffset, nextSentence);
-      expect(moved.endOffset, greaterThan(nextSentence));
-
-      // Explicitly selecting the paragraph start moves the bookmark to offset 0.
-      final paragraphStart = await controller.setListeningStart(target.id, 0);
-      expect(paragraphStart, isNotNull);
-      expect(paragraphStart!.startOffset, 0);
-      await _flush();
-      saved = await harness.repository.getReadingPosition(hash);
-      expect(saved!.paragraphId, target.id);
-      expect(saved.charOffset, 0);
-      expect(
-        container.read(readerControllerProvider(hash)).narrationBookmark!.startOffset,
-        0,
-      );
-    },
-  );
-
-  test(
-    'legacy saved position mid-sentence restores sentence bookmark and lands on its page',
-    () async {
-      const hash = 'bm-legacy';
-      final book = multiSectionBook(linesPerParagraph: 8);
-      await seedSimpleBook(harness, hash: hash, book: book);
-      final paragraphs = await harness.repository.getParagraphs(hash);
-      final target = _paragraph(paragraphs, 'p000016');
-      final rawOffset = _sentenceIndex(target, 1) + 5;
-      await harness.repository.saveReadingPosition(
-        bookId: hash,
-        chapterId: target.chapterId,
-        paragraphId: target.id,
-        charOffset: rawOffset,
-        percent: 0.9,
-        finished: false,
-      );
-      final container = ProviderContainer(overrides: harness.overrides());
-      addTearDown(container.dispose);
-      container.listen(readerControllerProvider(hash), (_, _) {});
-      await _waitReady(container, hash);
-      final controller = container.read(
-        readerControllerProvider(hash).notifier,
-      );
-      controller.updateLayout(const Size(360, 560), twoPage: false);
-      await _flush();
-      final state = container.read(readerControllerProvider(hash));
-      expect(state.chapterIndex, 2);
-      final bookmark = state.narrationBookmark!;
-      expect(bookmark.paragraphId, target.id);
-      expect(bookmark.startOffset, _sentenceIndex(target, 1));
-      expect(bookmark.endOffset, greaterThan(bookmark.startOffset));
-      expect(
-        _hasSliceAt(state, bookmark.paragraphId, bookmark.startOffset),
-        isTrue,
-      );
-    },
-  );
+  test('legacy saved position mid-sentence restores sentence bookmark and lands on its page', () async {
+    const hash = 'bm-legacy';
+    final book = multiSectionBook(linesPerParagraph: 8);
+    await seedSimpleBook(harness, hash: hash, book: book);
+    final paragraphs = await harness.repository.getParagraphs(hash);
+    final target = _paragraph(paragraphs, 'p000016');
+    final rawOffset = _sentenceIndex(target, 1) + 5;
+    await harness.repository.saveReadingPosition(
+      bookId: hash,
+      chapterId: target.chapterId,
+      paragraphId: target.id,
+      charOffset: rawOffset,
+      percent: 0.9,
+      finished: false,
+    );
+    final container = ProviderContainer(overrides: harness.overrides());
+    addTearDown(container.dispose);
+    container.listen(readerControllerProvider(hash), (_, _) {});
+    await _waitReady(container, hash);
+    final controller = container.read(readerControllerProvider(hash).notifier);
+    controller.updateLayout(const Size(360, 560), twoPage: false);
+    await _flush();
+    final state = container.read(readerControllerProvider(hash));
+    expect(state.chapterIndex, 2);
+    final bookmark = state.narrationBookmark!;
+    expect(bookmark.paragraphId, target.id);
+    expect(bookmark.startOffset, _sentenceIndex(target, 1));
+    expect(bookmark.endOffset, greaterThan(bookmark.startOffset));
+    expect(
+      _hasSliceAt(state, bookmark.paragraphId, bookmark.startOffset),
+      isTrue,
+    );
+  });
 
   testWidgets(
     'reader shows bookmark marker, restores it after reopen, and Play starts at the saved sentence',
@@ -297,8 +295,7 @@ void main() {
                       initial.narrationBookmark!.paragraphId &&
                   widget.bookmarkStart ==
                       initial.narrationBookmark!.startOffset &&
-                  widget.bookmarkEnd ==
-                      initial.narrationBookmark!.endOffset,
+                  widget.bookmarkEnd == initial.narrationBookmark!.endOffset,
             ),
         isNotEmpty,
       );
@@ -482,10 +479,7 @@ void main() {
       final moved = container.read(readerControllerProvider(hash));
       expect(moved.narrationBookmark!.paragraphId, other.id);
       expect(moved.narrationBookmark!.startOffset, otherOffset);
-      expect(
-        _hasSliceAt(moved, other.id, otherOffset),
-        isTrue,
-      );
+      expect(_hasSliceAt(moved, other.id, otherOffset), isTrue);
 
       // Start from paragraph begins at the paragraph start and updates the
       // bookmark accordingly.
@@ -555,62 +549,71 @@ void main() {
     ]);
   });
 
-  testWidgets('ReaderSliceText renders a bookmark cue distinct from highlights', (
-    tester,
-  ) async {
-    const palette = PageVoiceTheme.readerPaper;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReaderSliceText(
-            slice: const PageSlice(
-              paragraphId: 'p1',
-              text: 'Hello world',
-              startOffset: 0,
-              endOffset: 11,
-              blockKind: ParagraphKind.body,
-              sourcePage: 1,
-            ),
-            style: const TextStyle(fontFamily: 'Literata', fontSize: 18),
-            palette: palette,
-            highlights: [
-              Highlight(
-                id: 'h1',
-                bookId: 'b1',
-                chapterId: 'c1',
+  testWidgets(
+    'ReaderSliceText renders a bookmark cue distinct from highlights',
+    (tester) async {
+      const palette = PageVoiceTheme.readerPaper;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReaderSliceText(
+              slice: const PageSlice(
                 paragraphId: 'p1',
-                startOffset: 6,
+                text: 'Hello world',
+                startOffset: 0,
                 endOffset: 11,
-                color: 'yellow',
-                createdAt: DateTime(2026),
-                updatedAt: DateTime(2026),
-                deletedAt: null,
-                dirty: false,
+                blockKind: ParagraphKind.body,
+                sourcePage: 1,
               ),
-            ],
-            bookmarkStart: 0,
-            bookmarkEnd: 5,
-            narrationStart: 6,
-            narrationEnd: 11,
-            onHighlight: (_, _) {},
-            onRemoveHighlights: (_, _) {},
+              style: const TextStyle(fontFamily: 'Literata', fontSize: 18),
+              palette: palette,
+              highlights: [
+                Highlight(
+                  id: 'h1',
+                  bookId: 'b1',
+                  chapterId: 'c1',
+                  paragraphId: 'p1',
+                  startOffset: 6,
+                  endOffset: 11,
+                  color: 'yellow',
+                  createdAt: DateTime(2026),
+                  updatedAt: DateTime(2026),
+                  deletedAt: null,
+                  dirty: false,
+                ),
+              ],
+              bookmarkStart: 0,
+              bookmarkEnd: 5,
+              narrationStart: 6,
+              narrationEnd: 11,
+              onHighlight: (_, _) {},
+              onRemoveHighlights: (_, _) {},
+            ),
           ),
         ),
-      ),
-    );
-    final selectable = tester.widget<SelectableText>(
-      find.byType(SelectableText),
-    );
-    final spans = (selectable.textSpan as TextSpan).children!.cast<TextSpan>().toList();
-    expect(spans.map((s) => s.text).toList(), ['Hello', ' ', 'world']);
-    final bookmarkStyle = spans[0].style!;
-    final narrationStyle = spans[2].style!;
-    expect(bookmarkStyle.decoration, TextDecoration.underline);
-    expect(bookmarkStyle.decorationStyle, TextDecorationStyle.dashed);
-    expect(bookmarkStyle.decorationColor, palette.accent);
-    expect(bookmarkStyle.backgroundColor, isNot(palette.highlight));
-    expect(bookmarkStyle.backgroundColor, isNot(palette.accent.withValues(alpha: 0.26)));
-    expect(narrationStyle.backgroundColor, palette.accent.withValues(alpha: 0.26));
-    expect(narrationStyle.decoration, isNull);
-  });
+      );
+      final selectable = tester.widget<SelectableText>(
+        find.byType(SelectableText),
+      );
+      final spans = (selectable.textSpan as TextSpan).children!
+          .cast<TextSpan>()
+          .toList();
+      expect(spans.map((s) => s.text).toList(), ['Hello', ' ', 'world']);
+      final bookmarkStyle = spans[0].style!;
+      final narrationStyle = spans[2].style!;
+      expect(bookmarkStyle.decoration, TextDecoration.underline);
+      expect(bookmarkStyle.decorationStyle, TextDecorationStyle.dashed);
+      expect(bookmarkStyle.decorationColor, palette.accent);
+      expect(bookmarkStyle.backgroundColor, isNot(palette.highlight));
+      expect(
+        bookmarkStyle.backgroundColor,
+        isNot(palette.accent.withValues(alpha: 0.26)),
+      );
+      expect(
+        narrationStyle.backgroundColor,
+        palette.accent.withValues(alpha: 0.26),
+      );
+      expect(narrationStyle.decoration, isNull);
+    },
+  );
 }

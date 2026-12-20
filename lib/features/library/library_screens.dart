@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../config/platform_info.dart';
 import '../../data/book_repository.dart';
 import '../../data/data_providers.dart';
+import '../../data/database.dart';
 import '../../ui/brand.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme.dart';
 import '../import/import_flow.dart';
+import '../tts/listening_ribbon.dart';
 import '../tts/narration_engine.dart';
 import '../tts/tts_providers.dart';
 import 'book_cover.dart';
@@ -23,6 +25,19 @@ Future<void> openLibraryBook(
   final book = entry.book;
   if (book.localPdfPath != null) {
     context.push('/reader/${book.id}');
+    return;
+  }
+  await runImportFlow(context, ref);
+}
+
+Future<void> openListeningBook(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryBook entry,
+) async {
+  final book = entry.book;
+  if (book.localPdfPath != null) {
+    context.push('/reader/${book.id}?listen=1');
     return;
   }
   await runImportFlow(context, ref);
@@ -98,19 +113,14 @@ Future<void> handleBookTileAction(
       ref.invalidate(bookCoverBytesProvider(entry.book.id));
       ref.invalidate(pdfSourceForBookProvider(entry.book.id));
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('Book deleted')),
-        );
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(const SnackBar(content: Text('Book deleted')));
       }
   }
 }
 
 class _ScreenHeader extends StatelessWidget {
-  const _ScreenHeader({
-    required this.title,
-    this.subtitle,
-    this.trailing,
-  });
+  const _ScreenHeader({required this.title, this.subtitle, this.trailing});
 
   final String title;
   final String? subtitle;
@@ -206,9 +216,7 @@ class _LibrarySkeleton extends StatelessWidget {
                     itemBuilder: (_, _) => DecoratedBox(
                       decoration: BoxDecoration(
                         color: fill,
-                        borderRadius: BorderRadius.circular(
-                          PageVoiceRadii.sm,
-                        ),
+                        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
                       ),
                     ),
                   );
@@ -405,7 +413,8 @@ class HomeScreen extends ConsumerWidget {
     final tokens = PageVoiceTokens.of(context);
     return library.when(
       loading: () => const _LibrarySkeleton(),
-      error: (error, _) => Center(child: Text('Could not load library: $error')),
+      error: (error, _) =>
+          Center(child: Text('Could not load library: $error')),
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(
@@ -421,20 +430,21 @@ class HomeScreen extends ConsumerWidget {
         final continueEntry = entries
             .where(
               (e) =>
-                  e.position != null &&
-                  !e.finished &&
+                  ((e.position != null && !e.finished) ||
+                      e.listening != null) &&
                   e.book.lastOpenedAt != null,
             )
             .firstOrNull;
-        final recent = [...entries]..sort((a, b) {
-          final aDate = a.book.lastOpenedAt ?? a.book.addedAt;
-          final bDate = b.book.lastOpenedAt ?? b.book.addedAt;
-          return bDate.compareTo(aDate);
-        });
+        final recent = [...entries]
+          ..sort((a, b) {
+            final aDate = a.book.lastOpenedAt ?? a.book.addedAt;
+            final bDate = b.book.lastOpenedAt ?? b.book.addedAt;
+            return bDate.compareTo(aDate);
+          });
         final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-        final shelfHeight =
-            (302 + (textScale > 1 ? (textScale - 1) * 150 : 0)).toDouble();
+        final shelfHeight = (302 + (textScale > 1 ? (textScale - 1) * 150 : 0))
+            .toDouble();
         return CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
@@ -457,11 +467,10 @@ class HomeScreen extends ConsumerWidget {
                   child: PageSettle(
                     child: _ContinueCard(
                       entry: continueEntry,
-                      onResume: () => openLibraryBook(
-                        context,
-                        ref,
-                        continueEntry,
-                      ),
+                      onResume: () =>
+                          openLibraryBook(context, ref, continueEntry),
+                      onResumeListening: () =>
+                          openListeningBook(context, ref, continueEntry),
                     ),
                   ),
                 ),
@@ -497,12 +506,8 @@ class HomeScreen extends ConsumerWidget {
                         showProgress: true,
                         onOpen: () => openLibraryBook(context, ref, entry),
                         onImportPdf: () => runImportFlow(context, ref),
-                        onAction: (action) => handleBookTileAction(
-                          context,
-                          ref,
-                          entry,
-                          action,
-                        ),
+                        onAction: (action) =>
+                            handleBookTileAction(context, ref, entry, action),
                       ),
                     );
                   },
@@ -542,26 +547,79 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-/// Colophon Continue card: flat paper surface with a 3 px voice-ribbon edge,
-/// title, author, progress rule, and a single Resume reading/listening action.
+/// Colophon Continue card: flat paper surface with a 3 px voice-ribbon edge.
+/// Shows the single Resume reading/listening card when positions coincide, and
+/// only when reading/listening diverge shows two labelled rows (with the
+/// ribbon/notch as the listening cue) that each resume their own position.
 class _ContinueCard extends ConsumerWidget {
-  const _ContinueCard({required this.entry, required this.onResume});
+  const _ContinueCard({
+    required this.entry,
+    required this.onResume,
+    required this.onResumeListening,
+  });
 
   final LibraryBook entry;
   final VoidCallback onResume;
+  final VoidCallback onResumeListening;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     final book = entry.book;
-    final percent = (entry.percent * 100).round();
+    final chapters = ref
+        .watch(bookChaptersProvider(book.id))
+        .when(
+          data: (value) => value,
+          loading: () => const <Chapter>[],
+          error: (_, _) => const <Chapter>[],
+        );
+    String chapterTitleFor(String? chapterId) {
+      if (chapterId == null) return '';
+      for (final chapter in chapters) {
+        if (chapter.id == chapterId) return chapter.title.trim();
+      }
+      return '';
+    }
+
+    final reading = entry.position;
+    final listeningPosition = entry.listening;
+    final readingActive = reading != null && !reading.finished;
+    final listeningActive = listeningPosition != null;
+    final diverged =
+        readingActive &&
+        listeningActive &&
+        (reading.chapterId != listeningPosition.chapterId ||
+            reading.paragraphId != listeningPosition.paragraphId);
+    final readingPercent = ((reading?.percent ?? entry.percent) * 100).round();
+    final listeningPercent = ((listeningPosition?.percent ?? 0) * 100).round();
+    final readingChapter = chapterTitleFor(reading?.chapterId);
+    final listeningChapter = chapterTitleFor(listeningPosition?.chapterId);
+    final readingLabel =
+        'Reading: ${readingChapter.isNotEmpty ? '$readingChapter, ' : ''}'
+        '$readingPercent%';
+    final listeningLabel =
+        'Listening: ${listeningChapter.isNotEmpty ? '$listeningChapter, ' : ''}'
+        '$listeningPercent%';
     final engine = ref.watch(narrationEngineProvider);
     return ValueListenableBuilder<NarrationState>(
       valueListenable: engine.stateListenable,
       builder: (context, narration, _) {
-        final listening =
+        final activeListening =
             narration.bookId == book.id && narration.hasActiveSession;
+        final singleIsListening = diverged
+            ? false
+            : (activeListening || (!readingActive && listeningActive));
+        final singlePercent = singleIsListening && !readingActive
+            ? listeningPercent
+            : readingPercent;
+        final singleProgress = singleIsListening && !readingActive
+            ? (listeningPosition?.percent ?? 0).clamp(0.0, 1.0)
+            : entry.percent.clamp(0.0, 1.0);
+        final singleOnResume = singleIsListening ? onResumeListening : onResume;
+        final singleLabel = singleIsListening
+            ? 'Resume listening'
+            : (entry.percent > 0 ? 'Resume reading' : 'Start reading');
         return Material(
           color: theme.colorScheme.surface,
           borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
@@ -579,7 +637,9 @@ class _ContinueCard extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(21, 18, 18, 18),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final coverWidth = constraints.maxWidth < 420 ? 84.0 : 108.0;
+                    final coverWidth = constraints.maxWidth < 420
+                        ? 84.0
+                        : 108.0;
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -588,13 +648,13 @@ class _ContinueCard extends ConsumerWidget {
                           child: Semantics(
                             button: true,
                             label: 'Resume ${book.title}',
-                            onTap: onResume,
+                            onTap: singleOnResume,
                             excludeSemantics: true,
                             child: InkWell(
                               borderRadius: BorderRadius.circular(
                                 PageVoiceRadii.sm,
                               ),
-                              onTap: onResume,
+                              onTap: singleOnResume,
                               child: BookCover(
                                 bookId: book.id,
                                 title: book.title,
@@ -610,9 +670,11 @@ class _ContinueCard extends ConsumerWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                listening
-                                    ? 'CONTINUE LISTENING'
-                                    : 'CONTINUE READING',
+                                diverged
+                                    ? 'CONTINUE'
+                                    : (singleIsListening
+                                          ? 'CONTINUE LISTENING'
+                                          : 'CONTINUE READING'),
                                 style: PageVoiceType.ui(
                                   size: PageVoiceType.labelSmall,
                                   weight: FontWeight.w600,
@@ -642,53 +704,84 @@ class _ContinueCard extends ConsumerWidget {
                                   color: tokens.mutedText,
                                 ),
                               ),
-                              const SizedBox(height: PageVoiceSpace.md),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(
-                                        PageVoiceRadii.pill,
-                                      ),
-                                      child: LinearProgressIndicator(
-                                        value: entry.percent.clamp(0.0, 1.0),
-                                        minHeight: 4,
-                                        backgroundColor: theme
-                                            .colorScheme
-                                            .onSurface
-                                            .withValues(alpha: 0.12),
+                              if (diverged) ...[
+                                const SizedBox(height: PageVoiceSpace.md),
+                                _ContinuePositionRow(
+                                  rowKey: const Key('continue-reading-row'),
+                                  labelKey: const Key('continue-reading-label'),
+                                  actionKey: const Key(
+                                    'continue-resume-reading',
+                                  ),
+                                  cue: Icon(
+                                    Icons.auto_stories_rounded,
+                                    size: 18,
+                                    color: tokens.accentText,
+                                  ),
+                                  label: readingLabel,
+                                  actionLabel: 'Resume reading',
+                                  onAction: onResume,
+                                ),
+                                const SizedBox(height: PageVoiceSpace.sm),
+                                _ContinuePositionRow(
+                                  rowKey: const Key('continue-listening-row'),
+                                  labelKey: const Key(
+                                    'continue-listening-label',
+                                  ),
+                                  actionKey: const Key(
+                                    'continue-resume-listening',
+                                  ),
+                                  cue: RibbonNotchIcon(
+                                    size: 19,
+                                    color: tokens.accentText,
+                                    background: theme.colorScheme.surface,
+                                  ),
+                                  label: listeningLabel,
+                                  actionLabel: 'Resume listening',
+                                  onAction: onResumeListening,
+                                ),
+                              ] else ...[
+                                const SizedBox(height: PageVoiceSpace.md),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                          PageVoiceRadii.pill,
+                                        ),
+                                        child: LinearProgressIndicator(
+                                          value: singleProgress,
+                                          minHeight: 4,
+                                          backgroundColor: theme
+                                              .colorScheme
+                                              .onSurface
+                                              .withValues(alpha: 0.12),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: PageVoiceSpace.sm),
-                                  Text(
-                                    '$percent%',
-                                    style: PageVoiceType.ui(
-                                      size: PageVoiceType.label,
-                                      weight: FontWeight.w600,
-                                      color: tokens.mutedText,
+                                    const SizedBox(width: PageVoiceSpace.sm),
+                                    Text(
+                                      '$singlePercent%',
+                                      style: PageVoiceType.ui(
+                                        size: PageVoiceType.label,
+                                        weight: FontWeight.w600,
+                                        color: tokens.mutedText,
+                                      ),
                                     ),
+                                  ],
+                                ),
+                                const SizedBox(height: PageVoiceSpace.md),
+                                FilledButton.icon(
+                                  key: const Key('continue-resume-action'),
+                                  onPressed: singleOnResume,
+                                  icon: Icon(
+                                    singleIsListening
+                                        ? Icons.graphic_eq_rounded
+                                        : Icons.auto_stories_rounded,
+                                    size: 18,
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: PageVoiceSpace.md),
-                              FilledButton.icon(
-                                key: const Key('continue-resume-action'),
-                                onPressed: onResume,
-                                icon: Icon(
-                                  listening
-                                      ? Icons.graphic_eq_rounded
-                                      : Icons.auto_stories_rounded,
-                                  size: 18,
+                                  label: Text(singleLabel),
                                 ),
-                                label: Text(
-                                  listening
-                                      ? 'Resume listening'
-                                      : (entry.percent > 0
-                                            ? 'Resume reading'
-                                            : 'Start reading'),
-                                ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
@@ -705,6 +798,89 @@ class _ContinueCard extends ConsumerWidget {
   }
 }
 
+class _ContinuePositionRow extends StatelessWidget {
+  const _ContinuePositionRow({
+    required this.rowKey,
+    required this.labelKey,
+    required this.actionKey,
+    required this.cue,
+    required this.label,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final Key rowKey;
+  final Key labelKey;
+  final Key actionKey;
+  final Widget cue;
+  final String label;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final labelWidget = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        cue,
+        const SizedBox(width: PageVoiceSpace.sm),
+        Flexible(
+          child: Text(
+            label,
+            key: labelKey,
+            style: PageVoiceType.ui(
+              size: PageVoiceType.body,
+              weight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
+    );
+    final button = FilledButton.tonalIcon(
+      key: actionKey,
+      onPressed: onAction,
+      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+      label: Text(actionLabel),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      ),
+    );
+    return Container(
+      key: rowKey,
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 320 ||
+              MediaQuery.textScalerOf(context).scale(1.0) > 1.5;
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                labelWidget,
+                const SizedBox(height: PageVoiceSpace.sm),
+                button,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: labelWidget),
+              const SizedBox(width: PageVoiceSpace.sm),
+              button,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
@@ -714,7 +890,8 @@ class LibraryScreen extends ConsumerWidget {
     final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
     return library.when(
       loading: () => const _LibrarySkeleton(),
-      error: (error, _) => Center(child: Text('Could not load library: $error')),
+      error: (error, _) =>
+          Center(child: Text('Could not load library: $error')),
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(
