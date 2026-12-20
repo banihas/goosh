@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../features/extraction/extraction_types.dart';
+import '../features/reader/reader_settings.dart';
 import 'book_store.dart';
 import 'database.dart';
 
@@ -886,9 +887,13 @@ class BookRepository {
   }) async {
     final local = await getSettings();
     if (local.dirty) return false;
+    final mergedReaderJson = mergeLocalReaderSettings(
+      remoteJson: readerJson,
+      localJson: local.readerJson,
+    );
     await (db.update(db.appSettings)..where((t) => t.id.equals(1))).write(
       AppSettingsCompanion(
-        readerJson: Value(readerJson),
+        readerJson: Value(mergedReaderJson),
         ttsJson: Value(ttsJson),
         updatedAt: Value(_clock()),
         dirty: const Value(false),

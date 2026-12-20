@@ -4,7 +4,7 @@ import 'paragraph_layout.dart';
 
 /// Current stored extraction schema version. Opening a book whose stored
 /// version differs triggers re-extraction and position remapping.
-const int kExtractionVersion = 2;
+const int kExtractionVersion = 3;
 
 /// Paragraph kinds persisted in `Paragraphs.kind`.
 enum ParagraphKind {
@@ -12,6 +12,7 @@ enum ParagraphKind {
   heading('heading'),
   quote('quote'),
   listItem('listItem'),
+  code('code'),
   pagePlaceholder('pagePlaceholder');
 
   const ParagraphKind(this.wireName);

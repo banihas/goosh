@@ -363,4 +363,92 @@ void main() {
     );
     expect(ReaderSettings.decode('not json'), ReaderSettings.defaults);
   });
+
+  test('layout preferences round trip and stay local-only for sync', () {
+    final defaultsJson = ReaderSettings.defaults.encode();
+    expect(defaultsJson, isNot(contains('pageLayout')));
+    expect(defaultsJson, isNot(contains('orientation')));
+    expect(defaultsJson, isNot(contains('fixedToc')));
+
+    const settings = ReaderSettings(
+      fontFamily: 'Inter',
+      fontSize: 20,
+      lineHeight: 1.6,
+      theme: ReaderThemeKind.sepia,
+      pageLayout: ReaderPageLayout.twoPage,
+      orientation: ReaderOrientation.vertical,
+      fixedToc: true,
+    );
+    final encoded = settings.encode();
+    expect(encoded, contains('"pageLayout":"twoPage"'));
+    expect(encoded, contains('"orientation":"vertical"'));
+    expect(encoded, contains('"fixedToc":true'));
+    expect(ReaderSettings.decode(encoded), settings);
+
+    final invalid = ReaderSettings.fromJson({
+      ...settings.toJson(),
+      'pageLayout': 'invalid',
+      'orientation': 'diagonal',
+      'fixedToc': 'yes',
+    });
+    expect(invalid.pageLayout, ReaderPageLayout.auto);
+    expect(invalid.orientation, ReaderOrientation.horizontal);
+    expect(invalid.fixedToc, isFalse);
+
+    // Default JSON is untouched; local-only keys are stripped on push.
+    expect(stripLocalOnlyReaderSettings(defaultsJson), defaultsJson);
+    final stripped = stripLocalOnlyReaderSettings(encoded);
+    expect(stripped, isNot(contains('pageLayout')));
+    expect(stripped, isNot(contains('orientation')));
+    expect(stripped, isNot(contains('fixedToc')));
+    expect(ReaderSettings.decode(stripped).fontFamily, 'Inter');
+
+    // Pulling remote synced settings keeps this device's local layout prefs.
+    final merged = mergeLocalReaderSettings(
+      remoteJson: const ReaderSettings()
+          .copyWith(fontSize: 22, theme: ReaderThemeKind.night)
+          .encode(),
+      localJson: encoded,
+    );
+    final mergedDecoded = ReaderSettings.decode(merged);
+    expect(mergedDecoded.fontSize, 22);
+    expect(mergedDecoded.theme, ReaderThemeKind.night);
+    expect(mergedDecoded.pageLayout, ReaderPageLayout.twoPage);
+    expect(mergedDecoded.orientation, ReaderOrientation.vertical);
+    expect(mergedDecoded.fixedToc, isTrue);
+  });
+
+  test('controller persists layout, orientation and fixed TOC settings', () async {
+    final book = readerBook();
+    await seedSimpleBook(harness, hash: 'book-layout-settings', book: book);
+    final container = ProviderContainer(overrides: harness.overrides());
+    addTearDown(container.dispose);
+    container.listen(readerControllerProvider('book-layout-settings'), (_, _) {});
+    await _waitReady(container, 'book-layout-settings');
+    final notifier = container.read(
+      readerControllerProvider('book-layout-settings').notifier,
+    );
+    notifier.updateLayout(const Size(420, 640), twoPage: false);
+    await _flush();
+    var state = container.read(readerControllerProvider('book-layout-settings'));
+    await notifier.updateSettings(
+      state.settings.copyWith(
+        pageLayout: ReaderPageLayout.single,
+        orientation: ReaderOrientation.vertical,
+        fixedToc: true,
+      ),
+    );
+    await _flush();
+    state = container.read(readerControllerProvider('book-layout-settings'));
+    expect(state.settings.pageLayout, ReaderPageLayout.single);
+    expect(state.settings.orientation, ReaderOrientation.vertical);
+    expect(state.settings.fixedToc, isTrue);
+
+    final row = await harness.repository.getSettings();
+    final decoded = ReaderSettings.decode(row.readerJson);
+    expect(decoded.pageLayout, ReaderPageLayout.single);
+    expect(decoded.orientation, ReaderOrientation.vertical);
+    expect(decoded.fixedToc, isTrue);
+    expect(row.dirty, isTrue);
+  });
 }

@@ -5,6 +5,7 @@ import 'package:pagevoice/features/reader/reader_settings.dart';
 import 'package:pagevoice/features/sync/sync_engine.dart';
 import 'package:pagevoice/features/sync/sync_gateway.dart';
 import 'package:pagevoice/features/tts/tts_settings.dart';
+import 'package:pagevoice/ui/theme.dart';
 
 import 'support/fake_sync.dart';
 import 'support/test_harness.dart';
@@ -60,6 +61,48 @@ void main() {
 
   tearDown(() async {
     await harness.dispose();
+  });
+
+  test('layout preferences stay device-local across push and pull', () async {
+    await harness.repository.saveReaderSettingsJson(
+      const ReaderSettings()
+          .copyWith(
+            theme: ReaderThemeKind.sepia,
+            fontSize: 20,
+            pageLayout: ReaderPageLayout.single,
+            orientation: ReaderOrientation.vertical,
+            fixedToc: true,
+          )
+          .encode(),
+    );
+    final first = await engine.syncNow();
+    expect(first.pushedSettings, 1);
+    final pushed = gateway.pushedSettingsRows.single.readerJson;
+    expect(pushed, isNot(contains('pageLayout')));
+    expect(pushed, isNot(contains('orientation')));
+    expect(pushed, isNot(contains('fixedToc')));
+    final pushedDecoded = ReaderSettings.decode(pushed);
+    expect(pushedDecoded.theme, ReaderThemeKind.sepia);
+    expect(pushedDecoded.fontSize, 20);
+    expect(pushedDecoded.pageLayout, ReaderPageLayout.auto);
+
+    // Remote synced settings apply while local-only layout prefs survive.
+    gateway.remoteSettings = RemoteSettings(
+      readerJson: const ReaderSettings()
+          .copyWith(fontSize: 21, theme: ReaderThemeKind.night)
+          .encode(),
+      ttsJson: const TtsSettings().encode(),
+      updatedAt: now,
+    );
+    final second = await engine.syncNow();
+    expect(second.outcome, SyncOutcome.synced);
+    final local = await harness.repository.getSettings();
+    final decoded = ReaderSettings.decode(local.readerJson);
+    expect(decoded.fontSize, 21);
+    expect(decoded.theme, ReaderThemeKind.night);
+    expect(decoded.pageLayout, ReaderPageLayout.single);
+    expect(decoded.orientation, ReaderOrientation.vertical);
+    expect(decoded.fixedToc, isTrue);
   });
 
   test('pushes dirty covers first, clears dirty flags, binds account, and sets lastSyncedAt', () async {

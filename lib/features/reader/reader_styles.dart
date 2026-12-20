@@ -25,10 +25,18 @@ PaginationStyle paginationStyleFor(
     fontStyle: FontStyle.italic,
     color: palette.ink.withValues(alpha: 0.9),
   );
+  final code = body.copyWith(
+    fontFamily: kCodeFontFamily,
+    fontSize: settings.fontSize * 0.9,
+    height: (settings.lineHeight * 0.95).clamp(1.3, 1.6).toDouble(),
+    letterSpacing: 0,
+  );
   return PaginationStyle(
     bodyStyle: body,
     headingStyle: heading,
     quoteStyle: quote,
+    codeStyle: code,
+    inlineCodeStyle: inlineCodeTextStyle(body),
     paragraphSpacing: settings.fontSize * 0.75,
     headingSpacing: settings.fontSize * 1.1,
   );

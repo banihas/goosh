@@ -3,6 +3,24 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../../extraction/extraction_types.dart';
+import '../../extraction/paragraph_layout.dart';
+
+/// Bundled offline monospace family used for code blocks and inline code.
+const String kCodeFontFamily = 'RobotoMono';
+
+/// Padding applied around rendered code blocks. Pagination reserves the same
+/// horizontal/vertical space so measured pages never overflow.
+const double kCodeBlockHorizontalPadding = 10;
+const double kCodeBlockVerticalPadding = 8;
+
+/// Display style for inline code inside body prose. Keeps the base font size
+/// and line height so line boxes and offset mapping never shift.
+TextStyle inlineCodeTextStyle(TextStyle base) {
+  return base.copyWith(
+    fontFamily: kCodeFontFamily,
+    letterSpacing: 0,
+  );
+}
 
 /// An inline figure placed between reflowed text blocks.
 class FlowFigure {
@@ -32,6 +50,7 @@ class FlowBlock {
     required this.text,
     required this.kind,
     required this.sourcePage,
+    this.inlineCodeRuns = const [],
     this.figure,
   });
 
@@ -40,12 +59,16 @@ class FlowBlock {
       text = '',
       kind = ParagraphKind.body,
       sourcePage = figure.sourcePage,
+      inlineCodeRuns = const [],
       figure = figure;
 
   final String paragraphId;
   final String text;
   final ParagraphKind kind;
   final int sourcePage;
+
+  /// Paragraph-relative inline code ranges (display-only).
+  final List<LayoutRunFlag> inlineCodeRuns;
 
   /// Non-null for an inline figure block (never split across slices).
   final FlowFigure? figure;
@@ -63,6 +86,7 @@ class PageSlice {
     required this.blockKind,
     required this.sourcePage,
     this.spacingBefore = 0,
+    this.inlineCodeRuns = const [],
     this.figure,
     this.figureHeight,
   });
@@ -79,6 +103,9 @@ class PageSlice {
 
   /// Vertical gap inserted before this slice on its page.
   final double spacingBefore;
+
+  /// Paragraph-relative inline code ranges (display-only).
+  final List<LayoutRunFlag> inlineCodeRuns;
 
   /// Non-null when this slice is a whole inline figure.
   final FlowFigure? figure;
@@ -101,15 +128,23 @@ class PaginationStyle {
     required this.bodyStyle,
     required this.headingStyle,
     required this.quoteStyle,
+    this.codeStyle,
+    this.inlineCodeStyle,
     this.paragraphSpacing = 12,
     this.headingSpacing = 18,
+    this.codeHorizontalPadding = kCodeBlockHorizontalPadding,
+    this.codeVerticalPadding = kCodeBlockVerticalPadding,
   });
 
   final TextStyle bodyStyle;
   final TextStyle headingStyle;
   final TextStyle quoteStyle;
+  final TextStyle? codeStyle;
+  final TextStyle? inlineCodeStyle;
   final double paragraphSpacing;
   final double headingSpacing;
+  final double codeHorizontalPadding;
+  final double codeVerticalPadding;
 }
 
 class PaginationResult {
@@ -237,7 +272,17 @@ class Paginator {
         );
         continue;
       }
-      final tp = _layout(block.text, blockStyle, viewportSize.width);
+      final isCodeBlock = block.kind == ParagraphKind.code;
+      final layoutWidth = isCodeBlock
+          ? math.max(24.0, viewportSize.width - 2 * style.codeHorizontalPadding)
+          : viewportSize.width;
+      final tp = _layout(
+        block.text,
+        blockStyle,
+        layoutWidth,
+        inlineCodeRuns: isCodeBlock ? const [] : block.inlineCodeRuns,
+        inlineStyle: style.inlineCodeStyle ?? inlineCodeTextStyle(blockStyle),
+      );
       try {
         layouts.add(
           _BlockLayout(
@@ -295,6 +340,7 @@ class Paginator {
         blockKind: layout.block.kind,
         sourcePage: layout.block.sourcePage,
         spacingBefore: spacingBefore,
+        inlineCodeRuns: layout.block.inlineCodeRuns,
       );
     }
 
@@ -339,6 +385,76 @@ class Paginator {
       }
       final total = layout.lines.length;
       if (total == 0) continue;
+
+      if (layout.block.kind == ParagraphKind.code) {
+        final vpad = style.codeVerticalPadding * 2;
+        final fullHeight = linesHeight(layout, 0, total - 1) + vpad;
+        if (fullHeight <= pageHeight) {
+          var gap = gapFor(ParagraphKind.code);
+          if (current.isNotEmpty && used + gap + fullHeight > pageHeight + 0.01) {
+            newPage();
+            gap = 0;
+          }
+          current.add(sliceFor(layout, 0, total - 1, spacingBefore: gap));
+          used += gap + fullHeight;
+          previousKind = ParagraphKind.code;
+          continue;
+        }
+        // Taller than a page: split only at logical (newline) line
+        // boundaries; a single soft-wrapped visual line never splits across
+        // pages unless it alone exceeds a whole page.
+        bool endsLogicalLine(int index) {
+          final end = layout.lines[index].endOffset;
+          final source = layout.block.text;
+          if (end >= source.length) return true;
+          return end > 0 && source.codeUnitAt(end - 1) == 0x0A;
+        }
+
+        var codeLine = 0;
+        while (codeLine < total) {
+          final sliceGap = gapFor(ParagraphKind.code);
+          final remaining = pageHeight - used - sliceGap - vpad;
+          var fitHeight = 0.0;
+          var fitCount = 0;
+          var lastLogicalFit = 0;
+          for (var i = codeLine; i < total; i++) {
+            final lineH = layout.lines[i].height;
+            if (fitHeight + lineH <= remaining + 0.01) {
+              fitHeight += lineH;
+              fitCount++;
+              if (endsLogicalLine(i)) lastLogicalFit = fitCount;
+            } else {
+              break;
+            }
+          }
+          final linesLeft = total - codeLine;
+          if (fitCount < linesLeft && lastLogicalFit > 0) {
+            fitCount = lastLogicalFit;
+            fitHeight = linesHeight(layout, codeLine, codeLine + fitCount - 1);
+          }
+          if (fitCount == 0) {
+            if (current.isNotEmpty) {
+              newPage();
+              continue;
+            }
+            fitCount = 1;
+            fitHeight = layout.lines[codeLine].height;
+          }
+          current.add(
+            sliceFor(
+              layout,
+              codeLine,
+              codeLine + fitCount - 1,
+              spacingBefore: sliceGap,
+            ),
+          );
+          used += sliceGap + fitHeight + vpad;
+          previousKind = ParagraphKind.code;
+          codeLine += fitCount;
+          if (codeLine < total) newPage();
+        }
+        continue;
+      }
 
       final isHeading = layout.block.kind == ParagraphKind.heading;
 
@@ -449,6 +565,12 @@ class Paginator {
         return style.headingStyle;
       case ParagraphKind.quote:
         return style.quoteStyle;
+      case ParagraphKind.code:
+        return style.codeStyle ??
+            style.bodyStyle.copyWith(
+              fontFamily: kCodeFontFamily,
+              letterSpacing: 0,
+            );
       case ParagraphKind.body:
       case ParagraphKind.listItem:
       case ParagraphKind.pagePlaceholder:
@@ -456,9 +578,44 @@ class Paginator {
     }
   }
 
-  static TextPainter _layout(String text, TextStyle style, double width) {
+  static TextPainter _layout(
+    String text,
+    TextStyle style,
+    double width, {
+    List<LayoutRunFlag> inlineCodeRuns = const [],
+    TextStyle? inlineStyle,
+  }) {
+    TextSpan span;
+    if (inlineCodeRuns.isEmpty) {
+      span = TextSpan(text: text, style: style);
+    } else {
+      final boundaries = <int>{0, text.length};
+      for (final run in inlineCodeRuns) {
+        boundaries
+          ..add(run.start.clamp(0, text.length))
+          ..add(run.end.clamp(0, text.length));
+      }
+      final sorted = boundaries.toList()..sort();
+      final codeStyle = inlineStyle ?? inlineCodeTextStyle(style);
+      final children = <InlineSpan>[];
+      for (var i = 0; i + 1 < sorted.length; i++) {
+        final a = sorted[i];
+        final b = sorted[i + 1];
+        if (b <= a) continue;
+        final inCode = inlineCodeRuns.any(
+          (run) => run.start <= a && run.end >= b,
+        );
+        children.add(
+          TextSpan(
+            text: text.substring(a, b),
+            style: inCode ? codeStyle : null,
+          ),
+        );
+      }
+      span = TextSpan(style: style, children: children);
+    }
     final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: span,
       textDirection: TextDirection.ltr,
       maxLines: null,
       textWidthBasis: TextWidthBasis.parent,

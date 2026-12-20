@@ -10,7 +10,7 @@ class ContentsPanel extends StatefulWidget {
     super.key,
     required this.tocEntries,
     required this.chapters,
-    required this.currentChapterId,
+    required this.activeTocEntryId,
     required this.highlights,
     required this.palette,
     required this.onSelectToc,
@@ -22,7 +22,7 @@ class ContentsPanel extends StatefulWidget {
 
   final List<TocEntry> tocEntries;
   final List<Chapter> chapters;
-  final String? currentChapterId;
+  final String? activeTocEntryId;
   final List<Highlight> highlights;
   final ReaderPalette palette;
   final ValueChanged<TocEntry> onSelectToc;
@@ -122,40 +122,72 @@ class _ContentsPanelState extends State<ContentsPanel> {
         ),
       );
     }
+    final activeId = widget.activeTocEntryId;
+    final ancestors = <String>{};
+    if (activeId != null) {
+      String? parentId;
+      for (final entry in widget.tocEntries) {
+        if (entry.id == activeId) {
+          parentId = entry.parentId;
+          break;
+        }
+      }
+      var guard = 0;
+      while (parentId != null && guard < 32) {
+        ancestors.add(parentId);
+        String? nextParent;
+        for (final entry in widget.tocEntries) {
+          if (entry.id == parentId) {
+            nextParent = entry.parentId;
+            break;
+          }
+        }
+        parentId = nextParent;
+        guard++;
+      }
+    }
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: widget.tocEntries.length,
       itemBuilder: (context, index) {
         final entry = widget.tocEntries[index];
-        final isCurrent = entry.targetChapterId == widget.currentChapterId;
+        final isActive = entry.id == activeId;
+        final isAncestor = ancestors.contains(entry.id);
         final palette = widget.palette;
+        final emphasized =
+            isActive || isAncestor || entry.depth == 0;
         return Padding(
           padding: EdgeInsets.only(left: 8.0 + entry.depth * 16.0, right: 8),
-          child: Material(
-            color: isCurrent
-                ? palette.accent.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            child: InkWell(
-              key: Key('toc-${entry.id}'),
+          child: Semantics(
+            selected: isActive,
+            button: true,
+            child: Material(
+              key: Key('toc-row-${entry.id}'),
+              color: isActive
+                  ? palette.accent.withValues(alpha: 0.12)
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
-              onTap: () => widget.onSelectToc(entry),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                child: Text(
-                  entry.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: entry.depth == 0 ? 14 : 13,
-                    fontWeight: isCurrent || entry.depth == 0
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                    color: isCurrent ? palette.accent : palette.ink,
+              child: InkWell(
+                key: Key('toc-${entry.id}'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => widget.onSelectToc(entry),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    entry.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: entry.depth == 0 ? 14 : 13,
+                      fontWeight: emphasized
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: isActive ? palette.accent : palette.ink,
+                    ),
                   ),
                 ),
               ),

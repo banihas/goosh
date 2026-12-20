@@ -21,6 +21,7 @@ import '../tts/tts_settings.dart';
 import 'pagination/paginator.dart';
 import 'reader_settings.dart';
 import 'reader_styles.dart';
+import 'toc_active.dart';
 
 const Object _unsetReaderState = Object();
 
@@ -79,6 +80,7 @@ class ReaderState {
     this.pages = const [],
     this.pageIndex = 0,
     this.bookPercent = 0,
+    this.activeTocEntryId,
     this.originalPageVisible = false,
     this.twoPage = false,
     this.autoFollow = true,
@@ -106,6 +108,10 @@ class ReaderState {
   final List<List<PageSlice>> pages;
   final int pageIndex;
   final double bookPercent;
+
+  /// Single most-specific active table-of-contents entry for the current
+  /// reading location, or null when the chapter has no usable TOC targets.
+  final String? activeTocEntryId;
   final bool originalPageVisible;
   final bool twoPage;
   final bool autoFollow;
@@ -137,6 +143,15 @@ class ReaderState {
 
   String? get currentChapterId => currentChapter?.id;
 
+  TocEntry? get activeTocEntry {
+    final id = activeTocEntryId;
+    if (id == null) return null;
+    for (final entry in tocEntries) {
+      if (entry.id == id) return entry;
+    }
+    return null;
+  }
+
   int get pageCount => pages.length;
 
   List<PageSlice> get currentSlices =>
@@ -167,6 +182,7 @@ class ReaderState {
     List<List<PageSlice>>? pages,
     int? pageIndex,
     double? bookPercent,
+    Object? activeTocEntryId = _unsetReaderState,
     bool? originalPageVisible,
     bool? twoPage,
     bool? autoFollow,
@@ -191,6 +207,9 @@ class ReaderState {
       pages: pages ?? this.pages,
       pageIndex: pageIndex ?? this.pageIndex,
       bookPercent: bookPercent ?? this.bookPercent,
+      activeTocEntryId: activeTocEntryId == _unsetReaderState
+          ? this.activeTocEntryId
+          : activeTocEntryId as String?,
       originalPageVisible: originalPageVisible ?? this.originalPageVisible,
       twoPage: twoPage ?? this.twoPage,
       autoFollow: autoFollow ?? this.autoFollow,
@@ -223,9 +242,11 @@ class ReaderController extends Notifier<ReaderState> {
   final Map<String, List<Paragraph>> _paragraphsByChapter = {};
   final Map<String, Paragraph> _paragraphById = {};
   final Map<String, int> _paragraphOrderById = {};
+  final Map<String, String> _paragraphChapterById = {};
   List<Highlight> _highlights = [];
   final Map<String, ParagraphLayout> _layoutByParagraph = {};
   final Map<String, List<Figure>> _figuresByChapter = {};
+  String? _pinnedTocAnchorParagraphId;
   ReadingPosition? _position;
   Size? _viewportSize;
   bool _twoPage = false;
@@ -315,6 +336,7 @@ class ReaderController extends Notifier<ReaderState> {
       _paragraphsByChapter.clear();
       _paragraphById.clear();
       _paragraphOrderById.clear();
+      _paragraphChapterById.clear();
       for (var i = 0; i < paragraphs.length; i++) {
         final paragraph = paragraphs[i];
         _paragraphsByChapter
@@ -322,6 +344,7 @@ class ReaderController extends Notifier<ReaderState> {
             .add(paragraph);
         _paragraphById[paragraph.id] = paragraph;
         _paragraphOrderById[paragraph.id] = i;
+        _paragraphChapterById[paragraph.id] = paragraph.chapterId;
       }
       _layoutByParagraph
         ..clear()
@@ -350,16 +373,18 @@ class ReaderController extends Notifier<ReaderState> {
       }
       if (chapters.isEmpty) chapterIndex = -1;
 
-      state = state.copyWith(
-        loading: false,
-        ready: true,
-        book: book,
-        chapters: chapters,
-        tocEntries: tocEntries,
-        highlights: _highlights,
-        settings: settings,
-        textFilter: textFilter,
-        chapterIndex: chapterIndex < 0 ? 0 : chapterIndex,
+      state = _withActiveToc(
+        state.copyWith(
+          loading: false,
+          ready: true,
+          book: book,
+          chapters: chapters,
+          tocEntries: tocEntries,
+          highlights: _highlights,
+          settings: settings,
+          textFilter: textFilter,
+          chapterIndex: chapterIndex < 0 ? 0 : chapterIndex,
+        ),
       );
       await repository.updateLastOpened(bookId);
       await refreshNarrationAvailability();
@@ -397,11 +422,13 @@ class ReaderController extends Notifier<ReaderState> {
     if (_chapters.isEmpty ||
         state.chapterIndex < 0 ||
         state.chapterIndex >= _chapters.length) {
-      state = state.copyWith(
-        twoPage: twoPage,
-        pages: const [],
-        pageIndex: 0,
-        bookPercent: 0,
+      state = _withActiveToc(
+        state.copyWith(
+          twoPage: twoPage,
+          pages: const [],
+          pageIndex: 0,
+          bookPercent: 0,
+        ),
       );
       return;
     }
@@ -423,12 +450,14 @@ class ReaderController extends Notifier<ReaderState> {
 
   void _resumeFromSavedPosition() {
     if (_chapters.isEmpty) {
-      state = state.copyWith(
-        pages: const [],
-        pageIndex: 0,
-        chapterIndex: 0,
-        twoPage: _twoPage,
-        bookPercent: 0,
+      state = _withActiveToc(
+        state.copyWith(
+          pages: const [],
+          pageIndex: 0,
+          chapterIndex: 0,
+          twoPage: _twoPage,
+          bookPercent: 0,
+        ),
       );
       return;
     }
@@ -519,6 +548,8 @@ class ReaderController extends Notifier<ReaderState> {
           text: paragraph.content,
           kind: ParagraphKind.fromWire(paragraph.kind),
           sourcePage: paragraph.sourcePage,
+          inlineCodeRuns:
+              _layoutByParagraph[paragraph.id]?.inlineCodeRuns ?? const [],
         ),
       );
     }
@@ -546,18 +577,70 @@ class ReaderController extends Notifier<ReaderState> {
     final clamped = pages.isEmpty
         ? 0
         : pageIndex.clamp(0, pages.length - 1);
-    state = state.copyWith(
-      chapterIndex: chapterIndex,
-      pages: pages,
-      pageIndex: clamped,
-      twoPage: _twoPage,
-      bookPercent: _computePercentForPage(clamped, pages),
+    state = _withActiveToc(
+      state.copyWith(
+        chapterIndex: chapterIndex,
+        pages: pages,
+        pageIndex: clamped,
+        twoPage: _twoPage,
+        bookPercent: _computePercentForPage(clamped, pages),
+      ),
     );
+  }
+
+  String? _anchorParagraphIdForActiveToc(ReaderState next) {
+    if (next.pages.isEmpty) return null;
+    final index = next.pageIndex.clamp(0, next.pages.length - 1);
+    final currentFirst = _firstTextSlice(next.pages[index]);
+    if (currentFirst != null) return currentFirst.paragraphId;
+    // Figure-only page: keep the previous text anchor in this chapter when
+    // available so an upcoming subsection heading is not highlighted early.
+    for (var p = index - 1; p >= 0; p--) {
+      final slice = _firstTextSlice(next.pages[p]);
+      if (slice != null) return slice.paragraphId;
+    }
+    for (var p = index + 1; p < next.pages.length; p++) {
+      final slice = _firstTextSlice(next.pages[p]);
+      if (slice != null) return slice.paragraphId;
+    }
+    return null;
+  }
+
+  ReaderState _withActiveToc(ReaderState next) {
+    final active = resolveActiveTocEntryId(
+      tocEntries: _tocEntries,
+      currentChapterId: next.currentChapterId,
+      paragraphOrderById: _paragraphOrderById,
+      paragraphChapterById: _paragraphChapterById,
+      anchorParagraphId:
+          _pinnedTocAnchorParagraphId ??
+          _anchorParagraphIdForActiveToc(next),
+    );
+    return next.copyWith(activeTocEntryId: active);
   }
 
   PageSlice? _firstTextSlice(List<PageSlice> slices) {
     for (final slice in slices) {
       if (!slice.isFigure) return slice;
+    }
+    return null;
+  }
+
+  PageSlice? _textAnchorSliceForPage(
+    int pageIndex,
+    List<List<PageSlice>> pages,
+  ) {
+    if (pages.isEmpty) return null;
+    final p = pageIndex.clamp(0, pages.length - 1);
+    final direct = _firstTextSlice(pages[p]);
+    if (direct != null) return direct;
+    for (var i = p + 1; i < pages.length; i++) {
+      final slice = _firstTextSlice(pages[i]);
+      if (slice != null) return slice;
+    }
+    for (var i = p - 1; i >= 0; i--) {
+      final slice = _firstTextSlice(pages[i]);
+      if (slice != null) return slice;
     }
     return null;
   }
@@ -614,7 +697,7 @@ class ReaderController extends Notifier<ReaderState> {
     if (slices.isEmpty) return null;
     final chapterIndex = state.chapterIndex.clamp(0, _chapters.length - 1);
     final chapter = _chapters[chapterIndex];
-    final first = _firstTextSlice(slices);
+    final first = _textAnchorSliceForPage(p, state.pages);
     if (first == null) return null;
     if (_containsLastParagraph(p, state.pages)) _finished = true;
     final percent = _finished
@@ -661,57 +744,98 @@ class ReaderController extends Notifier<ReaderState> {
       // The PageView moved without controller pre-updating pageIndex: a
       // manual swipe/turn during narration stops auto-follow.
       _notifyManualPageTurn();
-      state = state.copyWith(
-        pageIndex: target,
-        bookPercent: _computePercentForPage(target, state.pages),
+      _pinnedTocAnchorParagraphId = null;
+      state = _withActiveToc(
+        state.copyWith(
+          pageIndex: target,
+          bookPercent: _computePercentForPage(target, state.pages),
+        ),
       );
     }
     unawaited(_persistPosition());
+  }
+
+  void _moveToPage(int target) {
+    _pinnedTocAnchorParagraphId = null;
+    state = _withActiveToc(
+      state.copyWith(
+        pageIndex: target,
+        bookPercent: _computePercentForPage(target, state.pages),
+      ),
+    );
+  }
+
+  bool _moveToNeighborChapter({required bool forward}) {
+    if (_viewportSize == null || _chapters.isEmpty) return false;
+    _pinnedTocAnchorParagraphId = null;
+    final current = state.chapterIndex.clamp(0, _chapters.length - 1);
+    var target = current + (forward ? 1 : -1);
+    while (target >= 0 && target < _chapters.length) {
+      final pagination = _paginateChapter(target);
+      if (pagination.pages.isNotEmpty) {
+        if (forward) {
+          _setPages(target, pagination.pages, 0);
+        } else {
+          final lastPage = _spreadStart(
+            pagination.pageCount - 1,
+            pagination.pageCount,
+          );
+          _setPages(target, pagination.pages, lastPage);
+        }
+        return true;
+      }
+      target += forward ? 1 : -1;
+    }
+    return false;
   }
 
   void nextPage({bool manual = false}) {
     if (!state.ready || state.pages.isEmpty) return;
     if (manual) _notifyManualPageTurn();
     final pageCount = state.pages.length;
+    var moved = false;
     if (_twoPage) {
       final spread = state.pageIndex ~/ 2;
       final next = (spread + 1) * 2;
-      if (next >= pageCount) return;
-      state = state.copyWith(
-        pageIndex: next,
-        bookPercent: _computePercentForPage(next, state.pages),
-      );
+      if (next < pageCount) {
+        _moveToPage(next);
+        moved = true;
+      } else {
+        moved = _moveToNeighborChapter(forward: true);
+      }
     } else {
-      if (state.pageIndex >= pageCount - 1) return;
-      final next = state.pageIndex + 1;
-      state = state.copyWith(
-        pageIndex: next,
-        bookPercent: _computePercentForPage(next, state.pages),
-      );
+      if (state.pageIndex < pageCount - 1) {
+        _moveToPage(state.pageIndex + 1);
+        moved = true;
+      } else {
+        moved = _moveToNeighborChapter(forward: true);
+      }
     }
-    unawaited(_persistPosition());
+    if (moved) unawaited(_persistPosition());
   }
 
   void previousPage({bool manual = false}) {
     if (!state.ready || state.pages.isEmpty) return;
     if (manual) _notifyManualPageTurn();
+    var moved = false;
     if (_twoPage) {
       final spreadStart = (state.pageIndex ~/ 2) * 2;
       final previous = spreadStart - 2;
-      if (previous < 0) return;
-      state = state.copyWith(
-        pageIndex: previous,
-        bookPercent: _computePercentForPage(previous, state.pages),
-      );
+      if (previous >= 0) {
+        _moveToPage(previous);
+        moved = true;
+      } else {
+        moved = _moveToNeighborChapter(forward: false);
+      }
     } else {
-      if (state.pageIndex <= 0) return;
-      final previous = state.pageIndex - 1;
-      state = state.copyWith(
-        pageIndex: previous,
-        bookPercent: _computePercentForPage(previous, state.pages),
-      );
+      if (state.pageIndex > 0) {
+        _moveToPage(state.pageIndex - 1);
+        moved = true;
+      } else {
+        moved = _moveToNeighborChapter(forward: false);
+      }
     }
-    unawaited(_persistPosition());
+    if (moved) unawaited(_persistPosition());
   }
 
   Future<void> updateSettings(ReaderSettings next) async {
@@ -723,6 +847,9 @@ class ReaderController extends Notifier<ReaderState> {
     if (normalized == state.settings) return;
     final anchor = _currentAnchor();
     final previousPageIndex = state.pageIndex;
+    if (normalized.pageLayout == ReaderPageLayout.single) {
+      _twoPage = false;
+    }
     state = state.copyWith(settings: normalized);
     if (_viewportSize != null &&
         _chapters.isNotEmpty &&
@@ -816,6 +943,7 @@ class ReaderController extends Notifier<ReaderState> {
       pageIndex = _spreadStart(pageIndex, pagination.pageCount);
     }
     _notifyManualPageTurn();
+    _pinnedTocAnchorParagraphId = paragraphId;
     _setPages(chapterIndex, pagination.pages, pageIndex);
     await _persistPosition();
   }
@@ -1025,6 +1153,7 @@ class ReaderController extends Notifier<ReaderState> {
       (c) => c.id == paragraph.chapterId,
     );
     if (chapterIndex < 0) return;
+    _pinnedTocAnchorParagraphId = highlight.paragraphId;
     if (chapterIndex != state.chapterIndex || state.pages.isEmpty) {
       final pagination = _paginateChapter(chapterIndex);
       if (pagination.pages.isEmpty) return;
@@ -1044,11 +1173,18 @@ class ReaderController extends Notifier<ReaderState> {
     if (target == null) return;
     target = _spreadStart(target, pagination.pageCount);
     if (target != state.pageIndex) {
-      state = state.copyWith(
-        pageIndex: target,
-        bookPercent: _computePercentForPage(target, state.pages),
+      state = _withActiveToc(
+        state.copyWith(
+          pageIndex: target,
+          bookPercent: _computePercentForPage(target, state.pages),
+        ),
       );
       unawaited(_persistPosition());
+    } else {
+      final next = _withActiveToc(state);
+      if (next.activeTocEntryId != state.activeTocEntryId) {
+        state = next;
+      }
     }
   }
 

@@ -45,7 +45,9 @@ Future<void> loadTestFonts() async {
     ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
     ..addFont(rootBundle.load('assets/fonts/Inter-Medium.ttf'))
     ..addFont(rootBundle.load('assets/fonts/Inter-SemiBold.ttf'));
-  await Future.wait([literata.load(), inter.load()]);
+  final mono = FontLoader('RobotoMono')
+    ..addFont(rootBundle.load('assets/fonts/RobotoMono-Regular.ttf'));
+  await Future.wait([literata.load(), inter.load(), mono.load()]);
   _fontsLoaded = true;
 }
 
@@ -160,6 +162,8 @@ Future<ExtractionResult> seedBook(
   required List<ExtractedChapter> chapters,
   required List<ExtractedParagraph> paragraphs,
   List<ExtractedTocEntry> tocEntries = const [],
+  List<ExtractedParagraphLayout> paragraphLayouts = const [],
+  List<ExtractedFigure> figures = const [],
   bool metadataOnly = false,
   bool createPdf = true,
   String? coverPath,
@@ -172,6 +176,8 @@ Future<ExtractionResult> seedBook(
     paragraphs: paragraphs,
     tocEntries: tocEntries,
     coverJpeg: null,
+    paragraphLayouts: paragraphLayouts,
+    figures: figures,
   );
   if (metadataOnly) {
     await harness.repository.applyRemoteBook(
@@ -293,6 +299,8 @@ Future<void> seedSimpleBook(
     chapters: book.chapters,
     paragraphs: book.paragraphs,
     tocEntries: book.tocEntries,
+    paragraphLayouts: book.paragraphLayouts,
+    figures: book.figures,
     metadataOnly: metadataOnly,
     coverPath: coverPath,
   );

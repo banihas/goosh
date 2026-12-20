@@ -1,6 +1,7 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pagevoice/features/extraction/extraction_types.dart';
+import 'package:pagevoice/features/extraction/paragraph_layout.dart';
 import 'package:pagevoice/features/reader/pagination/paginator.dart';
 
 const _bodyStyle = TextStyle(fontSize: 16, height: 1.4);
@@ -342,6 +343,136 @@ void main() {
         }
       }
       expect(used, lessThanOrEqualTo(300 + 0.5));
+    }
+  });
+
+  test('code blocks stay whole when they fit and preserve line breaks', () {
+    final filler = List.generate(8, (i) => 'Filler line $i here').join('\n');
+    final code = List.generate(
+      6,
+      (i) => i == 0 ? 'def total(items):' : '    total += items[$i]',
+    ).join('\n');
+    final bodyLine = _lineHeight(_bodyStyle);
+    final codeLine = _lineHeight(const TextStyle(fontFamily: 'RobotoMono', fontSize: 14, height: 1.4));
+    // Fits the filler or the code block alone, but not both together.
+    final pageHeight = bodyLine * 8 + codeLine * 2;
+    final style = PaginationStyle(
+      bodyStyle: _bodyStyle,
+      headingStyle: _headingStyle,
+      quoteStyle: _quoteStyle,
+      codeStyle: const TextStyle(fontFamily: 'RobotoMono', fontSize: 14, height: 1.4),
+    );
+    final result = const Paginator().paginate(
+      blocks: [_block('f1', filler), _block('c1', code, kind: ParagraphKind.code)],
+      viewportSize: Size(320, pageHeight),
+      style: style,
+    );
+    expect(result.pageCount, 2);
+    expect(result.pages.first.every((s) => s.paragraphId == 'f1'), isTrue);
+    final codePage = result.pages[1];
+    expect(codePage, hasLength(1));
+    final slice = codePage.single;
+    expect(slice.paragraphId, 'c1');
+    expect(slice.blockKind, ParagraphKind.code);
+    expect(slice.text, code);
+    expect(slice.startOffset, 0);
+    expect(slice.endOffset, code.length);
+    expect(slice.text.split('\n').every((l) => l.isNotEmpty), isTrue);
+    // Measured height fits the page including code padding.
+    final measured = codeLine * 6 + kCodeBlockVerticalPadding * 2;
+    expect(measured, lessThanOrEqualTo(pageHeight + 0.5));
+  });
+
+  test('tall code blocks split only at line boundaries without overflow', () {
+    final lines = List.generate(
+      26,
+      (i) => i % 3 == 0 ? 'def line$i(value):' : '    result$i = value + $i',
+    );
+    final code = lines.join('\n');
+    const codeStyle = TextStyle(
+      fontFamily: 'RobotoMono',
+      fontSize: 14,
+      height: 1.4,
+    );
+    const width = 220.0;
+    const pageHeight = 130.0;
+    final style = PaginationStyle(
+      bodyStyle: _bodyStyle,
+      headingStyle: _headingStyle,
+      quoteStyle: _quoteStyle,
+      codeStyle: codeStyle,
+    );
+    final result = const Paginator().paginate(
+      blocks: [_block('c1', code, kind: ParagraphKind.code)],
+      viewportSize: const Size(width, pageHeight),
+      style: style,
+    );
+    expect(result.pageCount, greaterThan(1));
+    final slices = result.pages.expand((page) => page).toList();
+    expect(slices.every((s) => s.blockKind == ParagraphKind.code), isTrue);
+    expect(slices.first.startOffset, 0);
+    for (var i = 1; i < slices.length; i++) {
+      expect(slices[i].startOffset, slices[i - 1].endOffset);
+    }
+    expect(slices.last.endOffset, code.length);
+    for (final slice in slices) {
+      final sliceLines = slice.text.split('\n');
+      for (final line in sliceLines) {
+        expect(lines, contains(line), reason: 'split midline: $line');
+      }
+    }
+    // Reconstruct the whole block from slices.
+    final reconstructed = slices.map((s) => s.text).join('\n');
+    expect(reconstructed, code);
+    // Every page's measured content (wrapped at code width minus padding)
+    // stays within the viewport height.
+    final codeLineCount = _lineCount(code.split('\n').first, codeStyle, width - 2 * kCodeBlockHorizontalPadding);
+    expect(codeLineCount, greaterThanOrEqualTo(1));
+    for (final page in result.pages) {
+      var used = 0.0;
+      for (final slice in page) {
+        used += slice.spacingBefore;
+        used += _lineCount(slice.text, codeStyle, width - 2 * kCodeBlockHorizontalPadding) *
+                _lineHeight(codeStyle) +
+            kCodeBlockVerticalPadding * 2;
+      }
+      expect(used, lessThanOrEqualTo(pageHeight + 0.5));
+    }
+  });
+
+  test('inline code runs propagate to slices without changing text or offsets', () {
+    final text = List.filled(30, 'set total_count before calling compute_value(items)').join(' ');
+    final runStart = text.indexOf('total_count');
+    final run = LayoutRunFlag(
+      start: runStart,
+      end: runStart + 'total_count'.length,
+    );
+    final block = FlowBlock(
+      paragraphId: 'p1',
+      text: text,
+      kind: ParagraphKind.body,
+      sourcePage: 1,
+      inlineCodeRuns: [run],
+    );
+    final result = const Paginator().paginate(
+      blocks: [block],
+      viewportSize: const Size(600, 220),
+      style: _style,
+    );
+    expect(result.pageCount, greaterThan(1));
+    final slices = result.pages.expand((page) => page).toList();
+    expect(slices.every((s) => s.inlineCodeRuns.length == 1), isTrue);
+    expect(slices.every((s) => s.inlineCodeRuns.single == run), isTrue);
+    expect(slices.first.startOffset, 0);
+    for (var i = 1; i < slices.length; i++) {
+      expect(slices[i].startOffset, slices[i - 1].endOffset);
+    }
+    expect(slices.last.endOffset, text.length);
+    for (final slice in slices) {
+      expect(
+        text.substring(slice.startOffset, slice.startOffset + slice.text.length),
+        slice.text,
+      );
     }
   });
 

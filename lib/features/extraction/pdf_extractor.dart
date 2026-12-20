@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../data/pdf_source.dart';
+import 'code_detection.dart';
 import 'extraction_types.dart';
 import 'pdf_metadata.dart';
 import 'pdf_metadata_loader_io.dart'
@@ -427,9 +428,27 @@ class PdfExtractor {
         pageBlockIndices: pageBlockIndices,
         rawImages: rawImages,
       );
+      // Merge code blocks that clearly continue across a page break, then
+      // rebuild page indices and remap pending figure insertion points.
+      final merged = _mergeCrossPageCodeBlocks(
+        flatBlocks: flatBlocks,
+        pageBlockIndices: pageBlockIndices,
+      );
+      flatBlocks
+        ..clear()
+        ..addAll(merged.blocks);
+      pageBlockIndices
+        ..clear()
+        ..addAll(merged.pageBlockIndices);
+      final remappedFigures = _remapPendingFigures(
+        pending: pendingFigures,
+        oldToNew: merged.oldToNew,
+        oldCount: merged.oldCount,
+        newCount: flatBlocks.length,
+      );
       final paragraphLayouts = _buildParagraphLayouts(
         flatBlocks: flatBlocks,
-        pendingFigures: pendingFigures,
+        pendingFigures: remappedFigures,
       );
 
       // 6. Deterministic IDs in reading order.
@@ -463,7 +482,7 @@ class PdfExtractor {
 
       final figures = <ExtractedFigure>[];
       var figureOrder = 0;
-      for (final pending in pendingFigures) {
+      for (final pending in remappedFigures) {
         final insertionIndex = pending.insertionIndex.clamp(
           0,
           flatBlocks.length,
@@ -1427,6 +1446,197 @@ class PdfExtractor {
     return indices.isEmpty ? flatCount : indices.last + 1;
   }
 
+  static ({
+    List<_FlatBlock> blocks,
+    Map<int, int> oldToNew,
+    int oldCount,
+    Map<int, List<int>> pageBlockIndices,
+  })
+  _mergeCrossPageCodeBlocks({
+    required List<_FlatBlock> flatBlocks,
+    required Map<int, List<int>> pageBlockIndices,
+  }) {
+    final oldCount = flatBlocks.length;
+    final posByFlat = <int, int>{
+      for (final entry in pageBlockIndices.entries)
+        for (final index in entry.value) index: entry.key,
+    };
+    final lastByPage = <int, int>{
+      for (final entry in pageBlockIndices.entries)
+        if (entry.value.isNotEmpty) entry.key: entry.value.last,
+    };
+    final firstByPage = <int, int>{
+      for (final entry in pageBlockIndices.entries)
+        if (entry.value.isNotEmpty) entry.key: entry.value.first,
+    };
+    final blocks = <_FlatBlock>[];
+    final oldToNew = <int, int>{};
+    var i = 0;
+    while (i < oldCount) {
+      final first = flatBlocks[i];
+      if (first.kind != ParagraphKind.code) {
+        oldToNew[i] = blocks.length;
+        blocks.add(first);
+        i++;
+        continue;
+      }
+      var combinedText = first.text;
+      var mergedBlock = first.layoutBlock;
+      var consumed = 1;
+      var currentOld = i;
+      var lastLayoutBlock = first.layoutBlock;
+      var lineCount = first.layoutBlock?.lineCount ?? 1;
+      while (currentOld + 1 < oldCount) {
+        final next = flatBlocks[currentOld + 1];
+        if (next.kind != ParagraphKind.code) break;
+        final currentPage = posByFlat[currentOld];
+        final nextPage = posByFlat[currentOld + 1];
+        if (currentPage == null || nextPage == null) break;
+        if (lastByPage[currentPage] != currentOld) break;
+        if (firstByPage[nextPage] != currentOld + 1) break;
+        if (nextPage != currentPage + 1) break;
+        if (!_canMergeCodeAcrossPages(previous: flatBlocks[currentOld], next: next)) {
+          break;
+        }
+        final nextBlock = next.layoutBlock;
+        if (mergedBlock != null && nextBlock != null) {
+          mergedBlock = LayoutBlock(
+            text: '$combinedText\n${next.text}',
+            kind: ParagraphKind.code,
+            top: mergedBlock.top,
+            bottom: mergedBlock.bottom,
+            left: mergedBlock.left,
+            right: mergedBlock.right,
+            spans: mergedBlock.spans,
+            superSubRuns: mergedBlock.superSubRuns,
+            verticalRuns: mergedBlock.verticalRuns,
+            fontSize: mergedBlock.fontSize,
+            wideGapLines: 0,
+            lineCount: lineCount + nextBlock.lineCount,
+            column: mergedBlock.column,
+            vertical: false,
+          );
+        } else {
+          mergedBlock = null;
+        }
+        lastLayoutBlock = nextBlock;
+        lineCount += nextBlock?.lineCount ?? 1;
+        combinedText = '$combinedText\n${next.text}';
+        consumed++;
+        currentOld++;
+      }
+      final newIndex = blocks.length;
+      for (var k = 0; k < consumed; k++) {
+        oldToNew[i + k] = newIndex;
+      }
+      if (consumed == 1) {
+        blocks.add(first);
+      } else {
+        blocks.add(
+          _FlatBlock(
+            pageNumber: first.pageNumber,
+            kind: ParagraphKind.code,
+            text: combinedText,
+            layoutBlock: mergedBlock ?? lastLayoutBlock,
+            pageWidth: first.pageWidth,
+            pageHeight: first.pageHeight,
+          ),
+        );
+      }
+      i += consumed;
+    }
+    final mergedPageIndices = <int, List<int>>{};
+    for (final entry in pageBlockIndices.entries) {
+      final mapped = <int>[];
+      for (final oldIndex in entry.value) {
+        final newIndex = oldToNew[oldIndex] ?? oldIndex;
+        if (mapped.isEmpty || mapped.last != newIndex) mapped.add(newIndex);
+      }
+      mergedPageIndices[entry.key] = mapped;
+    }
+    return (
+      blocks: blocks,
+      oldToNew: oldToNew,
+      oldCount: oldCount,
+      pageBlockIndices: mergedPageIndices,
+    );
+  }
+
+  static bool _canMergeCodeAcrossPages({
+    required _FlatBlock previous,
+    required _FlatBlock next,
+  }) {
+    final prevBlock = previous.layoutBlock;
+    final nextBlock = next.layoutBlock;
+    final prevLastLine = previous.text.split('\n').last;
+    final nextFirstLine = next.text.split('\n').first;
+    final indentationContinuation =
+        RegExp(r'^\s+').hasMatch(prevLastLine) ||
+        RegExp(r'^\s+').hasMatch(nextFirstLine);
+    if (!indentationContinuation &&
+        prevBlock != null &&
+        nextBlock != null &&
+        previous.pageWidth > 0 &&
+        next.pageWidth > 0) {
+      final prevLeft = prevBlock.left / previous.pageWidth;
+      final nextLeft = nextBlock.left / next.pageWidth;
+      if ((prevLeft - nextLeft).abs() > 0.05) return false;
+      if (prevBlock.column != nextBlock.column) return false;
+    }
+    if (previous.pageHeight > 0) {
+      final prevBottom =
+          (prevBlock?.bottom ?? previous.pageHeight) / previous.pageHeight;
+      if (prevBottom < 0.70) return false;
+    }
+    if (next.pageHeight > 0) {
+      final nextTop = (nextBlock?.top ?? 0) / next.pageHeight;
+      if (nextTop > 0.30) return false;
+    }
+    if (next.pageNumber != previous.pageNumber + 1) return false;
+    return CodeDetection.codeBlocksContinueAcrossPages(
+      previousText: previous.text,
+      nextText: next.text,
+      alignedLeft: true,
+    );
+  }
+
+  static List<_PendingFigure> _remapPendingFigures({
+    required List<_PendingFigure> pending,
+    required Map<int, int> oldToNew,
+    required int oldCount,
+    required int newCount,
+  }) {
+    if (pending.isEmpty) return pending;
+    int remap(int index) {
+      if (index < 0) return index;
+      if (index >= oldCount) return newCount;
+      return oldToNew[index] ?? index.clamp(0, newCount);
+    }
+
+    return [
+      for (final figure in pending)
+        _PendingFigure(
+          insertionIndex: remap(figure.insertionIndex),
+          captionIndex: figure.captionIndex == null
+              ? null
+              : remap(figure.captionIndex!),
+          sourcePage: figure.sourcePage,
+          left: figure.left,
+          top: figure.top,
+          width: figure.width,
+          height: figure.height,
+          intrinsicWidth: figure.intrinsicWidth,
+          intrinsicHeight: figure.intrinsicHeight,
+          kind: figure.kind,
+          label: figure.label,
+          imageBytes: figure.imageBytes,
+          structural: figure.structural,
+          sortTop: figure.sortTop,
+          sortLeft: figure.sortLeft,
+        ),
+    ];
+  }
+
   static List<ExtractedParagraphLayout> _buildParagraphLayouts({
     required List<_FlatBlock> flatBlocks,
     required List<_PendingFigure> pendingFigures,
@@ -1536,6 +1746,17 @@ class PdfExtractor {
 
       final superSubRuns = clipRuns(block.superSubRuns);
       final verticalRuns = clipRuns(block.verticalRuns);
+      final inlineCodeRuns = <LayoutRunFlag>[];
+      if (flat.kind != ParagraphKind.code &&
+          flat.kind != ParagraphKind.pagePlaceholder) {
+        for (final run in CodeDetection.findInlineCodeRuns(flat.text)) {
+          final start = run.start.clamp(0, textLength);
+          final end = run.end.clamp(0, textLength);
+          if (end > start) {
+            inlineCodeRuns.add(LayoutRunFlag(start: start, end: end));
+          }
+        }
+      }
       double nl = (block.left / flat.pageWidth).clamp(0.0, 1.0);
       double nr = (block.right / flat.pageWidth).clamp(0.0, 1.0);
       double nt = (block.top / flat.pageHeight).clamp(0.0, 1.0);
@@ -1554,6 +1775,7 @@ class PdfExtractor {
             spans: spans,
             superSubRuns: superSubRuns,
             verticalRuns: verticalRuns,
+            inlineCodeRuns: inlineCodeRuns,
             structural: classifications[inputIndex],
             fontSize: block.fontSize,
             wideGapLines: block.wideGapLines,

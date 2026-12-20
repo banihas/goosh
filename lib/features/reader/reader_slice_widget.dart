@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../ui/theme.dart';
+import '../extraction/extraction_types.dart';
 import 'pagination/paginator.dart';
 
 /// Renders one [PageSlice] as selectable text with highlight spans split at
@@ -77,6 +78,14 @@ class ReaderSliceText extends StatelessWidget {
         if (end > start) narrationIntervals.add((start: start, end: end));
       }
     }
+    final codeIntervals = <({int start, int end})>[];
+    if (slice.blockKind != ParagraphKind.code) {
+      for (final run in slice.inlineCodeRuns) {
+        final start = (run.start - slice.startOffset).clamp(0, length);
+        final end = (run.end - slice.startOffset).clamp(0, length);
+        if (end > start) codeIntervals.add((start: start, end: end));
+      }
+    }
     final boundaries = <int>{0, length};
     for (final interval in intervals) {
       boundaries
@@ -88,7 +97,21 @@ class ReaderSliceText extends StatelessWidget {
         ..add(interval.start)
         ..add(interval.end);
     }
+    for (final interval in codeIntervals) {
+      boundaries
+        ..add(interval.start)
+        ..add(interval.end);
+    }
     final sorted = boundaries.toList()..sort();
+    final inlineCodeBg = Color.alphaBlend(
+      palette.ink.withValues(alpha: 0.075),
+      palette.background,
+    );
+    final codeBlockBg = Color.alphaBlend(
+      palette.ink.withValues(alpha: 0.045),
+      palette.background,
+    );
+    final inlineBaseStyle = inlineCodeTextStyle(style);
     final spans = <InlineSpan>[];
     for (var i = 0; i + 1 < sorted.length; i++) {
       final a = sorted[i];
@@ -100,27 +123,33 @@ class ReaderSliceText extends StatelessWidget {
       final narrating = narrationIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
+      final inCode = codeIntervals.any(
+        (interval) => interval.start <= a && interval.end >= b,
+      );
       TextStyle? spanStyle;
+      if (inCode) {
+        spanStyle = inlineBaseStyle.copyWith(backgroundColor: inlineCodeBg);
+      }
       if (narrating) {
-        spanStyle = TextStyle(
+        spanStyle = (spanStyle ?? const TextStyle()).copyWith(
           backgroundColor: palette.accent.withValues(alpha: 0.26),
         );
       } else if (highlighted) {
-        spanStyle = TextStyle(backgroundColor: palette.highlight);
+        spanStyle = (spanStyle ?? const TextStyle()).copyWith(
+          backgroundColor: palette.highlight,
+        );
       }
       spans.add(
         TextSpan(text: slice.text.substring(a, b), style: spanStyle),
       );
     }
 
-    return Padding(
-      padding: EdgeInsets.only(top: topPadding),
-      child: SelectableText.rich(
-        TextSpan(style: style, children: spans),
-        textAlign: TextAlign.left,
-        cursorColor: palette.accent,
-        selectionColor: palette.accent.withValues(alpha: 0.22),
-        contextMenuBuilder: (context, editableTextState) {
+    final selectable = SelectableText.rich(
+      TextSpan(style: style, children: spans),
+      textAlign: TextAlign.left,
+      cursorColor: palette.accent,
+      selectionColor: palette.accent.withValues(alpha: 0.22),
+      contextMenuBuilder: (context, editableTextState) {
           final items = <ContextMenuButtonItem>[
             ...editableTextState.contextMenuButtonItems,
           ];
@@ -164,12 +193,32 @@ class ReaderSliceText extends StatelessWidget {
               items.insertAll(0, custom);
             }
           }
-          return AdaptiveTextSelectionToolbar.buttonItems(
-            anchors: editableTextState.contextMenuAnchors,
-            buttonItems: items,
-          );
-        },
-      ),
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: editableTextState.contextMenuAnchors,
+          buttonItems: items,
+        );
+      },
+    );
+
+    final rendered = slice.blockKind == ParagraphKind.code
+        ? Container(
+            key: Key('code-block-${slice.paragraphId}-${slice.startOffset}'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: kCodeBlockHorizontalPadding,
+              vertical: kCodeBlockVerticalPadding,
+            ),
+            decoration: BoxDecoration(
+              color: codeBlockBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: palette.divider),
+            ),
+            child: selectable,
+          )
+        : selectable;
+
+    return Padding(
+      padding: EdgeInsets.only(top: topPadding),
+      child: rendered,
     );
   }
 }

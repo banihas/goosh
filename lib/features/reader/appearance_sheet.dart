@@ -175,7 +175,7 @@ class AppearanceSheet extends ConsumerWidget {
                 ],
               ],
             ),
-          ],
+          ),
         ),
       ),
       ),

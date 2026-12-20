@@ -54,6 +54,19 @@ class LayoutSpan {
 
   List<dynamic> toJson() => [start, end, left, top, right, bottom];
 
+  @override
+  bool operator ==(Object other) =>
+      other is LayoutSpan &&
+      other.start == start &&
+      other.end == end &&
+      other.left == left &&
+      other.top == top &&
+      other.right == right &&
+      other.bottom == bottom;
+
+  @override
+  int get hashCode => Object.hash(start, end, left, top, right, bottom);
+
   static LayoutSpan? fromJson(Object? raw) {
     if (raw is! List || raw.length < 6) return null;
     final nums = raw.map((e) => e is num ? e.toDouble() : null).toList();
@@ -91,6 +104,16 @@ class LayoutRunFlag {
 
   List<dynamic> toJson() => [start, end, kind];
 
+  @override
+  bool operator ==(Object other) =>
+      other is LayoutRunFlag &&
+      other.start == start &&
+      other.end == end &&
+      other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(start, end, kind);
+
   static LayoutRunFlag? fromJson(Object? raw) {
     if (raw is! List || raw.length < 2) return null;
     if (raw[0] is! num || raw[1] is! num) return null;
@@ -112,6 +135,7 @@ class ParagraphLayout {
     this.spans = const [],
     this.superSubRuns = const [],
     this.verticalRuns = const [],
+    this.inlineCodeRuns = const [],
     this.structural = const {},
     this.fontSize = 0,
     this.wideGapLines = 0,
@@ -126,6 +150,9 @@ class ParagraphLayout {
   final List<LayoutSpan> spans;
   final List<LayoutRunFlag> superSubRuns;
   final List<LayoutRunFlag> verticalRuns;
+
+  /// Paragraph-relative ranges detected as inline code (display-only).
+  final List<LayoutRunFlag> inlineCodeRuns;
   final Set<StructuralCategory> structural;
   final double fontSize;
   final int wideGapLines;
@@ -144,6 +171,7 @@ class ParagraphLayout {
     List<LayoutSpan>? spans,
     List<LayoutRunFlag>? superSubRuns,
     List<LayoutRunFlag>? verticalRuns,
+    List<LayoutRunFlag>? inlineCodeRuns,
     Set<StructuralCategory>? structural,
     double? fontSize,
     int? wideGapLines,
@@ -155,6 +183,7 @@ class ParagraphLayout {
       spans: spans ?? this.spans,
       superSubRuns: superSubRuns ?? this.superSubRuns,
       verticalRuns: verticalRuns ?? this.verticalRuns,
+      inlineCodeRuns: inlineCodeRuns ?? this.inlineCodeRuns,
       structural: structural ?? this.structural,
       fontSize: fontSize ?? this.fontSize,
       wideGapLines: wideGapLines ?? this.wideGapLines,
@@ -170,6 +199,10 @@ class ParagraphLayout {
       'superSub': [for (final run in superSubRuns) run.toJson()],
     if (verticalRuns.isNotEmpty)
       'vertical': [for (final run in verticalRuns) run.toJson()],
+    if (inlineCodeRuns.isNotEmpty)
+      'inlineCode': [
+        for (final run in inlineCodeRuns) [run.start, run.end],
+      ],
     if (structural.isNotEmpty)
       'structural': [for (final c in structural) c.wireName],
     if (fontSize > 0) 'fontSize': fontSize,
@@ -212,6 +245,7 @@ class ParagraphLayout {
       spans: parseSpans(json['spans']),
       superSubRuns: parseRuns(json['superSub']),
       verticalRuns: parseRuns(json['vertical']),
+      inlineCodeRuns: parseRuns(json['inlineCode']),
       structural: structural,
       fontSize: json['fontSize'] is num
           ? (json['fontSize'] as num).toDouble()
@@ -246,6 +280,7 @@ class ParagraphLayout {
       listEquals(other.spans, spans) &&
       listEquals(other.superSubRuns, superSubRuns) &&
       listEquals(other.verticalRuns, verticalRuns) &&
+      listEquals(other.inlineCodeRuns, inlineCodeRuns) &&
       setEquals(other.structural, structural) &&
       other.fontSize == fontSize &&
       other.wideGapLines == wideGapLines &&
@@ -258,6 +293,7 @@ class ParagraphLayout {
     Object.hashAll(spans),
     Object.hashAll(superSubRuns),
     Object.hashAll(verticalRuns),
+    Object.hashAll(inlineCodeRuns),
     Object.hashAll(structural),
     fontSize,
     wideGapLines,

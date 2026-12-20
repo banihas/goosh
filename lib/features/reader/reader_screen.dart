@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -34,20 +35,31 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen>
     with WidgetsBindingObserver {
-  final PageController _pageController = PageController();
+  PageController _pageController = PageController();
+  final List<PageController> _retiredControllers = [];
+  int? _controllerChapterIndex;
+  int _controllerSpreadCount = -1;
   ReaderController? _controllerRef;
   Size? _lastViewport;
   bool? _lastTwoPage;
   int _lastSpreadCount = 0;
   bool _showContents = false;
+  bool? _fixedContentsOpen;
+  bool _lastFixedTocPref = false;
+  ReaderOrientation _orientation = ReaderOrientation.horizontal;
   int? _pendingSpread;
   bool _pendingJump = false;
   int? _swipePointer;
   Offset? _swipeStart;
   Duration? _swipeStartTime;
+  double _wheelAccum = 0;
+  Duration? _lastWheelTurn;
 
   void _onPointerDown(PointerDownEvent event) {
-    if (isWebTarget || _swipePointer != null) return;
+    if (_swipePointer != null) return;
+    // Mouse drags stay reserved for text selection; wheel/trackpad scrolling
+    // and keyboard navigation still turn pages on web.
+    if (event.kind == PointerDeviceKind.mouse) return;
     _swipePointer = event.pointer;
     _swipeStart = event.position;
     _swipeStartTime = event.timeStamp;
@@ -65,8 +77,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final delta = event.position - start;
     final elapsed = event.timeStamp - started;
     if (elapsed > const Duration(milliseconds: 550)) return;
-    if (delta.dx.abs() < 48 || delta.dx.abs() < delta.dy.abs() * 1.4) return;
-    if (delta.dx < 0) {
+    final vertical = _orientation == ReaderOrientation.vertical;
+    final primary = vertical ? delta.dy : delta.dx;
+    final secondary = vertical ? delta.dx : delta.dy;
+    if (primary.abs() < 48 || primary.abs() < secondary.abs() * 1.2) return;
+    if (primary < 0) {
       controller.nextPage(manual: true);
     } else {
       controller.previousPage(manual: true);
@@ -79,6 +94,37 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       _swipeStart = null;
       _swipeStartTime = null;
     }
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final controller = _controllerRef;
+    if (controller == null) return;
+    final dx = event.scrollDelta.dx;
+    final dy = event.scrollDelta.dy;
+    if (dx == 0 && dy == 0) return;
+    final vertical = _orientation == ReaderOrientation.vertical;
+    final delta = vertical
+        ? dy
+        : (dx.abs() > dy.abs() ? dx : dy);
+    if (delta == 0) return;
+    final last = _lastWheelTurn;
+    if (last != null &&
+        event.timeStamp - last < const Duration(milliseconds: 280)) {
+      return;
+    }
+    if (_wheelAccum != 0 && _wheelAccum.sign != delta.sign) {
+      _wheelAccum = 0;
+    }
+    _wheelAccum += delta;
+    if (_wheelAccum.abs() < 40) return;
+    _lastWheelTurn = event.timeStamp;
+    if (_wheelAccum > 0) {
+      controller.nextPage(manual: true);
+    } else {
+      controller.previousPage(manual: true);
+    }
+    _wheelAccum = 0;
   }
 
   @override
@@ -95,6 +141,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       unawaited(controller.persistCurrentPosition());
     }
     _pageController.dispose();
+    for (final retired in _retiredControllers) {
+      retired.dispose();
+    }
+    _retiredControllers.clear();
     super.dispose();
   }
 
@@ -149,18 +199,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (controller == null) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.pageDown) {
       controller.nextPage(manual: true);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.pageUp) {
       controller.previousPage(manual: true);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.escape && _showContents) {
-      setState(() => _showContents = false);
-      return KeyEventResult.handled;
+    if (key == LogicalKeyboardKey.escape) {
+      final state = ref.read(readerControllerProvider(widget.bookId));
+      if (state.settings.fixedToc && (_fixedContentsOpen ?? true)) {
+        setState(() => _fixedContentsOpen = false);
+        return KeyEventResult.handled;
+      }
+      if (_showContents) {
+        setState(() => _showContents = false);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -170,8 +229,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _pendingJump = true;
     _pendingSpread = targetSpread;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pendingJump = false;
-      if (!mounted || !_pageController.hasClients) return;
+      if (!mounted || !_pageController.hasClients) {
+        _pendingJump = false;
+        return;
+      }
       final desired = _pendingSpread ?? targetSpread;
       final current = _pageController.page?.round();
       final maxIndex = _lastSpreadCount > 0 ? _lastSpreadCount - 1 : 0;
@@ -179,6 +240,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       if (current != clamped) {
         _pageController.jumpToPage(clamped);
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _pendingJump = false;
+      });
     });
   }
 
@@ -192,7 +256,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
-  void _openContents(BuildContext context) {
+  void _openContents(BuildContext context, ReaderSettings settings) {
+    if (settings.fixedToc) {
+      final visible = _fixedContentsOpen ?? true;
+      setState(() => _fixedContentsOpen = !visible);
+      return;
+    }
     if (isWideBrowserWidth(MediaQuery.sizeOf(context).width)) {
       setState(() => _showContents = !_showContents);
       return;
@@ -217,7 +286,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               child: ContentsPanel(
                 tocEntries: state.tocEntries,
                 chapters: state.chapters,
-                currentChapterId: state.currentChapterId,
+                activeTocEntryId: state.activeTocEntryId,
                 highlights: state.highlights,
                 palette: palette,
                 snippetFor: controller.snippetForHighlight,
@@ -266,8 +335,106 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final wideWeb = isWideBrowserWidth(windowWidth);
     final book = state.book!;
     final hasLocalPdf = book.localPdfPath != null;
+    if (settings.fixedToc != _lastFixedTocPref) {
+      _lastFixedTocPref = settings.fixedToc;
+      _fixedContentsOpen = settings.fixedToc;
+    }
+    _orientation = settings.orientation;
+    final fixedTocVisible =
+        settings.fixedToc && (_fixedContentsOpen ?? settings.fixedToc);
 
-    Widget readingContent;
+    late Widget readingContent;
+
+    Widget buildContents({VoidCallback? onClose, required bool closeOnSelect}) {
+      return ContentsPanel(
+        tocEntries: state.tocEntries,
+        chapters: state.chapters,
+        activeTocEntryId: state.activeTocEntryId,
+        highlights: state.highlights,
+        palette: palette,
+        snippetFor: controller.snippetForHighlight,
+        onSelectToc: (entry) {
+          if (closeOnSelect) onClose?.call();
+          controller.jumpToTocEntry(entry);
+        },
+        onSelectHighlight: (highlight) {
+          if (closeOnSelect) onClose?.call();
+          controller.jumpToHighlight(highlight);
+        },
+        onDeleteHighlight: (highlight) {
+          controller.removeHighlight(highlight.id);
+        },
+        onClose: onClose,
+      );
+    }
+
+    Widget readingStack({bool showFixedOverlay = false}) {
+      return Stack(
+        children: [
+          Positioned.fill(child: readingContent),
+          if (state.narrationActive && !state.autoFollow)
+            Positioned(
+              top: 10,
+              right: 14,
+              child: Material(
+                color: palette.surface,
+                elevation: 3,
+                shadowColor: Colors.black38,
+                borderRadius: BorderRadius.circular(20),
+                child: ActionChip(
+                  key: const Key('follow-narration-chip'),
+                  avatar: Icon(
+                    Icons.my_location_rounded,
+                    size: 16,
+                    color: palette.accent,
+                  ),
+                  label: Text(
+                    'Follow narration',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.ink,
+                    ),
+                  ),
+                  backgroundColor: palette.surface,
+                  side: BorderSide(color: palette.divider),
+                  onPressed: controller.enableAutoFollow,
+                ),
+              ),
+            ),
+          if (!settings.fixedToc && _showContents && wideWeb)
+            Positioned.fill(
+              child: _buildDesktopContentsOverlay(
+                context,
+                state,
+                palette,
+                controller,
+              ),
+            ),
+          if (showFixedOverlay)
+            Positioned(
+              top: 8,
+              left: 8,
+              bottom: 8,
+              width: math.min(320, windowWidth * 0.86),
+              child: Material(
+                key: const Key('fixed-toc-panel'),
+                elevation: 12,
+                shadowColor: Colors.black54,
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: buildContents(
+                  closeOnSelect: false,
+                  onClose: () => setState(() => _fixedContentsOpen = false),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
     if (state.originalPageVisible && hasLocalPdf && !wideWeb) {
       readingContent = OriginalPagePane(
         bookId: widget.bookId,
@@ -334,51 +501,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 controller,
               ),
               Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(child: readingContent),
-                    if (state.narrationActive && !state.autoFollow)
-                      Positioned(
-                        top: 10,
-                        right: 14,
-                        child: Material(
-                          color: palette.surface,
-                          elevation: 3,
-                          shadowColor: Colors.black38,
-                          borderRadius: BorderRadius.circular(20),
-                          child: ActionChip(
-                            key: const Key('follow-narration-chip'),
-                            avatar: Icon(
-                              Icons.my_location_rounded,
-                              size: 16,
-                              color: palette.accent,
-                            ),
-                            label: Text(
-                              'Follow narration',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: palette.ink,
+                child: wideWeb && fixedTocVisible
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: 320,
+                            child: Material(
+                              key: const Key('fixed-toc-panel'),
+                              elevation: 2,
+                              shadowColor: Colors.black26,
+                              color: palette.surface,
+                              child: buildContents(
+                                closeOnSelect: false,
+                                onClose: () => setState(
+                                  () => _fixedContentsOpen = false,
+                                ),
                               ),
                             ),
-                            backgroundColor: palette.surface,
-                            side: BorderSide(color: palette.divider),
-                            onPressed: controller.enableAutoFollow,
                           ),
-                        ),
+                          Container(width: 1, color: palette.divider),
+                          Expanded(child: readingStack()),
+                        ],
+                      )
+                    : readingStack(
+                        showFixedOverlay: fixedTocVisible && !wideWeb,
                       ),
-                    if (_showContents && wideWeb)
-                      Positioned.fill(
-                        child: _buildDesktopContentsOverlay(
-                          context,
-                          state,
-                          palette,
-                          controller,
-                        ),
-                      ),
-                  ],
-                ),
               ),
               _buildFooter(state, palette, settings),
               NarrationMiniPlayer(palette: palette),
@@ -510,7 +658,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           IconButton(
             key: const Key('contents-toggle'),
             tooltip: 'Contents',
-            onPressed: () => _openContents(context),
+            onPressed: () => _openContents(context, state.settings),
             icon: Icon(
               Icons.format_list_bulleted_rounded,
               color: palette.ink,
@@ -588,12 +736,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ReaderSettings settings,
   ) {
     final chapterTitle = state.currentChapter?.title ?? '';
+    final activeTitle = state.activeTocEntry?.title.trim() ?? '';
+    final subsectionTitle =
+        activeTitle.isNotEmpty && activeTitle != chapterTitle.trim()
+        ? activeTitle
+        : null;
     final pageText = state.pageCount == 0
         ? 'Page 0 of 0'
         : 'Page ${state.pageIndex + 1} of ${state.pageCount}';
+    final footerStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 11.5,
+      color: palette.mutedInk,
+    );
     return Container(
       height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: palette.background,
         border: Border(
@@ -603,40 +761,56 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              chapterTitle,
-              key: const Key('reader-footer-chapter'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 11.5,
-                color: palette.mutedInk,
-              ),
+            child: Row(
+              children: [
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    chapterTitle,
+                    key: const Key('reader-footer-chapter'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: footerStyle,
+                  ),
+                ),
+                if (subsectionTitle != null) ...[
+                  Text(
+                    ' · ',
+                    maxLines: 1,
+                    style: footerStyle,
+                  ),
+                  Flexible(
+                    flex: 3,
+                    child: Text(
+                      subsectionTitle,
+                      key: const Key('reader-footer-subsection'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: footerStyle,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             pageText,
             key: const Key('reader-footer-page'),
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 11.5,
-              color: palette.mutedInk,
-            ),
+            maxLines: 1,
+            softWrap: false,
+            style: footerStyle,
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           SizedBox(
-            width: 44,
+            width: 42,
             child: Text(
               '${(state.bookPercent * 100).round()}%',
               key: const Key('reader-footer-percent'),
               textAlign: TextAlign.right,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: palette.mutedInk,
-              ),
+              maxLines: 1,
+              softWrap: false,
+              style: footerStyle.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -661,7 +835,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             child: ContentsPanel(
               tocEntries: state.tocEntries,
               chapters: state.chapters,
-              currentChapterId: state.currentChapterId,
+              activeTocEntryId: state.activeTocEntryId,
               highlights: state.highlights,
               palette: palette,
               snippetFor: controller.snippetForHighlight,
@@ -704,9 +878,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         final availableWidth = constraints.maxWidth;
         final availableHeight = constraints.maxHeight;
         final windowWidth = MediaQuery.sizeOf(context).width;
-        // Wide browser viewports (>= 1000 logical px) pair consecutive pages.
-        // The split original-page pane keeps a single reflowed page beside it.
+        // Wide browser viewports (>= 1000 logical px) pair consecutive pages
+        // in Auto/Two-page layouts; Single page always stays single, and the
+        // split original-page pane keeps one reflowed page beside it.
         final canTwoPage =
+            settings.pageLayout != ReaderPageLayout.single &&
             isWeb &&
             windowWidth >= kWideBrowserBreakpoint &&
             !state.originalPageVisible;
@@ -760,16 +936,38 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         final targetSpread = twoPage
             ? (state.pageIndex ~/ 2).clamp(0, spreadCount - 1)
             : state.pageIndex.clamp(0, spreadCount - 1);
-        _scheduleSpreadJump(targetSpread);
+        if (_controllerChapterIndex != state.chapterIndex ||
+            _controllerSpreadCount != spreadCount) {
+          final old = _pageController;
+          _pageController = PageController(initialPage: targetSpread);
+          _controllerChapterIndex = state.chapterIndex;
+          _controllerSpreadCount = spreadCount;
+          _retiredControllers.add(old);
+          _pendingJump = true;
+          _pendingSpread = targetSpread;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_retiredControllers.remove(old)) {
+              try {
+                old.dispose();
+              } catch (_) {
+                // Old controller may already be detached.
+              }
+            }
+            _pendingJump = false;
+          });
+        } else {
+          _scheduleSpreadJump(targetSpread);
+        }
 
+        final vertical = settings.orientation == ReaderOrientation.vertical;
         final pageView = PageView.builder(
           key: const Key('reader-page-view'),
           controller: _pageController,
+          scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
           itemCount: spreadCount,
-          physics: isWeb
-              ? const PageScrollPhysics()
-              : const NeverScrollableScrollPhysics(),
+          physics: const NeverScrollableScrollPhysics(),
           onPageChanged: (spread) {
+            if (_pendingJump) return;
             controller.onPageSettled(spread);
           },
           itemBuilder: (context, spreadIndex) {
@@ -830,14 +1028,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             );
           },
         );
-        if (isWeb) return pageView;
-        // On Android, swipe anywhere on the page (including over text)
-        // to turn pages while SelectableText keeps long-press selection.
+        // Swipe anywhere on the page (including over text) turns pages on
+        // every target while SelectableText keeps long-press selection. Wheel
+        // and trackpad scrolls also advance in both orientations.
         return Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: _onPointerDown,
           onPointerUp: _onPointerUp,
           onPointerCancel: _onPointerCancel,
+          onPointerSignal: _onPointerSignal,
           child: pageView,
         );
       },
@@ -888,6 +1087,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     style: switch (slice.blockKind) {
                       ParagraphKind.heading => paginationStyle.headingStyle,
                       ParagraphKind.quote => paginationStyle.quoteStyle,
+                      ParagraphKind.code =>
+                        paginationStyle.codeStyle ??
+                            paginationStyle.bodyStyle.copyWith(
+                              fontFamily: kCodeFontFamily,
+                              letterSpacing: 0,
+                            ),
                       _ => paginationStyle.bodyStyle,
                     },
                     palette: palette,

@@ -912,6 +912,272 @@ PdfFixture embeddedFigureFixture() {
   );
 }
 
+/// Multi-chapter fixture with a Python code block, inline variables/commands,
+/// prose negatives and a nested outline for TOC/layout verification.
+PdfFixture pythonCodeFixture() {
+  List<FixtureLine> codeLines(double startY) {
+    final lines = <FixtureLine>[
+      FixtureLine(text: 'import os', x: 60, y: startY, fontSize: 10),
+      FixtureLine(
+        text: 'from pathlib import Path',
+        x: 60,
+        y: startY - 14,
+        fontSize: 10,
+      ),
+      FixtureLine(
+        text: 'def total(items):',
+        x: 60,
+        y: startY - 28,
+        fontSize: 10,
+      ),
+      FixtureLine(
+        text: 'result = 0',
+        x: 84,
+        y: startY - 42,
+        fontSize: 10,
+      ),
+      FixtureLine(
+        text: '# add each value',
+        x: 84,
+        y: startY - 56,
+        fontSize: 10,
+      ),
+      FixtureLine(
+        text: 'for item in items:',
+        x: 84,
+        y: startY - 70,
+        fontSize: 10,
+      ),
+      FixtureLine(
+        text: 'result += item',
+        x: 108,
+        y: startY - 84,
+        fontSize: 10,
+      ),
+      FixtureLine(
+        text: 'return result',
+        x: 84,
+        y: startY - 98,
+        fontSize: 10,
+      ),
+    ];
+    return lines;
+  }
+
+  return PdfFixture(
+    title: 'Python Field Guide',
+    author: 'Fixture Author',
+    pages: [
+      FixturePage(
+        lines: [
+          const FixtureLine(
+            text: 'Chapter One',
+            x: 60,
+            y: 720,
+            fontSize: 22,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Set total_count to 5 before calling compute_value(items) or run git status in the terminal.',
+            'A well-known PDF guide at https://example.com/docs explains plain words, HTTP status and 12345 numbers.',
+            'The camelCase name userName and os.path.join path appear inside this ordinary paragraph.',
+            'This fixture paragraph keeps enough ordinary prose to exercise the reader layout safely.',
+            'The following section introduces a deterministic Python code sample for extraction.',
+          ], startY: 660),
+          const FixtureLine(
+            text: 'Section Alpha',
+            x: 60,
+            y: 540,
+            fontSize: 16,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Section Alpha contains prose above the code block and ordinary sentences below it.',
+            'Use python script.py to run the sample after preparing the local environment.',
+            'Another sentence stays plain prose without identifiers or operators in the way.',
+          ], startY: 500),
+        ],
+      ),
+      FixturePage(
+        lines: [
+          const FixtureLine(
+            text: 'Subsection A1',
+            x: 60,
+            y: 720,
+            fontSize: 16,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Subsection A1 begins with a calm explanation before the code example appears.',
+            'The example defines a small function that totals every item in a list.',
+          ], startY: 670),
+          ...codeLines(600),
+          ..._bodyLines([
+            'After the code block the paragraph returns to ordinary narrative prose.',
+            'The value result remains an identifier mentioned in plain text here.',
+            'Deterministic extraction keeps every offset stable across repeated runs.',
+          ], startY: 470),
+        ],
+      ),
+      FixturePage(
+        lines: [
+          const FixtureLine(
+            text: 'Chapter Two',
+            x: 60,
+            y: 720,
+            fontSize: 22,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Chapter Two opens with several ordinary sentences that span the page.',
+            'The reader can move forward from the final page of a section into this chapter.',
+            'Navigation across chapter boundaries updates the footer and active contents entry.',
+            'Keyboard, swipe and wheel navigation all follow the same deterministic path.',
+            'The second chapter has multiple pages so boundary crossings can be tested.',
+          ], startY: 660),
+          const FixtureLine(
+            text: 'Section Beta',
+            x: 60,
+            y: 540,
+            fontSize: 16,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Section Beta continues with clear prose and no code classification.',
+            'A short sentence ends the first page of Chapter Two in a stable way.',
+          ], startY: 500),
+        ],
+      ),
+      FixturePage(
+        lines: [
+          ..._bodyLines([
+            'The second page of Chapter Two continues the explanation with steady prose.',
+            'These lines add enough text for pagination to produce multiple virtual pages.',
+            'A well-known PDF layout keeps margins consistent across every generated page.',
+            'Every sentence has punctuation and the next sentence begins with a capital letter.',
+            'The final paragraph of this chapter ends cleanly before the next chapter starts.',
+          ], startY: 700),
+        ],
+      ),
+      FixturePage(
+        lines: [
+          const FixtureLine(
+            text: 'Chapter Three',
+            x: 60,
+            y: 720,
+            fontSize: 22,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Chapter Three is the last chapter in this multi-level outline fixture.',
+            'It includes another section so next and previous navigation can cross both.',
+            'Reaching the end of the whole book should be a clean no-op for next page.',
+            'Returning to the start of the whole book should be a clean no-op as well.',
+            'The fixture ends with ordinary prose and no hidden figures or tables.',
+          ], startY: 660),
+          const FixtureLine(
+            text: 'Section Gamma',
+            x: 60,
+            y: 540,
+            fontSize: 16,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'Section Gamma closes the fixture with a final paragraph of calm prose.',
+            'Every section has a distinct title so the active contents entry is unambiguous.',
+          ], startY: 500),
+        ],
+      ),
+    ],
+    outline: const [
+      FixtureOutline(
+        title: 'Chapter One',
+        pageNumber: 1,
+        children: [
+          FixtureOutline(
+            title: 'Section Alpha',
+            pageNumber: 1,
+            children: [FixtureOutline(title: 'Subsection A1', pageNumber: 2)],
+          ),
+        ],
+      ),
+      FixtureOutline(
+        title: 'Chapter Two',
+        pageNumber: 3,
+        children: [FixtureOutline(title: 'Section Beta', pageNumber: 3)],
+      ),
+      FixtureOutline(
+        title: 'Chapter Three',
+        pageNumber: 5,
+        children: [FixtureOutline(title: 'Section Gamma', pageNumber: 5)],
+      ),
+    ],
+  );
+}
+
+/// Two-page fixture where the same Python code block continues across the page
+/// break (the previous page ends indented and the next begins indented).
+PdfFixture crossPageCodeFixture() {
+  return PdfFixture(
+    title: 'Cross Page Code Fixture',
+    author: 'Fixture Author',
+    pages: [
+      FixturePage(
+        lines: [
+          ..._bodyLines([
+            'This page introduces a Python function whose code continues on the next page.',
+            'Ordinary prose appears above the code block so the block starts cleanly.',
+            'The sample consists of multiple lines with deterministic indentation.',
+            'This sentence ends the prose portion before the code lines begin below.',
+          ], startY: 700),
+          const FixtureLine(text: 'def compute(values):', x: 60, y: 560, fontSize: 10),
+          const FixtureLine(text: 'total = 0', x: 84, y: 546, fontSize: 10),
+          const FixtureLine(
+            text: '# loop over every value',
+            x: 84,
+            y: 532,
+            fontSize: 10,
+          ),
+          const FixtureLine(
+            text: 'for value in values:',
+            x: 84,
+            y: 518,
+            fontSize: 10,
+          ),
+          const FixtureLine(
+            text: 'if value > 0:',
+            x: 108,
+            y: 130,
+            fontSize: 10,
+          ),
+        ],
+      ),
+      FixturePage(
+        lines: [
+          const FixtureLine(
+            text: 'total += value',
+            x: 132,
+            y: 720,
+            fontSize: 10,
+          ),
+          const FixtureLine(
+            text: 'return total',
+            x: 84,
+            y: 706,
+            fontSize: 10,
+          ),
+          ..._bodyLines([
+            'After the continuing code block the page returns to ordinary narrative prose.',
+            'This paragraph should remain a separate body block after the merged code block.',
+            'The merged code block preserves every line break and its indentation.',
+            'Offsets remain contiguous so highlights and narration continue to map cleanly.',
+          ], startY: 650),
+        ],
+      ),
+    ],
+  );
+}
+
 /// Vector-drawn figure region (no embedded raster image) with a caption anchor.
 PdfFixture vectorFigureFixture() {
   return PdfFixture(

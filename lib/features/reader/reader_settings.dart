@@ -4,6 +4,33 @@ import 'package:flutter/foundation.dart';
 
 import '../../ui/theme.dart';
 
+/// Page layout mode for the reflowed reader.
+enum ReaderPageLayout {
+  auto('Auto'),
+  single('Single page'),
+  twoPage('Two-page spread');
+
+  const ReaderPageLayout(this.label);
+  final String label;
+}
+
+/// Page turn progression axis.
+enum ReaderOrientation {
+  horizontal('Horizontal'),
+  vertical('Vertical');
+
+  const ReaderOrientation(this.label);
+  final String label;
+}
+
+/// Keys in `AppSettings.readerJson` that are device-local layout preferences
+/// and must not be pushed to or overwritten by Supabase sync.
+const Set<String> kLocalOnlyReaderSettingKeys = {
+  'pageLayout',
+  'orientation',
+  'fixedToc',
+};
+
 /// Persisted reader appearance preferences (`AppSettings.readerJson`).
 @immutable
 class ReaderSettings {
@@ -12,6 +39,9 @@ class ReaderSettings {
     this.fontSize = 18,
     this.lineHeight = 1.55,
     this.theme = ReaderThemeKind.paper,
+    this.pageLayout = ReaderPageLayout.auto,
+    this.orientation = ReaderOrientation.horizontal,
+    this.fixedToc = false,
   });
 
   static const allowedFontFamilies = ['Literata', 'Inter'];
@@ -26,18 +56,27 @@ class ReaderSettings {
   final double fontSize;
   final double lineHeight;
   final ReaderThemeKind theme;
+  final ReaderPageLayout pageLayout;
+  final ReaderOrientation orientation;
+  final bool fixedToc;
 
   ReaderSettings copyWith({
     String? fontFamily,
     double? fontSize,
     double? lineHeight,
     ReaderThemeKind? theme,
+    ReaderPageLayout? pageLayout,
+    ReaderOrientation? orientation,
+    bool? fixedToc,
   }) {
     return ReaderSettings(
       fontFamily: fontFamily ?? this.fontFamily,
       fontSize: fontSize ?? this.fontSize,
       lineHeight: lineHeight ?? this.lineHeight,
       theme: theme ?? this.theme,
+      pageLayout: pageLayout ?? this.pageLayout,
+      orientation: orientation ?? this.orientation,
+      fixedToc: fixedToc ?? this.fixedToc,
     );
   }
 
@@ -49,6 +88,9 @@ class ReaderSettings {
       fontSize: fontSize.clamp(minFontSize, maxFontSize).toDouble(),
       lineHeight: lineHeight.clamp(minLineHeight, maxLineHeight).toDouble(),
       theme: theme,
+      pageLayout: pageLayout,
+      orientation: orientation,
+      fixedToc: fixedToc,
     );
   }
 
@@ -57,6 +99,11 @@ class ReaderSettings {
     'fontSize': fontSize,
     'lineHeight': lineHeight,
     'theme': theme.name,
+    // Device-local layout preferences are omitted at their defaults so the
+    // synced readerJson shape stays unchanged for existing installs.
+    if (pageLayout != defaults.pageLayout) 'pageLayout': pageLayout.name,
+    if (orientation != defaults.orientation) 'orientation': orientation.name,
+    if (fixedToc != defaults.fixedToc) 'fixedToc': fixedToc,
   };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -68,11 +115,22 @@ class ReaderSettings {
       (t) => t.name == themeName,
       orElse: () => defaults.theme,
     );
+    final pageLayout = ReaderPageLayout.values.firstWhere(
+      (layout) => layout.name == json['pageLayout'],
+      orElse: () => defaults.pageLayout,
+    );
+    final orientation = ReaderOrientation.values.firstWhere(
+      (value) => value.name == json['orientation'],
+      orElse: () => defaults.orientation,
+    );
     return ReaderSettings(
       fontFamily: font is String ? font : defaults.fontFamily,
       fontSize: size is num ? size.toDouble() : defaults.fontSize,
       lineHeight: line is num ? line.toDouble() : defaults.lineHeight,
       theme: theme,
+      pageLayout: pageLayout,
+      orientation: orientation,
+      fixedToc: json['fixedToc'] == true,
     ).normalized();
   }
 
@@ -97,8 +155,61 @@ class ReaderSettings {
       other.fontFamily == fontFamily &&
       other.fontSize == fontSize &&
       other.lineHeight == lineHeight &&
-      other.theme == theme;
+      other.theme == theme &&
+      other.pageLayout == pageLayout &&
+      other.orientation == orientation &&
+      other.fixedToc == fixedToc;
 
   @override
-  int get hashCode => Object.hash(fontFamily, fontSize, lineHeight, theme);
+  int get hashCode => Object.hash(
+    fontFamily,
+    fontSize,
+    lineHeight,
+    theme,
+    pageLayout,
+    orientation,
+    fixedToc,
+  );
+}
+
+Map<String, dynamic>? _decodeReaderMap(String? jsonString) {
+  if (jsonString == null || jsonString.trim().isEmpty) return null;
+  try {
+    final decoded = jsonDecode(jsonString);
+    if (decoded is Map<String, dynamic>) return decoded;
+  } catch (_) {
+    // Ignore malformed JSON.
+  }
+  return null;
+}
+
+/// Removes device-local layout preference keys before pushing `readerJson` to
+/// Supabase. Returns the original string untouched when no local keys exist.
+String stripLocalOnlyReaderSettings(String jsonString) {
+  final decoded = _decodeReaderMap(jsonString);
+  if (decoded == null) return jsonString;
+  if (!decoded.keys.any(kLocalOnlyReaderSettingKeys.contains)) {
+    return jsonString;
+  }
+  decoded.removeWhere((key, _) => kLocalOnlyReaderSettingKeys.contains(key));
+  return jsonEncode(decoded);
+}
+
+/// Applies synced reader settings while preserving this device's local-only
+/// layout preferences.
+String mergeLocalReaderSettings({
+  required String remoteJson,
+  required String localJson,
+}) {
+  final local = _decodeReaderMap(localJson);
+  if (local == null) return remoteJson;
+  final localOnly = <String, dynamic>{
+    for (final key in kLocalOnlyReaderSettingKeys)
+      if (local.containsKey(key)) key: local[key],
+  };
+  if (localOnly.isEmpty) return remoteJson;
+  final remote = _decodeReaderMap(remoteJson);
+  if (remote == null) return remoteJson;
+  remote.addAll(localOnly);
+  return jsonEncode(remote);
 }

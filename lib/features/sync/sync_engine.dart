@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/book_repository.dart';
 import '../../data/book_store.dart';
+import '../reader/reader_settings.dart';
 import 'sync_auth.dart';
 import 'sync_gateway.dart';
 
@@ -203,7 +204,7 @@ class SyncEngine {
     if (settingsRow.dirty) {
       await gateway.pushSettings(
         RemoteSettings(
-          readerJson: settingsRow.readerJson,
+          readerJson: stripLocalOnlyReaderSettings(settingsRow.readerJson),
           ttsJson: settingsRow.ttsJson,
         ),
       );

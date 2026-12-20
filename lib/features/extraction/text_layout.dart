@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'code_detection.dart';
 import 'extraction_types.dart';
 import 'paragraph_layout.dart';
 
@@ -758,9 +759,140 @@ class TextLayout {
       paraFontCount++;
     }
 
+    // Per-column left margin baseline used to reconstruct code indentation
+    // from PDF glyph positions (pdfrx does not expose leading spaces).
+    final minLeftByColumn = <int, double>{};
     for (final line in lines) {
+      if (line.text.trim().isEmpty) continue;
+      final existing = minLeftByColumn[line.column];
+      if (existing == null || line.left < existing) {
+        minLeftByColumn[line.column] = line.left;
+      }
+    }
+
+    bool isIndentedLine(LayoutLine line) {
+      final base = minLeftByColumn[line.column] ?? line.left;
+      final threshold = math.max(
+        5.0,
+        math.max(line.height, 5.0) * 0.55,
+      );
+      return line.left - base > threshold;
+    }
+
+    bool isCodeGroupMember(
+      LayoutLine candidate, {
+      required int column,
+      required bool hasNonComment,
+    }) {
+      if (candidate.column != column) return false;
+      final text = candidate.text.trim();
+      if (text.isEmpty) return false;
+      if (isHeadingLine(candidate, medianLineHeight)) return false;
+      final indented = isIndentedLine(candidate);
+      if (CodeDetection.isLikelyCodeLine(text, indented: indented)) {
+        return true;
+      }
+      if (CodeDetection.isCommentLine(text)) return true;
+      if (hasNonComment) {
+        if (RegExp(r'^[}\]\)]+[;,)]*$').hasMatch(text)) return true;
+        final score = CodeDetection.lineScore(text, indented: true);
+        final continuation = RegExp(
+          r'^[A-Za-z_][\w.\[\],()=:+\-*/% ]*$',
+        ).hasMatch(text);
+        if (score >= 1.5 && continuation && !RegExp(r'[.!?]$').hasMatch(text)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    LayoutBlock buildCodeBlock(List<LayoutLine> group) {
+      final column = group.first.column;
+      final referenceLeft = minLeftByColumn[column] ?? group.first.left;
+      var fontSum = 0.0;
+      var fontCount = 0;
+      for (final line in group) {
+        final size = estimatedFontSize(line);
+        if (size > 0) {
+          fontSum += size;
+          fontCount++;
+        }
+      }
+      final fontSize = fontCount > 0
+          ? fontSum / fontCount
+          : (group.first.height > 0 ? group.first.height / 0.8 : 10.0);
+      final indentThreshold = math.max(4.0, fontSize * 0.5);
+      // Normalize PDF x-offsets into consistent indentation levels (4 spaces
+      // per level) using the smallest positive offset in the group.
+      var minPositiveDelta = double.infinity;
+      for (final line in group) {
+        if (line.text.trim().isEmpty) continue;
+        final delta = line.left - referenceLeft;
+        if (delta > indentThreshold && delta < minPositiveDelta) {
+          minPositiveDelta = delta;
+        }
+      }
+      final buffer = StringBuffer();
+      final spans = <LayoutBlockSpan>[];
+      var offset = 0;
+      var blockLeft = double.infinity;
+      var blockRight = 0.0;
+      for (final line in group) {
+        final trimmed = line.text.trim();
+        if (trimmed.isEmpty) continue;
+        if (buffer.isNotEmpty) {
+          buffer.write('\n');
+          offset += 1;
+        }
+        final lineStart = offset;
+        final delta = line.left - referenceLeft;
+        var indentSpaces = 0;
+        if (delta > indentThreshold && minPositiveDelta.isFinite) {
+          final level = (delta / minPositiveDelta).round().clamp(1, 10);
+          indentSpaces = level * 4;
+        }
+        final prefix = ' ' * indentSpaces;
+        buffer
+          ..write(prefix)
+          ..write(trimmed);
+        offset += prefix.length + trimmed.length;
+        spans.add(
+          LayoutBlockSpan(
+            start: lineStart,
+            end: offset,
+            left: line.left,
+            top: line.top,
+            right: line.right,
+            bottom: line.bottom,
+          ),
+        );
+        blockLeft = math.min(blockLeft, line.left);
+        blockRight = math.max(blockRight, line.right);
+      }
+      return LayoutBlock(
+        text: buffer.toString(),
+        kind: ParagraphKind.code,
+        top: group.first.top,
+        bottom: group.last.bottom,
+        left: blockLeft.isFinite ? blockLeft : group.first.left,
+        right: blockRight,
+        spans: List<LayoutBlockSpan>.unmodifiable(spans),
+        fontSize: fontSize,
+        wideGapLines: 0,
+        lineCount: group.length,
+        column: column,
+        vertical: false,
+      );
+    }
+
+    var lineIndex = 0;
+    while (lineIndex < lines.length) {
+      final line = lines[lineIndex];
       final trimmed = line.text.trim();
-      if (trimmed.isEmpty) continue;
+      if (trimmed.isEmpty) {
+        lineIndex++;
+        continue;
+      }
 
       if (isHeadingLine(line, medianLineHeight)) {
         flush();
@@ -813,7 +945,53 @@ class TextLayout {
             vertical: verticalRuns.isNotEmpty,
           ),
         );
+        lineIndex++;
         continue;
+      }
+
+      // Contiguous code lines form one distinct block that preserves line
+      // breaks and layout-derived indentation instead of joining as prose.
+      final firstIndented = isIndentedLine(line);
+      final firstIsCodeOrComment =
+          CodeDetection.isLikelyCodeLine(trimmed, indented: firstIndented) ||
+          CodeDetection.isCommentLine(trimmed);
+      if (firstIsCodeOrComment) {
+        final group = <LayoutLine>[line];
+        final samples = <CodeLineInfo>[
+          CodeLineInfo(text: trimmed, indented: firstIndented),
+        ];
+        var hasNonComment = !CodeDetection.isCommentLine(trimmed);
+        var cursor = lineIndex + 1;
+        while (cursor < lines.length) {
+          final candidate = lines[cursor];
+          final candidateText = candidate.text.trim();
+          if (candidateText.isEmpty) break;
+          if (!isCodeGroupMember(
+            candidate,
+            column: line.column,
+            hasNonComment: hasNonComment,
+          )) {
+            break;
+          }
+          group.add(candidate);
+          samples.add(
+            CodeLineInfo(
+              text: candidateText,
+              indented: isIndentedLine(candidate),
+            ),
+          );
+          if (!CodeDetection.isCommentLine(candidateText)) {
+            hasNonComment = true;
+          }
+          cursor++;
+        }
+        if (CodeDetection.isLikelyCodeBlock(samples)) {
+          flush();
+          blocks.add(buildCodeBlock(group));
+          previousLine = null;
+          lineIndex = cursor;
+          continue;
+        }
       }
 
       final lineFontHeight = estimatedFontSize(line);
@@ -896,6 +1074,7 @@ class TextLayout {
         paraBottom = line.bottom;
       }
       previousLine = line;
+      lineIndex++;
     }
     flush();
     return blocks;
