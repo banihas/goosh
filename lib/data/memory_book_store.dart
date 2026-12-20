@@ -82,6 +82,31 @@ class MemoryBookStore extends BookStore {
       blobs[coverPathFor(hash)];
 
   @override
+  Future<String> storeFigureBytes(
+    Uint8List bytes,
+    String hash,
+    String figureId,
+  ) async {
+    final relative = figurePathFor(hash, figureId);
+    blobs[relative] = Uint8List.fromList(bytes);
+    return relative;
+  }
+
+  @override
+  Future<Uint8List?> readFigureBytes(String relativePath) async =>
+      blobs[relativePath];
+
+  @override
+  Future<void> deleteFigure(String relativePath) async =>
+      blobs.remove(relativePath);
+
+  @override
+  Future<void> deleteFigureImagesForBook(String hash) async {
+    final prefix = 'figures/$hash/';
+    blobs.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
+  @override
   Future<String> storeTtsAudioBytes(
     String providerId,
     String cacheKey,

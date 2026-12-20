@@ -22,6 +22,10 @@ abstract class BookStore {
   /// Canonical device-local identifier for a cover JPEG.
   String coverPathFor(String hash) => p.posix.join('covers', '$hash.jpg');
 
+  /// Relative device-local identifier for an extracted inline figure image.
+  String figurePathFor(String hash, String figureId) =>
+      p.posix.join('figures', hash, '$figureId.jpg');
+
   /// Relative cache path stored in `TtsCacheEntries.relativeAudioPath`.
   String relativeTtsAudioPath(String providerId, String cacheKey) =>
       p.posix.join('tts', providerId, '$cacheKey.mp3');
@@ -61,6 +65,20 @@ abstract class BookStore {
   Future<String> storeCoverBytes(Uint8List bytes, String hash);
 
   Future<Uint8List?> readCoverBytes(String hash);
+
+  /// Stores an extracted inline figure JPEG atomically and returns the relative
+  /// path stored in the `Figures.imagePath` column.
+  Future<String> storeFigureBytes(
+    Uint8List bytes,
+    String hash,
+    String figureId,
+  );
+
+  Future<Uint8List?> readFigureBytes(String relativePath);
+
+  Future<void> deleteFigure(String relativePath);
+
+  Future<void> deleteFigureImagesForBook(String hash);
 
   /// Stores MP3 bytes atomically and returns the relative path for the cache
   /// table.

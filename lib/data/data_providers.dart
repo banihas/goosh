@@ -38,6 +38,13 @@ final bookCoverBytesProvider = FutureProvider.autoDispose
       return ref.watch(bookStoreProvider).readCoverBytes(bookId);
     });
 
+/// Extracted inline figure image bytes from the device-local blob store.
+/// autoDispose keeps figure decoding scoped to the page widget that needs it.
+final figureImageBytesProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, relativePath) {
+      return ref.watch(bookStoreProvider).readFigureBytes(relativePath);
+    });
+
 /// Stored PDF as a path (Android) or in-memory bytes (web) for the
 /// original-page viewer.
 final pdfSourceForBookProvider = FutureProvider.autoDispose

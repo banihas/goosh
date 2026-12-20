@@ -4,6 +4,9 @@ import 'package:crypto/crypto.dart';
 
 import '../../data/database.dart';
 import '../extraction/extraction_types.dart';
+import '../extraction/paragraph_layout.dart';
+import 'narration_text_filter.dart';
+import 'text_filter_settings.dart';
 import 'tts_models.dart';
 
 const int kTtsMaxSegmentChars = 1200;
@@ -89,20 +92,88 @@ int? _lastWordBreak(String text, int start, int limitEnd) {
 
 /// Builds TTS segments for a book's paragraphs in reading order. Placeholder
 /// paragraphs (`Page N`) are skipped because they are not document content.
+///
+/// With default [textFilter] every toggle is off and margins are 0, so output
+/// is identical to the unfiltered pipeline. Non-default filters apply inline
+/// skip rules, structural AI Filter exclusions and margins in one pipeline and
+/// attach offset maps so highlights/listen-from-here still target original
+/// paragraph spans.
 List<TtsSegment> buildTtsSegments({
   required List<Paragraph> paragraphs,
   required Map<String, String> chapterTitlesById,
+  Map<String, ParagraphLayout> layouts = const {},
+  TextFilterSettings textFilter = TextFilterSettings.defaults,
 }) {
   final segments = <TtsSegment>[];
-  final ordered = [...paragraphs]..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+  final ordered = [...paragraphs]
+    ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+  final filterActive = !textFilter.isDefault;
   for (final paragraph in ordered) {
     final kind = ParagraphKind.fromWire(paragraph.kind);
     if (kind == ParagraphKind.pagePlaceholder) continue;
     final chapterTitle = chapterTitlesById[paragraph.chapterId] ?? '';
     final content = paragraph.content;
-    for (final range in splitTextOffsets(content)) {
-      final text = content.substring(range.start, range.end);
+    if (!filterActive) {
+      for (final range in splitTextOffsets(content)) {
+        final text = content.substring(range.start, range.end);
+        if (text.trim().isEmpty) continue;
+        segments.add(
+          TtsSegment(
+            id: '${paragraph.id}:${range.start}-${range.end}',
+            paragraphId: paragraph.id,
+            chapterId: paragraph.chapterId,
+            chapterTitle: chapterTitle,
+            sourcePage: paragraph.sourcePage,
+            startOffset: range.start,
+            endOffset: range.end,
+            text: text,
+          ),
+        );
+      }
+      continue;
+    }
+
+    final layout = layouts[paragraph.id] ?? ParagraphLayout.empty;
+    if (isParagraphExcludedByAiFilters(layout, textFilter)) continue;
+    final filtered = filterParagraphText(
+      text: content,
+      layout: layout,
+      settings: textFilter,
+    );
+    if (filtered.isEmpty) continue;
+    for (final range in splitTextOffsets(filtered.text)) {
+      final text = filtered.text.substring(range.start, range.end);
       if (text.trim().isEmpty) continue;
+      final ranges = filtered.originalRanges(range.start, range.end);
+      if (ranges.isEmpty) continue;
+      final firstOriginal = ranges.first.start;
+      final lastOriginal = ranges.last.end;
+      final localSpans = <TtsOffsetSpan>[];
+      for (final run in filtered.runs) {
+        final a = range.start > run.filteredStart
+            ? range.start
+            : run.filteredStart;
+        final b = range.end < run.filteredEnd ? range.end : run.filteredEnd;
+        if (b <= a || run.originalEnd <= run.originalStart) continue;
+        final useOffset =
+            (run.originalEnd - run.originalStart) ==
+            (run.filteredEnd - run.filteredStart);
+        final origA = useOffset
+            ? run.originalStart + (a - run.filteredStart)
+            : run.originalStart;
+        final origB = useOffset
+            ? run.originalStart + (b - run.filteredStart)
+            : run.originalEnd;
+        if (origB <= origA) continue;
+        localSpans.add(
+          TtsOffsetSpan(
+            filteredStart: a - range.start,
+            filteredEnd: b - range.start,
+            originalStart: origA,
+            originalEnd: origB,
+          ),
+        );
+      }
       segments.add(
         TtsSegment(
           id: '${paragraph.id}:${range.start}-${range.end}',
@@ -110,9 +181,10 @@ List<TtsSegment> buildTtsSegments({
           chapterId: paragraph.chapterId,
           chapterTitle: chapterTitle,
           sourcePage: paragraph.sourcePage,
-          startOffset: range.start,
-          endOffset: range.end,
+          startOffset: firstOriginal,
+          endOffset: lastOriginal,
           text: text,
+          offsetSpans: List.unmodifiable(localSpans),
         ),
       );
     }

@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 
+import 'paragraph_layout.dart';
+
 /// Current stored extraction schema version. Opening a book whose stored
 /// version differs triggers re-extraction and position remapping.
-const int kExtractionVersion = 1;
+const int kExtractionVersion = 2;
 
 /// Paragraph kinds persisted in `Paragraphs.kind`.
 enum ParagraphKind {
@@ -71,6 +73,94 @@ class ExtractedTocEntry {
   final String targetParagraphId;
 }
 
+/// Persisted layout/classification metadata for one extracted paragraph.
+@immutable
+class ExtractedParagraphLayout {
+  const ExtractedParagraphLayout({
+    required this.paragraphId,
+    required this.layout,
+  });
+
+  final String paragraphId;
+  final ParagraphLayout layout;
+}
+
+/// One extracted inline figure (raster image object or clipped vector region).
+@immutable
+class ExtractedFigure {
+  const ExtractedFigure({
+    required this.id,
+    required this.chapterId,
+    required this.orderIndex,
+    required this.sourcePage,
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+    required this.intrinsicWidth,
+    required this.intrinsicHeight,
+    required this.kind,
+    required this.label,
+    this.beforeParagraphId,
+    this.captionParagraphId,
+    this.imageBytes,
+    this.relativeImagePath,
+    this.structural = const {},
+  });
+
+  final String id;
+  final String chapterId;
+  final int orderIndex;
+
+  /// Paragraph before which this figure is inserted in reflowed reading order.
+  final String? beforeParagraphId;
+  final int sourcePage;
+
+  /// Normalized upright page bounds (0..1, origin top-left).
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+
+  final int intrinsicWidth;
+  final int intrinsicHeight;
+
+  /// `raster` for embedded image objects, `vector` for clipped page regions.
+  final String kind;
+  final String label;
+  final String? captionParagraphId;
+
+  /// Encoded image bytes produced during extraction; stored device-locally.
+  final Uint8List? imageBytes;
+
+  /// Relative device-local path assigned when figure bytes are persisted.
+  final String? relativeImagePath;
+
+  final Set<StructuralCategory> structural;
+
+  ExtractedFigure copyWith({String? relativeImagePath}) {
+    return ExtractedFigure(
+      id: id,
+      chapterId: chapterId,
+      orderIndex: orderIndex,
+      beforeParagraphId: beforeParagraphId,
+      sourcePage: sourcePage,
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      intrinsicWidth: intrinsicWidth,
+      intrinsicHeight: intrinsicHeight,
+      kind: kind,
+      label: label,
+      captionParagraphId: captionParagraphId,
+      imageBytes: imageBytes,
+      relativeImagePath: relativeImagePath ?? this.relativeImagePath,
+      structural: structural,
+    );
+  }
+}
+
 @immutable
 class ExtractionResult {
   const ExtractionResult({
@@ -81,6 +171,8 @@ class ExtractionResult {
     required this.paragraphs,
     required this.tocEntries,
     required this.coverJpeg,
+    this.paragraphLayouts = const [],
+    this.figures = const [],
   });
 
   final String title;
@@ -92,6 +184,12 @@ class ExtractionResult {
 
   /// 600-pixel-tall JPEG rendering of page 1, or null when rendering failed.
   final Uint8List? coverJpeg;
+
+  /// Layout metadata for paragraphs with geometry/classification evidence.
+  final List<ExtractedParagraphLayout> paragraphLayouts;
+
+  /// Inline figures in reading order (device-local assets, never synced).
+  final List<ExtractedFigure> figures;
 }
 
 /// Progress reported while a PDF is extracted.

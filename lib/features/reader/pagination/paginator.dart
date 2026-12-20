@@ -4,6 +4,27 @@ import 'package:flutter/painting.dart';
 
 import '../../extraction/extraction_types.dart';
 
+/// An inline figure placed between reflowed text blocks.
+class FlowFigure {
+  const FlowFigure({
+    required this.id,
+    required this.label,
+    required this.aspectRatio,
+    required this.sourcePage,
+    this.imagePath,
+  });
+
+  final String id;
+  final String? imagePath;
+
+  /// Accessible semantic label (caption text or a page-based fallback).
+  final String label;
+
+  /// Intrinsic width / height ratio; values <= 0 fall back to 1.
+  final double aspectRatio;
+  final int sourcePage;
+}
+
 /// One ordered block of reflowed content for a single chapter.
 class FlowBlock {
   const FlowBlock({
@@ -11,12 +32,25 @@ class FlowBlock {
     required this.text,
     required this.kind,
     required this.sourcePage,
+    this.figure,
   });
+
+  FlowBlock.figure({required FlowFigure figure})
+    : paragraphId = figure.id,
+      text = '',
+      kind = ParagraphKind.body,
+      sourcePage = figure.sourcePage,
+      figure = figure;
 
   final String paragraphId;
   final String text;
   final ParagraphKind kind;
   final int sourcePage;
+
+  /// Non-null for an inline figure block (never split across slices).
+  final FlowFigure? figure;
+
+  bool get isFigure => figure != null;
 }
 
 /// A contiguous slice of one paragraph rendered on a virtual page.
@@ -29,6 +63,8 @@ class PageSlice {
     required this.blockKind,
     required this.sourcePage,
     this.spacingBefore = 0,
+    this.figure,
+    this.figureHeight,
   });
 
   final String paragraphId;
@@ -43,6 +79,14 @@ class PageSlice {
 
   /// Vertical gap inserted before this slice on its page.
   final double spacingBefore;
+
+  /// Non-null when this slice is a whole inline figure.
+  final FlowFigure? figure;
+
+  /// Pagination-measured height reserved for [figure] on this page.
+  final double? figureHeight;
+
+  bool get isFigure => figure != null;
 
   bool containsOffset(int offset) =>
       offset >= startOffset && offset < endOffset;
@@ -128,6 +172,8 @@ class _BlockLayout {
   final TextStyle style;
   final List<_LineChunk> lines;
 
+  FlowFigure? get figure => block.figure;
+
   double get height =>
       lines.fold<double>(0, (sum, line) => sum + line.height);
 }
@@ -154,6 +200,23 @@ class Paginator {
     return math.min(viewportWidth, maxWidth);
   }
 
+  /// Responsive rendered height of an inline figure: fits the column width,
+  /// caps tall figures at a sensible fraction of the page, and reserves the
+  /// exact height used by pagination (preserving the intrinsic aspect ratio).
+  static double figureHeightFor(
+    FlowFigure figure, {
+    required double width,
+    required double pageHeight,
+  }) {
+    final availableWidth = math.max(1.0, width);
+    final aspect = figure.aspectRatio > 0 ? figure.aspectRatio : 1.0;
+    final naturalHeight = availableWidth / aspect;
+    final maxHeight = math.max(60.0, math.min(pageHeight * 0.62, 460.0));
+    final capped = math.min(naturalHeight, maxHeight);
+    if (pageHeight > 0) return math.min(capped, pageHeight * 0.9);
+    return capped;
+  }
+
   PaginationResult paginate({
     required List<FlowBlock> blocks,
     required Size viewportSize,
@@ -168,6 +231,12 @@ class Paginator {
     final layouts = <_BlockLayout>[];
     for (final block in blocks) {
       final blockStyle = _styleFor(block.kind, style);
+      if (block.isFigure) {
+        layouts.add(
+          _BlockLayout(block: block, style: blockStyle, lines: const []),
+        );
+        continue;
+      }
       final tp = _layout(block.text, blockStyle, viewportSize.width);
       try {
         layouts.add(
@@ -239,6 +308,35 @@ class Paginator {
 
     for (var blockIndex = 0; blockIndex < layouts.length; blockIndex++) {
       final layout = layouts[blockIndex];
+      final figure = layout.figure;
+      if (figure != null) {
+        final figureHeight = figureHeightFor(
+          figure,
+          width: viewportSize.width,
+          pageHeight: pageHeight,
+        );
+        var gap = gapFor(ParagraphKind.body);
+        if (current.isNotEmpty && used + gap + figureHeight > pageHeight + 0.01) {
+          newPage();
+          gap = 0;
+        }
+        current.add(
+          PageSlice(
+            paragraphId: figure.id,
+            text: '',
+            startOffset: 0,
+            endOffset: 0,
+            blockKind: ParagraphKind.body,
+            sourcePage: figure.sourcePage,
+            spacingBefore: gap,
+            figure: figure,
+            figureHeight: figureHeight,
+          ),
+        );
+        used += gap + figureHeight;
+        previousKind = null;
+        continue;
+      }
       final total = layout.lines.length;
       if (total == 0) continue;
 

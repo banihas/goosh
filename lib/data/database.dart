@@ -103,11 +103,48 @@ class Highlights extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@DataClassName('ParagraphLayoutRow')
+class ParagraphLayouts extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get paragraphId => text()();
+  TextColumn get layoutJson => text().withDefault(const Constant('{}'))();
+
+  @override
+  Set<Column> get primaryKey => {bookId, paragraphId};
+}
+
+/// Device-local inline figure elements and captions associations. Image bytes
+/// live in the BookStore, never in Supabase.
+@DataClassName('Figure')
+class Figures extends Table {
+  TextColumn get bookId => text()();
+  TextColumn get id => text()();
+  TextColumn get chapterId => text()();
+  IntColumn get orderIndex => integer()();
+  TextColumn get beforeParagraphId => text().nullable()();
+  IntColumn get sourcePage => integer()();
+  RealColumn get left => real()();
+  RealColumn get top => real()();
+  RealColumn get width => real()();
+  RealColumn get height => real()();
+  IntColumn get intrinsicWidth => integer()();
+  IntColumn get intrinsicHeight => integer()();
+  TextColumn get kind => text()();
+  TextColumn get imagePath => text().nullable()();
+  TextColumn get label => text()();
+  TextColumn get captionParagraphId => text().nullable()();
+  TextColumn get structuralJson => text().withDefault(const Constant('{}'))();
+
+  @override
+  Set<Column> get primaryKey => {bookId, id};
+}
+
 @DataClassName('AppSettingsRow')
 class AppSettings extends Table {
   IntColumn get id => integer()();
   TextColumn get readerJson => text().withDefault(const Constant('{}'))();
   TextColumn get ttsJson => text().withDefault(const Constant('{}'))();
+  TextColumn get textFilterJson => text().nullable()();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get dirty => boolean().withDefault(const Constant(false))();
 
@@ -152,6 +189,8 @@ class SyncState extends Table {
     ReadingPositions,
     Highlights,
     AppSettings,
+    ParagraphLayouts,
+    Figures,
     TtsCacheEntries,
     SyncState,
   ],
@@ -180,7 +219,7 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -190,6 +229,11 @@ class AppDatabase extends _$AppDatabase {
     onUpgrade: (migrator, from, to) async {
       if (from < 2) {
         await migrator.addColumn(syncState, syncState.boundEmail);
+      }
+      if (from < 3) {
+        await migrator.addColumn(appSettings, appSettings.textFilterJson);
+        await migrator.createTable(paragraphLayouts);
+        await migrator.createTable(figures);
       }
     },
   );

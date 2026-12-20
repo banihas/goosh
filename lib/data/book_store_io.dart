@@ -20,6 +20,7 @@ class IoBookStore extends BookStore {
 
   String get booksDirectory => p.join(rootPath, 'books');
   String get coversDirectory => p.join(rootPath, 'covers');
+  String get figuresDirectory => p.join(rootPath, 'figures');
   String get ttsDirectory => p.join(rootPath, 'tts');
 
   @override
@@ -134,6 +135,36 @@ class IoBookStore extends BookStore {
     final file = File(coverPathFor(hash));
     if (!await file.exists()) return null;
     return file.readAsBytes();
+  }
+
+  @override
+  Future<String> storeFigureBytes(
+    Uint8List bytes,
+    String hash,
+    String figureId,
+  ) async {
+    final relative = figurePathFor(hash, figureId);
+    await writeBytesAtomic(resolveRelative(relative), bytes);
+    return relative;
+  }
+
+  @override
+  Future<Uint8List?> readFigureBytes(String relativePath) async {
+    final file = File(resolveRelative(relativePath));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  @override
+  Future<void> deleteFigure(String relativePath) =>
+      _deleteIfExists(resolveRelative(relativePath));
+
+  @override
+  Future<void> deleteFigureImagesForBook(String hash) async {
+    final dir = Directory(p.join(figuresDirectory, hash));
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
   }
 
   @override

@@ -9,12 +9,14 @@ import '../../data/data_providers.dart';
 import '../../data/database.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
+import '../extraction/paragraph_layout.dart';
 import '../import/import_service.dart';
 import '../tts/narration_engine.dart';
 import '../tts/tts_chunker.dart';
 import '../tts/tts_models.dart';
 import '../tts/tts_providers.dart';
 import '../tts/tts_provider.dart';
+import '../tts/text_filter_settings.dart';
 import '../tts/tts_settings.dart';
 import 'pagination/paginator.dart';
 import 'reader_settings.dart';
@@ -30,6 +32,7 @@ class NarrationHighlight {
     required this.startOffset,
     required this.endOffset,
     required this.sourcePage,
+    this.ranges = const [],
   });
 
   final String paragraphId;
@@ -37,17 +40,27 @@ class NarrationHighlight {
   final int endOffset;
   final int sourcePage;
 
+  /// Original paragraph ranges to highlight; when filters remove spans there
+  /// may be several disjoint ranges so skipped spans are never highlighted.
+  final List<NarrationRange> ranges;
+
   @override
   bool operator ==(Object other) =>
       other is NarrationHighlight &&
       other.paragraphId == paragraphId &&
       other.startOffset == startOffset &&
       other.endOffset == endOffset &&
-      other.sourcePage == sourcePage;
+      other.sourcePage == sourcePage &&
+      listEquals(other.ranges, ranges);
 
   @override
-  int get hashCode =>
-      Object.hash(paragraphId, startOffset, endOffset, sourcePage);
+  int get hashCode => Object.hash(
+    paragraphId,
+    startOffset,
+    endOffset,
+    sourcePage,
+    Object.hashAll(ranges),
+  );
 }
 
 @immutable
@@ -61,6 +74,7 @@ class ReaderState {
     this.tocEntries = const [],
     this.highlights = const [],
     this.settings = ReaderSettings.defaults,
+    this.textFilter = TextFilterSettings.defaults,
     this.chapterIndex = 0,
     this.pages = const [],
     this.pageIndex = 0,
@@ -83,6 +97,9 @@ class ReaderState {
   final List<TocEntry> tocEntries;
   final List<Highlight> highlights;
   final ReaderSettings settings;
+
+  /// App-wide narration text filter preferences (never alters displayed text).
+  final TextFilterSettings textFilter;
   final int chapterIndex;
 
   /// Paginated virtual pages for the current chapter.
@@ -145,6 +162,7 @@ class ReaderState {
     List<TocEntry>? tocEntries,
     List<Highlight>? highlights,
     ReaderSettings? settings,
+    TextFilterSettings? textFilter,
     int? chapterIndex,
     List<List<PageSlice>>? pages,
     int? pageIndex,
@@ -168,6 +186,7 @@ class ReaderState {
       tocEntries: tocEntries ?? this.tocEntries,
       highlights: highlights ?? this.highlights,
       settings: settings ?? this.settings,
+      textFilter: textFilter ?? this.textFilter,
       chapterIndex: chapterIndex ?? this.chapterIndex,
       pages: pages ?? this.pages,
       pageIndex: pageIndex ?? this.pageIndex,
@@ -205,6 +224,8 @@ class ReaderController extends Notifier<ReaderState> {
   final Map<String, Paragraph> _paragraphById = {};
   final Map<String, int> _paragraphOrderById = {};
   List<Highlight> _highlights = [];
+  final Map<String, ParagraphLayout> _layoutByParagraph = {};
+  final Map<String, List<Figure>> _figuresByChapter = {};
   ReadingPosition? _position;
   Size? _viewportSize;
   bool _twoPage = false;
@@ -278,9 +299,14 @@ class ReaderController extends Notifier<ReaderState> {
 
       final settingsRow = await repository.getSettings();
       final settings = ReaderSettings.decode(settingsRow.readerJson);
+      final textFilter = TextFilterSettings.decode(
+        settingsRow.textFilterJson,
+      );
       final chapters = await repository.getChapters(bookId);
       final tocEntries = await repository.getTocEntries(bookId);
       final paragraphs = await repository.getParagraphs(bookId);
+      final layoutRows = await repository.getParagraphLayouts(bookId);
+      final figures = await repository.getFigures(bookId);
       final position = await repository.getReadingPosition(bookId);
 
       _chapters = chapters;
@@ -296,6 +322,22 @@ class ReaderController extends Notifier<ReaderState> {
             .add(paragraph);
         _paragraphById[paragraph.id] = paragraph;
         _paragraphOrderById[paragraph.id] = i;
+      }
+      _layoutByParagraph
+        ..clear()
+        ..addEntries(
+          layoutRows.map(
+            (row) => MapEntry(
+              row.paragraphId,
+              ParagraphLayout.decode(row.layoutJson),
+            ),
+          ),
+        );
+      _figuresByChapter.clear();
+      for (final figure in figures) {
+        _figuresByChapter
+            .putIfAbsent(figure.chapterId, () => <Figure>[])
+            .add(figure);
       }
       _position = position;
       _finished = position?.finished ?? false;
@@ -316,6 +358,7 @@ class ReaderController extends Notifier<ReaderState> {
         tocEntries: tocEntries,
         highlights: _highlights,
         settings: settings,
+        textFilter: textFilter,
         chapterIndex: chapterIndex < 0 ? 0 : chapterIndex,
       );
       await repository.updateLastOpened(bookId);
@@ -424,6 +467,22 @@ class ReaderController extends Notifier<ReaderState> {
     return result;
   }
 
+  FlowFigure _flowFigure(Figure figure) {
+    var aspect = 1.0;
+    if (figure.intrinsicWidth > 0 && figure.intrinsicHeight > 0) {
+      aspect = figure.intrinsicWidth / figure.intrinsicHeight;
+    } else if (figure.width > 0 && figure.height > 0) {
+      aspect = figure.width / figure.height;
+    }
+    return FlowFigure(
+      id: figure.id,
+      imagePath: figure.imagePath,
+      label: figure.label,
+      aspectRatio: aspect,
+      sourcePage: figure.sourcePage,
+    );
+  }
+
   PaginationResult _paginateChapter(int chapterIndex) {
     final viewport = _viewportSize;
     if (viewport == null) return const PaginationResult(pages: []);
@@ -432,15 +491,46 @@ class ReaderController extends Notifier<ReaderState> {
     final settings = state.settings;
     final palette = PageVoiceTheme.readerPalette(settings.theme);
     final style = paginationStyleFor(settings, palette);
-    final blocks = [
-      for (final paragraph in paragraphs)
+    final figures = [...?_figuresByChapter[chapter.id]]
+      ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    final before = <String, List<Figure>>{};
+    final tail = <Figure>[];
+    for (final figure in figures) {
+      final target = figure.beforeParagraphId;
+      if (target == null) {
+        tail.add(figure);
+      } else {
+        before.putIfAbsent(target, () => <Figure>[]).add(figure);
+      }
+    }
+    final blocks = <FlowBlock>[];
+    final consumed = <String>{};
+    for (final paragraph in paragraphs) {
+      final leading = before[paragraph.id];
+      if (leading != null) {
+        consumed.add(paragraph.id);
+        for (final figure in leading) {
+          blocks.add(FlowBlock.figure(figure: _flowFigure(figure)));
+        }
+      }
+      blocks.add(
         FlowBlock(
           paragraphId: paragraph.id,
           text: paragraph.content,
           kind: ParagraphKind.fromWire(paragraph.kind),
           sourcePage: paragraph.sourcePage,
         ),
-    ];
+      );
+    }
+    for (final entry in before.entries) {
+      if (consumed.contains(entry.key)) continue;
+      for (final figure in entry.value) {
+        blocks.add(FlowBlock.figure(figure: _flowFigure(figure)));
+      }
+    }
+    for (final figure in tail) {
+      blocks.add(FlowBlock.figure(figure: _flowFigure(figure)));
+    }
     return const Paginator().paginate(
       blocks: blocks,
       viewportSize: viewport,
@@ -465,12 +555,20 @@ class ReaderController extends Notifier<ReaderState> {
     );
   }
 
+  PageSlice? _firstTextSlice(List<PageSlice> slices) {
+    for (final slice in slices) {
+      if (!slice.isFigure) return slice;
+    }
+    return null;
+  }
+
   double _computePercentForPage(int pageIndex, List<List<PageSlice>> pages) {
     if (pages.isEmpty || _allParagraphs.isEmpty) return 0;
     final p = pageIndex.clamp(0, pages.length - 1);
     final slices = pages[p];
-    if (slices.isEmpty) return state.bookPercent;
-    return _percentForParagraph(slices.first.paragraphId);
+    final first = _firstTextSlice(slices);
+    if (first == null) return state.bookPercent;
+    return _percentForParagraph(first.paragraphId);
   }
 
   double _percentForParagraph(String paragraphId) {
@@ -484,8 +582,8 @@ class ReaderController extends Notifier<ReaderState> {
     if (state.pages.isEmpty) return null;
     final index = state.pageIndex.clamp(0, state.pages.length - 1);
     final slices = state.pages[index];
-    if (slices.isEmpty) return null;
-    final first = slices.first;
+    final first = _firstTextSlice(slices);
+    if (first == null) return null;
     return (paragraphId: first.paragraphId, charOffset: first.startOffset);
   }
 
@@ -516,7 +614,8 @@ class ReaderController extends Notifier<ReaderState> {
     if (slices.isEmpty) return null;
     final chapterIndex = state.chapterIndex.clamp(0, _chapters.length - 1);
     final chapter = _chapters[chapterIndex];
-    final first = slices.first;
+    final first = _firstTextSlice(slices);
+    if (first == null) return null;
     if (_containsLastParagraph(p, state.pages)) _finished = true;
     final percent = _finished
         ? 1.0
@@ -646,6 +745,30 @@ class ReaderController extends Notifier<ReaderState> {
       _setPages(state.chapterIndex, pagination.pages, pageIndex);
     }
     await _repository.saveReaderSettingsJson(normalized.encode());
+  }
+
+  /// Updates app-wide Text Filter preferences. Reflowed text/figures and
+  /// pagination stay unchanged; narration restarts cleanly from the active
+  /// reading position when a session for this book is running.
+  Future<void> updateTextFilter(TextFilterSettings next) async {
+    final normalized = next.normalized();
+    if (normalized == state.textFilter) return;
+    state = state.copyWith(textFilter: normalized);
+    await _repository.saveTextFilterJson(normalized.encode());
+    final engineState = _engine.state;
+    final activeHere =
+        engineState.bookId == bookId && engineState.hasActiveSession;
+    if (activeHere) {
+      final range = engineState.activeRange;
+      final segment = engineState.currentSegment;
+      final paragraphId = range?.paragraphId ?? segment?.paragraphId;
+      final charOffset =
+          range?.startOffset ?? segment?.startOffset ?? 0;
+      await startNarration(
+        fromParagraphId: paragraphId,
+        charOffset: charOffset,
+      );
+    }
   }
 
   void toggleOriginalPage() {
@@ -837,15 +960,33 @@ class ReaderController extends Notifier<ReaderState> {
     if (active) {
       final range = engineState.activeRange;
       final segment = engineState.currentSegment;
-      final paragraphId = range?.paragraphId ?? segment?.paragraphId;
+      final activeRanges = engineState.activeRanges;
+      final paragraphId = range?.paragraphId ??
+          (activeRanges.isNotEmpty ? activeRanges.first.paragraphId : null) ??
+          segment?.paragraphId;
       final paragraph = paragraphId == null ? null : _paragraphById[paragraphId];
       if (paragraph != null) {
-        if (range != null) {
+        List<NarrationRange> ranges = activeRanges.isNotEmpty
+            ? activeRanges
+            : (range != null ? [range] : const <NarrationRange>[]);
+        ranges = ranges
+            .where((r) => r.paragraphId == paragraphId)
+            .toList(growable: false);
+        if (ranges.isNotEmpty) {
+          highlight = NarrationHighlight(
+            paragraphId: paragraphId!,
+            startOffset: ranges.first.startOffset,
+            endOffset: ranges.last.endOffset,
+            sourcePage: paragraph.sourcePage,
+            ranges: ranges,
+          );
+        } else if (range != null) {
           highlight = NarrationHighlight(
             paragraphId: range.paragraphId,
             startOffset: range.startOffset,
             endOffset: range.endOffset,
             sourcePage: paragraph.sourcePage,
+            ranges: [range],
           );
         } else if (segment != null) {
           highlight = NarrationHighlight(
@@ -853,6 +994,13 @@ class ReaderController extends Notifier<ReaderState> {
             startOffset: segment.startOffset,
             endOffset: segment.endOffset,
             sourcePage: paragraph.sourcePage,
+            ranges: [
+              NarrationRange(
+                paragraphId: segment.paragraphId,
+                startOffset: segment.startOffset,
+                endOffset: segment.endOffset,
+              ),
+            ],
           );
         }
       }
@@ -976,15 +1124,28 @@ class ReaderController extends Notifier<ReaderState> {
     List<TtsSegment> segments,
   ) {
     var first = -1;
+    int? nextAtOrAfter;
     for (var i = 0; i < segments.length; i++) {
       final segment = segments[i];
       if (segment.paragraphId != paragraphId) continue;
       if (first < 0) first = i;
-      if (charOffset >= segment.startOffset && charOffset < segment.endOffset) {
-        return i;
+      if (segment.containsOriginalOffset(charOffset)) return i;
+      if (nextAtOrAfter == null && segment.startOffset >= charOffset) {
+        nextAtOrAfter = i;
       }
     }
+    if (nextAtOrAfter != null) return nextAtOrAfter;
     if (first >= 0) return first;
+    // The paragraph itself is filtered out (or a placeholder page): advance to
+    // the next kept paragraph in reading order instead of replaying the book.
+    final targetOrder = _paragraphOrderById[paragraphId];
+    if (targetOrder != null) {
+      for (var i = 0; i < segments.length; i++) {
+        final order = _paragraphOrderById[segments[i].paragraphId];
+        if (order != null && order > targetOrder) return i;
+      }
+      return -1;
+    }
     return 0;
   }
 
@@ -1005,6 +1166,8 @@ class ReaderController extends Notifier<ReaderState> {
     final segments = buildTtsSegments(
       paragraphs: _allParagraphs,
       chapterTitlesById: chapterTitles,
+      layouts: _layoutByParagraph,
+      textFilter: state.textFilter,
     );
     if (segments.isEmpty) return false;
     final anchor = _currentAnchor();
@@ -1016,6 +1179,13 @@ class ReaderController extends Notifier<ReaderState> {
       startOffset,
       segments,
     );
+    if (startIndex < 0) {
+      final engineState = _engine.state;
+      if (engineState.bookId == bookId && engineState.hasActiveSession) {
+        await _engine.stop();
+      }
+      return false;
+    }
     final model = await _resolveNarrationModel(prefs, apiKey.trim());
     final voice = _voiceForPrefs(prefs, model);
     if (!state.ready) return false;

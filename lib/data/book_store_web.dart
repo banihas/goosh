@@ -150,6 +150,31 @@ class WebBookStore extends BookStore {
   Future<Uint8List?> readCoverBytes(String hash) => _get(coverPathFor(hash));
 
   @override
+  Future<String> storeFigureBytes(
+    Uint8List bytes,
+    String hash,
+    String figureId,
+  ) async {
+    final relative = figurePathFor(hash, figureId);
+    await _put(relative, bytes);
+    return relative;
+  }
+
+  @override
+  Future<Uint8List?> readFigureBytes(String relativePath) => _get(relativePath);
+
+  @override
+  Future<void> deleteFigure(String relativePath) => _delete(relativePath);
+
+  @override
+  Future<void> deleteFigureImagesForBook(String hash) async {
+    final keys = await _keysWithPrefix('figures/$hash/');
+    for (final key in keys) {
+      await _delete(key);
+    }
+  }
+
+  @override
   Future<String> storeTtsAudioBytes(
     String providerId,
     String cacheKey,

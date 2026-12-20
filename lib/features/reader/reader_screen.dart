@@ -17,9 +17,11 @@ import 'contents_panel.dart';
 import 'original_page_pane.dart';
 import 'pagination/paginator.dart';
 import 'reader_controller.dart';
+import 'reader_figure.dart';
 import 'reader_settings.dart';
 import 'reader_slice_widget.dart';
 import 'reader_styles.dart';
+import 'text_filter_sheet.dart';
 
 class ReaderScreen extends ConsumerStatefulWidget {
   const ReaderScreen({super.key, required this.bookId});
@@ -552,6 +554,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               );
             },
           ),
+          PopupMenuButton<String>(
+            key: const Key('reader-more-menu'),
+            tooltip: 'More options',
+            icon: Icon(Icons.more_vert, color: palette.ink),
+            onSelected: (value) {
+              if (value == 'text-filter') {
+                showTextFilterSheet(context, bookId: widget.bookId);
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem<String>(
+                key: const Key('text-filter-menu-item'),
+                value: 'text-filter',
+                child: Row(
+                  children: [
+                    Icon(Icons.filter_alt_outlined, size: 18),
+                    const SizedBox(width: 10),
+                    const Text('Text Filter'),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -840,49 +865,84 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final slice in slices)
-                ReaderSliceText(
-                  key: Key(
-                    'slice-${slice.paragraphId}-${slice.startOffset}',
+                if (slice.isFigure && slice.figure != null)
+                  ReaderFigureBlock(
+                    key: Key('figure-${slice.figure!.id}'),
+                    figure: slice.figure!,
+                    height:
+                        slice.figureHeight ??
+                        Paginator.figureHeightFor(
+                          slice.figure!,
+                          width: textWidth,
+                          pageHeight: MediaQuery.sizeOf(context).height,
+                        ),
+                    spacingBefore: slice.spacingBefore,
+                    palette: palette,
+                  )
+                else
+                  ReaderSliceText(
+                    key: Key(
+                      'slice-${slice.paragraphId}-${slice.startOffset}',
+                    ),
+                    slice: slice,
+                    style: switch (slice.blockKind) {
+                      ParagraphKind.heading => paginationStyle.headingStyle,
+                      ParagraphKind.quote => paginationStyle.quoteStyle,
+                      _ => paginationStyle.bodyStyle,
+                    },
+                    palette: palette,
+                    highlights: state.highlights,
+                    narrationStart:
+                        state.narrationHighlight?.paragraphId ==
+                            slice.paragraphId
+                        ? state.narrationHighlight!.startOffset
+                        : null,
+                    narrationEnd:
+                        state.narrationHighlight?.paragraphId ==
+                            slice.paragraphId
+                        ? state.narrationHighlight!.endOffset
+                        : null,
+                    narrationRanges:
+                        state.narrationHighlight?.paragraphId ==
+                            slice.paragraphId
+                        ? [
+                            for (final range
+                                in state.narrationHighlight!.ranges)
+                              if (range.paragraphId == slice.paragraphId)
+                                (
+                                  start: range.startOffset,
+                                  end: range.endOffset,
+                                ),
+                            if (state.narrationHighlight!.ranges.isEmpty)
+                              (
+                                start: state.narrationHighlight!.startOffset,
+                                end: state.narrationHighlight!.endOffset,
+                              ),
+                          ]
+                        : null,
+                    onHighlight: (start, end) {
+                      controller.addHighlight(
+                        paragraphId: slice.paragraphId,
+                        startOffset: start,
+                        endOffset: end,
+                      );
+                    },
+                    onRemoveHighlights: (start, end) {
+                      controller.removeHighlightsOverlapping(
+                        paragraphId: slice.paragraphId,
+                        startOffset: start,
+                        endOffset: end,
+                      );
+                    },
+                    onListenFromHere: state.canStartNarration
+                        ? (charOffset) {
+                            controller.listenFromHere(
+                              slice.paragraphId,
+                              charOffset,
+                            );
+                          }
+                        : null,
                   ),
-                  slice: slice,
-                  style: switch (slice.blockKind) {
-                    ParagraphKind.heading => paginationStyle.headingStyle,
-                    ParagraphKind.quote => paginationStyle.quoteStyle,
-                    _ => paginationStyle.bodyStyle,
-                  },
-                  palette: palette,
-                  highlights: state.highlights,
-                  narrationStart:
-                      state.narrationHighlight?.paragraphId == slice.paragraphId
-                      ? state.narrationHighlight!.startOffset
-                      : null,
-                  narrationEnd:
-                      state.narrationHighlight?.paragraphId == slice.paragraphId
-                      ? state.narrationHighlight!.endOffset
-                      : null,
-                  onHighlight: (start, end) {
-                    controller.addHighlight(
-                      paragraphId: slice.paragraphId,
-                      startOffset: start,
-                      endOffset: end,
-                    );
-                  },
-                  onRemoveHighlights: (start, end) {
-                    controller.removeHighlightsOverlapping(
-                      paragraphId: slice.paragraphId,
-                      startOffset: start,
-                      endOffset: end,
-                    );
-                  },
-                  onListenFromHere: state.canStartNarration
-                      ? (charOffset) {
-                          controller.listenFromHere(
-                            slice.paragraphId,
-                            charOffset,
-                          );
-                        }
-                      : null,
-                ),
             ],
           ),
         ),

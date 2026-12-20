@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'extraction_types.dart';
+import 'paragraph_layout.dart';
 
 /// A word-like fragment in upright page coordinates (origin top-left, y grows
 /// downwards), independent of the PDF backend.
@@ -11,6 +12,7 @@ class LayoutFragment {
     required this.top,
     required this.right,
     required this.bottom,
+    this.vertical = false,
   });
 
   final String text;
@@ -19,18 +21,28 @@ class LayoutFragment {
   final double right;
   final double bottom;
 
+  /// True when extraction detected vertically oriented/rotated text.
+  final bool vertical;
+
   double get width => right - left;
   double get height => bottom - top;
   double get centerX => (left + right) / 2;
   double get centerY => (top + bottom) / 2;
 
-  LayoutFragment copyWith({double? left, double? top, double? right, double? bottom}) {
+  LayoutFragment copyWith({
+    double? left,
+    double? top,
+    double? right,
+    double? bottom,
+    bool? vertical,
+  }) {
     return LayoutFragment(
       text: text,
       left: left ?? this.left,
       top: top ?? this.top,
       right: right ?? this.right,
       bottom: bottom ?? this.bottom,
+      vertical: vertical ?? this.vertical,
     );
   }
 }
@@ -44,6 +56,9 @@ class LayoutLine {
     required this.right,
     required this.bottom,
     required this.column,
+    this.wideGaps = 0,
+    this.superSubRuns = const [],
+    this.verticalRuns = const [],
   });
 
   final String text;
@@ -55,8 +70,37 @@ class LayoutLine {
   /// 0 for full-width or left-column lines, 1 for right-column lines.
   final int column;
 
+  /// Number of large horizontal gaps between fragments on this line (table or
+  /// column-aligned content evidence).
+  final int wideGaps;
+
+  /// Superscript/subscript character runs relative to [text].
+  final List<LayoutRunFlag> superSubRuns;
+
+  /// Vertical/rotated text runs relative to [text].
+  final List<LayoutRunFlag> verticalRuns;
+
   double get width => right - left;
   double get height => bottom - top;
+}
+
+/// A page-coordinate span of a paragraph block with its text offsets.
+class LayoutBlockSpan {
+  const LayoutBlockSpan({
+    required this.start,
+    required this.end,
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  final int start;
+  final int end;
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
 }
 
 class LayoutBlock {
@@ -65,12 +109,34 @@ class LayoutBlock {
     required this.kind,
     required this.top,
     required this.bottom,
+    this.left = 0,
+    this.right = 0,
+    this.spans = const [],
+    this.superSubRuns = const [],
+    this.verticalRuns = const [],
+    this.fontSize = 0,
+    this.wideGapLines = 0,
+    this.lineCount = 0,
+    this.column = 0,
+    this.vertical = false,
   });
 
   final String text;
   final ParagraphKind kind;
   final double top;
   final double bottom;
+  final double left;
+  final double right;
+  final List<LayoutBlockSpan> spans;
+  final List<LayoutRunFlag> superSubRuns;
+  final List<LayoutRunFlag> verticalRuns;
+  final double fontSize;
+  final int wideGapLines;
+  final int lineCount;
+  final int column;
+  final bool vertical;
+
+  double get centerY => (top + bottom) / 2;
 }
 
 class PageLayoutInput {
@@ -209,6 +275,17 @@ class TextLayout {
         .toList(growable: false);
     if (words.isEmpty) return const [];
 
+    final heights = <double>[
+      for (final word in words)
+        if (word.height > 0) word.height,
+    ]..sort();
+    final medianHeight = heights.isEmpty
+        ? 0.0
+        : (heights.length.isOdd
+              ? heights[heights.length ~/ 2]
+              : (heights[heights.length ~/ 2 - 1] +
+                        heights[heights.length ~/ 2]) /
+                    2);
     final cleanGutter = words.every((f) => !_crossesCentralBand(f, pageWidth));
     if (cleanGutter) {
       final leftWords = <LayoutFragment>[];
@@ -220,26 +297,39 @@ class TextLayout {
           rightWords.add(word);
         }
       }
-      final leftLines = _groupColumn(leftWords, column: 0);
-      final rightLines = _groupColumn(rightWords, column: 1);
+      final leftLines = _groupColumn(
+        leftWords,
+        column: 0,
+        pageWidth: pageWidth,
+        medianHeight: medianHeight,
+      );
+      final rightLines = _groupColumn(
+        rightWords,
+        column: 1,
+        pageWidth: pageWidth,
+        medianHeight: medianHeight,
+      );
       if (leftLines.length >= 3 && rightLines.length >= 3) {
         return [...leftLines, ...rightLines];
       }
     }
-    return _groupColumn(words, column: 0);
+    return _groupColumn(
+      words,
+      column: 0,
+      pageWidth: pageWidth,
+      medianHeight: medianHeight,
+    );
   }
 
-  static List<LayoutLine> _groupColumn(
+  static List<_LineAccumulator> _accumulateGroups(
     List<LayoutFragment> words, {
-    required int column,
+    required double pageWidth,
   }) {
-    if (words.isEmpty) return const [];
     final sorted = [...words]..sort((a, b) {
       final byCenter = a.centerY.compareTo(b.centerY);
       if (byCenter != 0) return byCenter;
       return a.left.compareTo(b.left);
     });
-
     final groups = <_LineAccumulator>[];
     for (final word in sorted) {
       _LineAccumulator? best;
@@ -255,8 +345,66 @@ class TextLayout {
       if (best != null && bestOverlap >= 0.45 * minHeight) {
         best.add(word);
       } else {
-        groups.add(_LineAccumulator(word));
+        groups.add(_LineAccumulator(word, pageWidth: pageWidth));
       }
+    }
+    return groups;
+  }
+
+  static List<LayoutLine> _groupColumn(
+    List<LayoutFragment> words, {
+    required int column,
+    required double pageWidth,
+    double medianHeight = 0,
+  }) {
+    if (words.isEmpty) return const [];
+    List<_LineAccumulator> groups;
+    if (medianHeight > 0) {
+      final large = <LayoutFragment>[];
+      final small = <LayoutFragment>[];
+      for (final word in words) {
+        if (word.height > 0 && word.height < 0.8 * medianHeight) {
+          small.add(word);
+        } else {
+          large.add(word);
+        }
+      }
+      if (large.isNotEmpty && small.isNotEmpty) {
+        groups = _accumulateGroups(large, pageWidth: pageWidth);
+        final leftovers = <LayoutFragment>[];
+        for (final word in small) {
+          _LineAccumulator? best;
+          var bestDistance = double.infinity;
+          for (final group in groups) {
+            final groupHeight = (group.bottom - group.top).abs();
+            final groupCenterY = (group.top + group.bottom) / 2;
+            final dy = (word.centerY - groupCenterY).abs();
+            final tolerance = math.max(groupHeight, medianHeight) * 0.9;
+            if (dy > tolerance) continue;
+            final reach = math.max(groupHeight, medianHeight) * 4;
+            if (word.left > group.right + reach ||
+                word.right < group.left - reach) {
+              continue;
+            }
+            if (dy < bestDistance) {
+              bestDistance = dy;
+              best = group;
+            }
+          }
+          if (best != null) {
+            best.add(word);
+          } else {
+            leftovers.add(word);
+          }
+        }
+        if (leftovers.isNotEmpty) {
+          groups.addAll(_accumulateGroups(leftovers, pageWidth: pageWidth));
+        }
+      } else {
+        groups = _accumulateGroups(words, pageWidth: pageWidth);
+      }
+    } else {
+      groups = _accumulateGroups(words, pageWidth: pageWidth);
     }
 
     final lines = groups.map((g) => g.toLine(column)).toList();
@@ -495,6 +643,31 @@ class TextLayout {
     double? paraLineHeight;
     int paraColumn = 0;
     LayoutLine? previousLine;
+    var paraLeft = 0.0;
+    var paraRight = 0.0;
+    var paraFontSum = 0.0;
+    var paraFontCount = 0;
+    var paraWideGapLines = 0;
+    var paraLineCount = 0;
+    var paraAllVertical = true;
+    final paraSpans = <LayoutBlockSpan>[];
+    final paraSuperSub = <LayoutRunFlag>[];
+    final paraVerticalRuns = <LayoutRunFlag>[];
+
+    void clipRunsToLength(List<LayoutRunFlag> runs, int length) {
+      for (var i = runs.length - 1; i >= 0; i--) {
+        final run = runs[i];
+        if (run.start >= length) {
+          runs.removeAt(i);
+        } else if (run.end > length) {
+          runs[i] = LayoutRunFlag(
+            start: run.start,
+            end: length,
+            kind: run.kind,
+          );
+        }
+      }
+    }
 
     void flush() {
       final buf = buffer;
@@ -507,6 +680,16 @@ class TextLayout {
             kind: _bodyKind(text),
             top: paraTop ?? 0,
             bottom: paraBottom ?? 0,
+            left: paraLeft,
+            right: paraRight,
+            spans: List<LayoutBlockSpan>.unmodifiable(paraSpans),
+            superSubRuns: List<LayoutRunFlag>.unmodifiable(paraSuperSub),
+            verticalRuns: List<LayoutRunFlag>.unmodifiable(paraVerticalRuns),
+            fontSize: paraFontCount > 0 ? paraFontSum / paraFontCount : 0,
+            wideGapLines: paraWideGapLines,
+            lineCount: paraLineCount,
+            column: paraColumn,
+            vertical: paraAllVertical && paraVerticalRuns.isNotEmpty,
           ),
         );
       }
@@ -515,6 +698,64 @@ class TextLayout {
       paraBottom = null;
       paraLineHeight = null;
       previousLine = null;
+      paraSpans.clear();
+      paraSuperSub.clear();
+      paraVerticalRuns.clear();
+      paraWideGapLines = 0;
+      paraLineCount = 0;
+      paraFontSum = 0;
+      paraFontCount = 0;
+      paraAllVertical = true;
+    }
+
+    void appendLineMetadata(
+      LayoutLine line,
+      String trimmed, {
+      required int startOffset,
+    }) {
+      final lead = line.text.indexOf(trimmed);
+      final offsetBase = lead < 0 ? 0 : lead;
+      final lineEnd = startOffset + trimmed.length;
+      paraSpans.add(
+        LayoutBlockSpan(
+          start: startOffset,
+          end: lineEnd,
+          left: line.left,
+          top: line.top,
+          right: line.right,
+          bottom: line.bottom,
+        ),
+      );
+      void mapRuns(List<LayoutRunFlag> source, List<LayoutRunFlag> target) {
+        for (final run in source) {
+          final rs = (run.start - offsetBase).clamp(0, trimmed.length);
+          final re = (run.end - offsetBase).clamp(0, trimmed.length);
+          if (re > rs) {
+            target.add(
+              LayoutRunFlag(
+                start: startOffset + rs,
+                end: startOffset + re,
+                kind: run.kind,
+              ),
+            );
+          }
+        }
+      }
+
+      mapRuns(line.superSubRuns, paraSuperSub);
+      mapRuns(line.verticalRuns, paraVerticalRuns);
+      if (line.wideGaps > 0) paraWideGapLines++;
+      paraLineCount++;
+      paraAllVertical =
+          paraAllVertical &&
+          line.verticalRuns.isNotEmpty &&
+          line.verticalRuns.first.start <= offsetBase &&
+          line.verticalRuns.last.end >= offsetBase + trimmed.length;
+      paraLeft = paraLineCount == 1 ? line.left : math.min(paraLeft, line.left);
+      paraRight =
+          paraLineCount == 1 ? line.right : math.max(paraRight, line.right);
+      paraFontSum += estimatedFontSize(line);
+      paraFontCount++;
     }
 
     for (final line in lines) {
@@ -523,12 +764,53 @@ class TextLayout {
 
       if (isHeadingLine(line, medianLineHeight)) {
         flush();
+        final lead = line.text.indexOf(trimmed);
+        final offsetBase = lead < 0 ? 0 : lead;
+        final superSub = <LayoutRunFlag>[];
+        final verticalRuns = <LayoutRunFlag>[];
+        for (final run in line.superSubRuns) {
+          final rs = (run.start - offsetBase).clamp(0, trimmed.length);
+          final re = (run.end - offsetBase).clamp(0, trimmed.length);
+          if (re > rs) {
+            superSub.add(
+              LayoutRunFlag(start: rs, end: re, kind: run.kind),
+            );
+          }
+        }
+        for (final run in line.verticalRuns) {
+          final rs = (run.start - offsetBase).clamp(0, trimmed.length);
+          final re = (run.end - offsetBase).clamp(0, trimmed.length);
+          if (re > rs) {
+            verticalRuns.add(
+              LayoutRunFlag(start: rs, end: re, kind: run.kind),
+            );
+          }
+        }
         blocks.add(
           LayoutBlock(
             text: trimmed,
             kind: ParagraphKind.heading,
             top: line.top,
             bottom: line.bottom,
+            left: line.left,
+            right: line.right,
+            spans: [
+              LayoutBlockSpan(
+                start: 0,
+                end: trimmed.length,
+                left: line.left,
+                top: line.top,
+                right: line.right,
+                bottom: line.bottom,
+              ),
+            ],
+            superSubRuns: superSub,
+            verticalRuns: verticalRuns,
+            fontSize: estimatedFontSize(line),
+            wideGapLines: line.wideGaps > 0 ? 1 : 0,
+            lineCount: 1,
+            column: line.column,
+            vertical: verticalRuns.isNotEmpty,
           ),
         );
         continue;
@@ -570,6 +852,7 @@ class TextLayout {
         paraBottom = line.bottom;
         paraLineHeight = lineFontHeight;
         paraColumn = line.column;
+        appendLineMetadata(line, trimmed, startOffset: 0);
       } else {
         final prevText = buffer.toString();
         final hyphenJoin =
@@ -577,17 +860,37 @@ class TextLayout {
                 prevText.endsWith('\u2010') ||
                 prevText.endsWith('\u00AD')) &&
             _startsLowercaseLetter(trimmed);
+        int startOffset;
         if (hyphenJoin) {
           final cut = prevText.substring(0, prevText.length - 1);
           buffer!
             ..clear()
             ..write(cut)
             ..write(trimmed);
+          startOffset = cut.length;
+          final cutLength = cut.length;
+          clipRunsToLength(paraVerticalRuns, cutLength);
+          clipRunsToLength(paraSuperSub, cutLength);
+          if (paraSpans.isNotEmpty) {
+            final last = paraSpans.removeLast();
+            paraSpans.add(
+              LayoutBlockSpan(
+                start: last.start,
+                end: math.min(last.end, cutLength),
+                left: last.left,
+                top: last.top,
+                right: last.right,
+                bottom: last.bottom,
+              ),
+            );
+          }
         } else {
           buffer!
             ..write(' ')
             ..write(trimmed);
+          startOffset = prevText.length + 1;
         }
+        appendLineMetadata(line, trimmed, startOffset: startOffset);
         // Keep paraLineHeight as an average of estimated body line heights.
         paraLineHeight = (paraLineHeight! + lineFontHeight) / 2;
         paraBottom = line.bottom;
@@ -609,7 +912,7 @@ class TextLayout {
 }
 
 class _LineAccumulator {
-  _LineAccumulator(LayoutFragment first) {
+  _LineAccumulator(LayoutFragment first, {required this.pageWidth}) {
     fragments.add(first);
     left = first.left;
     right = first.right;
@@ -617,6 +920,7 @@ class _LineAccumulator {
     bottom = first.bottom;
   }
 
+  final double pageWidth;
   final List<LayoutFragment> fragments = [];
   late double left;
   late double right;
@@ -638,7 +942,73 @@ class _LineAccumulator {
 
   LayoutLine toLine(int column) {
     final sorted = [...fragments]..sort((a, b) => a.left.compareTo(b.left));
-    final text = sorted.map((f) => f.text.trim()).where((t) => t.isNotEmpty).join(' ');
+    final textBuffer = StringBuffer();
+    final offsets = <({LayoutFragment fragment, int start, int end})>[];
+    for (final fragment in sorted) {
+      final trimmed = fragment.text.trim();
+      if (trimmed.isEmpty) continue;
+      if (textBuffer.isNotEmpty) textBuffer.write(' ');
+      final start = textBuffer.length;
+      textBuffer.write(trimmed);
+      offsets.add((fragment: fragment, start: start, end: textBuffer.length));
+    }
+    final text = textBuffer.toString();
+
+    // Estimate the body fragment height/center so smaller raised/lowered
+    // fragments can be classified as superscripts/subscripts.
+    final heights = <double>[
+      for (final entry in offsets)
+        if (entry.fragment.height > 0) entry.fragment.height,
+    ];
+    heights.sort();
+    final medianHeight = heights.isEmpty
+        ? 0.0
+        : (heights.length.isOdd
+              ? heights[heights.length ~/ 2]
+              : (heights[heights.length ~/ 2 - 1] +
+                        heights[heights.length ~/ 2]) /
+                    2);
+    final bodyCenters = <double>[
+      for (final entry in offsets)
+        if (medianHeight <= 0 ||
+            entry.fragment.height >= 0.75 * medianHeight)
+          entry.fragment.centerY,
+    ]..sort();
+    final bodyCenter = bodyCenters.isEmpty
+        ? (top + bottom) / 2
+        : bodyCenters[bodyCenters.length ~/ 2];
+
+    final superSubRuns = <LayoutRunFlag>[];
+    final verticalRuns = <LayoutRunFlag>[];
+    var wideGaps = 0;
+    LayoutFragment? previous;
+    for (final entry in offsets) {
+      final fragment = entry.fragment;
+      final start = entry.start;
+      final end = entry.end;
+      if (fragment.vertical) {
+        verticalRuns.add(LayoutRunFlag(start: start, end: end, kind: 1));
+      } else if (medianHeight > 0 &&
+          fragment.height > 0 &&
+          fragment.height < 0.75 * medianHeight) {
+        final delta = fragment.centerY - bodyCenter;
+        if (delta < -0.14 * medianHeight) {
+          superSubRuns.add(LayoutRunFlag(start: start, end: end, kind: 1));
+        } else if (delta > 0.14 * medianHeight) {
+          superSubRuns.add(LayoutRunFlag(start: start, end: end, kind: -1));
+        }
+      }
+      if (previous != null && !previous.vertical && !fragment.vertical) {
+        final gap = fragment.left - previous.right;
+        final threshold = math.max(
+          pageWidth * 0.035,
+          math.max(previous.height, fragment.height) * 1.2,
+        );
+        if (gap > threshold) wideGaps++;
+      }
+      previous = fragment;
+    }
+
     return LayoutLine(
       text: text,
       left: left,
@@ -646,6 +1016,9 @@ class _LineAccumulator {
       right: right,
       bottom: bottom,
       column: column,
+      wideGaps: wideGaps,
+      superSubRuns: superSubRuns,
+      verticalRuns: verticalRuns,
     );
   }
 }

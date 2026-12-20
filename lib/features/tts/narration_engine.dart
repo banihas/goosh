@@ -52,6 +52,7 @@ class NarrationState {
     this.segmentIndex,
     this.segmentCount = 0,
     this.activeRange,
+    this.activeRanges = const [],
     this.speed = 1.0,
     this.errorMessage,
     this.completed = false,
@@ -69,6 +70,11 @@ class NarrationState {
   final int? segmentIndex;
   final int segmentCount;
   final NarrationRange? activeRange;
+
+  /// All active original-paragraph ranges for the current sentence/segment.
+  /// Multiple ranges appear when filters removed spans inside the spoken text;
+  /// skipped spans are never included.
+  final List<NarrationRange> activeRanges;
   final double speed;
   final String? errorMessage;
   final bool completed;
@@ -101,6 +107,7 @@ class NarrationState {
     Object? segmentIndex = _unset,
     int? segmentCount,
     Object? activeRange = _unset,
+    List<NarrationRange>? activeRanges,
     double? speed,
     Object? errorMessage = _unset,
     bool? completed,
@@ -126,6 +133,7 @@ class NarrationState {
       activeRange: activeRange == _unset
           ? this.activeRange
           : activeRange as NarrationRange?,
+      activeRanges: activeRanges ?? this.activeRanges,
       speed: speed ?? this.speed,
       errorMessage: errorMessage == _unset
           ? this.errorMessage
@@ -270,6 +278,7 @@ class NarrationEngine {
       segmentIndex: _currentIndex,
       segmentCount: segments.length,
       activeRange: _wholeSegmentRange(firstSegment),
+      activeRanges: _wholeSegmentRanges(firstSegment),
       speed: _speed,
       completed: false,
     );
@@ -306,6 +315,7 @@ class NarrationEngine {
         segmentIndex: index,
         currentSegment: segment,
         activeRange: _wholeSegmentRange(segment),
+        activeRanges: _wholeSegmentRanges(segment),
         errorMessage: null,
         completed: false,
       ),
@@ -349,10 +359,12 @@ class NarrationEngine {
     }
     if (_disposed || generation != _generation) return;
     _audioLoaded = true;
+    final playRanges = _rangesAtPosition(0, segment, cached.timing);
     _setState(
       _state.copyWith(
         status: NarrationStatus.playing,
         activeRange: _rangeAtPosition(0, segment, cached.timing),
+        activeRanges: playRanges,
         errorMessage: null,
         completed: false,
       ),
@@ -665,21 +677,68 @@ class NarrationEngine {
     final timing = _currentTiming;
     if (timing == null || !timing.isValid) return;
     final range = _rangeAtPosition(position.inMilliseconds, segment, timing);
-    if (range != null && range != _state.activeRange) {
-      _setState(_state.copyWith(activeRange: range));
+    final ranges = _rangesAtPosition(position.inMilliseconds, segment, timing);
+    final rangesChanged =
+        ranges.length != _state.activeRanges.length ||
+        (ranges.isNotEmpty &&
+            (ranges.first != _state.activeRanges.first ||
+                ranges.last != _state.activeRanges.last));
+    if (range != null &&
+        (range != _state.activeRange || rangesChanged)) {
+      _setState(
+        _state.copyWith(activeRange: range, activeRanges: ranges),
+      );
     }
   }
+
+  List<NarrationRange> _rangesForSegment(
+    TtsSegment segment,
+    int filteredStart,
+    int filteredEnd,
+  ) {
+    final ranges = segment.originalRangesForFiltered(
+      filteredStart,
+      filteredEnd,
+    );
+    return [
+      for (final range in ranges)
+        NarrationRange(
+          paragraphId: segment.paragraphId,
+          startOffset: range.start,
+          endOffset: range.end,
+        ),
+    ];
+  }
+
+  List<NarrationRange> _wholeSegmentRanges(TtsSegment segment) =>
+      _rangesForSegment(segment, 0, segment.text.length);
 
   NarrationRange? _rangeAtPosition(
     int positionMs,
     TtsSegment segment,
     CharacterTiming? timing,
   ) {
-    if (timing == null || !timing.isValid) return _wholeSegmentRange(segment);
+    final ranges = _rangesAtPosition(positionMs, segment, timing);
+    if (ranges.isEmpty) return _wholeSegmentRange(segment);
+    return NarrationRange(
+      paragraphId: segment.paragraphId,
+      startOffset: ranges.first.startOffset,
+      endOffset: ranges.last.endOffset,
+    );
+  }
+
+  List<NarrationRange> _rangesAtPosition(
+    int positionMs,
+    TtsSegment segment,
+    CharacterTiming? timing,
+  ) {
+    if (timing == null || !timing.isValid) {
+      return _wholeSegmentRanges(segment);
+    }
     final index = timing.activeCharacterIndex(positionMs);
-    if (index == null) return _wholeSegmentRange(segment);
+    if (index == null) return _wholeSegmentRanges(segment);
     final text = segment.text;
-    if (text.isEmpty) return _wholeSegmentRange(segment);
+    if (text.isEmpty) return _wholeSegmentRanges(segment);
     var local = index.clamp(0, text.length - 1);
     if (text[local].trim().isEmpty) {
       var forward = local;
@@ -697,11 +756,9 @@ class NarrationEngine {
       }
     }
     final bounds = _sentenceBoundsAt(text, local);
-    return NarrationRange(
-      paragraphId: segment.paragraphId,
-      startOffset: segment.startOffset + bounds.start,
-      endOffset: segment.startOffset + bounds.end,
-    );
+    final ranges = _rangesForSegment(segment, bounds.start, bounds.end);
+    if (ranges.isEmpty) return _wholeSegmentRanges(segment);
+    return ranges;
   }
 
   static ({int start, int end}) _sentenceBoundsAt(String text, int charIndex) {

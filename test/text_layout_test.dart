@@ -355,4 +355,53 @@ void main() {
     expect(doc.headingBlocks.map((b) => b.text).toList(), ['Chapter One']);
     expect(doc.pages.single.blocks.first.kind, ParagraphKind.heading);
   });
+
+  test('preserves superscript/subscript and vertical metadata on blocks', () {
+    final fragments = <LayoutFragment>[
+      _frag('x', 20, 100, width: 10, height: 12),
+      _frag('2', 32, 96, width: 6, height: 7),
+      LayoutFragment(
+        text: 'v',
+        left: 45,
+        top: 96,
+        right: 51,
+        bottom: 106,
+        vertical: true,
+      ),
+      _frag('y', 60, 100, width: 10, height: 12),
+      _frag('1', 72, 105, width: 6, height: 6),
+    ];
+    final page = TextLayout.layoutSinglePage(
+      PageLayoutInput(
+        pageNumber: 1,
+        width: 400,
+        height: 600,
+        fragments: fragments,
+      ),
+    );
+    final line = page.lines.single;
+    expect(line.text, contains('2'));
+    expect(line.superSubRuns, isNotEmpty);
+    final superRun = line.superSubRuns.firstWhere(
+      (run) => line.text.substring(run.start, run.end) == '2',
+    );
+    expect(superRun.isSuperscript, isTrue);
+    final subRun = line.superSubRuns.firstWhere(
+      (run) => line.text.substring(run.start, run.end) == '1',
+    );
+    expect(subRun.isSubscript, isTrue);
+    expect(line.verticalRuns, isNotEmpty);
+    expect(
+      line.text.substring(
+        line.verticalRuns.first.start,
+        line.verticalRuns.first.end,
+      ),
+      'v',
+    );
+    final block = page.blocks.single;
+    expect(block.superSubRuns, isNotEmpty);
+    expect(block.verticalRuns, isNotEmpty);
+    expect(block.spans, isNotEmpty);
+  });
+
 }

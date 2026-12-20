@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
@@ -154,6 +155,22 @@ class BookRepository {
     return query.get();
   }
 
+  Future<List<ParagraphLayoutRow>> getParagraphLayouts(String bookId) {
+    final query = db.select(db.paragraphLayouts)
+      ..where((t) => t.bookId.equals(bookId));
+    return query.get();
+  }
+
+  Future<List<Figure>> getFigures(String bookId) {
+    final query = db.select(db.figures)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.orderIndex),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
+    return query.get();
+  }
+
   Future<ReadingPosition?> getReadingPosition(String bookId) {
     final query = db.select(db.readingPositions)
       ..where((t) => t.bookId.equals(bookId));
@@ -250,7 +267,7 @@ class BookRepository {
     required String sourceFileName,
     required String localPdfPath,
     String? coverPath,
-    int extractionVersion = 1,
+    int extractionVersion = kExtractionVersion,
   }) async {
     final now = _clock();
     await db.transaction(() async {
@@ -294,6 +311,12 @@ class BookRepository {
         db.paragraphs,
       )..where((t) => t.bookId.equals(hash))).go();
       await (db.delete(
+        db.paragraphLayouts,
+      )..where((t) => t.bookId.equals(hash))).go();
+      await (db.delete(
+        db.figures,
+      )..where((t) => t.bookId.equals(hash))).go();
+      await (db.delete(
         db.tocEntries,
       )..where((t) => t.bookId.equals(hash))).go();
       await (db.delete(db.chapters)..where((t) => t.bookId.equals(hash))).go();
@@ -334,6 +357,47 @@ class BookRepository {
               targetParagraphId: entry.targetParagraphId,
             ),
         ]);
+        if (result.paragraphLayouts.isNotEmpty) {
+          batch.insertAll(db.paragraphLayouts, [
+            for (final layout in result.paragraphLayouts)
+              ParagraphLayoutsCompanion.insert(
+                bookId: hash,
+                paragraphId: layout.paragraphId,
+                layoutJson: Value(layout.layout.encode()),
+              ),
+          ]);
+        }
+        if (result.figures.isNotEmpty) {
+          batch.insertAll(db.figures, [
+            for (final figure in result.figures)
+              FiguresCompanion.insert(
+                bookId: hash,
+                id: figure.id,
+                chapterId: figure.chapterId,
+                orderIndex: figure.orderIndex,
+                beforeParagraphId: Value(figure.beforeParagraphId),
+                sourcePage: figure.sourcePage,
+                left: figure.left,
+                top: figure.top,
+                width: figure.width,
+                height: figure.height,
+                intrinsicWidth: figure.intrinsicWidth,
+                intrinsicHeight: figure.intrinsicHeight,
+                kind: figure.kind,
+                imagePath: Value(figure.relativeImagePath),
+                label: figure.label,
+                captionParagraphId: Value(figure.captionParagraphId),
+                structuralJson: Value(figure.structural.isEmpty
+                    ? '{}'
+                    : jsonEncode({
+                        'structural': [
+                          for (final category in figure.structural)
+                            category.wireName,
+                        ],
+                      })),
+              ),
+          ]);
+        }
       });
     });
     _notifyMutation();
@@ -453,6 +517,18 @@ class BookRepository {
     _notifyMutation();
   }
 
+  /// Persists app-wide Text Filter preferences (stored locally on the settings
+  /// row; reader/tts JSON remain untouched).
+  Future<void> saveTextFilterJson(String json) async {
+    await getSettings();
+    await (db.update(db.appSettings)..where((t) => t.id.equals(1))).write(
+      AppSettingsCompanion(
+        textFilterJson: Value(json),
+        updatedAt: Value(_clock()),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Device-local removal / deletion
   // ---------------------------------------------------------------------------
@@ -469,6 +545,12 @@ class BookRepository {
         db.paragraphs,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
+        db.paragraphLayouts,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.figures,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
         db.tocEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
@@ -483,6 +565,7 @@ class BookRepository {
     });
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
+    await store.deleteFigureImagesForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
   }
 
@@ -497,6 +580,12 @@ class BookRepository {
     await db.transaction(() async {
       await (db.delete(
         db.paragraphs,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.paragraphLayouts,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.figures,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.tocEntries,
@@ -524,6 +613,7 @@ class BookRepository {
     });
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
+    await store.deleteFigureImagesForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
     _notifyMutation();
   }
@@ -535,6 +625,12 @@ class BookRepository {
     await db.transaction(() async {
       await (db.delete(
         db.paragraphs,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.paragraphLayouts,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.figures,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.tocEntries,
@@ -555,6 +651,7 @@ class BookRepository {
     });
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
+    await store.deleteFigureImagesForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
   }
 

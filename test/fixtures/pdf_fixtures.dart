@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Deterministic PDF fixture generator used by extraction tests and
@@ -21,14 +22,70 @@ class FixtureLine {
   final bool bold;
 }
 
+class FixtureImage {
+  const FixtureImage({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    this.pixelWidth = 64,
+    this.pixelHeight = 48,
+    this.channel = 0,
+  });
+
+  /// Placement in PDF page coordinates (origin bottom-left, in points).
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  /// Intrinsic image dimensions in pixels.
+  final int pixelWidth;
+  final int pixelHeight;
+
+  /// Selects a deterministic RGB pattern.
+  final int channel;
+}
+
+class FixtureRect {
+  const FixtureRect({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    this.gray = 0.4,
+  });
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final double gray;
+}
+
 class FixturePage {
-  const FixturePage({this.lines = const [], this.drawImage = false});
+  const FixturePage({
+    this.lines = const [],
+    this.drawImage = false,
+    this.images = const [],
+    this.rects = const [],
+    this.rotation = 0,
+  });
 
   final List<FixtureLine> lines;
 
-  /// When true, paints a filled rectangle (a text-less "image" page). If
+  /// When true, paints filled rectangles (a text-less "image" page). If
   /// [lines] is also non-empty, the page contains both.
   final bool drawImage;
+
+  /// Embedded raster image XObjects placed on this page.
+  final List<FixtureImage> images;
+
+  /// Additional vector-drawn rectangles (for vector figure fixtures).
+  final List<FixtureRect> rects;
+
+  /// Clockwise page rotation in degrees (0, 90, 180, 270).
+  final int rotation;
 }
 
 class FixtureOutline {
@@ -109,7 +166,21 @@ Uint8List buildFixturePdf(PdfFixture fixture) {
   int pageObjNum(int index) => 6 + index * 2;
   int contentObjNum(int index) => 6 + index * 2 + 1;
 
-  var nextObjNum = 6 + pageCount * 2;
+  // Allocate image XObjects after pages/content objects.
+  final imageObjNums = <int>[];
+  final imageByPage = <int, List<int>>{};
+  var imageCursor = 6 + pageCount * 2;
+  for (var i = 0; i < pageCount; i++) {
+    final indices = <int>[];
+    for (var j = 0; j < fixture.pages[i].images.length; j++) {
+      final num = imageCursor++;
+      imageObjNums.add(num);
+      indices.add(num);
+    }
+    imageByPage[i] = indices;
+  }
+
+  var nextObjNum = imageCursor;
   final hasOutline = fixture.outline.isNotEmpty;
   final int outlinesRootNum;
   final List<_OutlineObj> outlineObjs = [];
@@ -156,7 +227,7 @@ Uint8List buildFixturePdf(PdfFixture fixture) {
     outlinesRootNum = 0;
   }
 
-  final objects = List<String?>.filled(nextObjNum, null);
+  final objects = List<Object?>.filled(nextObjNum, null);
 
   // Catalog.
   final catalog = StringBuffer(
@@ -192,14 +263,35 @@ Uint8List buildFixturePdf(PdfFixture fixture) {
   // Pages + content streams.
   for (var i = 0; i < pageCount; i++) {
     final page = fixture.pages[i];
+    final xobjectIndices = imageByPage[i] ?? const <int>[];
+    final xobjectResource = xobjectIndices.isEmpty
+        ? ''
+        : ' /XObject << ${[
+            for (var j = 0; j < xobjectIndices.length; j++)
+              '/Im$j ${xobjectIndices[j]} 0 R',
+          ].join(' ')} >>';
+    final rotate = page.rotation % 360 == 0 ? '' : ' /Rotate ${page.rotation % 360}';
     objects[pageObjNum(i)] =
-        '<< /Type /Page /Parent $pagesNum 0 R /MediaBox [0 0 612 792] '
-        '/Resources << /Font << /F1 $fontRegularNum 0 R /F2 $fontBoldNum 0 R >> >> '
+        '<< /Type /Page /Parent $pagesNum 0 R /MediaBox [0 0 612 792]$rotate '
+        '/Resources << /Font << /F1 $fontRegularNum 0 R /F2 $fontBoldNum 0 R >>$xobjectResource >> '
         '/Contents ${contentObjNum(i)} 0 R >>';
     final stream = StringBuffer();
     if (page.drawImage) {
       stream.write('0.82 0.82 0.85 rg 52 120 508 552 re f\n');
       stream.write('0.55 0.58 0.64 rg 150 280 312 232 re f\n');
+    }
+    for (final rect in page.rects) {
+      stream.write(
+        '${rect.gray.toStringAsFixed(2)} ${rect.gray.toStringAsFixed(2)} '
+        '${rect.gray.toStringAsFixed(2)} rg '
+        '${rect.x} ${rect.y} ${rect.width} ${rect.height} re f\n',
+      );
+    }
+    for (var j = 0; j < page.images.length; j++) {
+      final image = page.images[j];
+      stream.write(
+        'q ${image.width} 0 0 ${image.height} ${image.x} ${image.y} cm /Im$j Do Q\n',
+      );
     }
     for (final line in page.lines) {
       final font = line.bold ? '/F2' : '/F1';
@@ -212,6 +304,34 @@ Uint8List buildFixturePdf(PdfFixture fixture) {
     final streamBytes = utf8.encode(streamText);
     objects[contentObjNum(i)] =
         '<< /Length ${streamBytes.length} >>\nstream\n$streamText\nendstream';
+  }
+
+  // Embedded image XObjects.
+  var cursor = 6 + pageCount * 2;
+  for (final page in fixture.pages) {
+    for (final image in page.images) {
+      final width = image.pixelWidth;
+      final height = image.pixelHeight;
+      final pixels = <int>[];
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          final r = ((x * 255) ~/ math.max(1, width - 1) + image.channel * 40) % 256;
+          final g = ((y * 255) ~/ math.max(1, height - 1) + image.channel * 90) % 256;
+          final b = (64 + ((x + y) * 7 + image.channel * 60) % 180) % 256;
+          pixels
+            ..add(r)
+            ..add(g)
+            ..add(b);
+        }
+      }
+      final header = latin1.encode(
+        '<< /Type /XObject /Subtype /Image /Width $width /Height $height '
+        '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${pixels.length} >>\nstream\n',
+      );
+      final footer = latin1.encode('\nendstream');
+      objects[cursor] = <int>[...header, ...pixels, ...footer];
+      cursor++;
+    }
   }
 
   // Outlines.
@@ -261,7 +381,12 @@ Uint8List buildFixturePdf(PdfFixture fixture) {
   for (var num = 1; num < nextObjNum; num++) {
     offsets.add(out.length);
     writeAscii('$num 0 obj\n');
-    writeAscii(objects[num] ?? '<< >>');
+    final body = objects[num] ?? '<< >>';
+    if (body is String) {
+      writeAscii(body);
+    } else if (body is List<int>) {
+      out.add(body);
+    }
     writeAscii('\nendobj\n');
   }
   final xrefOffset = out.length;
@@ -660,6 +785,172 @@ PdfFixture insufficientTextFixture() {
       FixturePage(
         lines: [
           FixtureLine(text: 'A short page with too little text.', x: 60, y: 700),
+        ],
+      ),
+    ],
+  );
+}
+
+/// Deterministic figure fixture: embedded raster image(s) with a caption,
+/// adjacent image fragments to merge, plus decorative full-page, tiny-icon and
+/// repeated logo images that extraction must filter out.
+PdfFixture embeddedFigureFixture() {
+  List<FixtureLine> pageLines(String pageLabel, String caption) {
+    return [
+      FixtureLine(
+        text: 'Chapter $pageLabel',
+        x: 60,
+        y: 720,
+        fontSize: 22,
+        bold: true,
+      ),
+      ..._bodyLines([
+        'This page contains real embedded raster figures with a caption. $pageLabel',
+        'Decorative images such as icons, backgrounds and repeated logos stay hidden.',
+        'Paragraph text before the figure keeps the reading order deterministic.',
+        'Another sentence above the figure establishes stable block boundaries.',
+      ], startY: 680),
+      FixtureLine(text: caption, x: 150, y: 330, fontSize: 11),
+      ..._bodyLines([
+        'Text below the caption continues after the inline figure block.',
+        'The caption remains its own paragraph in every reflowed chapter view.',
+        'Figure height participates in pagination so pages never overflow badly.',
+        'Narration offsets remain anchored to original paragraph text spans.',
+        'The final sentence adds enough selectable text for extraction thresholds.',
+      ], startY: 285),
+    ];
+  }
+
+  return PdfFixture(
+    title: 'Embedded Figure Fixture',
+    author: 'Fixture Author',
+    pages: [
+      FixturePage(
+        lines: pageLines(
+          'One',
+          'Figure 1: Harbor map with adjacent raster fragments.',
+        ),
+        images: const [
+          // Decorative page background (filtered).
+          FixtureImage(
+            x: 0,
+            y: 0,
+            width: 612,
+            height: 792,
+            pixelWidth: 160,
+            pixelHeight: 200,
+            channel: 3,
+          ),
+          // Tiny icon/bullet (filtered).
+          FixtureImage(
+            x: 40,
+            y: 750,
+            width: 12,
+            height: 12,
+            pixelWidth: 8,
+            pixelHeight: 8,
+            channel: 2,
+          ),
+          // Repeated header logo (filtered across pages).
+          FixtureImage(
+            x: 40,
+            y: 735,
+            width: 40,
+            height: 40,
+            pixelWidth: 32,
+            pixelHeight: 32,
+            channel: 4,
+          ),
+          // Two adjacent fragments of Figure 1 (merged into one figure).
+          FixtureImage(
+            x: 150,
+            y: 390,
+            width: 140,
+            height: 190,
+            pixelWidth: 112,
+            pixelHeight: 152,
+            channel: 0,
+          ),
+          FixtureImage(
+            x: 295,
+            y: 390,
+            width: 155,
+            height: 190,
+            pixelWidth: 124,
+            pixelHeight: 152,
+            channel: 1,
+          ),
+        ],
+      ),
+      FixturePage(
+        lines: pageLines(
+          'Two',
+          'Figure 2: Second page figure caption.',
+        ),
+        images: const [
+          FixtureImage(
+            x: 40,
+            y: 735,
+            width: 40,
+            height: 40,
+            pixelWidth: 32,
+            pixelHeight: 32,
+            channel: 4,
+          ),
+          FixtureImage(
+            x: 180,
+            y: 390,
+            width: 250,
+            height: 180,
+            pixelWidth: 200,
+            pixelHeight: 144,
+            channel: 2,
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// Vector-drawn figure region (no embedded raster image) with a caption anchor.
+PdfFixture vectorFigureFixture() {
+  return PdfFixture(
+    title: 'Vector Figure Fixture',
+    author: 'Fixture Author',
+    pages: [
+      FixturePage(
+        lines: [
+          const FixtureLine(
+            text: 'Chapter Vector',
+            x: 60,
+            y: 720,
+            fontSize: 22,
+            bold: true,
+          ),
+          ..._bodyLines([
+            'This page draws a chart with vector rectangles instead of a raster image.',
+            'A caption anchor sits beneath the graphical region and guides rendering.',
+            'The layout leaves a significant empty region above the caption line.',
+            'Extraction should clip and render that page region as an inline figure.',
+            'Text below the caption resumes the chapter after the figure block ends.',
+          ], startY: 680),
+          const FixtureLine(
+            text: 'Chart 1: Vector chart rendered from a clipped page region.',
+            x: 140,
+            y: 300,
+          ),
+          ..._bodyLines([
+            'Following paragraph text continues below the vector figure caption.',
+            'All of this text remains selectable in the reflowed chapter view.',
+            'The vector region must not duplicate any page text in the output.',
+            'Deterministic tests verify ordering, caption association and kinds.',
+            'Enough words keep the fixture comfortably above import thresholds.',
+          ], startY: 260),
+        ],
+        rects: const [
+          FixtureRect(x: 120, y: 350, width: 360, height: 200, gray: 0.35),
+          FixtureRect(x: 170, y: 400, width: 90, height: 100, gray: 0.65),
+          FixtureRect(x: 300, y: 390, width: 110, height: 120, gray: 0.55),
         ],
       ),
     ],

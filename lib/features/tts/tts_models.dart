@@ -171,6 +171,37 @@ class TtsSynthesis {
   final CharacterTiming? timing;
 }
 
+/// Maps a segment-local filtered text range back to paragraph-relative original
+/// offsets. Zero-length original ranges represent synthesized whitespace.
+@immutable
+class TtsOffsetSpan {
+  const TtsOffsetSpan({
+    required this.filteredStart,
+    required this.filteredEnd,
+    required this.originalStart,
+    required this.originalEnd,
+  });
+
+  final int filteredStart;
+  final int filteredEnd;
+  final int originalStart;
+  final int originalEnd;
+
+  bool get isGap => originalEnd <= originalStart;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TtsOffsetSpan &&
+      other.filteredStart == filteredStart &&
+      other.filteredEnd == filteredEnd &&
+      other.originalStart == originalStart &&
+      other.originalEnd == originalEnd;
+
+  @override
+  int get hashCode =>
+      Object.hash(filteredStart, filteredEnd, originalStart, originalEnd);
+}
+
 /// One synthesis unit derived from a paragraph, in reading order.
 @immutable
 class TtsSegment {
@@ -183,6 +214,7 @@ class TtsSegment {
     required this.startOffset,
     required this.endOffset,
     required this.text,
+    this.offsetSpans = const [],
   });
 
   final String id;
@@ -191,10 +223,70 @@ class TtsSegment {
   final String chapterTitle;
   final int sourcePage;
 
-  /// Paragraph-relative offsets.
+  /// Paragraph-relative original offsets covered by this segment (first kept to
+  /// last kept character when filters removed text).
   final int startOffset;
   final int endOffset;
+
+  /// Filtered narration text sent to TTS.
   final String text;
+
+  /// Segment-local filtered-to-original offset map. Empty means identity:
+  /// segment-local offset `i` maps to `startOffset + i`.
+  final List<TtsOffsetSpan> offsetSpans;
+
+  List<({int start, int end})> originalRangesForFiltered(
+    int filteredStart,
+    int filteredEnd,
+  ) {
+    if (filteredEnd <= filteredStart) return const [];
+    if (offsetSpans.isEmpty) {
+      final length = text.length;
+      final a = startOffset + filteredStart.clamp(0, length);
+      final b = startOffset + filteredEnd.clamp(0, length);
+      return b > a ? [(start: a, end: b)] : const [];
+    }
+    final ranges = <({int start, int end})>[];
+    for (final span in offsetSpans) {
+      if (span.isGap) continue;
+      final a = filteredStart < span.filteredStart
+          ? span.filteredStart
+          : filteredStart;
+      final b = filteredEnd > span.filteredEnd
+          ? span.filteredEnd
+          : filteredEnd;
+      if (b <= a) continue;
+      final spanFilteredLength = span.filteredEnd - span.filteredStart;
+      final spanOriginalLength = span.originalEnd - span.originalStart;
+      final useOffset = spanOriginalLength == spanFilteredLength;
+      final origA = useOffset
+          ? span.originalStart + (a - span.filteredStart)
+          : span.originalStart;
+      final origB = useOffset
+          ? span.originalStart + (b - span.filteredStart)
+          : span.originalEnd;
+      if (origB <= origA) continue;
+      if (ranges.isNotEmpty && ranges.last.end == origA) {
+        ranges[ranges.length - 1] = (start: ranges.last.start, end: origB);
+      } else {
+        ranges.add((start: origA, end: origB));
+      }
+    }
+    return ranges;
+  }
+
+  bool containsOriginalOffset(int charOffset) {
+    if (offsetSpans.isEmpty) {
+      return charOffset >= startOffset && charOffset < endOffset;
+    }
+    for (final span in offsetSpans) {
+      if (span.isGap) continue;
+      if (charOffset >= span.originalStart && charOffset < span.originalEnd) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -203,8 +295,16 @@ class TtsSegment {
       other.paragraphId == paragraphId &&
       other.startOffset == startOffset &&
       other.endOffset == endOffset &&
-      other.text == text;
+      other.text == text &&
+      listEquals(other.offsetSpans, offsetSpans);
 
   @override
-  int get hashCode => Object.hash(id, paragraphId, startOffset, endOffset, text);
+  int get hashCode => Object.hash(
+    id,
+    paragraphId,
+    startOffset,
+    endOffset,
+    text,
+    Object.hashAll(offsetSpans),
+  );
 }

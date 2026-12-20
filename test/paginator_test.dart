@@ -283,4 +283,84 @@ void main() {
     expect(slices[0].spacingBefore, 0);
     expect(slices[1].spacingBefore, greaterThan(0));
   });
+
+  test('figure blocks stay whole, reserve measured height and do not overflow', () {
+    final figure = FlowFigure(
+      id: 'f000001',
+      imagePath: 'figures/book/f000001.jpg',
+      label: 'Figure 1: Wide diagram',
+      aspectRatio: 2.0,
+      sourcePage: 1,
+    );
+    final filler = List.generate(3, (i) => 'Filler line $i').join('\n');
+    final result = const Paginator().paginate(
+      blocks: [
+        _block('p1', filler),
+        FlowBlock.figure(figure: figure),
+        _block('p2', 'Figure 1: Caption paragraph.'),
+      ],
+      viewportSize: const Size(320, 300),
+      style: _style,
+    );
+    final figureSlices = result.pages
+        .expand((page) => page)
+        .where((slice) => slice.isFigure)
+        .toList();
+    expect(figureSlices, hasLength(1));
+    final slice = figureSlices.single;
+    expect(slice.figure?.id, 'f000001');
+    expect(slice.figureHeight, isNotNull);
+    expect(
+      slice.figureHeight,
+      closeTo(
+        Paginator.figureHeightFor(
+          figure,
+          width: 320,
+          pageHeight: 300,
+        ),
+        0.01,
+      ),
+    );
+    expect(slice.figureHeight, lessThanOrEqualTo(300));
+    // The caption follows the figure in reading order.
+    final captionPage = result.pageForParagraph('p2');
+    final figurePage = result.pages.indexWhere(
+      (page) => page.any((s) => s.isFigure),
+    );
+    expect(captionPage, isNotNull);
+    expect(figurePage, lessThanOrEqualTo(captionPage!));
+    // No virtual page exceeds the viewport height.
+    for (final page in result.pages) {
+      final bodyLine = _lineHeight(_bodyStyle);
+      var used = 0.0;
+      for (final s in page) {
+        used += s.spacingBefore;
+        if (s.isFigure) {
+          used += s.figureHeight ?? 0;
+        } else {
+          used += _lineCount(s.text, _bodyStyle, 320) * bodyLine;
+        }
+      }
+      expect(used, lessThanOrEqualTo(300 + 0.5));
+    }
+  });
+
+  test('tall figures are capped at a sensible height and preserve aspect', () {
+    final tall = FlowFigure(
+      id: 'f-tall',
+      label: 'Tall figure',
+      aspectRatio: 0.25,
+      sourcePage: 1,
+    );
+    final height = Paginator.figureHeightFor(
+      tall,
+      width: 320,
+      pageHeight: 800,
+    );
+    expect(height, greaterThan(60));
+    expect(height, lessThan(800));
+    expect(height, lessThanOrEqualTo(460 + 0.01));
+  });
+
 }
+

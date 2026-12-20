@@ -258,10 +258,11 @@ class ImportService {
       coverPath = null;
     }
 
+    final persistedResult = await _storeFigures(result, hash);
     try {
       await repository.persistExtraction(
         hash: hash,
-        result: result,
+        result: persistedResult,
         sourceFileName: effectiveName,
         localPdfPath: copiedPath,
         coverPath: coverPath,
@@ -274,6 +275,7 @@ class ImportService {
       if (coverPath != null) {
         await store.deleteCover(hash);
       }
+      await store.deleteFigureImagesForBook(hash);
       rethrow;
     }
 
@@ -330,9 +332,10 @@ class ImportService {
     if (result.coverJpeg != null) {
       coverPath = await store.storeCoverBytes(result.coverJpeg!, bookId);
     }
+    final persistedResult = await _storeFigures(result, bookId);
     await repository.persistExtraction(
       hash: bookId,
-      result: result,
+      result: persistedResult,
       sourceFileName: book.sourceFileName,
       localPdfPath: book.localPdfPath!,
       coverPath: coverPath,
@@ -364,6 +367,38 @@ class ImportService {
       );
     }
     return true;
+  }
+
+  /// Persists extracted figure bytes in the device-local store and returns a
+  /// result whose figures carry their relative image paths. Assets are never
+  /// uploaded to Supabase.
+  Future<ExtractionResult> _storeFigures(
+    ExtractionResult result,
+    String hash,
+  ) async {
+    await store.deleteFigureImagesForBook(hash);
+    if (result.figures.isEmpty) return result;
+    final figures = <ExtractedFigure>[];
+    for (final figure in result.figures) {
+      final bytes = figure.imageBytes;
+      if (bytes == null || bytes.isEmpty) {
+        figures.add(figure);
+        continue;
+      }
+      final relative = await store.storeFigureBytes(bytes, hash, figure.id);
+      figures.add(figure.copyWith(relativeImagePath: relative));
+    }
+    return ExtractionResult(
+      title: result.title,
+      author: result.author,
+      pageCount: result.pageCount,
+      chapters: result.chapters,
+      paragraphs: result.paragraphs,
+      tocEntries: result.tocEntries,
+      coverJpeg: result.coverJpeg,
+      paragraphLayouts: result.paragraphLayouts,
+      figures: figures,
+    );
   }
 
   /// Computes whole-book progress from a paragraph's global order index.

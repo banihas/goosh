@@ -20,6 +20,7 @@ class ReaderSliceText extends StatelessWidget {
     this.onListenFromHere,
     this.narrationStart,
     this.narrationEnd,
+    this.narrationRanges,
   });
 
   final PageSlice slice;
@@ -33,6 +34,10 @@ class ReaderSliceText extends StatelessWidget {
   /// Active narration range (paragraph-relative) when this slice contains it.
   final int? narrationStart;
   final int? narrationEnd;
+
+  /// Multiple disjoint paragraph-relative narration ranges when filters removed
+  /// spans inside the active sentence/segment.
+  final List<({int start, int end})>? narrationRanges;
 
   bool _overlapsSlice(Highlight h) =>
       h.paragraphId == slice.paragraphId &&
@@ -55,13 +60,22 @@ class ReaderSliceText extends StatelessWidget {
       if (end > start) intervals.add((start: start, end: end));
     }
 
-    ({int start, int end})? narrationInterval;
-    final nStart = narrationStart;
-    final nEnd = narrationEnd;
-    if (nStart != null && nEnd != null && nEnd > nStart) {
-      final start = (nStart - slice.startOffset).clamp(0, length);
-      final end = (nEnd - slice.startOffset).clamp(0, length);
-      if (end > start) narrationInterval = (start: start, end: end);
+    final narrationIntervals = <({int start, int end})>[];
+    final suppliedRanges = narrationRanges;
+    if (suppliedRanges != null && suppliedRanges.isNotEmpty) {
+      for (final range in suppliedRanges) {
+        final start = (range.start - slice.startOffset).clamp(0, length);
+        final end = (range.end - slice.startOffset).clamp(0, length);
+        if (end > start) narrationIntervals.add((start: start, end: end));
+      }
+    } else {
+      final nStart = narrationStart;
+      final nEnd = narrationEnd;
+      if (nStart != null && nEnd != null && nEnd > nStart) {
+        final start = (nStart - slice.startOffset).clamp(0, length);
+        final end = (nEnd - slice.startOffset).clamp(0, length);
+        if (end > start) narrationIntervals.add((start: start, end: end));
+      }
     }
     final boundaries = <int>{0, length};
     for (final interval in intervals) {
@@ -69,10 +83,10 @@ class ReaderSliceText extends StatelessWidget {
         ..add(interval.start)
         ..add(interval.end);
     }
-    if (narrationInterval != null) {
+    for (final interval in narrationIntervals) {
       boundaries
-        ..add(narrationInterval.start)
-        ..add(narrationInterval.end);
+        ..add(interval.start)
+        ..add(interval.end);
     }
     final sorted = boundaries.toList()..sort();
     final spans = <InlineSpan>[];
@@ -83,10 +97,9 @@ class ReaderSliceText extends StatelessWidget {
       final highlighted = intervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
-      final narrating =
-          narrationInterval != null &&
-          narrationInterval.start <= a &&
-          narrationInterval.end >= b;
+      final narrating = narrationIntervals.any(
+        (interval) => interval.start <= a && interval.end >= b,
+      );
       TextStyle? spanStyle;
       if (narrating) {
         spanStyle = TextStyle(
