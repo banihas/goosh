@@ -5,9 +5,51 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../features/extraction/extraction_types.dart';
+import '../features/library/library_prefs.dart';
 import '../features/reader/reader_settings.dart';
 import 'book_store.dart';
 import 'database.dart';
+
+/// Snapshot captured before a book is removed from the device or deleted so
+/// the destructive action can be undone in the same session (restoring local
+/// content, progress, highlights, and sync dirty state).
+class BookDeleteUndo {
+  const BookDeleteUndo({
+    required this.book,
+    required this.removedLocallyOnly,
+    required this.chapters,
+    required this.tocEntries,
+    required this.paragraphs,
+    required this.paragraphLayouts,
+    required this.figures,
+    required this.figureImages,
+    this.highlights = const [],
+    this.readingPosition,
+    this.listeningPosition,
+    this.bookmarks = const [],
+    this.notes = const [],
+    this.pdfBytes,
+    this.coverBytes,
+  });
+
+  final Book book;
+  final bool removedLocallyOnly;
+  final List<Chapter> chapters;
+  final List<TocEntry> tocEntries;
+  final List<Paragraph> paragraphs;
+  final List<ParagraphLayoutRow> paragraphLayouts;
+  final List<Figure> figures;
+  final Map<String, Uint8List> figureImages;
+  final List<Highlight> highlights;
+  final ReadingPosition? readingPosition;
+  final ListeningPosition? listeningPosition;
+  final List<BookBookmark> bookmarks;
+  final List<Note> notes;
+  final Uint8List? pdfBytes;
+  final Uint8List? coverBytes;
+
+  String get bookId => book.id;
+}
 
 class LibraryBook {
   const LibraryBook({required this.book, this.position, this.listening});
@@ -144,6 +186,39 @@ class BookRepository {
     final query = db.select(db.tocEntries)
       ..where((t) => t.bookId.equals(bookId))
       ..orderBy([(t) => OrderingTerm.asc(t.orderIndex)]);
+    return query.get();
+  }
+
+  Future<LibraryPrefs> getLibraryPrefs() async {
+    final row = await getSettings();
+    return LibraryPrefs.decode(row.libraryJson);
+  }
+
+  Stream<List<BookBookmark>> watchBookmarks(String bookId) {
+    final query = db.select(db.bookmarks)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
+    return query.watch();
+  }
+
+  Future<List<BookBookmark>> getBookmarks(String bookId) {
+    final query = db.select(db.bookmarks)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
+    return query.get();
+  }
+
+  Stream<List<Note>> watchNotes(String bookId) {
+    final query = db.select(db.notes)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
+    return query.watch();
+  }
+
+  Future<List<Note>> getNotes(String bookId) {
+    final query = db.select(db.notes)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
     return query.get();
   }
 
@@ -445,6 +520,159 @@ class BookRepository {
     );
   }
 
+  /// Persists device-local library sort/filter preferences (never synced).
+  Future<void> saveLibraryPrefs(LibraryPrefs prefs) async {
+    await getSettings();
+    await (db.update(db.appSettings)..where((t) => t.id.equals(1))).write(
+      AppSettingsCompanion(
+        libraryJson: Value(prefs.encode()),
+        updatedAt: Value(_clock()),
+      ),
+    );
+  }
+
+  /// Edits synced book metadata (title/author), marks the row dirty for sync,
+  /// and notifies sync listeners.
+  Future<void> updateBookMetadata({
+    required String bookId,
+    required String title,
+    required String author,
+  }) async {
+    final cleanTitle = title.trim();
+    final cleanAuthor = author.trim();
+    if (cleanTitle.isEmpty) {
+      throw ArgumentError.value(title, 'title', 'Title cannot be empty');
+    }
+    await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
+      BooksCompanion(
+        title: Value(cleanTitle),
+        author: Value(cleanAuthor),
+        dirty: const Value(true),
+      ),
+    );
+    _notifyMutation();
+  }
+
+  /// Replaces the device-local cover image bytes. Covers are local-device data
+  /// and do not alter syncable metadata; existing rendered covers keep working.
+  Future<String> replaceBookCover(String bookId, Uint8List bytes) async {
+    if (bytes.isEmpty) {
+      throw ArgumentError.value(bytes, 'bytes', 'Cover image is empty');
+    }
+    final path = await store.storeCoverBytes(bytes, bookId);
+    await setBookCoverPath(bookId, path);
+    return path;
+  }
+
+  /// Clears a custom/rendered cover and falls back to the typographic
+  /// bookplate.
+  Future<void> clearBookCover(String bookId) async {
+    await store.deleteCover(bookId);
+    await setBookCoverPath(bookId, null);
+  }
+
+  /// Restores a soft-deleted highlight after an Undo action and marks it dirty
+  /// so the restoration syncs like any other highlight mutation.
+  Future<Highlight?> restoreHighlight(String highlightId) async {
+    final now = _clock();
+    await (db.update(
+      db.highlights,
+    )..where((t) => t.id.equals(highlightId))).write(
+      HighlightsCompanion(
+        deletedAt: const Value(null),
+        updatedAt: Value(now),
+        dirty: const Value(true),
+      ),
+    );
+    final row = await getHighlight(highlightId);
+    _notifyMutation();
+    return row;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Device-local reader bookmarks and notes
+  // ---------------------------------------------------------------------------
+
+  Future<BookBookmark> addBookmark({
+    required String bookId,
+    required String chapterId,
+    required String paragraphId,
+    required int charOffset,
+  }) async {
+    final now = _clock();
+    final id = _uuid.v4();
+    await db
+        .into(db.bookmarks)
+        .insert(
+          BookmarksCompanion.insert(
+            id: id,
+            bookId: bookId,
+            chapterId: chapterId,
+            paragraphId: paragraphId,
+            charOffset: Value(charOffset.clamp(0, 1 << 31)),
+            createdAt: now,
+          ),
+        );
+    final query = db.select(db.bookmarks)..where((t) => t.id.equals(id));
+    return query.getSingle();
+  }
+
+  Future<void> removeBookmark(String bookmarkId) async {
+    await (db.delete(db.bookmarks)..where((t) => t.id.equals(bookmarkId))).go();
+  }
+
+  Future<Note> addNote({
+    required String bookId,
+    required String chapterId,
+    required String paragraphId,
+    required int startOffset,
+    required int endOffset,
+    required String content,
+  }) async {
+    final clean = content.trim();
+    if (clean.isEmpty) {
+      throw ArgumentError.value(content, 'content', 'Note cannot be empty');
+    }
+    final now = _clock();
+    final id = _uuid.v4();
+    await db
+        .into(db.notes)
+        .insert(
+          NotesCompanion.insert(
+            id: id,
+            bookId: bookId,
+            chapterId: chapterId,
+            paragraphId: paragraphId,
+            startOffset: Value(startOffset.clamp(0, 1 << 31)),
+            endOffset: Value(endOffset.clamp(0, 1 << 31)),
+            content: clean,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    final query = db.select(db.notes)..where((t) => t.id.equals(id));
+    return query.getSingle();
+  }
+
+  Future<Note?> updateNote({
+    required String id,
+    required String content,
+  }) async {
+    final clean = content.trim();
+    if (clean.isEmpty) {
+      throw ArgumentError.value(content, 'content', 'Note cannot be empty');
+    }
+    await (db.update(db.notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(content: Value(clean), updatedAt: Value(_clock())),
+    );
+    final query = db.select(db.notes)..where((t) => t.id.equals(id));
+    return query.getSingleOrNull();
+  }
+
+  Future<void> deleteNote(String noteId) async {
+    await (db.delete(db.notes)..where((t) => t.id.equals(noteId))).go();
+  }
+
   Future<void> saveReadingPosition({
     required String bookId,
     required String chapterId,
@@ -587,10 +815,11 @@ class BookRepository {
 
   /// Removes local PDF, extracted chapters/paragraphs, cover cache, audio cache
   /// and keeps synced metadata + reading progress so the tile becomes
-  /// metadata-only. Does not touch cloud records.
-  Future<void> removeLocalBookData(String bookId) async {
+  /// metadata-only. Does not touch cloud records. Returns an undo snapshot.
+  Future<BookDeleteUndo?> removeLocalBookData(String bookId) async {
     final book = await getBook(bookId);
-    if (book == null) return;
+    if (book == null) return null;
+    final undo = await _captureBookUndo(book, removedLocallyOnly: true);
     final cacheEntries = await _cacheEntriesForBook(bookId);
     await db.transaction(() async {
       await (db.delete(
@@ -617,14 +846,16 @@ class BookRepository {
     await store.deleteCover(bookId);
     await store.deleteFigureImagesForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
+    return undo;
   }
 
   /// Marks the book deleted (dirty tombstone), clears local content, progress,
   /// highlights and caches. `SyncEngine` later pushes the tombstone and purges
-  /// the book's cloud rows and Storage cover.
-  Future<void> deleteEverywhere(String bookId) async {
+  /// the book's cloud rows and Storage cover. Returns an undo snapshot.
+  Future<BookDeleteUndo?> deleteEverywhere(String bookId) async {
     final book = await getBook(bookId);
-    if (book == null) return;
+    if (book == null) return null;
+    final undo = await _captureBookUndo(book, removedLocallyOnly: false);
     final cacheEntries = await _cacheEntriesForBook(bookId);
     final now = _clock();
     await db.transaction(() async {
@@ -651,6 +882,10 @@ class BookRepository {
         db.listeningPositions,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
+        db.bookmarks,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(db.notes)..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
         db.ttsCacheEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
@@ -666,6 +901,306 @@ class BookRepository {
     await store.deleteCover(bookId);
     await store.deleteFigureImagesForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
+    _notifyMutation();
+    return undo;
+  }
+
+  Future<BookDeleteUndo> _captureBookUndo(
+    Book book, {
+    required bool removedLocallyOnly,
+  }) async {
+    final bookId = book.id;
+    final figures = await getFigures(bookId);
+    final figureImages = <String, Uint8List>{};
+    for (final figure in figures) {
+      final path = figure.imagePath;
+      if (path == null || path.isEmpty) continue;
+      final bytes = await store.readFigureBytes(path);
+      if (bytes != null) figureImages[figure.id] = bytes;
+    }
+    final pdfBytes = book.localPdfPath == null
+        ? null
+        : await store.readPdfBytes(bookId);
+    final coverBytes = await store.readCoverBytes(bookId);
+    return BookDeleteUndo(
+      book: book,
+      removedLocallyOnly: removedLocallyOnly,
+      chapters: await getChapters(bookId),
+      tocEntries: await getTocEntries(bookId),
+      paragraphs: await getParagraphs(bookId),
+      paragraphLayouts: await getParagraphLayouts(bookId),
+      figures: figures,
+      figureImages: figureImages,
+      highlights: removedLocallyOnly
+          ? const []
+          : await getAllHighlights(bookId: bookId),
+      readingPosition: removedLocallyOnly
+          ? null
+          : await getReadingPosition(bookId),
+      listeningPosition: removedLocallyOnly
+          ? null
+          : await getListeningPosition(bookId),
+      bookmarks: removedLocallyOnly ? const [] : await getBookmarks(bookId),
+      notes: removedLocallyOnly ? const [] : await getNotes(bookId),
+      pdfBytes: pdfBytes,
+      coverBytes: coverBytes,
+    );
+  }
+
+  /// Restores a book (or its local content) captured by [removeLocalBookData]
+  /// or [deleteEverywhere]. Restored syncable records are marked dirty so the
+  /// undo pushes back to sync like any other local edit.
+  Future<void> undoBookDeletion(BookDeleteUndo undo) async {
+    final bookId = undo.bookId;
+    if (undo.pdfBytes != null) {
+      await store.storePdfBytes(undo.pdfBytes!, bookId);
+    }
+    if (undo.coverBytes != null) {
+      await store.storeCoverBytes(undo.coverBytes!, bookId);
+    }
+    for (final entry in undo.figureImages.entries) {
+      await store.storeFigureBytes(entry.value, bookId, entry.key);
+    }
+    await db.transaction(() async {
+      final existing = await getBook(bookId);
+      if (existing == null) {
+        await db
+            .into(db.books)
+            .insert(
+              BooksCompanion.insert(
+                id: undo.book.id,
+                title: undo.book.title,
+                author: undo.book.author,
+                pageCount: undo.book.pageCount,
+                sourceFileName: undo.book.sourceFileName,
+                localPdfPath: Value(undo.book.localPdfPath),
+                coverPath: Value(undo.book.coverPath),
+                extractionVersion: Value(undo.book.extractionVersion),
+                addedAt: undo.book.addedAt,
+                lastOpenedAt: Value(undo.book.lastOpenedAt),
+                deletedAt: const Value(null),
+                dirty: const Value(true),
+              ),
+            );
+      } else if (undo.removedLocallyOnly) {
+        await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
+          BooksCompanion(
+            localPdfPath: Value(undo.book.localPdfPath),
+            coverPath: Value(undo.book.coverPath),
+            dirty: Value(undo.book.dirty),
+          ),
+        );
+      } else {
+        await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
+          BooksCompanion(
+            title: Value(undo.book.title),
+            author: Value(undo.book.author),
+            pageCount: Value(undo.book.pageCount),
+            sourceFileName: Value(undo.book.sourceFileName),
+            localPdfPath: Value(undo.book.localPdfPath),
+            coverPath: Value(undo.book.coverPath),
+            extractionVersion: Value(undo.book.extractionVersion),
+            addedAt: Value(undo.book.addedAt),
+            lastOpenedAt: Value(undo.book.lastOpenedAt),
+            deletedAt: const Value(null),
+            dirty: const Value(true),
+          ),
+        );
+      }
+
+      Future<void> clearContent() async {
+        await (db.delete(
+          db.paragraphs,
+        )..where((t) => t.bookId.equals(bookId))).go();
+        await (db.delete(
+          db.paragraphLayouts,
+        )..where((t) => t.bookId.equals(bookId))).go();
+        await (db.delete(
+          db.figures,
+        )..where((t) => t.bookId.equals(bookId))).go();
+        await (db.delete(
+          db.tocEntries,
+        )..where((t) => t.bookId.equals(bookId))).go();
+        await (db.delete(
+          db.chapters,
+        )..where((t) => t.bookId.equals(bookId))).go();
+      }
+
+      await clearContent();
+      await db.batch((batch) {
+        if (undo.chapters.isNotEmpty) {
+          batch.insertAll(db.chapters, [
+            for (final chapter in undo.chapters)
+              ChaptersCompanion.insert(
+                bookId: chapter.bookId,
+                id: chapter.id,
+                title: chapter.title,
+                orderIndex: chapter.orderIndex,
+                startPage: chapter.startPage,
+              ),
+          ]);
+        }
+        if (undo.paragraphs.isNotEmpty) {
+          batch.insertAll(db.paragraphs, [
+            for (final paragraph in undo.paragraphs)
+              ParagraphsCompanion.insert(
+                bookId: paragraph.bookId,
+                id: paragraph.id,
+                chapterId: paragraph.chapterId,
+                orderIndex: paragraph.orderIndex,
+                kind: paragraph.kind,
+                content: paragraph.content,
+                sourcePage: paragraph.sourcePage,
+              ),
+          ]);
+        }
+        if (undo.tocEntries.isNotEmpty) {
+          batch.insertAll(db.tocEntries, [
+            for (final entry in undo.tocEntries)
+              TocEntriesCompanion.insert(
+                bookId: entry.bookId,
+                id: entry.id,
+                parentId: Value(entry.parentId),
+                title: entry.title,
+                depth: entry.depth,
+                orderIndex: entry.orderIndex,
+                targetChapterId: entry.targetChapterId,
+                targetParagraphId: entry.targetParagraphId,
+              ),
+          ]);
+        }
+        if (undo.paragraphLayouts.isNotEmpty) {
+          batch.insertAll(db.paragraphLayouts, [
+            for (final layout in undo.paragraphLayouts)
+              ParagraphLayoutsCompanion.insert(
+                bookId: layout.bookId,
+                paragraphId: layout.paragraphId,
+                layoutJson: Value(layout.layoutJson),
+              ),
+          ]);
+        }
+        if (undo.figures.isNotEmpty) {
+          batch.insertAll(db.figures, [
+            for (final figure in undo.figures)
+              FiguresCompanion.insert(
+                bookId: figure.bookId,
+                id: figure.id,
+                chapterId: figure.chapterId,
+                orderIndex: figure.orderIndex,
+                beforeParagraphId: Value(figure.beforeParagraphId),
+                sourcePage: figure.sourcePage,
+                left: figure.left,
+                top: figure.top,
+                width: figure.width,
+                height: figure.height,
+                intrinsicWidth: figure.intrinsicWidth,
+                intrinsicHeight: figure.intrinsicHeight,
+                kind: figure.kind,
+                imagePath: Value(figure.imagePath),
+                label: figure.label,
+                captionParagraphId: Value(figure.captionParagraphId),
+                structuralJson: Value(figure.structuralJson),
+              ),
+          ]);
+        }
+      });
+
+      if (undo.removedLocallyOnly) return;
+
+      await (db.delete(
+        db.highlights,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.readingPositions,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.listeningPositions,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.bookmarks,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(db.notes)..where((t) => t.bookId.equals(bookId))).go();
+
+      await db.batch((batch) {
+        if (undo.highlights.isNotEmpty) {
+          batch.insertAll(db.highlights, [
+            for (final highlight in undo.highlights)
+              HighlightsCompanion.insert(
+                id: highlight.id,
+                bookId: highlight.bookId,
+                chapterId: highlight.chapterId,
+                paragraphId: highlight.paragraphId,
+                startOffset: highlight.startOffset,
+                endOffset: highlight.endOffset,
+                color: Value(highlight.color),
+                createdAt: highlight.createdAt,
+                updatedAt: highlight.updatedAt,
+                deletedAt: Value(highlight.deletedAt),
+                dirty: const Value(true),
+              ),
+          ]);
+        }
+        final position = undo.readingPosition;
+        if (position != null) {
+          batch.insert(
+            db.readingPositions,
+            ReadingPositionsCompanion.insert(
+              bookId: position.bookId,
+              chapterId: position.chapterId,
+              paragraphId: position.paragraphId,
+              charOffset: Value(position.charOffset),
+              percent: Value(position.percent),
+              finished: Value(position.finished),
+              updatedAt: position.updatedAt,
+              dirty: const Value(true),
+            ),
+          );
+        }
+        final listening = undo.listeningPosition;
+        if (listening != null) {
+          batch.insert(
+            db.listeningPositions,
+            ListeningPositionsCompanion.insert(
+              bookId: listening.bookId,
+              chapterId: listening.chapterId,
+              paragraphId: listening.paragraphId,
+              charOffset: Value(listening.charOffset),
+              percent: Value(listening.percent),
+              updatedAt: listening.updatedAt,
+            ),
+          );
+        }
+        if (undo.bookmarks.isNotEmpty) {
+          batch.insertAll(db.bookmarks, [
+            for (final bookmark in undo.bookmarks)
+              BookmarksCompanion.insert(
+                id: bookmark.id,
+                bookId: bookmark.bookId,
+                chapterId: bookmark.chapterId,
+                paragraphId: bookmark.paragraphId,
+                charOffset: Value(bookmark.charOffset),
+                createdAt: bookmark.createdAt,
+              ),
+          ]);
+        }
+        if (undo.notes.isNotEmpty) {
+          batch.insertAll(db.notes, [
+            for (final note in undo.notes)
+              NotesCompanion.insert(
+                id: note.id,
+                bookId: note.bookId,
+                chapterId: note.chapterId,
+                paragraphId: note.paragraphId,
+                startOffset: Value(note.startOffset),
+                endOffset: Value(note.endOffset),
+                content: note.content,
+                createdAt: note.createdAt,
+                updatedAt: note.updatedAt,
+              ),
+          ]);
+        }
+      });
+    });
     _notifyMutation();
   }
 
@@ -696,6 +1231,10 @@ class BookRepository {
       await (db.delete(
         db.listeningPositions,
       )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.bookmarks,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(db.notes)..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
         db.ttsCacheEntries,
       )..where((t) => t.bookId.equals(bookId))).go();

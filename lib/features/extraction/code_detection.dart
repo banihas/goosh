@@ -16,23 +16,134 @@ class CodeDetection {
   const CodeDetection._();
 
   static const Set<String> proseStopwords = {
-    'the', 'a', 'an', 'of', 'to', 'in', 'and', 'or', 'is', 'are', 'was',
-    'were', 'be', 'been', 'being', 'that', 'this', 'these', 'those', 'with',
-    'for', 'on', 'as', 'by', 'it', 'its', 'at', 'from', 'but', 'not', 'have',
-    'has', 'had', 'will', 'would', 'can', 'could', 'should', 'we', 'you',
-    'they', 'he', 'she', 'i', 'their', 'our', 'your', 'there', 'which', 'when',
-    'then', 'than', 'so', 'very', 'also', 'into', 'about', 'more', 'most',
-    'such', 'over', 'per', 'each', 'any', 'all', 'some', 'no', 'do', 'does',
-    'did', 'how', 'what', 'who', 'why', 'where', 'use', 'using', 'used',
-    'example', 'note', 'see', 'following', 'below', 'above',
+    'the',
+    'a',
+    'an',
+    'of',
+    'to',
+    'in',
+    'and',
+    'or',
+    'is',
+    'are',
+    'was',
+    'were',
+    'be',
+    'been',
+    'being',
+    'that',
+    'this',
+    'these',
+    'those',
+    'with',
+    'for',
+    'on',
+    'as',
+    'by',
+    'it',
+    'its',
+    'at',
+    'from',
+    'but',
+    'not',
+    'have',
+    'has',
+    'had',
+    'will',
+    'would',
+    'can',
+    'could',
+    'should',
+    'we',
+    'you',
+    'they',
+    'he',
+    'she',
+    'i',
+    'their',
+    'our',
+    'your',
+    'there',
+    'which',
+    'when',
+    'then',
+    'than',
+    'so',
+    'very',
+    'also',
+    'into',
+    'about',
+    'more',
+    'most',
+    'such',
+    'over',
+    'per',
+    'each',
+    'any',
+    'all',
+    'some',
+    'no',
+    'do',
+    'does',
+    'did',
+    'how',
+    'what',
+    'who',
+    'why',
+    'where',
+    'use',
+    'using',
+    'used',
+    'example',
+    'note',
+    'see',
+    'following',
+    'below',
+    'above',
   };
 
   static const Set<String> _knownFunctions = {
-    'print', 'len', 'range', 'str', 'int', 'float', 'list', 'dict', 'set',
-    'tuple', 'open', 'type', 'isinstance', 'bool', 'sum', 'min', 'max',
-    'sorted', 'enumerate', 'zip', 'map', 'filter', 'input', 'format', 'repr',
-    'super', 'main', 'log', 'console', 'require', 'append', 'join', 'split',
-    'replace', 'strip', 'lower', 'upper', 'keys', 'values', 'items', 'get',
+    'print',
+    'len',
+    'range',
+    'str',
+    'int',
+    'float',
+    'list',
+    'dict',
+    'set',
+    'tuple',
+    'open',
+    'type',
+    'isinstance',
+    'bool',
+    'sum',
+    'min',
+    'max',
+    'sorted',
+    'enumerate',
+    'zip',
+    'map',
+    'filter',
+    'input',
+    'format',
+    'repr',
+    'super',
+    'main',
+    'log',
+    'console',
+    'require',
+    'append',
+    'join',
+    'split',
+    'replace',
+    'strip',
+    'lower',
+    'upper',
+    'keys',
+    'values',
+    'items',
+    'get',
   };
 
   static final RegExp _commandStartPattern = RegExp(
@@ -41,22 +152,60 @@ class CodeDetection {
 
   static const Map<String, Set<String>> _commandSubcommands = {
     'git': {
-      'status', 'log', 'diff', 'show', 'branch', 'checkout', 'switch',
-      'commit', 'push', 'pull', 'fetch', 'clone', 'add', 'restore', 'reset',
-      'rebase', 'merge', 'stash', 'tag', 'remote', 'init', 'config',
+      'status',
+      'log',
+      'diff',
+      'show',
+      'branch',
+      'checkout',
+      'switch',
+      'commit',
+      'push',
+      'pull',
+      'fetch',
+      'clone',
+      'add',
+      'restore',
+      'reset',
+      'rebase',
+      'merge',
+      'stash',
+      'tag',
+      'remote',
+      'init',
+      'config',
     },
     'pip': {'install', 'uninstall', 'freeze', 'list', 'show', 'search'},
     'pip3': {'install', 'uninstall', 'freeze', 'list', 'show', 'search'},
     'npm': {
-      'install', 'run', 'test', 'start', 'build', 'ci', 'publish', 'init',
-      'uninstall', 'update', 'list',
+      'install',
+      'run',
+      'test',
+      'start',
+      'build',
+      'ci',
+      'publish',
+      'init',
+      'uninstall',
+      'update',
+      'list',
     },
     'npx': {'create', 'run', 'install'},
     'yarn': {'install', 'run', 'build', 'test', 'add', 'dev'},
     'pnpm': {'install', 'run', 'build', 'test', 'add'},
     'docker': {
-      'run', 'build', 'pull', 'push', 'ps', 'exec', 'compose', 'images',
-      'rm', 'stop', 'start', 'logs',
+      'run',
+      'build',
+      'pull',
+      'push',
+      'ps',
+      'exec',
+      'compose',
+      'images',
+      'rm',
+      'stop',
+      'start',
+      'logs',
     },
     'flutter': {'run', 'build', 'test', 'pub', 'get', 'analyze', 'doctor'},
     'dart': {'run', 'test', 'analyze', 'format', 'compile', 'pub'},
@@ -69,11 +218,45 @@ class CodeDetection {
   };
 
   static const Set<String> _plainCommands = {
-    'python', 'python2', 'python3', 'node', 'deno', 'bun', 'curl', 'wget',
-    'cd', 'ls', 'cat', 'mkdir', 'rmdir', 'rm', 'cp', 'mv', 'chmod', 'make',
-    'cmake', 'gradle', 'mvn', 'java', 'javac', 'ssh', 'scp', 'rsync', 'tar',
-    'zip', 'unzip', 'grep', 'sed', 'awk', 'find', 'echo', 'export', 'source',
-    'sudo', 'sh', 'bash',
+    'python',
+    'python2',
+    'python3',
+    'node',
+    'deno',
+    'bun',
+    'curl',
+    'wget',
+    'cd',
+    'ls',
+    'cat',
+    'mkdir',
+    'rmdir',
+    'rm',
+    'cp',
+    'mv',
+    'chmod',
+    'make',
+    'cmake',
+    'gradle',
+    'mvn',
+    'java',
+    'javac',
+    'ssh',
+    'scp',
+    'rsync',
+    'tar',
+    'zip',
+    'unzip',
+    'grep',
+    'sed',
+    'awk',
+    'find',
+    'echo',
+    'export',
+    'source',
+    'sudo',
+    'sh',
+    'bash',
   };
 
   static final RegExp _defPattern = RegExp(
@@ -128,9 +311,7 @@ class CodeDetection {
   static final RegExp _codeTerminatorPattern = RegExp(
     r'^(?:.*[\{;]|\}\s*\)?;?|\{\s*)$',
   );
-  static final RegExp _jsonLikePattern = RegExp(
-    r'^(?:\{.*\}|\[.*\])\s*[,;]?$',
-  );
+  static final RegExp _jsonLikePattern = RegExp(r'^(?:\{.*\}|\[.*\])\s*[,;]?$');
   static final RegExp _yamlLikePattern = RegExp(
     r'^[A-Za-z_][\w.-]*\s*:\s*[^\s].*$',
   );
@@ -177,33 +358,33 @@ class CodeDetection {
     return false;
   }
 
-  static bool _isCamelCaseIdentifier(String token) {
-    if (token.length < 4) return false;
-    if (!RegExp(r'^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$').hasMatch(token)) {
-      return false;
-    }
-    return true;
-  }
-
-  static bool _isCodeLikeCallee(String callee) {
-    if (_knownFunctions.contains(callee)) return true;
-    if (callee.contains('_') || callee.contains('.')) return true;
-    if (_isCamelCaseIdentifier(callee)) return true;
-    if (RegExp(r'[A-Z]').hasMatch(callee.substring(1))) return true;
-    return false;
-  }
-
   static bool _looksLikeCall(String callee, String args) {
     if (proseStopwords.contains(callee.toLowerCase())) return false;
-    if (_isCodeLikeCallee(callee)) return true;
+    if (_knownFunctions.contains(callee)) return true;
+    if (callee.contains('.') || callee.contains('::')) return true;
     final trimmedArgs = args.trim();
-    if (trimmedArgs.isEmpty) return false;
-    // Arguments with quotes, digits, underscores, operators or multiple
-    // comma-separated tokens read as code rather than parenthetical prose.
-    if (RegExp(r'''["'_=+\-*/<>\[\]{}:0-9,\.]''').hasMatch(trimmedArgs)) {
+    if (trimmedArgs.isEmpty) {
+      // Bare `foo()` only reads as code for underscored callees; plain prose
+      // references stay calm.
+      return callee.contains('_');
+    }
+    // Arguments with quotes, digits, underscores, operators or punctuation read
+    // as code rather than parenthetical prose.
+    if (RegExp(r'''["'_=+\-*/<>\[\]{}:0-9,.()]''').hasMatch(trimmedArgs)) {
       return _stopwordRatio(trimmedArgs) < 0.34;
     }
     return false;
+  }
+
+  /// Whether a call expression carries enough code punctuation/argument
+  /// evidence to be styled inside prose. Dotted paths and known functions are
+  /// retained; plain `compute_value(items)` inside a sentence is not.
+  static bool _callHasCodeEvidence(String callee, String args) {
+    final trimmedArgs = args.trim();
+    if (callee.contains('.') || callee.contains('::')) return true;
+    if (_knownFunctions.contains(callee)) return true;
+    if (trimmedArgs.isEmpty) return false;
+    return RegExp(r'''["'_=+\-*/<>\[\]{}:0-9,.()]''').hasMatch(trimmedArgs);
   }
 
   /// Heuristic score for one visual line being source code. Higher means more
@@ -250,8 +431,7 @@ class CodeDetection {
 
     if (_returnPattern.hasMatch(trimmed)) {
       if (trimmed == 'return' ||
-          (stopRatio <= 0.34 &&
-              !RegExp(r'[.!?]$').hasMatch(trimmed))) {
+          (stopRatio <= 0.34 && !RegExp(r'[.!?]$').hasMatch(trimmed))) {
         score += 2.6;
         strong = true;
       }
@@ -435,9 +615,10 @@ class CodeDetection {
     final runs = <({int start, int end})>[];
     final blocked = <({int start, int end})>[];
 
-    // URLs and email-like spans are never inline code.
+    // Email-like spans are never inline code; URLs are treated as code-like
+    // links below (monospace, no background chip).
     for (final match in RegExp(
-      r'(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+',
+      r'[\w.+-]+@[\w-]+\.[\w.-]+',
       caseSensitive: false,
     ).allMatches(text)) {
       blocked.add((start: match.start, end: match.end));
@@ -485,43 +666,45 @@ class CodeDetection {
       addMatch(match);
     }
 
-    // Function/method calls with parentheses.
+    // Function/method calls with parentheses: only when the arguments carry
+    // real code evidence ("...", digits, operators, punctuation). Plain
+    // `compute_value(items)` or `camelCase(x)` in prose stays calm.
     for (final match in RegExp(
       r'\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\(([^()\n]{0,80})\)',
     ).allMatches(text)) {
       final callee = match.group(1)!;
       final args = match.group(2)!;
       if (!_looksLikeCall(callee, args)) continue;
+      if (!_callHasCodeEvidence(callee, args)) continue;
       addMatch(match);
     }
 
-    // snake_case identifiers.
+    // Bare snake_case/camelCase identifiers are deliberately NOT code-marked
+    // inside continuous prose: `total_count` or `userName` alone reads as a
+    // normal noun and should not fragment sentences with chips.
+
+    // URLs are genuine links (styled as calm monospace, never a chip). Mark
+    // them first so path/filename heuristics do not fragment the URL.
     for (final match in RegExp(
-      r'(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+(?![A-Za-z0-9_-])',
+      r'(?:https?://|www\.)\S+',
+      caseSensitive: false,
     ).allMatches(text)) {
-      addMatch(match, validateBoundary: false);
-    }
-    for (final match in RegExp(
-      r'(?<![A-Za-z0-9_-])__[a-z][a-z0-9_]*__(?![A-Za-z0-9_-])',
-    ).allMatches(text)) {
-      addMatch(match, validateBoundary: false);
+      var end = match.end;
+      while (end > match.start &&
+          RegExp(r"""[.,;:!?)\]}'"]""").hasMatch(text[end - 1])) {
+        end--;
+      }
+      if (end > match.start) {
+        runs.add((start: match.start, end: end));
+      }
+      blocked.add((start: match.start, end: match.end));
     }
 
-    // camelCase identifiers.
+    // File paths and filename-with-extension tokens (genuine paths/filenames).
     for (final match in RegExp(
-      r'(?<![A-Za-z0-9_-])[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*(?![A-Za-z0-9_-])',
+      r'''(?<![\w/.-])(?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+|(?<![\w.])[\w-]+\.(?:dart|py|js|ts|tsx|jsx|json|yaml|yml|toml|md|txt|pdf|html|css|xml|sh|zsh|bash|java|kt|kts|go|rs|cpp|hpp|rb|php|sql|env|ini|cfg|conf|lock|gradle|swift|m|mm)\b|[A-Za-z]:\\[^\s]+''',
     ).allMatches(text)) {
-      addMatch(match, validateBoundary: false);
-    }
-
-    // Identifiers containing digits (not plain numbers).
-    for (final match in RegExp(
-      r'(?<![A-Za-z0-9_-])[A-Za-z_][A-Za-z0-9_]*\d[A-Za-z0-9_]*(?![A-Za-z0-9_-])',
-    ).allMatches(text)) {
-      final token = match.group(0)!;
-      if (token.length < 3) continue;
-      if (!RegExp(r'[A-Za-z]').hasMatch(token)) continue;
-      addMatch(match, validateBoundary: false);
+      addMatch(match);
     }
 
     // Short assignments/comparisons such as x = 5 or value == 0.
@@ -554,9 +737,8 @@ class CodeDetection {
         final rawToken = text.substring(tokenStart, cursor);
         final token = rawToken.replaceFirst(RegExp(r'[.!?,;:]+$'), '');
         if (token.isEmpty) break;
-        if (!RegExp(
-          r'^(?:--?[A-Za-z][\w-]*(?:=\S+)?|[A-Za-z_][\w./:=-]*|\d+)$',
-        ).hasMatch(token)) {
+        if (!RegExp(r'^(?:--?[A-Za-z][\w-]*(?:=\S+)?|[A-Za-z_][\w./:=-]*|\d+)$')
+            .hasMatch(token)) {
           break;
         }
         final lowerWord = token.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');

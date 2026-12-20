@@ -18,6 +18,10 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   ahead and listening ahead do not overwrite each other. The listening position
   is device-local (not synced); an existing reading bookmark seeds it once on
   first open without moving or losing reading progress.
+- Reader bookmarks and notes (anchored to paragraph/sentence offsets) are
+  device-local and never uploaded to Supabase; exported annotation files
+  (Markdown/JSON) are generated on device and saved locally with no server
+  upload.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
   Goosh voice, no account requirement, and no runtime network fetch for
   fonts or brand assets.
@@ -50,9 +54,13 @@ commitment on web and TalkBack plus 200% text support on Android per release.
 - **Reading room / library:** the reader's local collection of books.
 - **Bookplate:** deterministic typographic fallback cover (monogram + title +
   author on chalk or ink) used when no rendered page-1 cover exists.
-- **Contents leaf:** the contents/highlights panel styled as a paper leaf with
-  an active notch; fixed TOC opens it as a docked column on wide web and a
-  modal drawer on narrow layouts.
+- **Contents leaf:** the contents/highlights/bookmarks/notes panel styled as a
+  paper leaf with an active notch; fixed TOC opens it as a docked column on
+  wide web and a modal drawer on narrow layouts.
+- **Reading depth:** reading mode (paginated or continuous scroll), reading
+  spacing/width controls, and the optional reading ruler are device-local
+  preferences; continuous scroll tracks paragraph/charOffset position while
+  keeping listening ribbon, highlights, search, bookmarks, and notes aligned.
 - **Listening ribbon / Clear desk:** the page-edge voice ribbon marks the
   persisted listening anchor and opens a compact transport; Clear desk hides
   chrome until the top/bottom edge, Esc, or F reveals it.

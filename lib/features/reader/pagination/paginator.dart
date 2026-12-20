@@ -16,10 +16,7 @@ const double kCodeBlockVerticalPadding = 8;
 /// Display style for inline code inside body prose. Keeps the base font size
 /// and line height so line boxes and offset mapping never shift.
 TextStyle inlineCodeTextStyle(TextStyle base) {
-  return base.copyWith(
-    fontFamily: kCodeFontFamily,
-    letterSpacing: 0,
-  );
+  return base.copyWith(fontFamily: kCodeFontFamily);
 }
 
 /// An inline figure placed between reflowed text blocks.
@@ -197,11 +194,7 @@ class _LineChunk {
 }
 
 class _BlockLayout {
-  _BlockLayout({
-    required this.block,
-    required this.style,
-    required this.lines,
-  });
+  _BlockLayout({required this.block, required this.style, required this.lines});
 
   final FlowBlock block;
   final TextStyle style;
@@ -209,8 +202,7 @@ class _BlockLayout {
 
   FlowFigure? get figure => block.figure;
 
-  double get height =>
-      lines.fold<double>(0, (sum, line) => sum + line.height);
+  double get height => lines.fold<double>(0, (sum, line) => sum + line.height);
 }
 
 /// Pure pagination: turns a chapter's [FlowBlock]s into virtual pages using
@@ -257,9 +249,7 @@ class Paginator {
     required Size viewportSize,
     required PaginationStyle style,
   }) {
-    if (blocks.isEmpty ||
-        viewportSize.width <= 0 ||
-        viewportSize.height <= 0) {
+    if (blocks.isEmpty || viewportSize.width <= 0 || viewportSize.height <= 0) {
       return const PaginationResult(pages: []);
     }
 
@@ -362,7 +352,8 @@ class Paginator {
           pageHeight: pageHeight,
         );
         var gap = gapFor(ParagraphKind.body);
-        if (current.isNotEmpty && used + gap + figureHeight > pageHeight + 0.01) {
+        if (current.isNotEmpty &&
+            used + gap + figureHeight > pageHeight + 0.01) {
           newPage();
           gap = 0;
         }
@@ -391,7 +382,8 @@ class Paginator {
         final fullHeight = linesHeight(layout, 0, total - 1) + vpad;
         if (fullHeight <= pageHeight) {
           var gap = gapFor(ParagraphKind.code);
-          if (current.isNotEmpty && used + gap + fullHeight > pageHeight + 0.01) {
+          if (current.isNotEmpty &&
+              used + gap + fullHeight > pageHeight + 0.01) {
             newPage();
             gap = 0;
           }
@@ -629,11 +621,7 @@ class Paginator {
     final metrics = tp.computeLineMetrics();
     if (metrics.isEmpty) {
       return [
-        _LineChunk(
-          startOffset: 0,
-          endOffset: text.length,
-          height: tp.height,
-        ),
+        _LineChunk(startOffset: 0, endOffset: text.length, height: tp.height),
       ];
     }
 

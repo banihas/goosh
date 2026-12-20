@@ -14,7 +14,8 @@ PaginationStyle paginationStyleFor(
     height: settings.lineHeight,
     color: palette.ink,
     fontWeight: FontWeight.w400,
-    letterSpacing: 0,
+    letterSpacing: settings.letterSpacing * settings.fontSize,
+    wordSpacing: settings.wordSpacing * settings.fontSize,
   );
   final heading = body.copyWith(
     fontSize: settings.fontSize * 1.45,
@@ -37,7 +38,7 @@ PaginationStyle paginationStyleFor(
     quoteStyle: quote,
     codeStyle: code,
     inlineCodeStyle: inlineCodeTextStyle(body),
-    paragraphSpacing: settings.fontSize * 0.75,
-    headingSpacing: settings.fontSize * 1.1,
+    paragraphSpacing: settings.fontSize * settings.paragraphSpacing,
+    headingSpacing: settings.fontSize * (settings.paragraphSpacing + 0.35),
   );
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,7 +17,37 @@ import '../tts/narration_engine.dart';
 import '../tts/tts_providers.dart';
 import 'book_cover.dart';
 import 'book_tile.dart';
+import 'library_controls.dart';
+import 'library_edit_dialog.dart';
+import 'library_prefs.dart';
 import 'library_providers.dart';
+
+void _showSnack(ScaffoldMessengerState? messenger, String text) {
+  if (messenger == null) return;
+  messenger.clearSnackBars();
+  messenger.showSnackBar(SnackBar(content: Text(text)));
+}
+
+void _undoBookDeletion({
+  required BookRepository repository,
+  required WidgetRef ref,
+  required BookDeleteUndo undo,
+  required String bookId,
+  required ScaffoldMessengerState? messenger,
+}) {
+  unawaited(
+    repository
+        .undoBookDeletion(undo)
+        .then((_) {
+          ref.invalidate(bookCoverBytesProvider(bookId));
+          ref.invalidate(pdfSourceForBookProvider(bookId));
+          _showSnack(messenger, 'Book restored');
+        })
+        .catchError((Object _) {
+          _showSnack(messenger, 'Could not restore the book.');
+        }),
+  );
+}
 
 Future<void> openLibraryBook(
   BuildContext context,
@@ -50,7 +82,30 @@ Future<void> handleBookTileAction(
   BookTileAction action,
 ) async {
   final repository = ref.read(bookRepositoryProvider);
+  final messenger = ScaffoldMessenger.maybeOf(context);
   switch (action) {
+    case BookTileAction.editDetails:
+      await showEditBookMetadataDialog(
+        context,
+        ref,
+        bookId: entry.book.id,
+        initialTitle: entry.book.title,
+        initialAuthor: entry.book.author,
+      );
+    case BookTileAction.changeCover:
+      await replaceBookCoverFlow(
+        context,
+        ref,
+        bookId: entry.book.id,
+        title: entry.book.title,
+      );
+    case BookTileAction.removeCover:
+      await removeBookCoverFlow(
+        context,
+        ref,
+        bookId: entry.book.id,
+        title: entry.book.title,
+      );
     case BookTileAction.removeFromDevice:
       final confirmed = await showDialog<bool>(
         context: context,
@@ -74,23 +129,38 @@ Future<void> handleBookTileAction(
         ),
       );
       if (confirmed != true) return;
-      await repository.removeLocalBookData(entry.book.id);
+      final undo = await repository.removeLocalBookData(entry.book.id);
       ref.invalidate(bookCoverBytesProvider(entry.book.id));
       ref.invalidate(pdfSourceForBookProvider(entry.book.id));
-      if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('Removed from this device')),
-        );
-      }
+      messenger?.clearSnackBars();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: const Text('Removed from this device'),
+          duration: const Duration(seconds: 6),
+          action: undo == null
+              ? null
+              : SnackBarAction(
+                  key: const Key('book-undo-action'),
+                  label: 'Undo',
+                  onPressed: () => _undoBookDeletion(
+                    repository: repository,
+                    ref: ref,
+                    undo: undo,
+                    bookId: entry.book.id,
+                    messenger: messenger,
+                  ),
+                ),
+        ),
+      );
     case BookTileAction.deleteEverywhere:
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Delete everywhere?'),
           content: Text(
-            'This removes "${entry.book.title}", its reading progress, and '
-            'its highlights from this device and your synced account. '
-            'This cannot be undone.',
+            'This removes "${entry.book.title}", its reading progress, '
+            'highlights, notes, and bookmarks from this device and your '
+            'synced account. You can Undo right after this action.',
           ),
           actions: [
             TextButton(
@@ -109,13 +179,29 @@ Future<void> handleBookTileAction(
         ),
       );
       if (confirmed != true) return;
-      await repository.deleteEverywhere(entry.book.id);
+      final undo = await repository.deleteEverywhere(entry.book.id);
       ref.invalidate(bookCoverBytesProvider(entry.book.id));
       ref.invalidate(pdfSourceForBookProvider(entry.book.id));
-      if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(const SnackBar(content: Text('Book deleted')));
-      }
+      messenger?.clearSnackBars();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: const Text('Book deleted'),
+          duration: const Duration(seconds: 6),
+          action: undo == null
+              ? null
+              : SnackBarAction(
+                  key: const Key('book-undo-action'),
+                  label: 'Undo',
+                  onPressed: () => _undoBookDeletion(
+                    repository: repository,
+                    ref: ref,
+                    undo: undo,
+                    bookId: entry.book.id,
+                    messenger: messenger,
+                  ),
+                ),
+        ),
+      );
   }
 }
 
@@ -409,6 +495,8 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider);
+    final prefs = ref.watch(libraryPrefsProvider);
+    final query = ref.watch(libraryQueryProvider);
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     return library.when(
@@ -427,20 +515,23 @@ class HomeScreen extends ConsumerWidget {
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
-        final continueEntry = entries
-            .where(
-              (e) =>
-                  ((e.position != null && !e.finished) ||
-                      e.listening != null) &&
-                  e.book.lastOpenedAt != null,
-            )
-            .firstOrNull;
-        final recent = [...entries]
-          ..sort((a, b) {
-            final aDate = a.book.lastOpenedAt ?? a.book.addedAt;
-            final bDate = b.book.lastOpenedAt ?? b.book.addedAt;
-            return bDate.compareTo(aDate);
-          });
+        final filtering =
+            query.trim().isNotEmpty || prefs.filter != LibraryFilter.all;
+        final continueEntry = filtering
+            ? null
+            : entries
+                  .where(
+                    (e) =>
+                        ((e.position != null && !e.finished) ||
+                            e.listening != null) &&
+                        e.book.lastOpenedAt != null,
+                  )
+                  .firstOrNull;
+        final recent = filterAndSortLibrary(
+          entries,
+          prefs: prefs,
+          query: query,
+        );
         final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
         final shelfHeight = (302 + (textScale > 1 ? (textScale - 1) * 150 : 0))
@@ -476,10 +567,15 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             SliverToBoxAdapter(
+              child: LibraryControls(
+                resultCount: filtering ? recent.length : null,
+              ),
+            ),
+            SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(28, 18, 28, 12),
+                padding: const EdgeInsets.fromLTRB(28, 6, 28, 12),
                 child: Text(
-                  'Recent',
+                  filtering ? 'Results' : 'Recent',
                   style: PageVoiceType.displayStyle(
                     size: PageVoiceType.title,
                     weight: FontWeight.w600,
@@ -488,32 +584,38 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: shelfHeight,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
-                  itemCount: recent.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 18),
-                  itemBuilder: (context, index) {
-                    final entry = recent[index];
-                    return SizedBox(
-                      width: 126,
-                      child: BookTile(
-                        entry: entry,
-                        compact: true,
-                        showProgress: true,
-                        onOpen: () => openLibraryBook(context, ref, entry),
-                        onImportPdf: () => runImportFlow(context, ref),
-                        onAction: (action) =>
-                            handleBookTileAction(context, ref, entry, action),
-                      ),
-                    );
-                  },
+            if (recent.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: LibraryNoMatchView(query: query, filter: prefs.filter),
+              )
+            else
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: shelfHeight,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+                    itemCount: recent.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 18),
+                    itemBuilder: (context, index) {
+                      final entry = recent[index];
+                      return SizedBox(
+                        width: 126,
+                        child: BookTile(
+                          entry: entry,
+                          compact: true,
+                          showProgress: true,
+                          onOpen: () => openLibraryBook(context, ref, entry),
+                          onImportPdf: () => runImportFlow(context, ref),
+                          onAction: (action) =>
+                              handleBookTileAction(context, ref, entry, action),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
@@ -887,6 +989,8 @@ class LibraryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider);
+    final prefs = ref.watch(libraryPrefsProvider);
+    final query = ref.watch(libraryQueryProvider);
     final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
     return library.when(
       loading: () => const _LibrarySkeleton(),
@@ -904,13 +1008,22 @@ class LibraryScreen extends ConsumerWidget {
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
+        final filtered = filterAndSortLibrary(
+          entries,
+          prefs: prefs,
+          query: query,
+        );
+        final filtering =
+            query.trim().isNotEmpty || prefs.filter != LibraryFilter.all;
+        final subtitle = filtering
+            ? '${filtered.length} of ${entries.length} books'
+            : '${entries.length} ${entries.length == 1 ? 'book' : 'books'}';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _ScreenHeader(
               title: 'Library',
-              subtitle:
-                  '${entries.length} ${entries.length == 1 ? 'book' : 'books'}',
+              subtitle: subtitle,
               trailing: wide
                   ? FilledButton.tonalIcon(
                       key: const Key('library-import-action'),
@@ -920,14 +1033,17 @@ class LibraryScreen extends ConsumerWidget {
                     )
                   : null,
             ),
+            LibraryControls(resultCount: filtering ? filtered.length : null),
             Expanded(
-              child: BookGrid(
-                entries: entries,
-                onOpen: (entry) => openLibraryBook(context, ref, entry),
-                onImportPdf: (_) => runImportFlow(context, ref),
-                onAction: (entry, action) =>
-                    handleBookTileAction(context, ref, entry, action),
-              ),
+              child: filtered.isEmpty
+                  ? LibraryNoMatchView(query: query, filter: prefs.filter)
+                  : BookGrid(
+                      entries: filtered,
+                      onOpen: (entry) => openLibraryBook(context, ref, entry),
+                      onImportPdf: (_) => runImportFlow(context, ref),
+                      onAction: (entry, action) =>
+                          handleBookTileAction(context, ref, entry, action),
+                    ),
             ),
           ],
         );

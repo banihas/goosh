@@ -19,10 +19,37 @@ import '../tts/tts_providers.dart';
 import '../tts/tts_provider.dart';
 import '../tts/text_filter_settings.dart';
 import '../tts/tts_settings.dart';
+import 'annotation_export.dart';
+import 'book_search.dart';
 import 'pagination/paginator.dart';
 import 'reader_settings.dart';
 import 'reader_styles.dart';
 import 'toc_active.dart';
+
+/// Non-persisted in-book search match highlight (distinct from user highlights
+/// and narration highlighting).
+@immutable
+class SearchMatchHighlight {
+  const SearchMatchHighlight({
+    required this.paragraphId,
+    required this.startOffset,
+    required this.endOffset,
+  });
+
+  final String paragraphId;
+  final int startOffset;
+  final int endOffset;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SearchMatchHighlight &&
+      other.paragraphId == paragraphId &&
+      other.startOffset == startOffset &&
+      other.endOffset == endOffset;
+
+  @override
+  int get hashCode => Object.hash(paragraphId, startOffset, endOffset);
+}
 
 const Object _unsetReaderState = Object();
 
@@ -124,6 +151,12 @@ class ReaderState {
     this.listeningPercent = 0,
     this.listeningSentenceIndex = 0,
     this.listeningSentenceCount = 0,
+    this.bookmarks = const [],
+    this.notes = const [],
+    this.searchHighlight,
+    this.jumpRequestId = 0,
+    this.jumpParagraphId,
+    this.jumpCharOffset = 0,
   });
 
   final bool loading;
@@ -179,6 +212,20 @@ class ReaderState {
   final double listeningPercent;
   final int listeningSentenceIndex;
   final int listeningSentenceCount;
+
+  /// Device-local user bookmarks and notes for this book.
+  final List<BookBookmark> bookmarks;
+  final List<Note> notes;
+
+  /// Active in-book search match highlight (not persisted as a user highlight).
+  final SearchMatchHighlight? searchHighlight;
+
+  /// Monotonic request used by continuous scroll to reveal a target paragraph.
+  final int jumpRequestId;
+  final String? jumpParagraphId;
+  final int jumpCharOffset;
+
+  bool get isContinuous => settings.layoutMode == ReaderLayoutMode.continuous;
 
   bool get canStartNarration {
     if (!narrationAvailable) return false;
@@ -261,6 +308,12 @@ class ReaderState {
     double? listeningPercent,
     int? listeningSentenceIndex,
     int? listeningSentenceCount,
+    List<BookBookmark>? bookmarks,
+    List<Note>? notes,
+    Object? searchHighlight = _unsetReaderState,
+    int? jumpRequestId,
+    Object? jumpParagraphId = _unsetReaderState,
+    int? jumpCharOffset,
   }) {
     return ReaderState(
       loading: loading ?? this.loading,
@@ -300,6 +353,16 @@ class ReaderState {
           listeningSentenceIndex ?? this.listeningSentenceIndex,
       listeningSentenceCount:
           listeningSentenceCount ?? this.listeningSentenceCount,
+      bookmarks: bookmarks ?? this.bookmarks,
+      notes: notes ?? this.notes,
+      searchHighlight: searchHighlight == _unsetReaderState
+          ? this.searchHighlight
+          : searchHighlight as SearchMatchHighlight?,
+      jumpRequestId: jumpRequestId ?? this.jumpRequestId,
+      jumpParagraphId: jumpParagraphId == _unsetReaderState
+          ? this.jumpParagraphId
+          : jumpParagraphId as String?,
+      jumpCharOffset: jumpCharOffset ?? this.jumpCharOffset,
     );
   }
 }
@@ -322,11 +385,16 @@ class ReaderController extends Notifier<ReaderState> {
   final Map<String, int> _paragraphOrderById = {};
   final Map<String, String> _paragraphChapterById = {};
   List<Highlight> _highlights = [];
+  List<BookBookmark> _bookmarks = [];
+  List<Note> _notes = [];
   final Map<String, ParagraphLayout> _layoutByParagraph = {};
   final Map<String, List<Figure>> _figuresByChapter = {};
+  final Map<String, String> _chapterTitlesById = {};
   String? _pinnedTocAnchorParagraphId;
   ReadingPosition? _position;
   NarrationBookmark? _bookmark;
+  ({String paragraphId, int charOffset})? _continuousAnchor;
+  int _jumpSerial = 0;
   Size? _viewportSize;
   bool _twoPage = false;
   bool _resumed = false;
@@ -351,6 +419,28 @@ class ReaderController extends Notifier<ReaderState> {
       }
     });
     ref.onDispose(subscription.cancel);
+    final bookmarkSub = repository.watchBookmarks(bookId).listen((rows) {
+      _bookmarks = rows;
+      if (_loaded) state = state.copyWith(bookmarks: rows);
+    });
+    ref.onDispose(bookmarkSub.cancel);
+    final noteSub = repository.watchNotes(bookId).listen((rows) {
+      _notes = rows;
+      if (_loaded) state = state.copyWith(notes: rows);
+    });
+    ref.onDispose(noteSub.cancel);
+    final bookSub = repository.watchBook(bookId).listen((book) {
+      if (!_loaded || !state.ready || book == null || book.deletedAt != null) {
+        return;
+      }
+      final current = state.book;
+      if (current == null ||
+          current.title != book.title ||
+          current.author != book.author) {
+        state = state.copyWith(book: book);
+      }
+    });
+    ref.onDispose(bookSub.cancel);
     final engine = ref.read(narrationEngineProvider);
     engine.stateListenable.addListener(_onEngineStateChanged);
     ref.onDispose(
@@ -368,6 +458,20 @@ class ReaderController extends Notifier<ReaderState> {
 
   List<Paragraph> paragraphsForChapter(String chapterId) =>
       _paragraphsByChapter[chapterId] ?? const [];
+
+  List<Figure> figuresForChapter(String chapterId) =>
+      _figuresByChapter[chapterId] ?? const [];
+
+  ParagraphLayout? layoutForParagraph(String paragraphId) =>
+      _layoutByParagraph[paragraphId];
+
+  String chapterTitleFor(String chapterId) =>
+      _chapterTitlesById[chapterId] ?? '';
+
+  ({String paragraphId, int charOffset})? get continuousAnchor =>
+      _continuousAnchor;
+
+  ({String paragraphId, int charOffset})? get currentAnchor => _currentAnchor();
 
   Paragraph? paragraphById(String paragraphId) => _paragraphById[paragraphId];
 
@@ -409,10 +513,17 @@ class ReaderController extends Notifier<ReaderState> {
       final figures = await repository.getFigures(bookId);
       final position = await repository.getReadingPosition(bookId);
       final listeningRow = await repository.getListeningPosition(bookId);
+      final bookmarks = await repository.getBookmarks(bookId);
+      final notes = await repository.getNotes(bookId);
 
       _chapters = chapters;
       _tocEntries = tocEntries;
       _allParagraphs = paragraphs;
+      _bookmarks = bookmarks;
+      _notes = notes;
+      _chapterTitlesById
+        ..clear()
+        ..addEntries(chapters.map((c) => MapEntry(c.id, c.title)));
       _paragraphsByChapter.clear();
       _paragraphById.clear();
       _paragraphOrderById.clear();
@@ -445,6 +556,7 @@ class ReaderController extends Notifier<ReaderState> {
       _bookSentences = _buildBookSentences(paragraphs);
       _position = position;
       _finished = position?.finished ?? false;
+      _continuousAnchor = null;
       _bookmark = null;
       if (listeningRow != null &&
           _paragraphById.containsKey(listeningRow.paragraphId)) {
@@ -458,6 +570,19 @@ class ReaderController extends Notifier<ReaderState> {
         if (migrated != null) {
           await _saveListeningBookmark(migrated);
         }
+      }
+      if (position != null &&
+          _paragraphById.containsKey(position.paragraphId)) {
+        _continuousAnchor = (
+          paragraphId: position.paragraphId,
+          charOffset: position.charOffset,
+        );
+      } else if (_bookmark != null &&
+          _paragraphById.containsKey(_bookmark!.paragraphId)) {
+        _continuousAnchor = (
+          paragraphId: _bookmark!.paragraphId,
+          charOffset: _bookmark!.startOffset,
+        );
       }
       _loaded = true;
 
@@ -483,6 +608,11 @@ class ReaderController extends Notifier<ReaderState> {
           listeningPercent: _listeningPercentForBookmark(_bookmark),
           listeningSentenceIndex: _bookSentenceIndexForBookmark(_bookmark),
           listeningSentenceCount: _bookSentences.length,
+          bookPercent: settings.layoutMode == ReaderLayoutMode.continuous
+              ? (position?.percent ?? 0)
+              : 0,
+          bookmarks: _bookmarks,
+          notes: _notes,
         ),
       );
       await repository.updateLastOpened(bookId);
@@ -569,14 +699,22 @@ class ReaderController extends Notifier<ReaderState> {
       return;
     }
     final saved = _position;
-    // Prefer the reading position when resuming the view; if none exists yet,
-    // fall back to the persisted listening anchor so a listen-first book opens
-    // where the reader left listening (without overwriting reading progress).
+    // Prefer the current continuous anchor (which tracks live scrolling) when
+    // present; otherwise the reading position; if none exists yet, fall back
+    // to the persisted listening anchor so a listen-first book opens where the
+    // reader left listening (without overwriting reading progress).
     final listeningAnchor = _bookmark;
+    final continuous = _continuousAnchor;
     String? anchorChapterId = saved?.chapterId;
     String? anchorParagraphId = saved?.paragraphId;
     int? anchorOffset = saved?.charOffset;
-    if (anchorParagraphId == null && listeningAnchor != null) {
+    if (continuous != null &&
+        _paragraphById.containsKey(continuous.paragraphId)) {
+      final paragraph = _paragraphById[continuous.paragraphId];
+      anchorChapterId = paragraph?.chapterId;
+      anchorParagraphId = continuous.paragraphId;
+      anchorOffset = continuous.charOffset;
+    } else if (anchorParagraphId == null && listeningAnchor != null) {
       final paragraph = _paragraphById[listeningAnchor.paragraphId];
       anchorChapterId = paragraph?.chapterId;
       anchorParagraphId = listeningAnchor.paragraphId;
@@ -611,6 +749,23 @@ class ReaderController extends Notifier<ReaderState> {
         if (initial != null) {
           unawaited(_queuePersistListening(initial));
         }
+      }
+    }
+    if (anchorParagraphId != null &&
+        _paragraphById.containsKey(anchorParagraphId)) {
+      _continuousAnchor = (
+        paragraphId: anchorParagraphId,
+        charOffset: anchorOffset ?? 0,
+      );
+    } else if (_chapters.isNotEmpty) {
+      final chapterParagraphs = paragraphsForChapter(
+        _chapters[chapterIndex].id,
+      );
+      if (chapterParagraphs.isNotEmpty) {
+        _continuousAnchor = (
+          paragraphId: chapterParagraphs.first.id,
+          charOffset: 0,
+        );
       }
     }
     _setPages(chapterIndex, pagination.pages, pageIndex);
@@ -786,6 +941,12 @@ class ReaderController extends Notifier<ReaderState> {
   }
 
   ({String paragraphId, int charOffset})? _currentAnchor() {
+    final continuous = _continuousAnchor;
+    if (state.settings.layoutMode == ReaderLayoutMode.continuous &&
+        continuous != null &&
+        _paragraphById.containsKey(continuous.paragraphId)) {
+      return continuous;
+    }
     if (state.pages.isEmpty) return null;
     final index = state.pageIndex.clamp(0, state.pages.length - 1);
     final slices = state.pages[index];
@@ -995,7 +1156,27 @@ class ReaderController extends Notifier<ReaderState> {
     bool finished,
   })?
   _snapshotCurrentPosition() {
-    if (!state.ready || state.pages.isEmpty || _chapters.isEmpty) return null;
+    if (!state.ready || _chapters.isEmpty) return null;
+    if (state.settings.layoutMode == ReaderLayoutMode.continuous) {
+      final continuous = _continuousAnchor;
+      if (continuous == null) return null;
+      final paragraph = _paragraphById[continuous.paragraphId];
+      if (paragraph == null) return null;
+      final paragraphId = paragraph.id;
+      final lastId = _allParagraphs.isEmpty ? null : _allParagraphs.last.id;
+      if (paragraphId == lastId) _finished = true;
+      final percent = _finished
+          ? 1.0
+          : _percentForParagraph(paragraphId).clamp(0.0, 1.0);
+      return (
+        chapterId: paragraph.chapterId,
+        paragraphId: paragraphId,
+        charOffset: continuous.charOffset,
+        percent: percent,
+        finished: _finished,
+      );
+    }
+    if (state.pages.isEmpty) return null;
     final p = state.pageIndex.clamp(0, state.pages.length - 1);
     final slices = state.pages[p];
     if (slices.isEmpty) return null;
@@ -1171,6 +1352,36 @@ class ReaderController extends Notifier<ReaderState> {
     if (normalized.pageLayout == ReaderPageLayout.single) {
       _twoPage = false;
     }
+    if (normalized.layoutMode == ReaderLayoutMode.continuous) {
+      if (anchor != null) {
+        _continuousAnchor = anchor;
+        final paragraph = _paragraphById[anchor.paragraphId];
+        if (paragraph != null) {
+          final chapterIndex = _chapters.indexWhere(
+            (c) => c.id == paragraph.chapterId,
+          );
+          _jumpSerial++;
+          state = _withActiveToc(
+            state.copyWith(
+              settings: normalized,
+              chapterIndex: chapterIndex >= 0
+                  ? chapterIndex
+                  : state.chapterIndex,
+              bookPercent: _percentForParagraph(anchor.paragraphId),
+              jumpRequestId: _jumpSerial,
+              jumpParagraphId: anchor.paragraphId,
+              jumpCharOffset: anchor.charOffset,
+            ),
+          );
+        } else {
+          state = state.copyWith(settings: normalized);
+        }
+      } else {
+        state = state.copyWith(settings: normalized);
+      }
+      await _repository.saveReaderSettingsJson(normalized.encode());
+      return;
+    }
     state = state.copyWith(settings: normalized);
     if (_viewportSize != null &&
         _chapters.isNotEmpty &&
@@ -1243,7 +1454,7 @@ class ReaderController extends Notifier<ReaderState> {
     required String paragraphId,
     required int charOffset,
   }) async {
-    if (!state.ready || _viewportSize == null || _chapters.isEmpty) return;
+    if (!state.ready || _chapters.isEmpty) return;
     final paragraph = _paragraphById[paragraphId];
     final effectiveChapterId = paragraph?.chapterId ?? chapterId;
     var chapterIndex = _chapters.indexWhere((c) => c.id == effectiveChapterId);
@@ -1252,6 +1463,28 @@ class ReaderController extends Notifier<ReaderState> {
     }
     if (chapterIndex < 0) {
       chapterIndex = state.chapterIndex.clamp(0, _chapters.length - 1);
+    }
+    _notifyManualPageTurn();
+    _pinnedTocAnchorParagraphId = paragraphId;
+    if (state.settings.layoutMode == ReaderLayoutMode.continuous ||
+        _viewportSize == null) {
+      _continuousAnchor = (
+        paragraphId: paragraphId,
+        charOffset: charOffset < 0 ? 0 : charOffset,
+      );
+      _jumpSerial++;
+      state = _withActiveToc(
+        state.copyWith(
+          chapterIndex: chapterIndex,
+          bookPercent: _percentForParagraph(paragraphId),
+          jumpRequestId: _jumpSerial,
+          jumpParagraphId: paragraphId,
+          jumpCharOffset: charOffset,
+        ),
+      );
+      _readingDirty = true;
+      await _persistPosition();
+      return;
     }
     final pagination = _paginateChapter(chapterIndex);
     var pageIndex = 0;
@@ -1262,11 +1495,310 @@ class ReaderController extends Notifier<ReaderState> {
           0;
       pageIndex = _spreadStart(pageIndex, pagination.pageCount);
     }
-    _notifyManualPageTurn();
-    _pinnedTocAnchorParagraphId = paragraphId;
     _setPages(chapterIndex, pagination.pages, pageIndex);
+    _jumpSerial++;
+    state = state.copyWith(
+      jumpRequestId: _jumpSerial,
+      jumpParagraphId: paragraphId,
+      jumpCharOffset: charOffset,
+    );
     _readingDirty = true;
     await _persistPosition();
+  }
+
+  // ---------------------------------------------------------------------------
+  // In-book search (non-persisted match highlight)
+  // ---------------------------------------------------------------------------
+
+  BookSearchResult searchBook(String query, {int limit = 100}) {
+    return searchParagraphs(
+      paragraphs: _allParagraphs,
+      query: query,
+      chapterTitles: _chapterTitlesById,
+      limit: limit,
+    );
+  }
+
+  Future<void> jumpToSearchMatch(BookSearchMatch match) async {
+    if (!state.ready) return;
+    state = state.copyWith(
+      searchHighlight: SearchMatchHighlight(
+        paragraphId: match.paragraphId,
+        startOffset: match.startOffset,
+        endOffset: match.endOffset,
+      ),
+    );
+    await _jumpToLocation(
+      chapterId: match.chapterId,
+      paragraphId: match.paragraphId,
+      charOffset: match.startOffset,
+    );
+  }
+
+  void clearSearchHighlight() {
+    if (state.searchHighlight == null) return;
+    state = state.copyWith(searchHighlight: null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Continuous scroll position tracking
+  // ---------------------------------------------------------------------------
+
+  /// Updates the continuous-scroll reading anchor without persisting (the
+  /// reader screen debounces persistence for scroll ticks).
+  void updateContinuousPosition({
+    required String paragraphId,
+    required int charOffset,
+  }) {
+    if (!state.ready) return;
+    final paragraph = _paragraphById[paragraphId];
+    if (paragraph == null) return;
+    final chapterIndex = _chapters.indexWhere(
+      (c) => c.id == paragraph.chapterId,
+    );
+    if (chapterIndex < 0) return;
+    final safeOffset = charOffset.clamp(0, paragraph.content.length);
+    _continuousAnchor = (paragraphId: paragraphId, charOffset: safeOffset);
+    _pinnedTocAnchorParagraphId = paragraphId;
+    final percent = _percentForParagraph(paragraphId);
+    state = _withActiveToc(
+      state.copyWith(chapterIndex: chapterIndex, bookPercent: percent),
+    );
+  }
+
+  Future<void> persistContinuousPosition() async {
+    if (!state.ready) return;
+    _readingDirty = true;
+    await _persistPosition();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Device-local bookmarks and notes
+  // ---------------------------------------------------------------------------
+
+  /// Public snippet helper for UI dialogs/export previews.
+  String snippetForRange(String paragraphId, int start, int end) =>
+      _rangeSnippet(paragraphId, start, end);
+
+  String _rangeSnippet(String paragraphId, int start, int end) {
+    final paragraph = _paragraphById[paragraphId];
+    if (paragraph == null) return '';
+    final text = paragraph.content;
+    final safeStart = start.clamp(0, text.length);
+    final safeEnd = end.clamp(safeStart, text.length);
+    return searchSnippet(text, safeStart, safeEnd);
+  }
+
+  String snippetForBookmark(BookBookmark bookmark) => _rangeSnippet(
+    bookmark.paragraphId,
+    bookmark.charOffset,
+    bookmark.charOffset,
+  );
+
+  String snippetForNote(Note note) =>
+      _rangeSnippet(note.paragraphId, note.startOffset, note.endOffset);
+
+  Future<BookBookmark?> addBookmarkAtCurrentPosition({
+    String? paragraphId,
+    int? charOffset,
+  }) async {
+    if (!state.ready) return null;
+    final anchor = _currentAnchor();
+    final pid = paragraphId ?? anchor?.paragraphId ?? _bookmark?.paragraphId;
+    if (pid == null) return null;
+    final paragraph = _paragraphById[pid];
+    if (paragraph == null) return null;
+    final offset = (charOffset ?? anchor?.charOffset ?? 0).clamp(
+      0,
+      paragraph.content.length,
+    );
+    final bookmark = await _repository.addBookmark(
+      bookId: bookId,
+      chapterId: paragraph.chapterId,
+      paragraphId: pid,
+      charOffset: offset,
+    );
+    // The watch stream may have delivered this row before the insert future
+    // resolved; replace by id so the same bookmark is never duplicated.
+    _bookmarks = [
+      ..._bookmarks.where((b) => b.id != bookmark.id),
+      bookmark,
+    ];
+    state = state.copyWith(bookmarks: _bookmarks);
+    return bookmark;
+  }
+
+  Future<void> removeBookmark(String bookmarkId) async {
+    final previous = _bookmarks;
+    _bookmarks = _bookmarks.where((b) => b.id != bookmarkId).toList();
+    state = state.copyWith(bookmarks: _bookmarks);
+    try {
+      await _repository.removeBookmark(bookmarkId);
+    } catch (_) {
+      _bookmarks = previous;
+      state = state.copyWith(bookmarks: previous);
+      rethrow;
+    }
+  }
+
+  Future<void> jumpToBookmark(BookBookmark bookmark) {
+    return _jumpToLocation(
+      chapterId: bookmark.chapterId,
+      paragraphId: bookmark.paragraphId,
+      charOffset: bookmark.charOffset,
+    );
+  }
+
+  Future<Note?> addNote({
+    String? paragraphId,
+    int? startOffset,
+    int? endOffset,
+    required String text,
+  }) async {
+    if (!state.ready) return null;
+    final anchor = _currentAnchor();
+    final pid = paragraphId ?? anchor?.paragraphId ?? _bookmark?.paragraphId;
+    if (pid == null) return null;
+    final paragraph = _paragraphById[pid];
+    if (paragraph == null) return null;
+    final start = (startOffset ?? anchor?.charOffset ?? 0).clamp(
+      0,
+      paragraph.content.length,
+    );
+    final end = (endOffset ?? start).clamp(start, paragraph.content.length);
+    final note = await _repository.addNote(
+      bookId: bookId,
+      chapterId: paragraph.chapterId,
+      paragraphId: pid,
+      startOffset: start,
+      endOffset: end,
+      content: text,
+    );
+    _notes = [..._notes.where((n) => n.id != note.id), note];
+    state = state.copyWith(notes: _notes);
+    return note;
+  }
+
+  Future<Note?> updateNote(Note note, String text) async {
+    final updated = await _repository.updateNote(id: note.id, content: text);
+    if (updated == null) return null;
+    _notes = [
+      for (final entry in _notes)
+        if (entry.id == updated.id) updated else entry,
+    ];
+    state = state.copyWith(notes: _notes);
+    return updated;
+  }
+
+  Future<void> deleteNote(String noteId) async {
+    final previous = _notes;
+    _notes = _notes.where((n) => n.id != noteId).toList();
+    state = state.copyWith(notes: _notes);
+    try {
+      await _repository.deleteNote(noteId);
+    } catch (_) {
+      _notes = previous;
+      state = state.copyWith(notes: previous);
+      rethrow;
+    }
+  }
+
+  Future<void> jumpToNote(Note note) {
+    return _jumpToLocation(
+      chapterId: note.chapterId,
+      paragraphId: note.paragraphId,
+      charOffset: note.startOffset,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Annotation export data
+  // ---------------------------------------------------------------------------
+
+  AnnotationExportData buildExportData({DateTime? now}) {
+    final book = state.book;
+    final highlights = [
+      for (final h in _highlights)
+        ExportHighlight(
+          id: h.id,
+          chapterTitle: chapterTitleFor(h.chapterId),
+          paragraphId: h.paragraphId,
+          startOffset: h.startOffset,
+          endOffset: h.endOffset,
+          text: snippetForHighlight(h),
+          createdAt: h.createdAt,
+        ),
+    ];
+    final notes = [
+      for (final note in _notes)
+        ExportNote(
+          id: note.id,
+          chapterTitle: chapterTitleFor(note.chapterId),
+          paragraphId: note.paragraphId,
+          startOffset: note.startOffset,
+          endOffset: note.endOffset,
+          context: snippetForNote(note),
+          text: note.content,
+          createdAt: note.createdAt,
+          updatedAt: note.updatedAt,
+        ),
+    ];
+    final bookmarks = [
+      for (final bookmark in _bookmarks)
+        ExportBookmark(
+          id: bookmark.id,
+          chapterTitle: chapterTitleFor(bookmark.chapterId),
+          paragraphId: bookmark.paragraphId,
+          charOffset: bookmark.charOffset,
+          snippet: snippetForBookmark(bookmark),
+          createdAt: bookmark.createdAt,
+        ),
+    ];
+
+    ExportPosition? reading;
+    final snapshot = _snapshotCurrentPosition();
+    if (snapshot != null) {
+      reading = ExportPosition(
+        chapterTitle: chapterTitleFor(snapshot.chapterId),
+        paragraphId: snapshot.paragraphId,
+        charOffset: snapshot.charOffset,
+        percent: snapshot.percent,
+        finished: snapshot.finished,
+      );
+    } else if (_position != null) {
+      reading = ExportPosition(
+        chapterTitle: chapterTitleFor(_position!.chapterId),
+        paragraphId: _position!.paragraphId,
+        charOffset: _position!.charOffset,
+        percent: _position!.percent,
+        finished: _position!.finished,
+      );
+    }
+
+    ExportPosition? listening;
+    final bookmark = _bookmark;
+    if (bookmark != null) {
+      final paragraph = _paragraphById[bookmark.paragraphId];
+      listening = ExportPosition(
+        chapterTitle: chapterTitleFor(
+          paragraph?.chapterId ?? state.currentChapterId ?? '',
+        ),
+        paragraphId: bookmark.paragraphId,
+        charOffset: bookmark.startOffset,
+        percent: _listeningPercentForBookmark(bookmark),
+      );
+    }
+
+    return AnnotationExportData(
+      bookTitle: book?.title ?? 'Untitled',
+      bookAuthor: book?.author ?? '',
+      exportedAt: (now ?? DateTime.now()).toUtc(),
+      highlights: highlights,
+      notes: notes,
+      bookmarks: bookmarks,
+      readingPosition: reading,
+      listeningPosition: listening,
+    );
   }
 
   Future<Highlight?> addHighlight({
@@ -1304,6 +1836,14 @@ class ReaderController extends Notifier<ReaderState> {
       state = state.copyWith(highlights: _highlights);
       rethrow;
     }
+  }
+
+  Future<void> restoreHighlight(String highlightId) async {
+    final restored = await _repository.restoreHighlight(highlightId);
+    if (restored == null) return;
+    _highlights = [..._highlights.where((h) => h.id != restored.id), restored]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    state = state.copyWith(highlights: _highlights);
   }
 
   Future<void> removeHighlightsOverlapping({
@@ -1407,6 +1947,10 @@ class ReaderController extends Notifier<ReaderState> {
       state = state.copyWith(autoFollow: false);
     }
   }
+
+  /// Called when a user scrolls in continuous mode during active narration, so
+  /// auto-follow yields just like a manual page turn.
+  void notifyManualReadingMove() => _notifyManualPageTurn();
 
   void _onEngineStateChanged() {
     if (!_loaded || !state.ready) return;
@@ -1527,9 +2071,32 @@ class ReaderController extends Notifier<ReaderState> {
   }
 
   void _followNarrationHighlight(NarrationHighlight highlight) {
-    if (!state.ready || _viewportSize == null) return;
+    if (!state.ready) return;
     final paragraph = _paragraphById[highlight.paragraphId];
     if (paragraph == null) return;
+    if (state.settings.layoutMode == ReaderLayoutMode.continuous) {
+      final chapterIndex = _chapters.indexWhere(
+        (c) => c.id == paragraph.chapterId,
+      );
+      if (chapterIndex < 0) return;
+      _continuousAnchor = (
+        paragraphId: highlight.paragraphId,
+        charOffset: highlight.startOffset,
+      );
+      _pinnedTocAnchorParagraphId = highlight.paragraphId;
+      _jumpSerial++;
+      state = _withActiveToc(
+        state.copyWith(
+          chapterIndex: chapterIndex,
+          bookPercent: _percentForParagraph(highlight.paragraphId),
+          jumpRequestId: _jumpSerial,
+          jumpParagraphId: highlight.paragraphId,
+          jumpCharOffset: highlight.startOffset,
+        ),
+      );
+      return;
+    }
+    if (_viewportSize == null) return;
     final chapterIndex = _chapters.indexWhere(
       (c) => c.id == paragraph.chapterId,
     );

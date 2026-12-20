@@ -111,7 +111,10 @@ class AppearanceSheet extends ConsumerWidget {
                   onSelected: (value) =>
                       apply(current().copyWith(fontFamily: value)),
                   options: const [
-                    PageVoiceSegmentOption(value: 'Literata', label: 'Literata'),
+                    PageVoiceSegmentOption(
+                      value: 'Literata',
+                      label: 'Literata',
+                    ),
                     PageVoiceSegmentOption(
                       value: kUiFontFamily,
                       label: 'Atkinson',
@@ -144,8 +147,7 @@ class AppearanceSheet extends ConsumerWidget {
                   divisions: 20,
                   activeColor: palette.accent,
                   label: '${settings.fontSize.round()} pt',
-                  semanticFormatterCallback: (v) =>
-                      '${v.round()} point text',
+                  semanticFormatterCallback: (v) => '${v.round()} point text',
                   onChanged: (value) =>
                       apply(current().copyWith(fontSize: value)),
                 ),
@@ -212,12 +214,19 @@ class AppearanceSheet extends ConsumerWidget {
                         value: layout,
                         label: layout.label,
                         enabled:
-                            layout != ReaderPageLayout.twoPage ||
-                            twoPageEnabled,
+                            settings.layoutMode == ReaderLayoutMode.paginated &&
+                            (layout != ReaderPageLayout.twoPage ||
+                                twoPageEnabled),
                       ),
                   ],
                 ),
-                if (!twoPageEnabled) ...[
+                if (settings.layoutMode == ReaderLayoutMode.continuous) ...[
+                  const SizedBox(height: PageVoiceSpace.sm),
+                  PageVoiceHint(
+                    'Page layout and orientation apply to Paginated reading.',
+                    palette: palette,
+                  ),
+                ] else if (!twoPageEnabled) ...[
                   const SizedBox(height: PageVoiceSpace.sm),
                   PageVoiceHint(twoPageHint, palette: palette),
                 ],
@@ -235,6 +244,8 @@ class AppearanceSheet extends ConsumerWidget {
                       PageVoiceSegmentOption(
                         value: orientation,
                         label: orientation.label,
+                        enabled:
+                            settings.layoutMode == ReaderLayoutMode.paginated,
                       ),
                   ],
                 ),
@@ -277,6 +288,172 @@ class AppearanceSheet extends ConsumerWidget {
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: PageVoiceSpace.lg),
+                _Label('Reading mode', palette: palette),
+                const SizedBox(height: PageVoiceSpace.sm),
+                PageVoiceSegmented<ReaderLayoutMode>(
+                  key: const Key('reading-mode-segment'),
+                  palette: palette,
+                  selected: settings.layoutMode,
+                  onSelected: (value) =>
+                      apply(current().copyWith(layoutMode: value)),
+                  options: [
+                    for (final mode in ReaderLayoutMode.values)
+                      PageVoiceSegmentOption(value: mode, label: mode.label),
+                  ],
+                ),
+                const SizedBox(height: PageVoiceSpace.lg),
+                _Label('Reading spacing', palette: palette),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _Label('Paragraph spacing', palette: palette),
+                    ),
+                    const SizedBox(width: PageVoiceSpace.sm),
+                    Text(
+                      '${settings.paragraphSpacing.toStringAsFixed(2)} em',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.label,
+                        color: palette.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const Key('paragraph-spacing-slider'),
+                  value: settings.paragraphSpacing.clamp(
+                    ReaderSettings.minParagraphSpacing,
+                    ReaderSettings.maxParagraphSpacing,
+                  ),
+                  min: ReaderSettings.minParagraphSpacing,
+                  max: ReaderSettings.maxParagraphSpacing,
+                  divisions: 35,
+                  activeColor: palette.accent,
+                  label: '${settings.paragraphSpacing.toStringAsFixed(2)} em',
+                  semanticFormatterCallback: (v) =>
+                      'Paragraph spacing ${v.toStringAsFixed(2)} em',
+                  onChanged: (value) =>
+                      apply(current().copyWith(paragraphSpacing: value)),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _Label('Letter spacing', palette: palette)),
+                    const SizedBox(width: PageVoiceSpace.sm),
+                    Text(
+                      '${settings.letterSpacing.toStringAsFixed(2)} em',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.label,
+                        color: palette.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const Key('letter-spacing-slider'),
+                  value: settings.letterSpacing.clamp(
+                    ReaderSettings.minLetterSpacing,
+                    ReaderSettings.maxLetterSpacing,
+                  ),
+                  min: ReaderSettings.minLetterSpacing,
+                  max: ReaderSettings.maxLetterSpacing,
+                  divisions: 20,
+                  activeColor: palette.accent,
+                  label: '${settings.letterSpacing.toStringAsFixed(2)} em',
+                  semanticFormatterCallback: (v) =>
+                      'Letter spacing ${v.toStringAsFixed(2)} em',
+                  onChanged: (value) =>
+                      apply(current().copyWith(letterSpacing: value)),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _Label('Word spacing', palette: palette)),
+                    const SizedBox(width: PageVoiceSpace.sm),
+                    Text(
+                      '${settings.wordSpacing.toStringAsFixed(2)} em',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.label,
+                        color: palette.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const Key('word-spacing-slider'),
+                  value: settings.wordSpacing.clamp(
+                    ReaderSettings.minWordSpacing,
+                    ReaderSettings.maxWordSpacing,
+                  ),
+                  min: ReaderSettings.minWordSpacing,
+                  max: ReaderSettings.maxWordSpacing,
+                  divisions: 24,
+                  activeColor: palette.accent,
+                  label: '${settings.wordSpacing.toStringAsFixed(2)} em',
+                  semanticFormatterCallback: (v) =>
+                      'Word spacing ${v.toStringAsFixed(2)} em',
+                  onChanged: (value) =>
+                      apply(current().copyWith(wordSpacing: value)),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _Label('Reading width', palette: palette)),
+                    const SizedBox(width: PageVoiceSpace.sm),
+                    Text(
+                      '${settings.measureChars} characters',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.label,
+                        color: palette.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const Key('measure-chars-slider'),
+                  value: settings.measureChars
+                      .clamp(
+                        ReaderSettings.minMeasureChars,
+                        ReaderSettings.maxMeasureChars,
+                      )
+                      .toDouble(),
+                  min: ReaderSettings.minMeasureChars.toDouble(),
+                  max: ReaderSettings.maxMeasureChars.toDouble(),
+                  divisions:
+                      ReaderSettings.maxMeasureChars -
+                      ReaderSettings.minMeasureChars,
+                  activeColor: palette.accent,
+                  label: '${settings.measureChars} characters',
+                  semanticFormatterCallback: (v) =>
+                      'Reading width ${v.round()} characters',
+                  onChanged: (value) =>
+                      apply(current().copyWith(measureChars: value.round())),
+                ),
+                const SizedBox(height: PageVoiceSpace.sm),
+                MergeSemantics(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _Label('Reading ruler', palette: palette),
+                      ),
+                      Switch(
+                        key: const Key('reading-ruler-switch'),
+                        value: settings.readingRuler,
+                        activeThumbColor: palette.accent,
+                        onChanged: (value) =>
+                            apply(current().copyWith(readingRuler: value)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: PageVoiceSpace.xs),
+                PageVoiceHint(
+                  'Reading ruler shows a line-focus band that follows the '
+                  'pointer on web or your tap on touch screens. It never '
+                  'covers the text.',
+                  palette: palette,
                 ),
               ],
             ),

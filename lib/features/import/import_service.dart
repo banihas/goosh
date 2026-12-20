@@ -418,6 +418,16 @@ class ImportService {
       coverPath: coverPath,
       extractionVersion: kExtractionVersion,
     );
+    // Re-extraction refreshes content extraction, never the reader's edited
+    // title/author metadata.
+    if (book.title.trim().isNotEmpty &&
+        (book.title != result.title || book.author != result.author)) {
+      await repository.updateBookMetadata(
+        bookId: bookId,
+        title: book.title,
+        author: book.author,
+      );
+    }
 
     if (oldPosition != null && oldText != null) {
       final remapped = remapPosition(

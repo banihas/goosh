@@ -4,10 +4,21 @@ import '../../data/database.dart';
 import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 
-/// Combined Contents / Highlights "contents leaf": a paper panel with a
-/// consistent top rule and an active notch (shape + weight + tint, never color
-/// alone). Wide browser shows it docked or as an overlay; narrow layouts open
-/// it as a modal sheet or a focus-trapped drawer.
+/// Formats a local annotation timestamp compactly (YYYY-MM-DD HH:MM).
+String formatAnnotationTimestamp(DateTime value) {
+  final local = value.toLocal();
+  final y = local.year.toString().padLeft(4, '0');
+  final m = local.month.toString().padLeft(2, '0');
+  final d = local.day.toString().padLeft(2, '0');
+  final h = local.hour.toString().padLeft(2, '0');
+  final min = local.minute.toString().padLeft(2, '0');
+  return '$y-$m-$d $h:$min';
+}
+
+/// Combined Contents / Highlights / Bookmarks / Notes "contents leaf": a paper
+/// panel with a consistent top rule and an active notch (shape + weight + tint,
+/// never color alone). Wide browser shows it docked or as an overlay; narrow
+/// layouts open it as a modal sheet or a focus-trapped drawer.
 class ContentsPanel extends StatefulWidget {
   const ContentsPanel({
     super.key,
@@ -19,7 +30,21 @@ class ContentsPanel extends StatefulWidget {
     required this.onSelectToc,
     required this.onSelectHighlight,
     required this.onDeleteHighlight,
+    this.onRestoreHighlight,
     required this.snippetFor,
+    this.bookmarks = const [],
+    this.notes = const [],
+    this.snippetForBookmark,
+    this.snippetForNote,
+    this.onAddBookmark,
+    this.onSelectBookmark,
+    this.onDeleteBookmark,
+    this.onAddNote,
+    this.onSelectNote,
+    this.onEditNote,
+    this.onDeleteNote,
+    this.onSearch,
+    this.onExport,
     this.onClose,
   });
 
@@ -27,11 +52,25 @@ class ContentsPanel extends StatefulWidget {
   final List<Chapter> chapters;
   final String? activeTocEntryId;
   final List<Highlight> highlights;
+  final List<BookBookmark> bookmarks;
+  final List<Note> notes;
   final ReaderPalette palette;
   final ValueChanged<TocEntry> onSelectToc;
   final ValueChanged<Highlight> onSelectHighlight;
   final ValueChanged<Highlight> onDeleteHighlight;
+  final ValueChanged<Highlight>? onRestoreHighlight;
   final String Function(Highlight) snippetFor;
+  final String Function(BookBookmark)? snippetForBookmark;
+  final String Function(Note)? snippetForNote;
+  final VoidCallback? onAddBookmark;
+  final ValueChanged<BookBookmark>? onSelectBookmark;
+  final ValueChanged<BookBookmark>? onDeleteBookmark;
+  final VoidCallback? onAddNote;
+  final ValueChanged<Note>? onSelectNote;
+  final ValueChanged<Note>? onEditNote;
+  final ValueChanged<Note>? onDeleteNote;
+  final VoidCallback? onSearch;
+  final VoidCallback? onExport;
   final VoidCallback? onClose;
 
   @override
@@ -40,59 +79,167 @@ class ContentsPanel extends StatefulWidget {
 
 class _ContentsPanelState extends State<ContentsPanel> {
   int _segment = 0;
+  Highlight? _lastDeletedHighlight;
+
+  void _deleteHighlight(Highlight highlight) {
+    widget.onDeleteHighlight(highlight);
+    if (widget.onRestoreHighlight != null) {
+      setState(() => _lastDeletedHighlight = highlight);
+    }
+  }
+
+  Widget _highlightUndoBanner() {
+    final highlight = _lastDeletedHighlight;
+    if (highlight == null || widget.onRestoreHighlight == null) {
+      return const SizedBox.shrink();
+    }
+    final palette = widget.palette;
+    return Material(
+      key: const Key('highlight-undo-banner'),
+      color: palette.accent.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
+        child: Row(
+          children: [
+            Icon(Icons.delete_outline_rounded, size: 18, color: palette.accent),
+            const SizedBox(width: PageVoiceSpace.sm),
+            Expanded(
+              child: Text(
+                'Highlight removed',
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.label,
+                  weight: FontWeight.w600,
+                  color: palette.ink,
+                ),
+              ),
+            ),
+            TextButton(
+              key: const Key('highlight-undo-action'),
+              onPressed: () {
+                final restore = highlight;
+                setState(() => _lastDeletedHighlight = null);
+                widget.onRestoreHighlight!(restore);
+              },
+              child: Text(
+                'Undo',
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.body,
+                  weight: FontWeight.w600,
+                  color: palette.accent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
     return Material(
       color: palette.surface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Contents',
-                    style: PageVoiceType.displayStyle(
-                      size: PageVoiceType.titleLarge,
-                      weight: FontWeight.w600,
-                      color: palette.ink,
-                    ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final headerMaxHeight = constraints.maxHeight.isFinite
+              ? constraints.maxHeight * 0.55
+              : double.infinity;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: headerMaxHeight),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 4, 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Contents',
+                                style: PageVoiceType.displayStyle(
+                                  size: PageVoiceType.titleLarge,
+                                  weight: FontWeight.w600,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            ),
+                            if (widget.onSearch != null)
+                              IconButton(
+                                key: const Key('contents-search-button'),
+                                tooltip: 'Search in book',
+                                onPressed: widget.onSearch,
+                                icon: Icon(
+                                  Icons.search_rounded,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            if (widget.onExport != null)
+                              IconButton(
+                                key: const Key('contents-export-button'),
+                                tooltip: 'Export annotations',
+                                onPressed: widget.onExport,
+                                icon: Icon(
+                                  Icons.download_rounded,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            if (widget.onClose != null)
+                              IconButton(
+                                key: const Key('contents-close-button'),
+                                tooltip: 'Close contents',
+                                onPressed: widget.onClose,
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: palette.ink,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: PageVoiceSegmented<int>(
+                          key: const Key('contents-segment'),
+                          palette: palette,
+                          selected: _segment,
+                          onSelected: (selection) =>
+                              setState(() => _segment = selection),
+                          options: const [
+                            PageVoiceSegmentOption(value: 0, label: 'Contents'),
+                            PageVoiceSegmentOption(
+                              value: 1,
+                              label: 'Highlights',
+                            ),
+                            PageVoiceSegmentOption(
+                              value: 2,
+                              label: 'Bookmarks',
+                            ),
+                            PageVoiceSegmentOption(value: 3, label: 'Notes'),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (widget.onClose != null)
-                  IconButton(
-                    key: const Key('contents-close-button'),
-                    tooltip: 'Close contents',
-                    onPressed: widget.onClose,
-                    icon: Icon(Icons.close_rounded, color: palette.ink),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: PageVoiceSegmented<int>(
-              key: const Key('contents-segment'),
-              palette: palette,
-              selected: _segment,
-              onSelected: (selection) => setState(() => _segment = selection),
-              options: const [
-                PageVoiceSegmentOption(value: 0, label: 'Contents'),
-                PageVoiceSegmentOption(value: 1, label: 'Highlights'),
-              ],
-            ),
-          ),
-          Container(height: 1, color: palette.divider),
-          Expanded(
-            child: _segment == 0
-                ? _buildToc(context)
-                : _buildHighlights(context),
-          ),
-        ],
+              ),
+              Container(height: 1, color: palette.divider),
+              Expanded(
+                child: switch (_segment) {
+                  0 => _buildToc(context),
+                  1 => _buildHighlights(context),
+                  2 => _buildBookmarks(context),
+                  _ => _buildNotes(context),
+                },
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -222,73 +369,358 @@ class _ContentsPanelState extends State<ContentsPanel> {
 
   Widget _buildHighlights(BuildContext context) {
     final palette = widget.palette;
+    final banner = _highlightUndoBanner();
     if (widget.highlights.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            'No highlights yet. Select text on a page to highlight it.',
-            textAlign: TextAlign.center,
-            style: PageVoiceType.ui(
-              size: PageVoiceType.label,
-              height: 1.4,
-              color: palette.mutedInk,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          banner,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No highlights yet. Select text on a page to highlight it.',
+                  textAlign: TextAlign.center,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    height: 1.4,
+                    color: palette.mutedInk,
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: widget.highlights.length,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        indent: 16,
-        endIndent: 16,
-        color: palette.divider.withValues(alpha: 0.6),
-      ),
-      itemBuilder: (context, index) {
-        final highlight = widget.highlights[index];
-        final snippet = widget.snippetFor(highlight);
-        return Dismissible(
-          key: ValueKey('highlight-${highlight.id}'),
-          direction: DismissDirection.endToStart,
-          onDismissed: (_) => widget.onDeleteHighlight(highlight),
-          background: Container(
-            color: Theme.of(context).colorScheme.error,
-            alignment: AlignmentDirectional.centerEnd,
-            padding: const EdgeInsetsDirectional.only(end: 24),
-            child: Icon(
-              Icons.delete_outline_rounded,
-              color: Theme.of(context).colorScheme.onError,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        banner,
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            itemCount: widget.highlights.length,
+            separatorBuilder: (_, _) => Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: palette.divider.withValues(alpha: 0.6),
             ),
+            itemBuilder: (context, index) {
+              final highlight = widget.highlights[index];
+              final snippet = widget.snippetFor(highlight);
+              return Dismissible(
+                key: ValueKey('highlight-${highlight.id}'),
+                direction: DismissDirection.endToStart,
+                onDismissed: (_) => _deleteHighlight(highlight),
+                background: Container(
+                  color: Theme.of(context).colorScheme.error,
+                  alignment: AlignmentDirectional.centerEnd,
+                  padding: const EdgeInsetsDirectional.only(end: 24),
+                  child: Icon(
+                    Icons.delete_outline_rounded,
+                    color: Theme.of(context).colorScheme.onError,
+                  ),
+                ),
+                child: ListTile(
+                  key: Key('highlight-row-${highlight.id}'),
+                  onTap: () => widget.onSelectHighlight(highlight),
+                  title: Text(
+                    snippet,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.displayStyle(
+                      size: PageVoiceType.bodyLarge,
+                      weight: FontWeight.w400,
+                      height: 1.35,
+                      color: palette.ink,
+                    ),
+                  ),
+                  subtitle: Text(
+                    formatAnnotationTimestamp(highlight.createdAt),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.labelSmall,
+                      color: palette.mutedInk,
+                    ),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Remove highlight',
+                    onPressed: () => _deleteHighlight(highlight),
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 20,
+                      color: palette.mutedInk,
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          child: ListTile(
-            key: Key('highlight-row-${highlight.id}'),
-            onTap: () => widget.onSelectHighlight(highlight),
-            title: Text(
-              snippet,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: PageVoiceType.displayStyle(
-                size: PageVoiceType.bodyLarge,
-                weight: FontWeight.w400,
-                height: 1.35,
-                color: palette.ink,
-              ),
-            ),
-            trailing: IconButton(
-              tooltip: 'Remove highlight',
-              onPressed: () => widget.onDeleteHighlight(highlight),
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                size: 20,
-                color: palette.mutedInk,
-              ),
-            ),
-          ),
-        );
-      },
+        ),
+      ],
     );
+  }
+
+  Widget _headerAction({
+    required Key key,
+    required String label,
+    required IconData icon,
+    required VoidCallback onPressed,
+  }) {
+    final palette = widget.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton.icon(
+          key: key,
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: palette.ink,
+            side: BorderSide(color: palette.divider),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookmarks(BuildContext context) {
+    final palette = widget.palette;
+    final bookmarks = widget.bookmarks;
+    final addButton = widget.onAddBookmark == null
+        ? null
+        : _headerAction(
+            key: const Key('add-bookmark-button'),
+            label: 'Bookmark current position',
+            icon: Icons.bookmark_add_outlined,
+            onPressed: widget.onAddBookmark!,
+          );
+    if (bookmarks.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?addButton,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No bookmarks yet. Bookmarks stay on this device. Add one '
+                  'from your current reading position or a selected sentence.',
+                  textAlign: TextAlign.center,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    height: 1.4,
+                    color: palette.mutedInk,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    final snippetFor = widget.snippetForBookmark;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?addButton,
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: bookmarks.length,
+            separatorBuilder: (_, _) => Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: palette.divider.withValues(alpha: 0.6),
+            ),
+            itemBuilder: (context, index) {
+              final bookmark = bookmarks[index];
+              final chapter = _chapterTitle(bookmark.chapterId);
+              final snippet = snippetFor?.call(bookmark) ?? '';
+              return ListTile(
+                  key: Key('bookmark-row-${bookmark.id}'),
+                  onTap: widget.onSelectBookmark == null
+                      ? null
+                      : () => widget.onSelectBookmark!(bookmark),
+                  leading: Icon(
+                    Icons.bookmark_rounded,
+                    size: 20,
+                    color: palette.accent,
+                  ),
+                  title: Text(
+                    snippet.isEmpty ? chapter : snippet,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.displayStyle(
+                      size: PageVoiceType.bodyLarge,
+                      height: 1.35,
+                      color: palette.ink,
+                    ),
+                  ),
+                  subtitle: Text(
+                    [
+                      if (chapter.isNotEmpty) chapter,
+                      formatAnnotationTimestamp(bookmark.createdAt),
+                    ].join(' · '),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.labelSmall,
+                      color: palette.mutedInk,
+                    ),
+                  ),
+                  trailing: widget.onDeleteBookmark == null
+                      ? null
+                      : IconButton(
+                          key: Key('remove-bookmark-${bookmark.id}'),
+                          tooltip: 'Remove bookmark',
+                          onPressed: () => widget.onDeleteBookmark!(bookmark),
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            size: 20,
+                            color: palette.mutedInk,
+                          ),
+                        ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotes(BuildContext context) {
+    final palette = widget.palette;
+    final notes = widget.notes;
+    final addButton = widget.onAddNote == null
+        ? null
+        : _headerAction(
+            key: const Key('add-note-button'),
+            label: 'Add note at current position',
+            icon: Icons.note_add_outlined,
+            onPressed: widget.onAddNote!,
+          );
+    if (notes.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?addButton,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No notes yet. Notes stay on this device. Add one for the '
+                  'current position or select text and choose Add note.',
+                  textAlign: TextAlign.center,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    height: 1.4,
+                    color: palette.mutedInk,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    final snippetFor = widget.snippetForNote;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?addButton,
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: notes.length,
+            separatorBuilder: (_, _) => Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: palette.divider.withValues(alpha: 0.6),
+            ),
+            itemBuilder: (context, index) {
+              final note = notes[index];
+              final chapter = _chapterTitle(note.chapterId);
+              final snippet = snippetFor?.call(note) ?? '';
+              return ListTile(
+                  key: Key('note-row-${note.id}'),
+                  onTap: widget.onSelectNote == null
+                      ? null
+                      : () => widget.onSelectNote!(note),
+                  leading: Icon(
+                    Icons.sticky_note_2_outlined,
+                    size: 20,
+                    color: palette.accent,
+                  ),
+                  title: Text(
+                    note.content,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.body,
+                      color: palette.ink,
+                      height: 1.4,
+                    ),
+                  ),
+                  subtitle: Text(
+                    [
+                      if (snippet.isNotEmpty) snippet,
+                      if (chapter.isNotEmpty) chapter,
+                      formatAnnotationTimestamp(note.updatedAt),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.labelSmall,
+                      color: palette.mutedInk,
+                      height: 1.35,
+                    ),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.onEditNote != null)
+                        IconButton(
+                          key: Key('edit-note-${note.id}'),
+                          tooltip: 'Edit note',
+                          onPressed: () => widget.onEditNote!(note),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 20,
+                            color: palette.mutedInk,
+                          ),
+                        ),
+                      if (widget.onDeleteNote != null)
+                        IconButton(
+                          key: Key('delete-note-${note.id}'),
+                          tooltip: 'Delete note',
+                          onPressed: () => widget.onDeleteNote!(note),
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            size: 20,
+                            color: palette.mutedInk,
+                          ),
+                        ),
+                    ],
+                  ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _chapterTitle(String chapterId) {
+    for (final chapter in widget.chapters) {
+      if (chapter.id == chapterId) return chapter.title.trim();
+    }
+    return '';
   }
 }

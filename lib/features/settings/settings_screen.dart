@@ -79,7 +79,8 @@ class SettingsScreen extends ConsumerWidget {
                       'A local-first PDF reader. Your PDFs stay on this device '
                       'and are matched across devices by content hash. Reader '
                       'preferences, highlights, and reading progress can sync '
-                      'when you sign in.',
+                      'when you sign in. Bookmarks, notes, layout preferences, '
+                      'and exported files stay on this device.',
                       style: PageVoiceType.ui(
                         size: PageVoiceType.body,
                         color: tokens.mutedText,

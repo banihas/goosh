@@ -21,11 +21,15 @@ class ReaderSliceText extends StatelessWidget {
     this.onListenFromHere,
     this.onSetListeningStart,
     this.onStartFromParagraph,
+    this.onAddBookmark,
+    this.onAddNote,
     this.narrationStart,
     this.narrationEnd,
     this.narrationRanges,
     this.bookmarkStart,
     this.bookmarkEnd,
+    this.searchStart,
+    this.searchEnd,
   });
 
   final PageSlice slice;
@@ -37,6 +41,8 @@ class ReaderSliceText extends StatelessWidget {
   final void Function(int charOffset)? onListenFromHere;
   final void Function(int charOffset)? onSetListeningStart;
   final VoidCallback? onStartFromParagraph;
+  final void Function(int charOffset)? onAddBookmark;
+  final void Function(int startOffset, int endOffset)? onAddNote;
 
   /// Active narration range (paragraph-relative) when this slice contains it.
   final int? narrationStart;
@@ -50,6 +56,10 @@ class ReaderSliceText extends StatelessWidget {
   /// narration will start when idle or paused.
   final int? bookmarkStart;
   final int? bookmarkEnd;
+
+  /// Non-persisted in-book search match range (paragraph-relative).
+  final int? searchStart;
+  final int? searchEnd;
 
   bool _overlapsSlice(Highlight h) =>
       h.paragraphId == slice.paragraphId &&
@@ -67,7 +77,10 @@ class ReaderSliceText extends StatelessWidget {
     final length = slice.text.length;
     final intervals = <({int start, int end})>[];
     for (final highlight in relevant) {
-      final start = (highlight.startOffset - slice.startOffset).clamp(0, length);
+      final start = (highlight.startOffset - slice.startOffset).clamp(
+        0,
+        length,
+      );
       final end = (highlight.endOffset - slice.startOffset).clamp(0, length);
       if (end > start) intervals.add((start: start, end: end));
     }
@@ -105,7 +118,20 @@ class ReaderSliceText extends StatelessWidget {
       final end = (bEnd - slice.startOffset).clamp(0, length);
       if (end > start) bookmarkIntervals.add((start: start, end: end));
     }
+    final searchIntervals = <({int start, int end})>[];
+    final sStart = searchStart;
+    final sEnd = searchEnd;
+    if (sStart != null && sEnd != null && sEnd > sStart) {
+      final start = (sStart - slice.startOffset).clamp(0, length);
+      final end = (sEnd - slice.startOffset).clamp(0, length);
+      if (end > start) searchIntervals.add((start: start, end: end));
+    }
     final boundaries = <int>{0, length};
+    for (final interval in searchIntervals) {
+      boundaries
+        ..add(interval.start)
+        ..add(interval.end);
+    }
     for (final interval in intervals) {
       boundaries
         ..add(interval.start)
@@ -127,10 +153,6 @@ class ReaderSliceText extends StatelessWidget {
         ..add(interval.end);
     }
     final sorted = boundaries.toList()..sort();
-    final inlineCodeBg = Color.alphaBlend(
-      palette.ink.withValues(alpha: 0.075),
-      palette.background,
-    );
     final codeBlockBg = Color.alphaBlend(
       palette.ink.withValues(alpha: 0.045),
       palette.background,
@@ -150,12 +172,17 @@ class ReaderSliceText extends StatelessWidget {
       final bookmarked = bookmarkIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
+      final searched = searchIntervals.any(
+        (interval) => interval.start <= a && interval.end >= b,
+      );
       final inCode = codeIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
       TextStyle? spanStyle;
       if (inCode) {
-        spanStyle = inlineBaseStyle.copyWith(backgroundColor: inlineCodeBg);
+        // Calm inline code: monospace only, no gray chip behind prose. Keeps
+        // line metrics, wrapping and offset mapping intact.
+        spanStyle = inlineBaseStyle;
       }
       if (narrating) {
         spanStyle = (spanStyle ?? const TextStyle()).copyWith(
@@ -166,7 +193,7 @@ class ReaderSliceText extends StatelessWidget {
           backgroundColor: palette.highlight,
         );
       }
-      if (bookmarked) {
+      if (bookmarked && !searched) {
         final base = spanStyle ?? const TextStyle();
         spanStyle = base.copyWith(
           backgroundColor:
@@ -177,9 +204,22 @@ class ReaderSliceText extends StatelessWidget {
           decorationThickness: 1.6,
         );
       }
-      spans.add(
-        TextSpan(text: slice.text.substring(a, b), style: spanStyle),
-      );
+      if (searched) {
+        // Search matches use a dedicated success tint plus solid underline so
+        // they are distinct from narration (accent) and user highlights
+        // (yellow) without relying on color alone.
+        final base = spanStyle ?? const TextStyle();
+        spanStyle = base.copyWith(
+          backgroundColor: narrating
+              ? palette.accent.withValues(alpha: 0.26)
+              : palette.success.withValues(alpha: 0.30),
+          decoration: TextDecoration.underline,
+          decorationStyle: TextDecorationStyle.solid,
+          decorationColor: palette.success,
+          decorationThickness: 2.4,
+        );
+      }
+      spans.add(TextSpan(text: slice.text.substring(a, b), style: spanStyle));
     }
 
     final selectable = SelectableText.rich(
@@ -188,65 +228,79 @@ class ReaderSliceText extends StatelessWidget {
       cursorColor: palette.accent,
       selectionColor: palette.accent.withValues(alpha: 0.22),
       contextMenuBuilder: (context, editableTextState) {
-          final items = <ContextMenuButtonItem>[
-            ...editableTextState.contextMenuButtonItems,
-          ];
-          final selection = editableTextState.textEditingValue.selection;
-          if (selection.isValid && !selection.isCollapsed) {
-            final selStart = selection.start.clamp(0, length);
-            final selEnd = selection.end.clamp(0, length);
-            final paraStart = slice.startOffset + selStart;
-            final paraEnd = slice.startOffset + selEnd;
-            final overlapping = relevant
-                .where(
-                  (h) => h.startOffset < paraEnd && h.endOffset > paraStart,
-                )
-                .toList();
-            if (paraEnd > paraStart) {
-              final custom = <ContextMenuButtonItem>[
+        final items = <ContextMenuButtonItem>[
+          ...editableTextState.contextMenuButtonItems,
+        ];
+        final selection = editableTextState.textEditingValue.selection;
+        if (selection.isValid && !selection.isCollapsed) {
+          final selStart = selection.start.clamp(0, length);
+          final selEnd = selection.end.clamp(0, length);
+          final paraStart = slice.startOffset + selStart;
+          final paraEnd = slice.startOffset + selEnd;
+          final overlapping = relevant
+              .where((h) => h.startOffset < paraEnd && h.endOffset > paraStart)
+              .toList();
+          if (paraEnd > paraStart) {
+            final custom = <ContextMenuButtonItem>[
+              ContextMenuButtonItem(
+                label: 'Highlight',
+                onPressed: () {
+                  editableTextState.hideToolbar();
+                  onHighlight(paraStart, paraEnd);
+                },
+              ),
+              if (overlapping.isNotEmpty)
                 ContextMenuButtonItem(
-                  label: 'Highlight',
+                  label: 'Remove highlight',
                   onPressed: () {
                     editableTextState.hideToolbar();
-                    onHighlight(paraStart, paraEnd);
+                    onRemoveHighlights(paraStart, paraEnd);
                   },
                 ),
-                if (overlapping.isNotEmpty)
-                  ContextMenuButtonItem(
-                    label: 'Remove highlight',
-                    onPressed: () {
-                      editableTextState.hideToolbar();
-                      onRemoveHighlights(paraStart, paraEnd);
-                    },
-                  ),
-                if (onListenFromHere != null)
-                  ContextMenuButtonItem(
-                    label: 'Listen from here',
-                    onPressed: () {
-                      editableTextState.hideToolbar();
-                      onListenFromHere!(paraStart);
-                    },
-                  ),
-                if (onSetListeningStart != null)
-                  ContextMenuButtonItem(
-                    label: 'Set listening start',
-                    onPressed: () {
-                      editableTextState.hideToolbar();
-                      onSetListeningStart!(paraStart);
-                    },
-                  ),
-                if (onStartFromParagraph != null)
-                  ContextMenuButtonItem(
-                    label: 'Start from paragraph',
-                    onPressed: () {
-                      editableTextState.hideToolbar();
-                      onStartFromParagraph!();
-                    },
-                  ),
-              ];
-              items.insertAll(0, custom);
-            }
+              if (onListenFromHere != null)
+                ContextMenuButtonItem(
+                  label: 'Listen from here',
+                  onPressed: () {
+                    editableTextState.hideToolbar();
+                    onListenFromHere!(paraStart);
+                  },
+                ),
+              if (onSetListeningStart != null)
+                ContextMenuButtonItem(
+                  label: 'Set listening start',
+                  onPressed: () {
+                    editableTextState.hideToolbar();
+                    onSetListeningStart!(paraStart);
+                  },
+                ),
+              if (onStartFromParagraph != null)
+                ContextMenuButtonItem(
+                  label: 'Start from paragraph',
+                  onPressed: () {
+                    editableTextState.hideToolbar();
+                    onStartFromParagraph!();
+                  },
+                ),
+              if (onAddBookmark != null)
+                ContextMenuButtonItem(
+                  label: 'Add bookmark',
+                  onPressed: () {
+                    editableTextState.hideToolbar();
+                    onAddBookmark!(paraStart);
+                  },
+                ),
+              if (onAddNote != null)
+                ContextMenuButtonItem(
+                  label: 'Add note',
+                  onPressed: () {
+                    editableTextState.hideToolbar();
+                    onAddNote!(paraStart, paraEnd);
+                  },
+                ),
+            ];
+            items.insertAll(0, custom);
           }
+        }
         return AdaptiveTextSelectionToolbar.buttonItems(
           anchors: editableTextState.contextMenuAnchors,
           buttonItems: items,

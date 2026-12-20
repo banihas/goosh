@@ -14,6 +14,15 @@ enum ReaderPageLayout {
   final String label;
 }
 
+/// Reading presentation: paginated spreads or one continuous vertical column.
+enum ReaderLayoutMode {
+  paginated('Paginated'),
+  continuous('Continuous scroll');
+
+  const ReaderLayoutMode(this.label);
+  final String label;
+}
+
 /// Page turn progression axis.
 enum ReaderOrientation {
   horizontal('Horizontal'),
@@ -30,6 +39,12 @@ const Set<String> kLocalOnlyReaderSettingKeys = {
   'orientation',
   'fixedToc',
   'pageNavButtons',
+  'paragraphSpacing',
+  'letterSpacing',
+  'wordSpacing',
+  'measureChars',
+  'readingMode',
+  'readingRuler',
 };
 
 /// Persisted reader appearance preferences (`AppSettings.readerJson`).
@@ -44,6 +59,12 @@ class ReaderSettings {
     this.orientation = ReaderOrientation.horizontal,
     this.fixedToc = false,
     this.pageNavButtons = true,
+    this.paragraphSpacing = 0.75,
+    this.letterSpacing = 0,
+    this.wordSpacing = 0,
+    this.measureChars = 70,
+    this.layoutMode = ReaderLayoutMode.paginated,
+    this.readingRuler = false,
   });
 
   static const allowedFontFamilies = ['Literata', kUiFontFamily];
@@ -57,6 +78,23 @@ class ReaderSettings {
   static const minLineHeight = 1.3;
   static const maxLineHeight = 1.8;
 
+  /// Paragraph gap in em (default matches the original 0.75em look; max 2em
+  /// supports WCAG 1.4.12 paragraph spacing).
+  static const minParagraphSpacing = 0.25;
+  static const maxParagraphSpacing = 2.0;
+
+  /// Additional letter spacing in em (WCAG 1.4.12 asks for >= 0.12em).
+  static const minLetterSpacing = 0.0;
+  static const maxLetterSpacing = 0.2;
+
+  /// Additional word spacing in em (WCAG 1.4.12 asks for >= 0.16em).
+  static const minWordSpacing = 0.0;
+  static const maxWordSpacing = 0.24;
+
+  /// Maximum reading measure in characters (~60-72 is the comfortable band).
+  static const minMeasureChars = 40;
+  static const maxMeasureChars = 90;
+
   static const defaults = ReaderSettings();
 
   final String fontFamily;
@@ -68,6 +106,20 @@ class ReaderSettings {
   final bool fixedToc;
   final bool pageNavButtons;
 
+  /// Extra paragraph gap, letter spacing and word spacing (em multipliers).
+  final double paragraphSpacing;
+  final double letterSpacing;
+  final double wordSpacing;
+
+  /// Reading column measure cap in characters.
+  final int measureChars;
+
+  /// Paginated vs continuous vertical scroll reading presentation.
+  final ReaderLayoutMode layoutMode;
+
+  /// Opt-in reading ruler / line focus aid (default off).
+  final bool readingRuler;
+
   ReaderSettings copyWith({
     String? fontFamily,
     double? fontSize,
@@ -77,6 +129,12 @@ class ReaderSettings {
     ReaderOrientation? orientation,
     bool? fixedToc,
     bool? pageNavButtons,
+    double? paragraphSpacing,
+    double? letterSpacing,
+    double? wordSpacing,
+    int? measureChars,
+    ReaderLayoutMode? layoutMode,
+    bool? readingRuler,
   }) {
     return ReaderSettings(
       fontFamily: fontFamily ?? this.fontFamily,
@@ -87,6 +145,12 @@ class ReaderSettings {
       orientation: orientation ?? this.orientation,
       fixedToc: fixedToc ?? this.fixedToc,
       pageNavButtons: pageNavButtons ?? this.pageNavButtons,
+      paragraphSpacing: paragraphSpacing ?? this.paragraphSpacing,
+      letterSpacing: letterSpacing ?? this.letterSpacing,
+      wordSpacing: wordSpacing ?? this.wordSpacing,
+      measureChars: measureChars ?? this.measureChars,
+      layoutMode: layoutMode ?? this.layoutMode,
+      readingRuler: readingRuler ?? this.readingRuler,
     );
   }
 
@@ -104,6 +168,16 @@ class ReaderSettings {
       orientation: orientation,
       fixedToc: fixedToc,
       pageNavButtons: pageNavButtons,
+      paragraphSpacing: paragraphSpacing
+          .clamp(minParagraphSpacing, maxParagraphSpacing)
+          .toDouble(),
+      letterSpacing: letterSpacing
+          .clamp(minLetterSpacing, maxLetterSpacing)
+          .toDouble(),
+      wordSpacing: wordSpacing.clamp(minWordSpacing, maxWordSpacing).toDouble(),
+      measureChars: measureChars.clamp(minMeasureChars, maxMeasureChars),
+      layoutMode: layoutMode,
+      readingRuler: readingRuler,
     );
   }
 
@@ -119,6 +193,13 @@ class ReaderSettings {
     if (fixedToc != defaults.fixedToc) 'fixedToc': fixedToc,
     if (pageNavButtons != defaults.pageNavButtons)
       'pageNavButtons': pageNavButtons,
+    if (paragraphSpacing != defaults.paragraphSpacing)
+      'paragraphSpacing': paragraphSpacing,
+    if (letterSpacing != defaults.letterSpacing) 'letterSpacing': letterSpacing,
+    if (wordSpacing != defaults.wordSpacing) 'wordSpacing': wordSpacing,
+    if (measureChars != defaults.measureChars) 'measureChars': measureChars,
+    if (layoutMode != defaults.layoutMode) 'readingMode': layoutMode.name,
+    if (readingRuler != defaults.readingRuler) 'readingRuler': readingRuler,
   };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -138,6 +219,10 @@ class ReaderSettings {
       (value) => value.name == json['orientation'],
       orElse: () => defaults.orientation,
     );
+    final layoutMode = ReaderLayoutMode.values.firstWhere(
+      (value) => value.name == json['readingMode'],
+      orElse: () => defaults.layoutMode,
+    );
     return ReaderSettings(
       fontFamily: font is String ? font : defaults.fontFamily,
       fontSize: size is num ? size.toDouble() : defaults.fontSize,
@@ -149,6 +234,22 @@ class ReaderSettings {
       pageNavButtons: json['pageNavButtons'] is bool
           ? json['pageNavButtons'] == true
           : defaults.pageNavButtons,
+      paragraphSpacing: json['paragraphSpacing'] is num
+          ? (json['paragraphSpacing'] as num).toDouble()
+          : defaults.paragraphSpacing,
+      letterSpacing: json['letterSpacing'] is num
+          ? (json['letterSpacing'] as num).toDouble()
+          : defaults.letterSpacing,
+      wordSpacing: json['wordSpacing'] is num
+          ? (json['wordSpacing'] as num).toDouble()
+          : defaults.wordSpacing,
+      measureChars: json['measureChars'] is num
+          ? (json['measureChars'] as num).round()
+          : defaults.measureChars,
+      layoutMode: layoutMode,
+      readingRuler: json['readingRuler'] is bool
+          ? json['readingRuler'] == true
+          : defaults.readingRuler,
     ).normalized();
   }
 
@@ -177,7 +278,13 @@ class ReaderSettings {
       other.pageLayout == pageLayout &&
       other.orientation == orientation &&
       other.fixedToc == fixedToc &&
-      other.pageNavButtons == pageNavButtons;
+      other.pageNavButtons == pageNavButtons &&
+      other.paragraphSpacing == paragraphSpacing &&
+      other.letterSpacing == letterSpacing &&
+      other.wordSpacing == wordSpacing &&
+      other.measureChars == measureChars &&
+      other.layoutMode == layoutMode &&
+      other.readingRuler == readingRuler;
 
   @override
   int get hashCode => Object.hash(
@@ -189,6 +296,12 @@ class ReaderSettings {
     orientation,
     fixedToc,
     pageNavButtons,
+    paragraphSpacing,
+    letterSpacing,
+    wordSpacing,
+    measureChars,
+    layoutMode,
+    readingRuler,
   );
 }
 

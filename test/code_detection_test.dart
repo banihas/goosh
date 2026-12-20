@@ -125,7 +125,7 @@ void main() {
   });
 
   group('CodeDetection inline runs', () {
-    test('identifies identifiers, calls, expressions, commands and backticks', () {
+    test('keeps code punctuation, expressions, commands, paths and backticks', () {
       const text =
           'Set total_count to five before calling compute_value(items) or '
           'use the command git status and run python script.py. The camelCase '
@@ -133,14 +133,16 @@ void main() {
           'and `npm run build` marked too.';
       final runs = CodeDetection.findInlineCodeRuns(text);
       final spans = [for (final run in runs) text.substring(run.start, run.end)];
-      expect(spans, contains('total_count'));
-      expect(spans, contains('compute_value(items)'));
       expect(spans, contains('git status'));
       expect(spans, contains('python script.py'));
-      expect(spans, contains('userName'));
       expect(spans, contains('os.path.join'));
       expect(spans, contains('value == 0'));
       expect(spans, contains('npm run build'));
+      // Plain prose identifiers without code punctuation stay calm.
+      expect(spans, isNot(contains('total_count')));
+      expect(spans, isNot(contains('compute_value(items)')));
+      expect(spans, isNot(contains('camelCase')));
+      expect(spans, isNot(contains('userName')));
       // Ranges are ordered, non-overlapping, and within bounds.
       for (var i = 0; i < runs.length; i++) {
         expect(runs[i].start, greaterThanOrEqualTo(0));
@@ -150,13 +152,24 @@ void main() {
       }
     });
 
-    test('does not wrap ordinary words, hyphens, acronyms, URLs or numbers', () {
+    test('does not wrap ordinary words, hyphens, acronyms or numbers', () {
       const text =
-          'A well-known PDF guide at https://example.com/foo_bar explains '
-          'plain words, HTTP status and 12345 numbers.';
+          'A well-known PDF guide explains plain words, HTTP status and 12345 '
+          'numbers with e.g. ordinary abbreviations.';
       final runs = CodeDetection.findInlineCodeRuns(text);
       final spans = [for (final run in runs) text.substring(run.start, run.end)];
       expect(spans, isEmpty);
+    });
+
+    test('marks genuine URLs, paths and filenames for monospace', () {
+      const text =
+          'Read src/main.dart and the guide at https://example.com/foo_bar '
+          'or open report.pdf.';
+      final runs = CodeDetection.findInlineCodeRuns(text);
+      final spans = [for (final run in runs) text.substring(run.start, run.end)];
+      expect(spans, contains('src/main.dart'));
+      expect(spans, contains('https://example.com/foo_bar'));
+      expect(spans, contains('report.pdf'));
     });
   });
 

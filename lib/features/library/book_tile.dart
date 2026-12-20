@@ -4,7 +4,13 @@ import '../../data/book_repository.dart';
 import '../../ui/theme.dart';
 import 'book_cover.dart';
 
-enum BookTileAction { removeFromDevice, deleteEverywhere }
+enum BookTileAction {
+  editDetails,
+  changeCover,
+  removeCover,
+  removeFromDevice,
+  deleteEverywhere,
+}
 
 class BookTile extends StatelessWidget {
   const BookTile({
@@ -96,6 +102,21 @@ class BookTile extends StatelessWidget {
                         ),
                         onSelected: onAction,
                         itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            key: Key('book-action-edit'),
+                            value: BookTileAction.editDetails,
+                            child: Text('Edit details'),
+                          ),
+                          const PopupMenuItem(
+                            key: Key('book-action-change-cover'),
+                            value: BookTileAction.changeCover,
+                            child: Text('Change cover'),
+                          ),
+                          const PopupMenuItem(
+                            key: Key('book-action-remove-cover'),
+                            value: BookTileAction.removeCover,
+                            child: Text('Remove cover'),
+                          ),
                           if (!metadataOnly)
                             const PopupMenuItem(
                               value: BookTileAction.removeFromDevice,
@@ -229,9 +250,10 @@ class BookGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.maxWidth - padding.horizontal;
-        final crossAxisCount = (available / maxCrossAxisExtent)
-            .floor()
-            .clamp(2, 8);
+        final crossAxisCount = (available / maxCrossAxisExtent).floor().clamp(
+          2,
+          8,
+        );
         final tileWidth =
             (available - (crossAxisCount - 1) * 20) / crossAxisCount;
         final coverHeight = tileWidth * 1.5;

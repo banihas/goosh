@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../config/platform_info.dart';
+import '../../data/database.dart';
 import '../../ui/brand.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme.dart';
@@ -19,14 +20,19 @@ import '../tts/tts_providers.dart';
 import '../tts/tts_settings.dart';
 import '../tts/voice_source.dart';
 import 'appearance_sheet.dart';
+import 'continuous_reader.dart';
 import 'contents_panel.dart';
+import 'export_sheet.dart';
+import 'note_editor_dialog.dart';
 import 'original_page_pane.dart';
 import 'pagination/paginator.dart';
 import 'reader_controller.dart';
 import 'reader_figure.dart';
+import 'reader_search_sheet.dart';
 import 'reader_settings.dart';
 import 'reader_slice_widget.dart';
 import 'reader_styles.dart';
+import 'reading_ruler.dart';
 import 'sentence_gutter_ticks.dart';
 import 'text_filter_sheet.dart';
 
@@ -60,6 +66,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 class _ReaderScreenState extends ConsumerState<ReaderScreen>
     with WidgetsBindingObserver {
   PageController _pageController = PageController();
+  final ScrollController _continuousScrollController = ScrollController();
   final List<PageController> _retiredControllers = [];
   int? _controllerChapterIndex;
   int _controllerSpreadCount = -1;
@@ -82,7 +89,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   bool _chromeRevealed = false;
   bool _autoListenHandled = false;
 
+  bool _isContinuous() {
+    return ref.read(readerControllerProvider(widget.bookId)).isContinuous;
+  }
+
   void _onPointerDown(PointerDownEvent event) {
+    if (_isContinuous()) return;
     if (_swipePointer != null) return;
     // Mouse drags stay reserved for text selection; wheel/trackpad scrolling
     // and keyboard navigation still turn pages on web.
@@ -93,6 +105,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    if (_isContinuous()) return;
     if (event.pointer != _swipePointer) return;
     final start = _swipeStart;
     final started = _swipeStartTime;
@@ -125,6 +138,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
+    if (_isContinuous()) return;
     final controller = _controllerRef;
     if (controller == null) return;
     final dx = event.scrollDelta.dx;
@@ -166,6 +180,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       unawaited(controller.persistCurrentPosition());
     }
     _pageController.dispose();
+    _continuousScrollController.dispose();
     for (final retired in _retiredControllers) {
       retired.dispose();
     }
@@ -254,6 +269,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     final controller = _controllerRef;
     if (controller == null) return KeyEventResult.ignored;
+    final readerState = ref.read(readerControllerProvider(widget.bookId));
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.space) {
       if (event is KeyDownEvent && _isShortcutContextFree()) {
@@ -276,12 +292,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
-      final state = ref.read(readerControllerProvider(widget.bookId));
       if (_clearDesk) {
         _exitClearDesk();
         return KeyEventResult.handled;
       }
-      if (state.settings.fixedToc && (_fixedContentsOpen ?? true)) {
+      if (readerState.settings.fixedToc && (_fixedContentsOpen ?? true)) {
         setState(() => _fixedContentsOpen = false);
         return KeyEventResult.handled;
       }
@@ -293,16 +308,113 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.pageDown) {
-      controller.nextPage(manual: true);
+      if (readerState.isContinuous) {
+        _scrollContinuous(1);
+      } else {
+        controller.nextPage(manual: true);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.pageUp) {
-      controller.previousPage(manual: true);
+      if (readerState.isContinuous) {
+        _scrollContinuous(-1);
+      } else {
+        controller.previousPage(manual: true);
+      }
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  void _scrollContinuous(int direction) {
+    if (!_continuousScrollController.hasClients) return;
+    final position = _continuousScrollController.position;
+    final delta = position.viewportDimension * 0.85 * direction;
+    final target = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _continuousScrollController.jumpTo(target);
+  }
+
+  void _openSearch() {
+    if (!mounted) return;
+    showReaderSearchSheet(context, bookId: widget.bookId);
+  }
+
+  void _openExport() {
+    if (!mounted) return;
+    showAnnotationExportSheet(context, bookId: widget.bookId);
+  }
+
+  void _deleteHighlightWithUndo(Highlight highlight) {
+    final controller = _controllerRef;
+    if (controller == null) return;
+    unawaited(
+      controller.removeHighlight(highlight.id).catchError((Object _) {}),
+    );
+  }
+
+  Future<void> _addNoteAt({
+    String? paragraphId,
+    int? startOffset,
+    int? endOffset,
+  }) async {
+    final controller = _controllerRef;
+    if (controller == null) return;
+    final state = ref.read(readerControllerProvider(widget.bookId));
+    if (!state.ready) return;
+    final palette = PageVoiceTheme.readerPalette(state.settings.theme);
+    final anchor = controller.currentAnchor;
+    final pid =
+        paragraphId ??
+        anchor?.paragraphId ??
+        state.narrationBookmark?.paragraphId;
+    final start =
+        startOffset ??
+        anchor?.charOffset ??
+        state.narrationBookmark?.startOffset ??
+        0;
+    final end = endOffset ?? start;
+    final snippet = pid == null
+        ? null
+        : controller.snippetForRange(pid, start, end);
+    if (!mounted) return;
+    await showNoteEditorDialog(
+      context,
+      palette: palette,
+      title: 'Add note',
+      contextSnippet: snippet,
+      onSave: (text) async {
+        final note = await controller.addNote(
+          paragraphId: paragraphId,
+          startOffset: startOffset,
+          endOffset: endOffset,
+          text: text,
+        );
+        if (note == null) throw StateError('Could not anchor note');
+      },
+    );
+  }
+
+  Future<void> _editNote(Note note) async {
+    final controller = _controllerRef;
+    if (controller == null || !mounted) return;
+    final state = ref.read(readerControllerProvider(widget.bookId));
+    final palette = PageVoiceTheme.readerPalette(state.settings.theme);
+    await showNoteEditorDialog(
+      context,
+      palette: palette,
+      title: 'Edit note',
+      initialText: note.content,
+      contextSnippet: controller.snippetForNote(note),
+      onSave: (text) async {
+        final updated = await controller.updateNote(note, text);
+        if (updated == null) throw StateError('Note not found');
+      },
+    );
   }
 
   Future<void> _startListeningAtSentence(
@@ -376,6 +488,68 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  ContentsPanel _contentsPanel({
+    required ReaderState state,
+    required ReaderPalette palette,
+    required ReaderController controller,
+    VoidCallback? onClose,
+    bool closeOnSelect = false,
+  }) {
+    void openAfterClose(VoidCallback action) {
+      onClose?.call();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) action();
+      });
+    }
+
+    return ContentsPanel(
+      tocEntries: state.tocEntries,
+      chapters: state.chapters,
+      activeTocEntryId: state.activeTocEntryId,
+      highlights: state.highlights,
+      palette: palette,
+      snippetFor: controller.snippetForHighlight,
+      bookmarks: state.bookmarks,
+      notes: state.notes,
+      snippetForBookmark: controller.snippetForBookmark,
+      snippetForNote: controller.snippetForNote,
+      onSelectToc: (entry) {
+        if (closeOnSelect) onClose?.call();
+        controller.jumpToTocEntry(entry);
+      },
+      onSelectHighlight: (highlight) {
+        if (closeOnSelect) onClose?.call();
+        controller.jumpToHighlight(highlight);
+      },
+      onDeleteHighlight: _deleteHighlightWithUndo,
+      onRestoreHighlight: (highlight) {
+        unawaited(controller.restoreHighlight(highlight.id));
+      },
+      onAddBookmark: () {
+        unawaited(controller.addBookmarkAtCurrentPosition());
+      },
+      onSelectBookmark: (bookmark) {
+        if (closeOnSelect) onClose?.call();
+        unawaited(controller.jumpToBookmark(bookmark));
+      },
+      onDeleteBookmark: (bookmark) {
+        unawaited(controller.removeBookmark(bookmark.id));
+      },
+      onAddNote: () => unawaited(_addNoteAt()),
+      onSelectNote: (note) {
+        if (closeOnSelect) onClose?.call();
+        unawaited(controller.jumpToNote(note));
+      },
+      onEditNote: (note) => unawaited(_editNote(note)),
+      onDeleteNote: (note) {
+        unawaited(controller.deleteNote(note.id));
+      },
+      onSearch: () => openAfterClose(_openSearch),
+      onExport: () => openAfterClose(_openExport),
+      onClose: onClose,
+    );
+  }
+
   void _openContents(BuildContext context, ReaderSettings settings) {
     if (settings.fixedToc) {
       final visible = _fixedContentsOpen ?? true;
@@ -405,25 +579,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               top: Radius.circular(PageVoiceRadii.lg),
             ),
             child: SizedBox(
-              height: MediaQuery.sizeOf(sheetContext).height * 0.72,
-              child: ContentsPanel(
-                tocEntries: state.tocEntries,
-                chapters: state.chapters,
-                activeTocEntryId: state.activeTocEntryId,
-                highlights: state.highlights,
+              height: MediaQuery.sizeOf(sheetContext).height * 0.78,
+              child: _contentsPanel(
+                state: state,
                 palette: palette,
-                snippetFor: controller.snippetForHighlight,
-                onSelectToc: (entry) {
-                  Navigator.of(sheetContext).pop();
-                  controller.jumpToTocEntry(entry);
-                },
-                onSelectHighlight: (highlight) {
-                  Navigator.of(sheetContext).pop();
-                  controller.jumpToHighlight(highlight);
-                },
-                onDeleteHighlight: (highlight) {
-                  controller.removeHighlight(highlight.id);
-                },
+                controller: controller,
+                closeOnSelect: true,
                 onClose: () => Navigator.of(sheetContext).pop(),
               ),
             ),
@@ -565,25 +726,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     late Widget readingContent;
 
     Widget buildContents({VoidCallback? onClose, required bool closeOnSelect}) {
-      return ContentsPanel(
-        tocEntries: state.tocEntries,
-        chapters: state.chapters,
-        activeTocEntryId: state.activeTocEntryId,
-        highlights: state.highlights,
+      return _contentsPanel(
+        state: state,
         palette: palette,
-        snippetFor: controller.snippetForHighlight,
-        onSelectToc: (entry) {
-          if (closeOnSelect) onClose?.call();
-          controller.jumpToTocEntry(entry);
-        },
-        onSelectHighlight: (highlight) {
-          if (closeOnSelect) onClose?.call();
-          controller.jumpToHighlight(highlight);
-        },
-        onDeleteHighlight: (highlight) {
-          controller.removeHighlight(highlight.id);
-        },
+        controller: controller,
         onClose: onClose,
+        closeOnSelect: closeOnSelect,
       );
     }
 
@@ -592,9 +740,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       final ribbonWidth = PageVoiceTargets.min(context);
       final hasListeningAnchor = state.narrationBookmark != null;
       final ribbonReserve = hasListeningAnchor ? ribbonWidth : 0.0;
+      final rulerWrapped = settings.readingRuler
+          ? ReadingRulerHost(
+              palette: palette,
+              lineHeightPx:
+                  settings.fontSize *
+                  settings.lineHeight *
+                  MediaQuery.textScalerOf(context).scale(1.0),
+              child: readingContent,
+            )
+          : readingContent;
       return Stack(
         children: [
-          Positioned.fill(child: readingContent),
+          Positioned.fill(child: rulerWrapped),
           if (state.narrationActive && !state.autoFollow)
             PositionedDirectional(
               top: 10,
@@ -856,7 +1014,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                                   !chromeHidden && fixedTocVisible && !wideWeb,
                             ),
                     ),
-                    if (!chromeHidden && settings.pageNavButtons)
+                    if (!chromeHidden &&
+                        settings.pageNavButtons &&
+                        !state.isContinuous)
                       _buildPageNavBar(state, palette, controller),
                     if (!chromeHidden) _buildFooter(state, palette, settings),
                     if (!chromeHidden) NarrationMiniPlayer(palette: palette),
@@ -1149,9 +1309,35 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         onSelected: (value) {
           if (value == 'text-filter') {
             showTextFilterSheet(context, bookId: widget.bookId);
+          } else if (value == 'search') {
+            _openSearch();
+          } else if (value == 'export') {
+            _openExport();
           }
         },
         itemBuilder: (context) => [
+          PopupMenuItem<String>(
+            key: const Key('reader-search-menu-item'),
+            value: 'search',
+            child: Row(
+              children: [
+                Icon(Icons.search_rounded, size: 18),
+                const SizedBox(width: 10),
+                const Flexible(child: Text('Search in book')),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
+            key: const Key('reader-export-menu-item'),
+            value: 'export',
+            child: Row(
+              children: [
+                Icon(Icons.download_rounded, size: 18),
+                const SizedBox(width: 10),
+                const Flexible(child: Text('Export annotations')),
+              ],
+            ),
+          ),
           PopupMenuItem<String>(
             key: const Key('text-filter-menu-item'),
             value: 'text-filter',
@@ -1159,7 +1345,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               children: [
                 Icon(Icons.filter_alt_outlined, size: 18),
                 const SizedBox(width: 10),
-                const Text('Text Filter'),
+                const Flexible(child: Text('Text Filter')),
               ],
             ),
           ),
@@ -1283,7 +1469,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         activeTitle.isNotEmpty && activeTitle != chapterTitle.trim()
         ? activeTitle
         : null;
-    final pageText = state.pageCount == 0
+    final pageText = state.isContinuous
+        ? 'Continuous scroll'
+        : state.pageCount == 0
         ? 'Page 0 of 0'
         : 'Page ${state.pageIndex + 1} of ${state.pageCount}';
     final footerStyle = PageVoiceType.ui(
@@ -1422,24 +1610,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         end: BorderSide(color: palette.divider),
                       ),
                     ),
-                    child: ContentsPanel(
-                      tocEntries: state.tocEntries,
-                      chapters: state.chapters,
-                      activeTocEntryId: state.activeTocEntryId,
-                      highlights: state.highlights,
+                    child: _contentsPanel(
+                      state: state,
                       palette: palette,
-                      snippetFor: controller.snippetForHighlight,
-                      onSelectToc: (entry) {
-                        setState(() => _showContents = false);
-                        controller.jumpToTocEntry(entry);
-                      },
-                      onSelectHighlight: (highlight) {
-                        setState(() => _showContents = false);
-                        controller.jumpToHighlight(highlight);
-                      },
-                      onDeleteHighlight: (highlight) {
-                        controller.removeHighlight(highlight.id);
-                      },
+                      controller: controller,
+                      closeOnSelect: true,
                       onClose: () => setState(() => _showContents = false),
                     ),
                   ),
@@ -1463,6 +1638,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final ribbonReserve = state.narrationBookmark != null
         ? PageVoiceTargets.min(context)
         : 0.0;
+    if (settings.layoutMode == ReaderLayoutMode.continuous) {
+      final continuous = ContinuousReader(
+        key: const Key('continuous-reader'),
+        bookId: widget.bookId,
+        scrollController: _continuousScrollController,
+      );
+      if (ribbonReserve <= 0) return continuous;
+      return Padding(
+        padding: EdgeInsetsDirectional.only(end: ribbonReserve),
+        child: continuous,
+      );
+    }
     final layout = LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth;
@@ -1500,6 +1687,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         final textWidth = Paginator.measureWidth(
           viewportWidth: textViewportWidth,
           fontSize: settings.fontSize,
+          maxChars: settings.measureChars.toDouble(),
         ).clamp(40.0, textViewportWidth);
         const verticalPad = 18.0;
         final contentHeight = math.max(
@@ -1858,6 +2046,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ReaderController controller,
   ) {
     final sliceStyle = _sliceStyleFor(slice, paginationStyle);
+    final search = state.searchHighlight;
+    final searchStart =
+        search != null && search.paragraphId == slice.paragraphId
+        ? search.startOffset
+        : null;
+    final searchEnd = search != null && search.paragraphId == slice.paragraphId
+        ? search.endOffset
+        : null;
     return Padding(
       padding: EdgeInsetsDirectional.only(start: leadingGutter),
       child: ReaderSliceText(
@@ -1893,6 +2089,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         bookmarkEnd: showBookmark && bookmark?.paragraphId == slice.paragraphId
             ? bookmark!.endOffset
             : null,
+        searchStart: searchStart,
+        searchEnd: searchEnd,
+        onAddBookmark: (charOffset) {
+          controller.addBookmarkAtCurrentPosition(
+            paragraphId: slice.paragraphId,
+            charOffset: charOffset,
+          );
+        },
+        onAddNote: (start, end) {
+          unawaited(
+            _addNoteAt(
+              paragraphId: slice.paragraphId,
+              startOffset: start,
+              endOffset: end,
+            ),
+          );
+        },
         onHighlight: (start, end) {
           controller.addHighlight(
             paragraphId: slice.paragraphId,

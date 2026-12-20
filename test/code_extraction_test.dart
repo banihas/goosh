@@ -98,8 +98,8 @@ void main() {
       for (final paragraph in result.paragraphs)
         if (paragraph.kind != ParagraphKind.code) inlineSnippet(paragraph.id),
     ].join(' | ');
-    expect(allInlineSnippets, contains('total_count'));
-    expect(allInlineSnippets, contains('compute_value(items)'));
+    expect(allInlineSnippets, isNot(contains('total_count')));
+    expect(allInlineSnippets, isNot(contains('compute_value(items)')));
     expect(allInlineSnippets, contains('git status'));
     expect(allInlineSnippets, contains('python script.py'));
 
@@ -107,14 +107,16 @@ void main() {
       (p) => p.text.contains('camelCase name userName'),
     );
     final variableRuns = inlineSnippet(variables.id);
-    expect(variableRuns, contains('userName'));
+    expect(variableRuns, isNot(contains('userName')));
     expect(variableRuns, contains('os.path.join'));
 
     final negatives = result.paragraphs.firstWhere(
       (p) => p.text.contains('well-known PDF guide'),
     );
     expect(negatives.kind, ParagraphKind.body);
-    expect(inlineSnippet(negatives.id), isEmpty);
+    // URLs are calm monospace links; ordinary prose identifiers stay plain.
+    expect(inlineSnippet(negatives.id), 'https://example.com/docs');
+    expect(inlineSnippet(negatives.id), isNot(contains('well-known')));
     expect(code.text, isNot(contains('well-known')));
     expect(
       result.paragraphs
@@ -168,7 +170,7 @@ void main() {
       path,
       sourceFileName: 'python_code2.pdf',
     );
-    expect(kExtractionVersion, 3);
+    expect(kExtractionVersion, 4);
     expect(
       first.paragraphs.map((p) => '${p.id}|${p.kind.wireName}|${p.text}').toList(),
       second.paragraphs

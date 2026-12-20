@@ -249,8 +249,9 @@ void main() {
         .where((s) => s.style?.fontFamily == 'RobotoMono')
         .toList();
     expect(codeSpans.map((s) => s.text).join(), 'total_countcompute_value(items)git status');
+    // Calm inline code: monospace only, no gray chip behind prose.
     expect(
-      codeSpans.every((s) => s.style?.backgroundColor != null),
+      codeSpans.every((s) => s.style?.backgroundColor == null),
       isTrue,
     );
     final normalSpans = spans

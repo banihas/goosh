@@ -121,6 +121,41 @@ class Highlights extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Device-local reader bookmarks anchored to paragraph + character offset.
+/// Kept separate from the reading position, listening position, and
+/// highlights; never uploaded to Supabase.
+@DataClassName('BookBookmark')
+class Bookmarks extends Table {
+  TextColumn get id => text()();
+  TextColumn get bookId => text()();
+  TextColumn get chapterId => text()();
+  TextColumn get paragraphId => text()();
+  IntColumn get charOffset => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Device-local reader notes anchored to a sentence/selection or paragraph
+/// (`startOffset == endOffset == 0` means the whole paragraph). Never uploaded
+/// to Supabase; documented as a device-local limit.
+@DataClassName('Note')
+class Notes extends Table {
+  TextColumn get id => text()();
+  TextColumn get bookId => text()();
+  TextColumn get chapterId => text()();
+  TextColumn get paragraphId => text()();
+  IntColumn get startOffset => integer().withDefault(const Constant(0))();
+  IntColumn get endOffset => integer().withDefault(const Constant(0))();
+  TextColumn get content => text().named('body')();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DataClassName('ParagraphLayoutRow')
 class ParagraphLayouts extends Table {
   TextColumn get bookId => text()();
@@ -163,6 +198,9 @@ class AppSettings extends Table {
   TextColumn get readerJson => text().withDefault(const Constant('{}'))();
   TextColumn get ttsJson => text().withDefault(const Constant('{}'))();
   TextColumn get textFilterJson => text().nullable()();
+
+  /// Device-local library sort/filter preferences; never synced.
+  TextColumn get libraryJson => text().withDefault(const Constant('{}'))();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get dirty => boolean().withDefault(const Constant(false))();
 
@@ -215,6 +253,8 @@ class SyncState extends Table {
     Figures,
     TtsCacheEntries,
     SyncState,
+    Bookmarks,
+    Notes,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -241,7 +281,7 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -262,6 +302,11 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 5) {
         await migrator.createTable(listeningPositions);
+      }
+      if (from < 6) {
+        await migrator.addColumn(appSettings, appSettings.libraryJson);
+        await migrator.createTable(bookmarks);
+        await migrator.createTable(notes);
       }
     },
   );

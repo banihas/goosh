@@ -4,7 +4,7 @@ import 'paragraph_layout.dart';
 
 /// Current stored extraction schema version. Opening a book whose stored
 /// version differs triggers re-extraction and position remapping.
-const int kExtractionVersion = 3;
+const int kExtractionVersion = 4;
 
 /// Paragraph kinds persisted in `Paragraphs.kind`.
 enum ParagraphKind {
@@ -241,8 +241,7 @@ class InsufficientTextPdfException extends ExtractionException {
 
 class PdfExtractionFailedException extends ExtractionException {
   const PdfExtractionFailedException([
-    super.message =
-        "Couldn't read this PDF. It may be damaged or use an unsupported format.",
+    super.message = "Couldn't read this PDF. It may be damaged or use an unsupported format.",
   ]);
 }
 

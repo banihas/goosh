@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -32,4 +34,25 @@ class SystemPdfFilePicker implements PdfFilePicker {
 
 final pdfFilePickerProvider = Provider<PdfFilePicker>(
   (ref) => const SystemPdfFilePicker(),
+);
+
+/// Picks a replacement cover image for a library book. Kept behind an
+/// interface so widget tests can inject deterministic bytes.
+abstract interface class CoverImagePicker {
+  Future<Uint8List?> pickImage();
+}
+
+class SystemCoverImagePicker implements CoverImagePicker {
+  const SystemCoverImagePicker();
+
+  @override
+  Future<Uint8List?> pickImage() async {
+    final file = await FilePicker.pickFile(type: FileType.image);
+    if (file == null) return null;
+    return file.readAsBytes();
+  }
+}
+
+final coverImagePickerProvider = Provider<CoverImagePicker>(
+  (ref) => const SystemCoverImagePicker(),
 );
