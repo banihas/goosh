@@ -26,12 +26,12 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   bool _dragging = false;
 
-  Future<void> _handleDrop(DropDetails details) async {
+  Future<void> _handleDrop(DropDoneDetails details) async {
     if (mounted) setState(() => _dragging = false);
-    DropFileItem? pdf;
-    for (final item in details.items.whereType<DropFileItem>()) {
+    DropItem? pdf;
+    for (final item in details.files) {
       final name = item.name.toLowerCase();
-      final local = (item.localPath ?? '').toLowerCase();
+      final local = item.path.toLowerCase();
       if (name.endsWith('.pdf') || local.endsWith('.pdf')) {
         pdf = item;
         break;
@@ -40,14 +40,14 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (pdf == null) return;
     final PickedPdfFile source;
     if (isWebTarget) {
-      final bytes = await pdf.file.readAsBytes();
+      final bytes = await pdf.readAsBytes();
       source = PickedPdfFile(name: pdf.name, bytes: bytes);
     } else {
-      final local = pdf.localPath;
-      if (local != null && local.isNotEmpty) {
+      final local = pdf.path;
+      if (local.isNotEmpty) {
         source = PickedPdfFile(name: pdf.name, path: local);
       } else {
-        final bytes = await pdf.file.readAsBytes();
+        final bytes = await pdf.readAsBytes();
         source = PickedPdfFile(name: pdf.name, bytes: bytes);
       }
     }
@@ -157,9 +157,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (!ref.watch(desktopDropEnabledProvider)) return body;
 
     return DropTarget(
-      onEnter: (_) => setState(() => _dragging = true),
-      onLeave: () => setState(() => _dragging = false),
-      onDrop: _handleDrop,
+      onDragEntered: (_) => setState(() => _dragging = true),
+      onDragExited: (_) => setState(() => _dragging = false),
+      onDragDone: _handleDrop,
       child: Stack(
         fit: StackFit.expand,
         children: [

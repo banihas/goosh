@@ -534,6 +534,60 @@ void main() {
     expect((await harness.repository.getSyncState()).lastSyncedAt, now);
   });
 
+  test('remove from this device keeps cloud progress intact while local artifacts disappear', () async {
+    await _seedLocalBook(harness);
+    final paragraphs = await harness.repository.getParagraphs('local-hash');
+    await harness.repository.saveReadingPosition(
+      bookId: 'local-hash',
+      chapterId: 'c0001',
+      paragraphId: paragraphs.first.id,
+      charOffset: 4,
+      percent: 0.4,
+      finished: false,
+    );
+    await engine.syncNow();
+    expect(gateway.remotePositions, contains('local-hash'));
+    expect(gateway.covers, contains('local-hash'));
+    final remotePosition = gateway.remotePositions['local-hash']!;
+    final remoteCover = gateway.covers['local-hash']!;
+
+    // "Remove from this device" is local-only: PDF, chapters, paragraphs and
+    // local cover cache go away; metadata and synced progress stay.
+    await harness.repository.removeLocalBookData('local-hash');
+    expect(await harness.store.hasPdf('local-hash'), isFalse);
+    expect(await harness.store.hasCover('local-hash'), isFalse);
+    expect(await harness.repository.getParagraphs('local-hash'), isEmpty);
+    final localBook = await harness.repository.getBook('local-hash');
+    expect(localBook, isNotNull);
+    expect(localBook!.localPdfPath, isNull);
+    expect(localBook.coverPath, isNull);
+    expect(localBook.deletedAt, isNull);
+    final position = await harness.repository.getReadingPosition('local-hash');
+    expect(position, isNotNull);
+    expect(position!.percent, 0.4);
+
+    // A later sync never tombstones the cloud records or deletes progress.
+    final result = await engine.syncNow();
+    expect(result.outcome, SyncOutcome.synced);
+    expect(gateway.deletedContentBooks, isEmpty);
+    expect(gateway.remotePositions['local-hash'], isNotNull);
+    expect(
+      gateway.remotePositions['local-hash']!.charOffset,
+      remotePosition.charOffset,
+    );
+    expect(gateway.covers['local-hash'], remoteCover);
+    expect(gateway.remoteBooks['local-hash']!.deletedAt, isNull);
+    final afterSyncBook = await harness.repository.getBook('local-hash');
+    expect(afterSyncBook, isNotNull);
+    expect(afterSyncBook!.localPdfPath, isNull);
+    expect(afterSyncBook.deletedAt, isNull);
+    expect(await harness.store.hasPdf('local-hash'), isFalse);
+    expect(
+      await harness.repository.getReadingPosition('local-hash'),
+      isNotNull,
+    );
+  });
+
   test('concurrent sync requests are serialized', () async {
     gateway.pullDelay = const Duration(milliseconds: 30);
     final first = engine.syncNow();

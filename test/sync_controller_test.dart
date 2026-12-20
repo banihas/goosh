@@ -68,6 +68,15 @@ void main() {
     return container;
   }
 
+  test('default local mutation debounce is three seconds', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(
+      container.read(syncDebounceDurationProvider),
+      const Duration(seconds: 3),
+    );
+  });
+
   test('unconfigured controller is inert', () async {
     final container = containerWith(config: const AppConfig());
     final controller = container.read(syncControllerProvider.notifier);

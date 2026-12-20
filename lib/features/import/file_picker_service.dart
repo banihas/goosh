@@ -15,19 +15,17 @@ class SystemPdfFilePicker implements PdfFilePicker {
 
   @override
   Future<PickedPdfFile?> pickPdf() async {
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['pdf'],
-      allowMultiple: false,
-      // The browser picker returns in-memory bytes; Android returns a path so
-      // hashing and copying can stream from disk.
-      withData: isWebTarget,
     );
-    if (result == null || result.files.isEmpty) return null;
-    final file = result.files.single;
+    if (file == null) return null;
     if (isWebTarget) {
-      return PickedPdfFile(name: file.name, bytes: file.bytes);
+      // The browser picker returns in-memory bytes on demand.
+      return PickedPdfFile(name: file.name, bytes: await file.readAsBytes());
     }
+    // Android's SAF picker copies the chosen document into the app cache and
+    // reports a local file path so hashing/copying can stream from disk.
     return PickedPdfFile(name: file.name, path: file.path);
   }
 }
