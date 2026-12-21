@@ -194,8 +194,29 @@ export function BookRow({
 }) {
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
   const narration = useAppStore((s) => s.narration);
+  const queue = useAppStore((s) => s.queue);
+  const moveQueueItem = useAppStore((s) => s.moveQueueItem);
   const { playingThis, percent, toggleListen, actions, metadataOnly, readHref } = useBookActions(book, onEdit);
   const isCurrent = book.id === activeBookId;
+  const queueIndex = queue.findIndex((item) => item.bookId === book.id);
+  const rowActions: MenuAction[] =
+    mode === 'queue' && queueIndex >= 0
+      ? [
+          {
+            key: 'queue-earlier',
+            label: 'Move earlier in queue',
+            icon: 'arrow-up',
+            onSelect: () => void moveQueueItem(book.id, -1),
+          },
+          {
+            key: 'queue-later',
+            label: 'Move later in queue',
+            icon: 'arrow-down',
+            onSelect: () => void moveQueueItem(book.id, 1),
+          },
+          ...actions,
+        ]
+      : actions;
   const listeningChapter =
     narration.bookId === book.id && narration.chapterTitle
       ? narration.chapterTitle
@@ -274,8 +295,36 @@ export function BookRow({
         ) : null}
       </div>
       <div className="track-actions">
+        {mode === 'queue' ? (
+          <div
+            className="queue-move-btns"
+            role="group"
+            aria-label={`Reorder ${book.title} in reading queue`}
+          >
+            <button
+              type="button"
+              className="icon-btn has-tooltip"
+              data-tooltip="Move earlier"
+              aria-label={`Move ${book.title} earlier in the queue`}
+              disabled={index <= 0}
+              onClick={() => void moveQueueItem(book.id, -1)}
+            >
+              <Icon name="arrow-up" size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn has-tooltip"
+              data-tooltip="Move later"
+              aria-label={`Move ${book.title} later in the queue`}
+              disabled={index >= queue.length - 1}
+              onClick={() => void moveQueueItem(book.id, 1)}
+            >
+              <Icon name="arrow-down" size={16} />
+            </button>
+          </div>
+        ) : null}
         <Link
-          to={`/reader/${book.id}`}
+          to={readHref}
           className="btn btn-ghost btn-sm queue-read-btn"
           aria-label={`${percent > 0 ? 'Resume' : 'Read'} ${book.title}`}
         >
@@ -285,14 +334,20 @@ export function BookRow({
           type="button"
           className="play-circle"
           aria-label={listenLabel(playingThis, book.title)}
-          title={playingThis ? 'Pause' : 'Listen'}
+          title={
+            metadataOnly
+              ? 'Import the PDF on this device to listen.'
+              : playingThis
+                ? 'Pause'
+                : 'Listen'
+          }
           onClick={toggleListen}
           disabled={metadataOnly}
         >
           <Icon name={playingThis ? 'pause' : 'play'} size={18} />
         </button>
         <ActionMenu
-          actions={actions}
+          actions={rowActions}
           label={`More actions for ${book.title}`}
           tooltip="More"
           className="icon-btn has-tooltip"

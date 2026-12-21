@@ -58,7 +58,7 @@ export function LibraryPage() {
       requestAnimationFrame(() => searchRef.current?.focus());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search]);
+  }, [location.search, location.key]);
 
   const allTags = useMemo(() => {
     const tags = new Set<string>();
@@ -389,7 +389,7 @@ export function LibraryPage() {
               ))}
             </div>
           ) : (
-            <div className="book-list" role="list">
+            <div className="book-list library-list" role="list">
               {visibleBooks.map((book, index) => (
                 <BookRow
                   key={book.id}
@@ -411,7 +411,12 @@ export function LibraryPage() {
       />
       <CollectionsManagerDialog
         open={collectionsOpen}
-        onClose={() => setCollectionsOpen(false)}
+        onClose={() => {
+          setCollectionsOpen(false);
+          if (searchParams.get('collections') === '1') {
+            navigate('/library', { replace: true });
+          }
+        }}
         onSelectCollection={(collectionId) =>
           void setLibraryPrefs({ collectionId })
         }

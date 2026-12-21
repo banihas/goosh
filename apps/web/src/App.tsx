@@ -32,6 +32,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
 
   useEffect(() => {
     void init();
@@ -145,9 +146,33 @@ export default function App() {
 
   if (!ready) {
     return (
-      <div className="app-loading" role="status">
-        <BrandMark className="brand-mark" />
-        <p>Opening your reading room…</p>
+      <div className="app app-shell-skeleton" role="status" aria-live="polite">
+        <span className="sr-only">Opening your reading room…</span>
+        <div className="skeleton-topbar" aria-hidden="true">
+          <BrandMark className="brand-mark" />
+          <span className="skeleton-bar skeleton-search" />
+          <span className="skeleton-bar skeleton-pill" />
+        </div>
+        <div className="skeleton-workspace" aria-hidden="true">
+          <div className="skeleton-panel skeleton-sidebar">
+            <span className="skeleton-bar skeleton-title" />
+            <span className="skeleton-bar skeleton-row" />
+            <span className="skeleton-bar skeleton-row" />
+            <span className="skeleton-bar skeleton-row" />
+          </div>
+          <div className="skeleton-panel skeleton-main">
+            <span className="skeleton-bar skeleton-hero" />
+            <span className="skeleton-bar skeleton-line" />
+            <span className="skeleton-bar skeleton-line short" />
+            <span className="skeleton-bar skeleton-line" />
+          </div>
+          <div className="skeleton-panel skeleton-right-panel">
+            <span className="skeleton-bar skeleton-cover" />
+            <span className="skeleton-bar skeleton-line" />
+            <span className="skeleton-bar skeleton-line short" />
+          </div>
+        </div>
+        <div className="skeleton-player" aria-hidden="true" />
       </div>
     );
   }
@@ -165,7 +190,10 @@ export default function App() {
         onOpenDrawer={() => setDrawerOpen(true)}
         onOpenPalette={() => setPaletteOpen(true)}
       />
-      <div className="workspace">
+      <div
+        className="workspace"
+        data-right-panel={rightCollapsed ? 'collapsed' : 'open'}
+      >
         <Sidebar />
         <main
           className="main-panel"
@@ -183,7 +211,10 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
-        <RightPanel />
+        <RightPanel
+          collapsed={rightCollapsed}
+          onToggleCollapsed={() => setRightCollapsed((value) => !value)}
+        />
       </div>
       <PlayerBar />
       <Toasts />

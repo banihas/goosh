@@ -98,6 +98,8 @@ export function ImportPage() {
 
       <input
         ref={inputRef}
+        id="pdf-import-file"
+        name="pdf-import-file"
         type="file"
         accept=".pdf,application/pdf"
         multiple

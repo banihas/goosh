@@ -163,8 +163,10 @@ export function TopBar({
       <div className="topbar-left">
         <button
           type="button"
-          className="icon-btn mobile-menu-btn"
+          className="icon-btn mobile-menu-btn has-tooltip"
           aria-label="Open library sidebar"
+          data-tooltip="Library"
+          aria-controls="library-sidebar"
           onClick={onOpenDrawer}
         >
           <Icon name="menu" />
@@ -223,35 +225,41 @@ export function TopBar({
             placeholder="Search library"
             aria-label="Search your library"
             autoComplete="off"
+            enterKeyHint="search"
             spellCheck={false}
           />
           {query.length > 0 ? (
             <button
               type="button"
-              className="icon-btn search-clear"
+              className="icon-btn search-clear has-tooltip"
               aria-label="Clear search"
+              data-tooltip="Clear search"
               onClick={clearSearch}
             >
               <Icon name="close" size={16} />
             </button>
-          ) : null}
+          ) : (
+            <span className="search-hint" aria-hidden="true">
+              Ctrl K
+            </span>
+          )}
         </form>
       </div>
 
       <div className="topbar-right">
         <button
           type="button"
-          className="install-control"
+          className="install-control has-tooltip"
           data-installed={installed ? 'true' : 'false'}
+          data-tooltip={
+            installed
+              ? 'Goosh is installed and works offline'
+              : 'Install Goosh as an app'
+          }
           aria-label={
             installed
               ? 'Goosh app is installed'
               : 'Install Goosh app'
-          }
-          title={
-            installed
-              ? 'Goosh is installed and works offline'
-              : 'Install Goosh as an app'
           }
           onClick={() => void handleInstall()}
         >

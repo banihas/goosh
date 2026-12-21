@@ -67,6 +67,8 @@ export function BookMetadataDialog({
           Title
           <span className="field">
             <input
+              id="book-title"
+              name="book-title"
               data-autofocus
               value={title}
               onChange={(event) => setTitle(event.target.value)}
@@ -79,6 +81,8 @@ export function BookMetadataDialog({
           Author
           <span className="field">
             <input
+              id="book-author"
+              name="book-author"
               value={author}
               onChange={(event) => setAuthor(event.target.value)}
               maxLength={200}
@@ -89,6 +93,8 @@ export function BookMetadataDialog({
           Description
           <span className="field">
             <textarea
+              id="book-description"
+              name="book-description"
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               rows={3}
@@ -101,6 +107,8 @@ export function BookMetadataDialog({
           <span className="field-hint">Comma separated, e.g. research, essays</span>
           <span className="field">
             <input
+              id="book-tags"
+              name="book-tags"
               value={tags}
               onChange={(event) => setTags(event.target.value)}
               placeholder="research, essays"
@@ -112,6 +120,8 @@ export function BookMetadataDialog({
           <span className="field-hint">Shown on cards and searchable in Library.</span>
           <span className="field">
             <input
+              id="book-collection-label"
+              name="book-collection-label"
               value={collection}
               onChange={(event) => setCollection(event.target.value)}
               placeholder="Reading room"
@@ -131,6 +141,7 @@ export function BookMetadataDialog({
                 <label className="checkbox-row" key={item.id}>
                   <input
                     type="checkbox"
+                    name={`book-collection-${item.id}`}
                     checked={checked}
                     onChange={(event) =>
                       setCollectionIds((prev) =>

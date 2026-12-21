@@ -537,6 +537,8 @@ export function CommandPalette({
             <Icon name="search" size={18} />
             <input
               ref={inputRef}
+              id="palette-search"
+              name="palette-search"
               className="palette-input"
               type="search"
               value={query}

@@ -44,7 +44,18 @@ export type IconName =
   | 'columns'
   | 'rotate'
   | 'alert'
-  | 'refresh';
+  | 'refresh'
+  | 'repeat'
+  | 'moon'
+  | 'volume'
+  | 'maximize'
+  | 'stop'
+  | 'chevron-right'
+  | 'chevron-left'
+  | 'grip'
+  | 'collections'
+  | 'arrow-up'
+  | 'arrow-down';
 
 const ICONS: Record<IconName, ReactNode> = {
   home: (
@@ -270,6 +281,52 @@ const ICONS: Record<IconName, ReactNode> = {
       <path d="M20 20v-4.5h-4.5" />
     </>
   ),
+  repeat: (
+    <>
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+    </>
+  ),
+  moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
+  volume: (
+    <>
+      <path d="M11 5 6.5 9H3v6h3.5L11 19Z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+    </>
+  ),
+  maximize: (
+    <>
+      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+    </>
+  ),
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.6" />,
+  'chevron-right': <path d="m9 18 6-6-6-6" />,
+  'chevron-left': <path d="m15 18-6-6 6-6" />,
+  grip: (
+    <>
+      <circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  collections: (
+    <>
+      <rect x="3" y="5" width="11" height="14" rx="2" />
+      <path d="M17 6.5v11" />
+      <path d="M20.5 8v8" />
+    </>
+  ),
+  'arrow-up': <path d="M12 19V5m-6 6 6-6 6 6" />,
+  'arrow-down': <path d="M12 5v14m-6-6 6 6 6-6" />,
 };
 
 export function Icon({

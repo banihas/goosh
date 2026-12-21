@@ -10,6 +10,12 @@ body,
   height: 100%;
 }
 
+html {
+  overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -20,6 +26,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
 }
 
 h1,
@@ -134,9 +142,10 @@ p {
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  transition: background var(--motion-settle) var(--ease-settle),
-    transform var(--motion-settle) var(--ease-settle),
-    opacity var(--motion-settle);
+  transition: background var(--motion-fast) var(--ease-settle),
+    transform var(--motion-fast) var(--ease-settle),
+    opacity var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .btn:active {
@@ -203,9 +212,9 @@ p {
   background: transparent;
   color: var(--text);
   position: relative;
-  transition: background var(--motion-settle) var(--ease-settle),
-    opacity var(--motion-settle) var(--ease-settle),
-    color var(--motion-settle);
+  transition: background var(--motion-fast) var(--ease-settle),
+    opacity var(--motion-fast) var(--ease-settle),
+    color var(--motion-fast);
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -255,8 +264,8 @@ p {
   font-weight: 700;
   white-space: nowrap;
   text-decoration: none;
-  transition: background var(--motion-settle) var(--ease-settle),
-    color var(--motion-settle) var(--ease-settle);
+  transition: background var(--motion-fast) var(--ease-settle),
+    color var(--motion-fast) var(--ease-settle);
 }
 
 .chip:hover {
@@ -271,8 +280,29 @@ p {
 
 .chip-sm {
   min-height: var(--target);
-  padding: 0 12px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--panel-high);
+  border: 1px solid var(--hairline);
+  color: var(--muted);
   font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.meta-chip-accent {
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-high));
 }
 
 .tag {
@@ -396,14 +426,39 @@ p {
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--motion-settle) var(--ease-settle);
+  transition: opacity var(--motion-fast) var(--ease-settle),
+    transform var(--motion-fast) var(--ease-settle);
   z-index: 200;
   box-shadow: var(--shadow-pop);
+  pointer-events: none;
 }
 
 .has-tooltip:hover::after,
 .has-tooltip:focus-visible::after {
   opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.topbar .has-tooltip::after {
+  bottom: auto;
+  top: calc(100% + 8px);
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.topbar .has-tooltip:hover::after,
+.topbar .has-tooltip:focus-visible::after {
+  transform: translateX(-50%) translateY(0);
+}
+
+.topbar-right .has-tooltip::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-2px);
+}
+
+.topbar-right .has-tooltip:hover::after,
+.topbar-right .has-tooltip:focus-visible::after {
+  transform: translateY(0);
 }
 
 .app[data-sidebar='collapsed'] .sidebar .has-tooltip::after {
@@ -413,22 +468,18 @@ p {
   transform: translateY(-50%) translateX(2px);
 }
 
-.topbar-right .has-tooltip::after {
-  left: auto;
-  right: 0;
-  transform: translateY(2px);
-}
-
-.topbar-right .has-tooltip:hover::after,
-.topbar-right .has-tooltip:focus-visible::after {
-  transform: translateY(0);
+.app[data-sidebar='collapsed'] .sidebar .has-tooltip:hover::after,
+.app[data-sidebar='collapsed'] .sidebar .has-tooltip:focus-visible::after {
+  transform: translateY(-50%) translateX(0);
 }
 
 /* Cards / surfaces */
 .card {
-  background: var(--panel-low);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   padding: 16px;
+  box-shadow: var(--elevation-1);
 }
 
 .divider {
@@ -674,6 +725,9 @@ dialog.modal:modal {
   top: 8px;
   inset-inline-start: 8px;
   z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
   padding: 10px 16px;
   border-radius: var(--radius-pill);
   background: var(--accent-fill);
@@ -689,20 +743,23 @@ dialog.modal:modal {
   transform: translateY(0);
 }
 
-.app-loading {
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: var(--bg);
-  color: var(--muted);
-  font-weight: 700;
+/* Scrollbars inside panels */
+.main-panel,
+.right-panel,
+.sidebar-list,
+.context-toc,
+.reader-main-scroll {
+  scrollbar-color: var(--outline) transparent;
 }
 
-.app-loading .brand-mark {
-  width: 44px;
-  height: 44px;
-  color: var(--text);
+/* Reduced motion: transitions collapse via tokens, but keep explicit guards */
+@media (prefers-reduced-motion: reduce) {
+  .search-form,
+  .nav-link,
+  .book-row,
+  .toc-link,
+  .player-play,
+  .row-play-disc {
+    transition: none;
+  }
 }

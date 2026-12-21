@@ -221,6 +221,8 @@ function OfflineDownloadDialog({
                   Book
                   <span className="field">
                     <select
+                      id="offline-audio-book"
+                      name="offline-audio-book"
                       value={bookId}
                       disabled={running}
                       onChange={(event) => setBookId(event.target.value)}
@@ -240,6 +242,8 @@ function OfflineDownloadDialog({
                     Scope
                     <span className="field">
                       <select
+                        id="offline-audio-chapter"
+                        name="offline-audio-chapter"
                         value={chapterId}
                         disabled={running}
                         onChange={(event) => setChapterId(event.target.value)}
@@ -282,6 +286,7 @@ function OfflineDownloadDialog({
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
+                    name="offline-cost-confirm"
                     checked={costConfirmed}
                     disabled={running}
                     onChange={(event) => setCostConfirmed(event.target.checked)}
@@ -954,6 +959,8 @@ export function SpeechSettings() {
             Word or phrase
             <span className="field">
               <input
+                id="pronunciation-source"
+                name="pronunciation-source"
                 data-autofocus
                 value={pronDialog.source}
                 onChange={(event) =>
@@ -972,6 +979,8 @@ export function SpeechSettings() {
             <span className="field-hint">Write it the way it should sound.</span>
             <span className="field">
               <input
+                id="pronunciation-replacement"
+                name="pronunciation-replacement"
                 value={pronDialog.replacement}
                 onChange={(event) =>
                   setPronDialog((prev) => ({

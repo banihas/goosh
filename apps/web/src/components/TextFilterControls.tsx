@@ -186,6 +186,7 @@ export function TextFilterControls({
             </div>
             <input
               id={`filter-${key}`}
+              name={`filter-${key}`}
               type="range"
               min={0}
               max={45}

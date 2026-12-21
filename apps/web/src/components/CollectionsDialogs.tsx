@@ -231,6 +231,7 @@ export function CollectionsManagerDialog({
                     <label className="checkbox-row" key={book.id}>
                       <input
                         type="checkbox"
+                        name={`collection-book-${book.id}`}
                         checked={checked}
                         onChange={() =>
                           void toggleCollectionBook(managedCollection.id, book.id)
@@ -256,6 +257,8 @@ export function CollectionsManagerDialog({
             New collection name
             <span className="field">
               <input
+                id="new-collection-name"
+                name="new-collection-name"
                 value={newName}
                 maxLength={60}
                 placeholder="For example: Research, To reread"
@@ -359,6 +362,8 @@ export function QueueDialog({
               Filter books
               <span className="field">
                 <input
+                  id="queue-filter-books"
+                  name="queue-filter-books"
                   type="search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -376,6 +381,7 @@ export function QueueDialog({
                     <label className="checkbox-row" key={book.id}>
                       <input
                         type="checkbox"
+                        name={`queue-book-${book.id}`}
                         checked={checked}
                         onChange={() => {
                           if (checked) void removeQueueItem(book.id);

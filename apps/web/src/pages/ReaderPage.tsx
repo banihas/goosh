@@ -1970,6 +1970,8 @@ export function ReaderPage() {
             ))}
           </div>
           <textarea
+            id="selection-note-input"
+            name="selection-note"
             className="selection-note-input"
             rows={2}
             placeholder="Add a note (optional)"
@@ -2031,6 +2033,8 @@ export function ReaderPage() {
             ))}
           </div>
           <textarea
+            id="highlight-note-input"
+            name="highlight-note"
             className="selection-note-input"
             rows={2}
             placeholder="Add a note (optional)"

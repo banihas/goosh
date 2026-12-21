@@ -256,6 +256,8 @@ export function DataSettings() {
           </button>
           <input
             ref={fileInputRef}
+            id="backup-restore-file"
+            name="backup-restore-file"
             type="file"
             accept=".json,application/json"
             className="sr-only"

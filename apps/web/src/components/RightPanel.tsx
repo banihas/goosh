@@ -5,6 +5,10 @@ import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon } from './Icons';
 import { AnnotationExportDialog } from './AnnotationExportDialog';
+import {
+  bookReadingMinutes,
+  chapterProgressPercent,
+} from '../lib/bookStats';
 
 const SWATCH_VAR: Record<string, string> = {
   amber: 'var(--highlight-amber)',
@@ -13,7 +17,13 @@ const SWATCH_VAR: Record<string, string> = {
   violet: 'var(--highlight-violet)',
 };
 
-export function RightPanel() {
+export function RightPanel({
+  collapsed = false,
+  onToggleCollapsed,
+}: {
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+}) {
   const books = useAppStore((s) => s.books);
   const details = useAppStore((s) => s.details);
   const detailsLoading = useAppStore((s) => s.detailsLoading);
@@ -31,6 +41,7 @@ export function RightPanel() {
   const removeBookmark = useAppStore((s) => s.removeBookmark);
   const navigate = useNavigate();
   const [exportOpen, setExportOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
 
   const targetId = activeBookId ?? selectedBookId ?? books[0]?.id ?? null;
   const book = books.find((b) => b.id === targetId) ?? null;
@@ -41,6 +52,10 @@ export function RightPanel() {
       void loadBookDetails(book.id);
     }
   }, [book, details?.bookId, detailsLoading, loadBookDetails]);
+
+  useEffect(() => {
+    setShowMore(false);
+  }, [book?.id]);
 
   const activeTocId = useMemo(() => {
     if (!book || !details?.readingPosition) return null;
@@ -70,16 +85,66 @@ export function RightPanel() {
     return best?.id ?? null;
   }, [book, details?.readingPosition, details?.chapters]);
 
+  if (collapsed) {
+    return (
+      <aside
+        className="right-panel is-collapsed"
+        aria-label="Book context (collapsed)"
+      >
+        <div className="right-rail">
+          {onToggleCollapsed ? (
+            <button
+              type="button"
+              className="icon-btn has-tooltip"
+              data-tooltip="Expand book context"
+              aria-label="Expand book context"
+              aria-expanded={false}
+              onClick={onToggleCollapsed}
+            >
+              <Icon name="panel-open" />
+            </button>
+          ) : null}
+          {book ? (
+            <BookCover
+              bookId={book.id}
+              title={book.title}
+              author={book.author}
+              coverDataUrl={book.coverDataUrl}
+              size="sm"
+            />
+          ) : null}
+          <span className="right-rail-label" aria-hidden="true">
+            Book context
+          </span>
+        </div>
+      </aside>
+    );
+  }
+
   if (!book) {
     return (
       <aside className="right-panel" aria-label="Book context">
         <div className="context-head">
           <span className="eyebrow">Book context</span>
+          {onToggleCollapsed ? (
+            <button
+              type="button"
+              className="icon-btn has-tooltip"
+              data-tooltip="Collapse book context"
+              aria-label="Collapse book context"
+              aria-expanded={true}
+              onClick={onToggleCollapsed}
+            >
+              <Icon name="panel-close" />
+            </button>
+          ) : null}
         </div>
-        <p className="muted small">
-          No book selected yet. Import a PDF or choose a book to see its
-          contents, metadata and annotations here.
-        </p>
+        <div className="context-card">
+          <p className="muted small">
+            No book selected yet. Import a PDF or choose a book to see its
+            contents, metadata and annotations here.
+          </p>
+        </div>
       </aside>
     );
   }
@@ -90,6 +155,7 @@ export function RightPanel() {
   const highlights = bookDetails?.highlights ?? [];
   const chapters = bookDetails?.chapters ?? [];
   const percent = Math.round(book.progressPercent);
+  const minutes = bookReadingMinutes(bookDetails, book.id);
   const playingThis = narration.playing && narration.bookId === book.id;
   const metadataOnly = book.hasLocalPdf === false;
   const inQueue = queue.some((item) => item.bookId === book.id);
@@ -99,6 +165,14 @@ export function RightPanel() {
         entry.collectionId === collection.id && entry.bookId === book.id,
     ),
   );
+
+  const activeChapter = readingPosition
+    ? chapters.find((chapter) => chapter.id === readingPosition.chapterId) ??
+      null
+    : null;
+  const activeChapterProgress = activeChapter
+    ? chapterProgressPercent(activeChapter, bookDetails, book.id)
+    : 0;
 
   const tocItems: TocEntry[] =
     book.toc.length > 0
@@ -123,97 +197,146 @@ export function RightPanel() {
     navigate(`/reader/${book.id}?${search.toString()}`);
   };
 
+  const descriptionLong = book.description.length > 180;
+
   return (
     <aside className="right-panel" aria-label="Book context">
       <div className="context-head">
         <span className="eyebrow">Book context</span>
-        {percent > 0 ? (
-          <span className="section-count">{percent}% read</span>
-        ) : null}
+        <div className="context-head-actions">
+          {percent > 0 ? (
+            <span className="section-count">{percent}% read</span>
+          ) : null}
+          {onToggleCollapsed ? (
+            <button
+              type="button"
+              className="icon-btn has-tooltip"
+              data-tooltip="Collapse book context"
+              aria-label="Collapse book context"
+              aria-expanded={true}
+              onClick={onToggleCollapsed}
+            >
+              <Icon name="panel-close" size={18} />
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      <div className="context-cover">
-        <BookCover
-          bookId={book.id}
-          title={book.title}
-          author={book.author}
-          coverDataUrl={book.coverDataUrl}
-          size="fill"
-        />
-      </div>
+      <section className="context-card context-show-card" aria-label={book.title}>
+        <div className="context-cover">
+          <BookCover
+            bookId={book.id}
+            title={book.title}
+            author={book.author}
+            coverDataUrl={book.coverDataUrl}
+            size="fill"
+          />
+        </div>
+        <h2 className="context-title">{book.title}</h2>
+        <p className="context-author">{book.author}</p>
 
-      {metadataOnly ? (
-        <p className="muted small">
-          This book was synced from another device. Its PDF is not on this
-          device yet — import the same PDF to attach chapters and start reading.
-        </p>
-      ) : null}
+        <div className="context-actions">
+          {metadataOnly ? (
+            <Link to="/import" className="btn btn-primary btn-sm">
+              <Icon name="upload" size={16} />
+              Import PDF
+            </Link>
+          ) : (
+            <Link to={`/reader/${book.id}`} className="btn btn-primary btn-sm">
+              <Icon name="book-open" size={16} />
+              {percent > 0 ? 'Resume' : 'Start reading'}
+            </Link>
+          )}
+          <button
+            type="button"
+            className="btn btn-tonal btn-sm"
+            onClick={() => {
+              if (playingThis) void togglePlay();
+              else void startListening(book.id);
+            }}
+            disabled={!narration.configured || metadataOnly}
+            title={
+              metadataOnly
+                ? 'Import the PDF on this device to listen.'
+                : narration.configured
+                  ? 'Listen with narration'
+                  : narration.statusMessage
+            }
+          >
+            <Icon name={playingThis ? 'pause' : 'headphones'} size={16} />
+            {playingThis ? 'Listening' : 'Listen'}
+          </button>
+          <button
+            type="button"
+            className={`icon-btn has-tooltip context-queue-btn ${inQueue ? 'is-active' : ''}`}
+            data-tooltip={inQueue ? 'In reading queue' : 'Add to reading queue'}
+            aria-label={
+              inQueue
+                ? `Remove ${book.title} from reading queue`
+                : `Add ${book.title} to reading queue`
+            }
+            aria-pressed={inQueue}
+            onClick={() => {
+              if (inQueue) void removeQueueItem(book.id);
+              else void addQueueItem(book.id);
+            }}
+          >
+            <Icon name="queue" size={18} />
+          </button>
+        </div>
 
-      <div className="context-actions">
+        <div className="context-meta">
+          <span className="meta-chip">{book.pageCount} pages</span>
+          <span className="meta-chip">
+            {chapters.length > 0 ? chapters.length : book.toc.length} chapter
+            {(chapters.length > 0 ? chapters.length : book.toc.length) === 1
+              ? ''
+              : 's'}
+          </span>
+          {minutes ? (
+            <span className="meta-chip">~{minutes} min read</span>
+          ) : null}
+          {percent > 0 ? (
+            <span className="meta-chip meta-chip-accent">{percent}% read</span>
+          ) : null}
+          {book.tags.map((tag) => (
+            <span className="tag" key={tag}>
+              {tag}
+            </span>
+          ))}
+          {bookCollections.map((collection) => (
+            <span className="tag tag-accent" key={collection.id}>
+              {collection.name}
+            </span>
+          ))}
+        </div>
+
         {metadataOnly ? (
-          <Link to="/import" className="btn btn-primary btn-sm">
-            <Icon name="upload" size={16} />
-            Import PDF
-          </Link>
-        ) : (
-          <Link to={`/reader/${book.id}`} className="btn btn-primary btn-sm">
-            <Icon name="book-open" size={16} />
-            {percent > 0 ? 'Resume reading' : 'Start reading'}
-          </Link>
-        )}
-        <button
-          type="button"
-          className="btn btn-tonal btn-sm"
-          onClick={() => {
-            if (playingThis) void togglePlay();
-            else void startListening(book.id);
-          }}
-          disabled={!narration.configured || metadataOnly}
-          title={
-            metadataOnly
-              ? 'Import the PDF on this device to listen.'
-              : narration.configured
-                ? 'Listen with narration'
-                : narration.statusMessage
-          }
+          <p className="context-note small">
+            This book was synced from another device. Its PDF is not on this
+            device yet — import the same PDF to attach chapters and start
+            reading.
+          </p>
+        ) : null}
+
+        <p
+          className={`context-description ${showMore ? 'is-expanded' : ''}`}
         >
-          <Icon name={playingThis ? 'pause' : 'headphones'} size={16} />
-          {playingThis ? 'Listening' : 'Listen'}
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => {
-            if (inQueue) void removeQueueItem(book.id);
-            else void addQueueItem(book.id);
-          }}
-        >
-          <Icon name="queue" size={16} />
-          {inQueue ? 'In queue' : 'Queue'}
-        </button>
-      </div>
+          {book.description}
+        </p>
+        {descriptionLong ? (
+          <button
+            type="button"
+            className="link-btn context-more-btn"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((value) => !value)}
+          >
+            {showMore ? 'Show less' : 'Show more'}
+          </button>
+        ) : null}
+      </section>
 
-      <h2 className="context-title">{book.title}</h2>
-      <p className="context-author">{book.author}</p>
-
-      <div className="context-meta">
-        <span className="tag">{book.pageCount} pages</span>
-        <span className="tag">{book.toc.length} contents entries</span>
-        {book.tags.map((tag) => (
-          <span className="tag" key={tag}>
-            {tag}
-          </span>
-        ))}
-        {bookCollections.map((collection) => (
-          <span className="tag tag-accent" key={collection.id}>
-            {collection.name}
-          </span>
-        ))}
-      </div>
-
-      <p className="context-description">{book.description}</p>
-
-      <section className="context-section" aria-label="Contents">
+      <section className="context-card" aria-label="Contents">
         <div className="context-section-head">
           <h3>Contents</h3>
           <span className="section-count">
@@ -240,9 +363,19 @@ export function RightPanel() {
             ))}
           </div>
         )}
+        {activeChapter ? (
+          <div className="context-current-progress">
+            <div className="progress-bar" aria-hidden="true">
+              <span style={{ width: `${activeChapterProgress}%` }} />
+            </div>
+            <span className="section-count">
+              {activeChapter.title} · {activeChapterProgress}%
+            </span>
+          </div>
+        ) : null}
       </section>
 
-      <section className="context-section" aria-label="Annotations">
+      <section className="context-card" aria-label="Annotations">
         <div className="context-section-head">
           <h3>Annotations</h3>
           <span className="section-count">
@@ -264,7 +397,7 @@ export function RightPanel() {
             the reader to highlight it. Bookmarks and notes stay on this device.
           </p>
         ) : (
-          <>
+          <div className="context-annotation-list">
             {bookmarks.map((bookmark) => (
               <div className="context-annotation-row" key={bookmark.id}>
                 <button
@@ -312,18 +445,15 @@ export function RightPanel() {
                 </span>
               </button>
             ))}
-          </>
+          </div>
         )}
+        {readingPosition ? (
+          <p className="panel-note">
+            Position saved on this device at{' '}
+            {activeChapter?.title ?? 'your last chapter'}.
+          </p>
+        ) : null}
       </section>
-
-      {readingPosition ? (
-        <p className="panel-note">
-          Position saved on this device at{' '}
-          {chapters.find((c) => c.id === readingPosition.chapterId)?.title ??
-            'your last chapter'}
-          .
-        </p>
-      ) : null}
 
       <AnnotationExportDialog
         open={exportOpen}

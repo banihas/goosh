@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import type { Book } from '../types';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import type { Book, BookDetails, StoredChapter } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover, BrandMark } from '../components/BookCover';
 import { BookCard, BookRow } from '../components/BookItems';
@@ -9,6 +9,166 @@ import { ActionMenu, type MenuAction } from '../components/ui';
 import { BookMetadataDialog } from '../components/BookMetadataDialog';
 import { CollectionsManagerDialog, QueueDialog } from '../components/CollectionsDialogs';
 import { voiceSourceLabel } from '../lib/tts/settings';
+import {
+  bookReadingMinutes,
+  chapterProgressPercent,
+  chapterReadingMinutes,
+  chapterRemainingMinutes,
+  chapterSnippet,
+} from '../lib/bookStats';
+
+function ChapterRow({
+  book,
+  chapter,
+  index,
+  details,
+  activeChapterId,
+  metadataOnly,
+}: {
+  book: Book;
+  chapter: StoredChapter;
+  index: number;
+  details: BookDetails | null;
+  activeChapterId: string | null;
+  metadataOnly: boolean;
+}) {
+  const navigate = useNavigate();
+  const narration = useAppStore((s) => s.narration);
+  const startListening = useAppStore((s) => s.startListening);
+  const togglePlay = useAppStore((s) => s.togglePlay);
+
+  const playingThis =
+    narration.playing &&
+    narration.bookId === book.id &&
+    narration.chapterId === chapter.id;
+  const isCurrent = activeChapterId === chapter.id;
+  const progress = chapterProgressPercent(chapter, details, book.id);
+  const remaining = chapterRemainingMinutes(chapter, details, book.id);
+  const minutes = chapterReadingMinutes(chapter);
+  const snippet = chapterSnippet(chapter);
+  const href = metadataOnly
+    ? '/import'
+    : `/reader/${book.id}?chapter=${encodeURIComponent(chapter.id)}`;
+  const canListen = narration.configured && !metadataOnly;
+
+  const listen = () => {
+    if (!canListen) return;
+    if (playingThis) void togglePlay();
+    else void startListening(book.id, chapter.id);
+  };
+
+  const actions: MenuAction[] = [
+    {
+      key: 'read',
+      label: metadataOnly ? 'Import PDF to read on this device' : 'Read chapter',
+      icon: 'book-open',
+      onSelect: () => navigate(href),
+    },
+    {
+      key: 'listen',
+      label: metadataOnly
+        ? 'Import PDF to listen'
+        : playingThis
+          ? 'Pause listening'
+          : 'Listen from this chapter',
+      icon: 'headphones',
+      onSelect: listen,
+    },
+  ];
+
+  return (
+    <article
+      className={`chapter-row ${isCurrent ? 'is-current' : ''}`}
+      role="listitem"
+    >
+      <span className="chapter-number" aria-hidden="true">
+        {String(index + 1).padStart(2, '0')}
+      </span>
+      <div className="chapter-body">
+        <Link to={href} className="chapter-title">
+          {chapter.title}
+        </Link>
+        <div className="chapter-meta">
+          <span>{book.author}</span>
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
+          <span>
+            {chapter.paragraphs.length} paragraph
+            {chapter.paragraphs.length === 1 ? '' : 's'}
+          </span>
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
+          <span>
+            {remaining !== null
+              ? remaining === 0
+                ? 'End of chapter'
+                : `~${remaining} min left`
+              : `~${minutes} min read`}
+          </span>
+          {isCurrent ? (
+            <>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <span className="current-badge">
+                <Icon name="check" size={12} />
+                Current
+              </span>
+            </>
+          ) : null}
+        </div>
+        {snippet ? <p className="chapter-snippet">{snippet}</p> : null}
+        {progress > 0 ? (
+          <div className="chapter-progress">
+            <div
+              className="progress-bar"
+              role="progressbar"
+              aria-label={`Reading progress in ${chapter.title}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+            >
+              <span style={{ width: `${progress}%` }} />
+            </div>
+            <span>{progress}%</span>
+          </div>
+        ) : null}
+      </div>
+      <div className="chapter-actions">
+        <button
+          type="button"
+          className="play-circle chapter-play"
+          aria-label={
+            playingThis
+              ? `Pause narration in ${chapter.title}`
+              : `Listen from ${chapter.title}`
+          }
+          title={
+            metadataOnly
+              ? 'Import the PDF on this device to listen.'
+              : narration.configured
+                ? undefined
+                : narration.statusMessage
+          }
+          onClick={listen}
+          disabled={!canListen}
+        >
+          <Icon name={playingThis ? 'pause' : 'play'} size={16} />
+        </button>
+        <ActionMenu
+          actions={actions}
+          label={`More actions for ${chapter.title}`}
+          tooltip="More"
+          className="icon-btn has-tooltip"
+        >
+          <Icon name="more" size={18} />
+        </ActionMenu>
+      </div>
+    </article>
+  );
+}
 
 export function HomePage() {
   const books = useAppStore((s) => s.books);
@@ -101,17 +261,23 @@ export function HomePage() {
     books.find((book) => book.id === settings.activeBookId) ??
     sortedBooks[0] ??
     null;
+  if (!currentBook) return null;
+
+  const currentDetails =
+    details && details.bookId === currentBook.id ? details : null;
+  const chapters = currentDetails?.chapters ?? [];
   const listeningBook =
     books.find((book) => book.id === settings.activeBookId) ??
     listeningBooks[0] ??
     null;
-  if (!currentBook) return null;
-
   const percent = Math.round(currentBook.progressPercent);
+  const minutes = bookReadingMinutes(currentDetails, currentBook.id);
+  const chapterCount = chapters.length || currentBook.toc.length;
   const currentChapter =
-    details?.bookId === currentBook.id
-      ? details.chapters.find(
-          (chapter) => chapter.id === details.readingPosition?.chapterId,
+    currentDetails?.readingPosition?.chapterId
+      ? chapters.find(
+          (chapter) =>
+            chapter.id === currentDetails.readingPosition?.chapterId,
         )?.title
       : null;
   const chapterLabel =
@@ -122,6 +288,15 @@ export function HomePage() {
     listeningBook !== null &&
     narration.playing &&
     narration.bookId === listeningBook.id;
+  const metadataOnly = currentBook.hasLocalPdf === false;
+  const providerId = narration.providerId ?? settings.tts.providerId;
+  const sourceLabel = voiceSourceLabel(providerId);
+  const activeChapterId =
+    narration.started &&
+    narration.bookId === currentBook.id &&
+    narration.chapterId
+      ? narration.chapterId
+      : currentDetails?.readingPosition?.chapterId ?? null;
 
   const heroActions: MenuAction[] = [
     {
@@ -140,16 +315,14 @@ export function HomePage() {
   ];
 
   return (
-    <div className="page">
+    <div className="page home-page">
       <div className="home-greeting">
         <div>
           <h1>Your reading room</h1>
           <p>
             {books.length} book{books.length === 1 ? '' : 's'} · saved on this
             device · narration{' '}
-            {narration.configured
-              ? voiceSourceLabel(narration.providerId ?? settings.tts.providerId)
-              : 'not configured'}
+            {narration.configured ? sourceLabel : 'not configured'}
           </p>
         </div>
         <div className="empty-actions">
@@ -158,7 +331,7 @@ export function HomePage() {
             className="btn btn-tonal btn-sm"
             onClick={() => setCollectionsOpen(true)}
           >
-            <Icon name="library" size={16} />
+            <Icon name="collections" size={16} />
             Collections
           </button>
           <button
@@ -176,7 +349,7 @@ export function HomePage() {
         </div>
       </div>
 
-      <section className="hero" aria-label="Continue reading">
+      <section className="hero" aria-label="Featured book">
         <div className="hero-cover">
           <BookCover
             bookId={currentBook.id}
@@ -189,10 +362,27 @@ export function HomePage() {
         <div className="hero-body">
           <span className="eyebrow hero-eyebrow">
             <Icon name="book-open" size={14} />
-            {percent > 0 ? 'Continue reading' : 'Start reading'}
+            Book · {percent > 0 ? 'Continue reading' : 'Start reading'}
           </span>
           <h2 className="hero-title">{currentBook.title}</h2>
           <span className="hero-author">{currentBook.author}</span>
+          <div className="hero-meta" aria-label="Book details">
+            <span className="meta-chip">{currentBook.pageCount} pages</span>
+            <span className="meta-chip">
+              {chapterCount} chapter{chapterCount === 1 ? '' : 's'}
+            </span>
+            {minutes ? (
+              <span className="meta-chip">~{minutes} min read</span>
+            ) : null}
+            {percent > 0 ? (
+              <span className="meta-chip meta-chip-accent">
+                {percent}% read
+              </span>
+            ) : null}
+            <span className="meta-chip meta-chip-accent">
+              {narration.configured ? sourceLabel : 'Narration not configured'}
+            </span>
+          </div>
           <div className="hero-progress-line">
             {percent > 0 ? (
               <>
@@ -213,24 +403,33 @@ export function HomePage() {
               </>
             ) : (
               <span>
-                {currentBook.pageCount} pages ·{' '}
-                {currentBook.toc.length} contents entries
+                Start from the beginning
               </span>
             )}
           </div>
           <div className="hero-actions">
             <Link
-              to={`/reader/${currentBook.id}`}
+              to={metadataOnly ? '/import' : `/reader/${currentBook.id}`}
               className="btn btn-primary"
             >
-              <Icon name="book-open" size={18} />
-              {percent > 0 ? 'Resume reading' : 'Start reading'}
+              <Icon name={metadataOnly ? 'upload' : 'book-open'} size={18} />
+              {metadataOnly
+                ? 'Import PDF'
+                : percent > 0
+                  ? 'Resume reading'
+                  : 'Start reading'}
             </Link>
             <button
               type="button"
               className="btn btn-tonal"
-              disabled={!narration.configured}
-              title={narration.configured ? undefined : narration.statusMessage}
+              disabled={!narration.configured || metadataOnly}
+              title={
+                metadataOnly
+                  ? 'Import the PDF on this device to listen.'
+                  : narration.configured
+                    ? undefined
+                    : narration.statusMessage
+              }
               onClick={() => {
                 if (playingCurrent) void togglePlay();
                 else void startListening(currentBook.id);
@@ -243,7 +442,7 @@ export function HomePage() {
               actions={heroActions}
               label={`More actions for ${currentBook.title}`}
               tooltip="More"
-              className="icon-btn has-tooltip"
+              className="icon-btn has-tooltip hero-more"
             >
               <Icon name="more" />
             </ActionMenu>
@@ -263,9 +462,7 @@ export function HomePage() {
             title={narration.statusMessage}
           >
             <span className="voice-dot" aria-hidden="true" />
-            {narration.configured
-              ? voiceSourceLabel(narration.providerId ?? settings.tts.providerId)
-              : 'Not configured'}
+            {narration.configured ? sourceLabel : 'Not configured'}
           </span>
         </div>
         <div className="continue-listening card">
@@ -282,9 +479,7 @@ export function HomePage() {
           </div>
           <div className="continue-listening-body">
             <span className="eyebrow">
-              {narration.configured
-                ? voiceSourceLabel(narration.providerId ?? settings.tts.providerId)
-                : 'Narration'}
+              {narration.configured ? sourceLabel : 'Narration'}
             </span>
             <strong>
               {listeningBook ? listeningBook.title : 'Choose a book to listen'}
@@ -312,14 +507,51 @@ export function HomePage() {
               else void startListening(listeningBook.id);
             }}
           >
-            <Icon
-              name={listeningPlaying ? 'pause' : 'play'}
-              size={18}
-            />
+            <Icon name={listeningPlaying ? 'pause' : 'play'} size={18} />
             {listeningPlaying ? 'Pause' : 'Listen'}
           </button>
         </div>
       </section>
+
+      {chapters.length > 0 ? (
+        <section className="section" aria-labelledby="chapters-title">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title" id="chapters-title">
+                All chapters
+              </h2>
+              <p className="section-subtitle">
+                {chapters.length} chapter{chapters.length === 1 ? '' : 's'} in{' '}
+                {currentBook.title}
+              </p>
+            </div>
+            <Link
+              to={metadataOnly ? '/import' : `/reader/${currentBook.id}`}
+              className="section-link"
+            >
+              Open reader
+              <Icon name="arrow-right" size={14} />
+            </Link>
+          </div>
+          <div
+            className="chapter-list"
+            role="list"
+            aria-label={`Chapters in ${currentBook.title}`}
+          >
+            {chapters.map((chapter, index) => (
+              <ChapterRow
+                key={chapter.id}
+                book={currentBook}
+                chapter={chapter}
+                index={index}
+                details={currentDetails}
+                activeChapterId={activeChapterId}
+                metadataOnly={metadataOnly}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="section" id="queue" aria-labelledby="queue-title">
         <div className="section-head">

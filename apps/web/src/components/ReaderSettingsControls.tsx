@@ -77,6 +77,7 @@ export function ReaderSettingsControls() {
           </div>
           <input
             id="reader-font-size"
+            name="reader-font-size"
             type="range"
             min={16}
             max={30}
@@ -96,6 +97,7 @@ export function ReaderSettingsControls() {
           </div>
           <input
             id="reader-line-height"
+            name="reader-line-height"
             type="range"
             min={1.35}
             max={2.05}
@@ -113,6 +115,7 @@ export function ReaderSettingsControls() {
           </div>
           <input
             id="reader-measure"
+            name="reader-measure"
             type="range"
             min={44}
             max={88}
