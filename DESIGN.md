@@ -89,7 +89,8 @@ Rendered page-1 covers remain preferred.
 - Page turns remain instant (`jumpToPage`). No bounce, no pulsing dots, no
   auto-playing decorative motion.
 - `MediaQuery.disableAnimations` / platform Reduce Motion resolves all
-  durations to zero (instant cuts) and disables sheet/settle animations.
+  durations to zero (instant cuts) and disables sheet, dialog, settle, ribbon,
+  and crossfade animations.
 - Fast local loads use static skeletons instead of whole-screen spinners.
 
 ### Touch targets, semantics, keyboard
@@ -106,19 +107,35 @@ Rendered page-1 covers remain preferred.
 - Keyboard in the reader: arrows/PageUp/PageDown, Escape (closes contents /
   fixed TOC), and Space play/pause when focus is not inside editable or
   selection text (`EditableText`), preserving arrow navigation and copy.
-- Focus indicators come from the theme `focusColor` on Material/InkWell
-  controls; the narrow fixed-TOC drawer is a focus-trapped `FocusScope` with a
-  modal scrim, Escape close, and route semantics.
+- Screen titles, sheet/dialog titles, and the reader chapter running head carry
+  header semantics. Sliders merge a label + visible value + slider role;
+  switches pair with labels. Inline errors, import progress, search results,
+  save/delete confirmations, and narration state changes use live regions
+  (`NarrationStatusAnnouncer` is the single app-wide narration live region).
+- Focus indicators use a 2 px token-high-contrast ring (`PageVoiceFocusRing`
+  for custom controls; focused `side` borders for Material buttons) meeting
+  >=3:1 non-text contrast. Component boundaries use the >=3:1 outline, and
+  slider/switch/progress tracks, reading-ruler borders, and ribbon/timeline
+  strokes all meet >=3:1.
+- Modal overlays (narrow/desktop contents drawers, modal bottom sheets, dialogs,
+  and popovers) trap focus while open, expose a labelled scrim where modal,
+  close on Escape and Android back, exclude background controls from pointer
+  and semantics, and restore focus to the invoking control on close.
+- Flutter web semantics are enabled at app startup; there is no accessibility
+  placeholder step.
 
 ### Layout and text scaling
 
 - Top bar and footer use intrinsic/min-height layouts with wrapped footer runs
-  at large text scale; segmented controls wrap to new runs instead of
+  at large text scale; segmented controls and settings rows wrap instead of
   clipping. Verified at 200% text scale and 320 px width on shell, speech,
-  reader, appearance sheet, contents, and fixed TOC.
+  sync, reader, appearance sheet, contents, fixed TOC, search, export, Text
+  Filter, library dialogs, and ribbon transport.
 - Unsupported options (Two-page spread on Android/narrow web, or while
   Original page is visible) are disabled in place with an explanation.
-- Start/end directional spacing and positioning are used for RTL readiness.
+- Start/end directional spacing, positioning, text alignment, timeline
+  mapping, ribbon anchoring, and directional icon mirroring are used for RTL
+  readiness; widget tests force `TextDirection.rtl` across key screens.
 
 ## Brand assets
 

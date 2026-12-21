@@ -19,6 +19,7 @@ Future<void> showAnnotationExportSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    barrierLabel: 'Close export',
     sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 640),
     builder: (context) => ClipRRect(
@@ -176,38 +177,52 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
     }
 
     return MergeSemantics(
-      child: InkWell(
-        key: key,
-        onTap: _busy ? null : toggle,
-        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: PageVoiceTargets.min(context)),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: PageVoiceType.ui(
-                    size: PageVoiceType.body,
-                    color: palette.ink,
-                    height: 1.3,
+      child: PageVoiceFocusRing(
+        color: palette.accent,
+        child: InkWell(
+          key: key,
+          canRequestFocus: false,
+          onTap: _busy ? null : toggle,
+          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: PageVoiceTargets.min(context),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.body,
+                      color: palette.ink,
+                      height: 1.3,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: PageVoiceSpace.sm),
-              Switch(
-                value: value,
-                activeThumbColor: palette.accent,
-                onChanged: _busy
-                    ? null
-                    : (next) {
-                        setState(() {
-                          onChanged(next);
-                          _status = null;
-                        });
-                      },
-              ),
-            ],
+                const SizedBox(width: PageVoiceSpace.sm),
+                Switch(
+                  value: value,
+                  activeThumbColor: palette.onAccent,
+                  activeTrackColor: palette.accent,
+                  inactiveThumbColor: palette.surface,
+                  inactiveTrackColor: palette.mutedInk,
+                  trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+                    return states.contains(WidgetState.selected)
+                        ? Colors.transparent
+                        : palette.mutedInk;
+                  }),
+                  onChanged: _busy
+                      ? null
+                      : (next) {
+                          setState(() {
+                            onChanged(next);
+                            _status = null;
+                          });
+                        },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -240,20 +255,26 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Export annotations',
-                      style: PageVoiceType.displayStyle(
-                        size: PageVoiceType.titleLarge,
-                        weight: FontWeight.w600,
-                        color: palette.ink,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Export annotations',
+                        style: PageVoiceType.displayStyle(
+                          size: PageVoiceType.titleLarge,
+                          weight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
                       ),
                     ),
                   ),
-                  IconButton(
-                    key: const Key('export-close-button'),
-                    tooltip: 'Close export',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded, color: palette.ink),
+                  PageVoiceFocusRing(
+                    color: palette.accent,
+                    child: IconButton(
+                      key: const Key('export-close-button'),
+                      tooltip: 'Close export',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: Icon(Icons.close_rounded, color: palette.ink),
+                    ),
                   ),
                 ],
               ),
@@ -332,6 +353,7 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
                   child: SingleChildScrollView(
                     child: SelectableText(
                       preview,
+                      semanticsLabel: preview,
                       style: PageVoiceType.code(
                         size: PageVoiceType.labelSmall,
                         color: palette.ink,
@@ -361,24 +383,30 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
                 runSpacing: PageVoiceSpace.sm,
                 alignment: WrapAlignment.end,
                 children: [
-                  OutlinedButton.icon(
-                    key: const Key('export-copy-button'),
-                    onPressed: _hasSelection && !_busy ? _copy : null,
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    label: const Text('Copy'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.ink,
-                      side: BorderSide(color: palette.divider),
+                  PageVoiceFocusRing(
+                    color: palette.accent,
+                    child: OutlinedButton.icon(
+                      key: const Key('export-copy-button'),
+                      onPressed: _hasSelection && !_busy ? _copy : null,
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('Copy'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.ink,
+                        side: BorderSide(color: palette.mutedInk),
+                      ),
                     ),
                   ),
-                  FilledButton.icon(
-                    key: const Key('export-save-button'),
-                    onPressed: _hasSelection && !_busy ? _save : null,
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: Text(_busy ? 'Working…' : 'Save file'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.accent,
-                      foregroundColor: palette.onAccent,
+                  PageVoiceFocusRing(
+                    color: palette.onAccent,
+                    child: FilledButton.icon(
+                      key: const Key('export-save-button'),
+                      onPressed: _hasSelection && !_busy ? _save : null,
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: Text(_busy ? 'Working…' : 'Save file'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: palette.accent,
+                        foregroundColor: palette.onAccent,
+                      ),
                     ),
                   ),
                 ],

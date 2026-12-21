@@ -224,7 +224,10 @@ class ReaderSliceText extends StatelessWidget {
 
     final selectable = SelectableText.rich(
       TextSpan(style: style, children: spans),
-      textAlign: TextAlign.left,
+      textAlign: TextAlign.start,
+      // SelectableText on Flutter web exposes an empty disabled text field;
+      // provide the plain text as a static accessibility label instead.
+      semanticsLabel: slice.text,
       cursorColor: palette.accent,
       selectionColor: palette.accent.withValues(alpha: 0.22),
       contextMenuBuilder: (context, editableTextState) {
@@ -323,10 +326,13 @@ class ReaderSliceText extends StatelessWidget {
             child: selectable,
           )
         : selectable;
+    final semanticRendered = slice.blockKind == ParagraphKind.heading
+        ? Semantics(container: true, header: true, child: rendered)
+        : rendered;
 
     return Padding(
       padding: EdgeInsets.only(top: topPadding),
-      child: rendered,
+      child: semanticRendered,
     );
   }
 }

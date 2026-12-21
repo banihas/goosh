@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import 'book_search.dart';
 import 'reader_controller.dart';
@@ -14,6 +15,7 @@ Future<void> showReaderSearchSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    barrierLabel: 'Close search',
     sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 640),
     builder: (context) => ClipRRect(
@@ -133,20 +135,26 @@ class _ReaderSearchSheetState extends ConsumerState<ReaderSearchSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Search in book',
-                      style: PageVoiceType.displayStyle(
-                        size: PageVoiceType.titleLarge,
-                        weight: FontWeight.w600,
-                        color: palette.ink,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Search in book',
+                        style: PageVoiceType.displayStyle(
+                          size: PageVoiceType.titleLarge,
+                          weight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
                       ),
                     ),
                   ),
-                  IconButton(
-                    key: const Key('reader-search-close'),
-                    tooltip: 'Close search',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded, color: palette.ink),
+                  PageVoiceFocusRing(
+                    color: palette.accent,
+                    child: IconButton(
+                      key: const Key('reader-search-close'),
+                      tooltip: 'Close search',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: Icon(Icons.close_rounded, color: palette.ink),
+                    ),
                   ),
                 ],
               ),
@@ -166,19 +174,42 @@ class _ReaderSearchSheetState extends ConsumerState<ReaderSearchSheet> {
                 decoration: InputDecoration(
                   labelText: 'Search in this book',
                   hintText: 'Find a word or phrase',
+                  labelStyle: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    color: palette.mutedInk,
+                  ),
+                  hintStyle: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    color: palette.mutedInk,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                    borderSide: BorderSide(color: palette.mutedInk),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                    borderSide: BorderSide(color: palette.mutedInk),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                    borderSide: BorderSide(color: palette.accent, width: 2),
+                  ),
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     color: palette.mutedInk,
                   ),
                   suffixIcon: query.isEmpty
                       ? null
-                      : IconButton(
-                          key: const Key('reader-search-clear'),
-                          tooltip: 'Clear search',
-                          onPressed: _clear,
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: palette.mutedInk,
+                      : PageVoiceFocusRing(
+                          color: palette.accent,
+                          child: IconButton(
+                            key: const Key('reader-search-clear'),
+                            tooltip: 'Clear search',
+                            onPressed: _clear,
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: palette.mutedInk,
+                            ),
                           ),
                         ),
                 ),
@@ -203,24 +234,30 @@ class _ReaderSearchSheetState extends ConsumerState<ReaderSearchSheet> {
                         ),
                       ),
                     ),
-                    OutlinedButton.icon(
-                      key: const Key('reader-search-previous'),
-                      onPressed: _previous,
-                      icon: const Icon(Icons.chevron_left_rounded, size: 18),
-                      label: const Text('Previous'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: palette.ink,
-                        side: BorderSide(color: palette.divider),
+                    PageVoiceFocusRing(
+                      color: palette.accent,
+                      child: OutlinedButton.icon(
+                        key: const Key('reader-search-previous'),
+                        onPressed: _previous,
+                        icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                        label: const Text('Previous'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: palette.ink,
+                          side: BorderSide(color: palette.mutedInk),
+                        ),
                       ),
                     ),
-                    OutlinedButton.icon(
-                      key: const Key('reader-search-next'),
-                      onPressed: _next,
-                      icon: const Icon(Icons.chevron_right_rounded, size: 18),
-                      label: const Text('Next'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: palette.ink,
-                        side: BorderSide(color: palette.divider),
+                    PageVoiceFocusRing(
+                      color: palette.accent,
+                      child: OutlinedButton.icon(
+                        key: const Key('reader-search-next'),
+                        onPressed: _next,
+                        icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                        label: const Text('Next'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: palette.ink,
+                          side: BorderSide(color: palette.mutedInk),
+                        ),
                       ),
                     ),
                   ],
@@ -255,31 +292,34 @@ class _ReaderSearchSheetState extends ConsumerState<ReaderSearchSheet> {
                         ),
                       )
                     : matches.isEmpty
-                    ? Padding(
-                        key: const Key('reader-search-no-matches'),
-                        padding: const EdgeInsets.symmetric(vertical: 28),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'No matches for “$query”.',
-                              textAlign: TextAlign.center,
-                              style: PageVoiceType.displayStyle(
-                                size: PageVoiceType.title,
-                                weight: FontWeight.w600,
-                                color: palette.ink,
+                    ? Semantics(
+                        liveRegion: true,
+                        child: Padding(
+                          key: const Key('reader-search-no-matches'),
+                          padding: const EdgeInsets.symmetric(vertical: 28),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'No matches for “$query”.',
+                                textAlign: TextAlign.center,
+                                style: PageVoiceType.displayStyle(
+                                  size: PageVoiceType.title,
+                                  weight: FontWeight.w600,
+                                  color: palette.ink,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: PageVoiceSpace.sm),
-                            Text(
-                              'Check the spelling or try a shorter phrase.',
-                              textAlign: TextAlign.center,
-                              style: PageVoiceType.ui(
-                                size: PageVoiceType.body,
-                                color: palette.mutedInk,
+                              const SizedBox(height: PageVoiceSpace.sm),
+                              Text(
+                                'Check the spelling or try a shorter phrase.',
+                                textAlign: TextAlign.center,
+                                style: PageVoiceType.ui(
+                                  size: PageVoiceType.body,
+                                  color: palette.mutedInk,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       )
                     : ListView.separated(
@@ -293,61 +333,71 @@ class _ReaderSearchSheetState extends ConsumerState<ReaderSearchSheet> {
                         itemBuilder: (context, index) {
                           final match = matches[index];
                           final selected = index == activeIndex;
-                          return Semantics(
-                            button: true,
-                            selected: selected,
-                            label:
-                                'Match ${index + 1}'
-                                '${match.chapterTitle.trim().isEmpty ? '' : ' in ${match.chapterTitle.trim()}'}'
-                                ': ${match.snippet}',
-                            onTap: () => _jumpTo(index),
-                            excludeSemantics: true,
-                            child: Material(
-                              color: selected
-                                  ? palette.accent.withValues(alpha: 0.12)
-                                  : Colors.transparent,
-                              child: InkWell(
-                                key: Key('reader-search-result-$index'),
-                                onTap: () => _jumpTo(index),
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    minHeight: PageVoiceTargets.min(context),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 10,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (match.chapterTitle
-                                            .trim()
-                                            .isNotEmpty)
-                                          Text(
-                                            match.chapterTitle.trim(),
-                                            style: PageVoiceType.ui(
-                                              size: PageVoiceType.labelSmall,
-                                              weight: FontWeight.w600,
-                                              color: palette.accent,
-                                            ),
-                                          ),
-                                        const SizedBox(
-                                          height: PageVoiceSpace.xxs,
-                                        ),
-                                        Text(
-                                          match.snippet,
-                                          maxLines: 3,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: PageVoiceType.ui(
-                                            size: PageVoiceType.body,
-                                            color: palette.ink,
-                                            height: 1.4,
+                          return MergeSemantics(
+                            child: Semantics(
+                              button: true,
+                              selected: selected,
+                              label:
+                                  'Match ${index + 1}'
+                                  '${match.chapterTitle.trim().isEmpty ? '' : ' in ${match.chapterTitle.trim()}'}'
+                                  ': ${match.snippet}',
+                              onTap: () => _jumpTo(index),
+                              child: PageVoiceFocusRing(
+                                color: palette.accent,
+                                child: Material(
+                                  color: selected
+                                      ? palette.accent.withValues(alpha: 0.12)
+                                      : Colors.transparent,
+                                  child: InkWell(
+                                    key: Key('reader-search-result-$index'),
+                                    excludeFromSemantics: true,
+                                    onTap: () => _jumpTo(index),
+                                    child: ExcludeSemantics(
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          minHeight: PageVoiceTargets.min(
+                                            context,
                                           ),
                                         ),
-                                      ],
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 10,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (match.chapterTitle
+                                                  .trim()
+                                                  .isNotEmpty)
+                                                Text(
+                                                  match.chapterTitle.trim(),
+                                                  style: PageVoiceType.ui(
+                                                    size: PageVoiceType
+                                                        .labelSmall,
+                                                    weight: FontWeight.w600,
+                                                    color: palette.accent,
+                                                  ),
+                                                ),
+                                              const SizedBox(
+                                                height: PageVoiceSpace.xxs,
+                                              ),
+                                              Text(
+                                                match.snippet,
+                                                maxLines: 3,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: PageVoiceType.ui(
+                                                  size: PageVoiceType.body,
+                                                  color: palette.ink,
+                                                  height: 1.4,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),

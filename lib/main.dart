@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/semantics.dart' show SemanticsBinding, SemanticsHandle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart'
@@ -26,8 +28,15 @@ import 'features/tts/system_speech_factory.dart';
 import 'features/tts/tts_cache.dart';
 import 'features/tts/tts_providers.dart';
 
+SemanticsHandle? _webSemanticsHandle;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    // Build the web accessibility tree from startup instead of waiting for the
+    // user to activate Flutter's accessibility placeholder.
+    _webSemanticsHandle ??= SemanticsBinding.instance.ensureSemantics();
+  }
   final config = AppConfig.fromEnvironment();
   if (config.supabaseConfigured) {
     await Supabase.initialize(

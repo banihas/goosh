@@ -9,6 +9,7 @@ import '../../data/book_repository.dart';
 import '../../data/data_providers.dart';
 import '../../data/database.dart';
 import '../../ui/brand.dart';
+import '../../ui/controls.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme.dart';
 import '../import/import_flow.dart';
@@ -109,6 +110,7 @@ Future<void> handleBookTileAction(
     case BookTileAction.removeFromDevice:
       final confirmed = await showDialog<bool>(
         context: context,
+        animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
         builder: (context) => AlertDialog(
           title: const Text('Remove from this device?'),
           content: const Text(
@@ -155,6 +157,7 @@ Future<void> handleBookTileAction(
     case BookTileAction.deleteEverywhere:
       final confirmed = await showDialog<bool>(
         context: context,
+        animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
         builder: (context) => AlertDialog(
           title: const Text('Delete everywhere?'),
           content: Text(
@@ -217,7 +220,7 @@ class _ScreenHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 28, 28, 12),
+      padding: const EdgeInsetsDirectional.fromSTEB(28, 28, 28, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -225,13 +228,16 @@ class _ScreenHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: PageVoiceType.displayStyle(
-                    size: PageVoiceType.headline,
-                    weight: FontWeight.w600,
-                    color: theme.colorScheme.onSurface,
-                    height: 1.15,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: PageVoiceType.displayStyle(
+                      size: PageVoiceType.headline,
+                      weight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                      height: 1.15,
+                    ),
                   ),
                 ),
                 if (subtitle != null) ...[
@@ -475,7 +481,10 @@ class EmptyLibraryView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Align(alignment: Alignment.centerLeft, child: bookplate),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: bookplate,
+                    ),
                     const SizedBox(height: PageVoiceSpace.xl),
                     copy,
                   ],
@@ -501,8 +510,12 @@ class HomeScreen extends ConsumerWidget {
     final tokens = PageVoiceTokens.of(context);
     return library.when(
       loading: () => const _LibrarySkeleton(),
-      error: (error, _) =>
-          Center(child: Text('Could not load library: $error')),
+      error: (error, _) => Center(
+        child: Semantics(
+          liveRegion: true,
+          child: Text('Could not load library: $error'),
+        ),
+      ),
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(
@@ -736,7 +749,7 @@ class _ContinueCard extends ConsumerWidget {
                 child: ColoredBox(color: tokens.accentFill),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(21, 18, 18, 18),
+                padding: const EdgeInsetsDirectional.fromSTEB(21, 18, 18, 18),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final coverWidth = constraints.maxWidth < 420
@@ -747,20 +760,25 @@ class _ContinueCard extends ConsumerWidget {
                       children: [
                         SizedBox(
                           width: coverWidth,
-                          child: Semantics(
-                            button: true,
-                            label: 'Resume ${book.title}',
-                            onTap: singleOnResume,
-                            excludeSemantics: true,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(
-                                PageVoiceRadii.sm,
-                              ),
+                          child: MergeSemantics(
+                            child: Semantics(
+                              button: true,
+                              label: 'Resume ${book.title}',
                               onTap: singleOnResume,
-                              child: BookCover(
-                                bookId: book.id,
-                                title: book.title,
-                                author: book.author,
+                              child: PageVoiceFocusRing(
+                                color: tokens.accentText,
+                                child: InkWell(
+                                  excludeFromSemantics: true,
+                                  borderRadius: BorderRadius.circular(
+                                    PageVoiceRadii.sm,
+                                  ),
+                                  onTap: singleOnResume,
+                                  child: BookCover(
+                                    bookId: book.id,
+                                    title: book.title,
+                                    author: book.author,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -799,7 +817,7 @@ class _ContinueCard extends ConsumerWidget {
                               const SizedBox(height: PageVoiceSpace.xxs),
                               Text(
                                 book.author,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: PageVoiceType.ui(
                                   size: PageVoiceType.body,
@@ -846,17 +864,23 @@ class _ContinueCard extends ConsumerWidget {
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(
-                                          PageVoiceRadii.pill,
-                                        ),
-                                        child: LinearProgressIndicator(
-                                          value: singleProgress,
-                                          minHeight: 4,
-                                          backgroundColor: theme
-                                              .colorScheme
-                                              .onSurface
-                                              .withValues(alpha: 0.12),
+                                      child: Semantics(
+                                        label: singleIsListening
+                                            ? 'Listening progress'
+                                            : 'Reading progress',
+                                        value: '$singlePercent%',
+                                        child: ExcludeSemantics(
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              PageVoiceRadii.pill,
+                                            ),
+                                            child: LinearProgressIndicator(
+                                              value: singleProgress,
+                                              minHeight: 4,
+                                              backgroundColor:
+                                                  theme.colorScheme.outline,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -941,14 +965,21 @@ class _ContinuePositionRow extends StatelessWidget {
         ),
       ],
     );
-    final button = FilledButton.tonalIcon(
+    final target = PageVoiceTargets.min(context);
+    final button = FilledButton.tonal(
       key: actionKey,
       onPressed: onAction,
-      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-      label: Text(actionLabel),
       style: FilledButton.styleFrom(
-        minimumSize: const Size(44, 44),
+        minimumSize: Size(target, target),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.play_arrow_rounded, size: 18),
+          const SizedBox(width: PageVoiceSpace.sm),
+          Flexible(child: Text(actionLabel)),
+        ],
       ),
     );
     return Container(
@@ -994,8 +1025,12 @@ class LibraryScreen extends ConsumerWidget {
     final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
     return library.when(
       loading: () => const _LibrarySkeleton(),
-      error: (error, _) =>
-          Center(child: Text('Could not load library: $error')),
+      error: (error, _) => Center(
+        child: Semantics(
+          liveRegion: true,
+          child: Text('Could not load library: $error'),
+        ),
+      ),
       data: (entries) {
         if (entries.isEmpty) {
           return EmptyLibraryView(

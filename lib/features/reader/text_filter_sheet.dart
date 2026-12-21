@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../config/platform_info.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import '../tts/text_filter_settings.dart';
 import 'reader_controller.dart';
@@ -15,6 +16,8 @@ Future<void> showTextFilterSheet(
   if (wide) {
     return showDialog<void>(
       context: context,
+      barrierLabel: 'Close text filter',
+      animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
       builder: (dialogContext) {
         final height = MediaQuery.sizeOf(dialogContext).height * 0.82;
         return Dialog(
@@ -35,6 +38,7 @@ Future<void> showTextFilterSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    barrierLabel: 'Close text filter',
     sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 680),
     builder: (sheetContext) => ClipRRect(
@@ -58,15 +62,8 @@ class TextFilterSheet extends ConsumerStatefulWidget {
   ConsumerState<TextFilterSheet> createState() => _TextFilterSheetState();
 }
 
-class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
+class _TextFilterSheetState extends ConsumerState<TextFilterSheet> {
+  int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -92,68 +89,67 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 14, 8, 4),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Text Filter',
-                      style: PageVoiceType.displayStyle(
-                        size: PageVoiceType.titleLarge,
-                        weight: FontWeight.w600,
-                        color: palette.ink,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Text Filter',
+                        style: PageVoiceType.displayStyle(
+                          size: PageVoiceType.titleLarge,
+                          weight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
                       ),
                     ),
                   ),
-                  IconButton(
-                    key: const Key('text-filter-close'),
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: Icon(Icons.close_rounded, color: palette.ink),
+                  PageVoiceFocusRing(
+                    color: palette.accent,
+                    child: IconButton(
+                      key: const Key('text-filter-close'),
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: Icon(Icons.close_rounded, color: palette.ink),
+                    ),
                   ),
                 ],
               ),
             ),
-            TabBar(
-              controller: _tabs,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelColor: palette.accent,
-              unselectedLabelColor: palette.mutedInk,
-              labelStyle: PageVoiceType.ui(
-                size: PageVoiceType.label,
-                weight: FontWeight.w600,
-              ),
-              unselectedLabelStyle: PageVoiceType.ui(
-                size: PageVoiceType.label,
-                weight: FontWeight.w500,
-              ),
-              indicatorColor: palette.accent,
-              dividerColor: palette.divider,
-              tabs: const [
-                Tab(
-                  key: Key('text-filter-tab-skip-text'),
-                  text: 'Skip Text',
-                ),
-                Tab(
-                  key: Key('text-filter-tab-ai-filter'),
-                  text: 'AI Filter (PDF)',
-                ),
-                Tab(
-                  key: Key('text-filter-tab-margins'),
-                  text: 'Margins (PDF)',
-                ),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: [
-                  _buildSkipTextTab(settings, apply, palette),
-                  _buildAiFilterTab(settings, apply, palette),
-                  _buildMarginsTab(settings, apply, palette),
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 8),
+              child: PageVoiceSegmented<int>(
+                key: const Key('text-filter-tabs'),
+                palette: palette,
+                selected: _tab,
+                onSelected: (value) => setState(() => _tab = value),
+                options: const [
+                  PageVoiceSegmentOption(
+                    value: 0,
+                    label: 'Skip Text',
+                    controlKey: Key('text-filter-tab-skip-text'),
+                  ),
+                  PageVoiceSegmentOption(
+                    value: 1,
+                    label: 'AI Filter (PDF)',
+                    controlKey: Key('text-filter-tab-ai-filter'),
+                  ),
+                  PageVoiceSegmentOption(
+                    value: 2,
+                    label: 'Margins (PDF)',
+                    controlKey: Key('text-filter-tab-margins'),
+                  ),
                 ],
               ),
+            ),
+            Divider(height: 1, color: palette.divider),
+            Expanded(
+              child: switch (_tab) {
+                0 => _buildSkipTextTab(settings, apply, palette),
+                1 => _buildAiFilterTab(settings, apply, palette),
+                _ => _buildMarginsTab(settings, apply, palette),
+              },
             ),
           ],
         ),
@@ -184,19 +180,23 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
     required ReaderPalette palette,
     required void Function(bool) onChanged,
   }) {
-    return SwitchListTile(
-      key: key,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      title: Text(
-        label,
-        style: PageVoiceType.ui(
-          size: PageVoiceType.body,
-          color: palette.ink,
+    return PageVoiceFocusRing(
+      color: palette.accent,
+      child: SwitchListTile(
+        key: key,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        title: Text(
+          label,
+          style: PageVoiceType.ui(size: PageVoiceType.body, color: palette.ink),
         ),
+        value: value,
+        activeThumbColor: palette.onAccent,
+        activeTrackColor: palette.accent,
+        inactiveThumbColor: palette.surface,
+        inactiveTrackColor: palette.mutedInk,
+        trackOutlineColor: WidgetStatePropertyAll(palette.mutedInk),
+        onChanged: onChanged,
       ),
-      value: value,
-      activeThumbColor: palette.accent,
-      onChanged: onChanged,
     );
   }
 
@@ -211,24 +211,21 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
         label: 'Text inside round brackets ()',
         value: settings.skipRoundBrackets,
         palette: palette,
-        onChanged: (v) =>
-            apply((s) => s.copyWith(skipRoundBrackets: v)),
+        onChanged: (v) => apply((s) => s.copyWith(skipRoundBrackets: v)),
       ),
       _toggleTile(
         key: const Key('filter-square-brackets'),
         label: 'Text inside square brackets []',
         value: settings.skipSquareBrackets,
         palette: palette,
-        onChanged: (v) =>
-            apply((s) => s.copyWith(skipSquareBrackets: v)),
+        onChanged: (v) => apply((s) => s.copyWith(skipSquareBrackets: v)),
       ),
       _toggleTile(
         key: const Key('filter-curly-brackets'),
         label: 'Text inside curly brackets {}',
         value: settings.skipCurlyBrackets,
         palette: palette,
-        onChanged: (v) =>
-            apply((s) => s.copyWith(skipCurlyBrackets: v)),
+        onChanged: (v) => apply((s) => s.copyWith(skipCurlyBrackets: v)),
       ),
       _toggleTile(
         key: const Key('filter-urls'),
@@ -292,24 +289,21 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
         label: 'Figures and images',
         value: settings.skipFiguresImages,
         palette: palette,
-        onChanged: (v) =>
-            apply((s) => s.copyWith(skipFiguresImages: v)),
+        onChanged: (v) => apply((s) => s.copyWith(skipFiguresImages: v)),
       ),
       _toggleTile(
         key: const Key('filter-figure-captions'),
         label: 'Figure captions',
         value: settings.skipFigureCaptions,
         palette: palette,
-        onChanged: (v) =>
-            apply((s) => s.copyWith(skipFigureCaptions: v)),
+        onChanged: (v) => apply((s) => s.copyWith(skipFigureCaptions: v)),
       ),
       _toggleTile(
         key: const Key('filter-tables-charts-graphs'),
         label: 'Tables, charts, and graphs',
         value: settings.skipTablesChartsGraphs,
         palette: palette,
-        onChanged: (v) =>
-            apply((s) => s.copyWith(skipTablesChartsGraphs: v)),
+        onChanged: (v) => apply((s) => s.copyWith(skipTablesChartsGraphs: v)),
       ),
       _toggleTile(
         key: const Key('filter-table-chart-graph-captions'),
@@ -368,15 +362,38 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
                 ),
               ],
             ),
-            Slider(
-              key: Key('$keyName-control'),
-              value: clamped.toDouble(),
-              min: 0,
-              max: TextFilterSettings.maxMarginPercent,
-              divisions: TextFilterSettings.maxMarginPercent.toInt(),
-              activeColor: palette.accent,
-              label: '${clamped.round()}%',
-              onChanged: (v) => apply((s) => update(s, v)),
+            MergeSemantics(
+              child: Semantics(
+                label: '$label margin',
+                child: PageVoiceFocusRing(
+                  color: palette.accent,
+                  borderRadius: PageVoiceRadii.pill,
+                  child: SliderTheme(
+                    data: SliderThemeData(
+                      activeTrackColor: palette.accent,
+                      inactiveTrackColor: palette.mutedInk,
+                      thumbColor: palette.accent,
+                      overlayColor: palette.accent.withValues(alpha: 0.14),
+                      valueIndicatorColor: palette.accent,
+                      valueIndicatorTextStyle: PageVoiceType.ui(
+                        size: PageVoiceType.labelSmall,
+                        color: palette.onAccent,
+                      ),
+                    ),
+                    child: Slider(
+                      key: Key('$keyName-control'),
+                      value: clamped.toDouble(),
+                      min: 0,
+                      max: TextFilterSettings.maxMarginPercent,
+                      divisions: TextFilterSettings.maxMarginPercent.toInt(),
+                      label: '${clamped.round()}%',
+                      semanticFormatterCallback: (v) =>
+                          '$label margin ${v.round()} percent',
+                      onChanged: (v) => apply((s) => update(s, v)),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -415,15 +432,19 @@ class _TextFilterSheetState extends ConsumerState<TextFilterSheet>
               ),
             ),
           ),
-          TextButton(
-            key: const Key('margins-reset'),
-            onPressed: () => apply((s) => s.resetMargins()),
-            child: Text(
-              'Reset to 0%',
-              style: PageVoiceType.ui(
-                size: PageVoiceType.body,
-                weight: FontWeight.w600,
-                color: palette.accent,
+          PageVoiceFocusRing(
+            color: palette.accent,
+            child: TextButton(
+              key: const Key('margins-reset'),
+              onPressed: () => apply((s) => s.resetMargins()),
+              style: TextButton.styleFrom(foregroundColor: palette.accent),
+              child: Text(
+                'Reset to 0%',
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.body,
+                  weight: FontWeight.w600,
+                  color: palette.accent,
+                ),
               ),
             ),
           ),

@@ -39,6 +39,7 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
   int? _dragIndex;
   int? _hoverIndex;
   bool _focused = false;
+  bool _rtl = false;
 
   int get _maxIndex => math.max(0, widget.sentenceCount - 1);
 
@@ -86,9 +87,10 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
     Tooltip.dismissAllToolTips();
   }
 
-  int _indexForDx(double dx, double width) {
+  int _indexForDx(double dx, double width, {bool? isRtl}) {
     if (widget.sentenceCount <= 1 || width <= 0) return 0;
-    final fraction = (dx / width).clamp(0.0, 1.0);
+    final rtl = isRtl ?? _rtl;
+    final fraction = (rtl ? (width - dx) / width : dx / width).clamp(0.0, 1.0);
     return _clampIndex((fraction * _maxIndex).round());
   }
 
@@ -103,16 +105,16 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowRight ||
-        key == LogicalKeyboardKey.arrowDown) {
-      final next = _clampIndex(_effectiveIndex + 1);
+    final forward =
+        key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.arrowDown;
+    final backward =
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowUp;
+    if (forward || backward) {
+      final delta = (forward == !_rtl) ? 1 : -1;
+      final next = _clampIndex(_effectiveIndex + delta);
       if (next != _currentIndex) _commitIndex(next);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowLeft ||
-        key == LogicalKeyboardKey.arrowUp) {
-      final previous = _clampIndex(_effectiveIndex - 1);
-      if (previous != _currentIndex) _commitIndex(previous);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.home) {
@@ -129,7 +131,7 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
   @override
   Widget build(BuildContext context) {
     if (widget.sentenceCount <= 0) return const SizedBox.shrink();
-    final theme = Theme.of(context);
+    _rtl = Directionality.of(context) == TextDirection.rtl;
     final tokens = PageVoiceTokens.of(context);
     final palette = widget.palette;
     final accent = palette?.accent ?? tokens.accentText;
@@ -143,6 +145,9 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
     return Semantics(
       container: true,
       slider: true,
+      focusable: true,
+      focused: _focused,
+      onFocus: _focusNode.requestFocus,
       label: 'Narration timeline',
       value: value,
       increasedValue: increased,
@@ -177,7 +182,11 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
               builder: (context, constraints) {
                 final width = constraints.maxWidth;
                 void updateHover(Offset localPosition) {
-                  final index = _indexForDx(localPosition.dx, width);
+                  final index = _indexForDx(
+                    localPosition.dx,
+                    width,
+                    isRtl: _rtl,
+                  );
                   if (_dragIndex != null) return;
                   if (_hoverIndex != index) {
                     setState(() => _hoverIndex = index);
@@ -203,6 +212,7 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
                       final index = _indexForDx(
                         details.localPosition.dx,
                         width,
+                        isRtl: _rtl,
                       );
                       _commitIndex(index);
                       _showTooltip();
@@ -213,6 +223,7 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
                         _dragIndex = _indexForDx(
                           details.localPosition.dx,
                           width,
+                          isRtl: _rtl,
                         );
                       });
                       _showTooltip();
@@ -221,6 +232,7 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
                       final index = _indexForDx(
                         details.localPosition.dx,
                         width,
+                        isRtl: _rtl,
                       );
                       if (index != _dragIndex) {
                         setState(() => _dragIndex = index);
@@ -251,9 +263,9 @@ class _NarrationTimelineState extends State<NarrationTimeline> {
                           hoverIndex: _focused ? null : _hoverIndex,
                           accent: accent,
                           muted: muted,
-                          track: (palette?.divider ?? tokens.hairline),
-                          focusColor: theme.focusColor,
+                          track: (palette?.mutedInk ?? tokens.mutedText),
                           focused: _focused,
+                          isRtl: _rtl,
                         ),
                       ),
                     ),
@@ -276,8 +288,8 @@ class _TimelinePainter extends CustomPainter {
     required this.accent,
     required this.muted,
     required this.track,
-    required this.focusColor,
     required this.focused,
+    required this.isRtl,
   });
 
   final int sentenceCount;
@@ -286,8 +298,8 @@ class _TimelinePainter extends CustomPainter {
   final Color accent;
   final Color muted;
   final Color track;
-  final Color focusColor;
   final bool focused;
+  final bool isRtl;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -297,18 +309,24 @@ class _TimelinePainter extends CustomPainter {
     final maxIndex = math.max(0, sentenceCount - 1);
     double xFor(int index) {
       if (sentenceCount <= 1) return size.width / 2;
-      return inset + (index / maxIndex) * usable;
+      final fraction = index / maxIndex;
+      return isRtl
+          ? size.width - inset - fraction * usable
+          : inset + fraction * usable;
     }
 
     final trackRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(inset, centerY - 2, usable, 4),
       const Radius.circular(2),
     );
-    canvas.drawRRect(trackRect, Paint()..color = track.withValues(alpha: 0.8));
+    canvas.drawRRect(trackRect, Paint()..color = track);
 
     final activeX = xFor(activeIndex.clamp(0, maxIndex));
+    final startX = isRtl ? size.width - inset : inset;
+    final fillLeft = math.min(startX, activeX);
+    final fillWidth = (activeX - startX).abs().clamp(0.0, usable);
     final fillRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(inset, centerY - 2, (activeX - inset).clamp(0, usable), 4),
+      Rect.fromLTWH(fillLeft, centerY - 2, fillWidth, 4),
       const Radius.circular(2),
     );
     canvas.drawRRect(fillRect, Paint()..color = accent);
@@ -317,7 +335,7 @@ class _TimelinePainter extends CustomPainter {
     // the active tick is always drawn taller and filled.
     final tickStep = math.max(1, (sentenceCount / 90).ceil());
     final tickPaint = Paint()
-      ..color = muted.withValues(alpha: 0.7)
+      ..color = muted
       ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round;
     final activeTickPaint = Paint()
@@ -364,7 +382,7 @@ class _TimelinePainter extends CustomPainter {
           ),
           const Radius.circular(2),
         ),
-        Paint()..color = accent.withValues(alpha: 0.55),
+        Paint()..color = accent,
       );
     }
 
@@ -376,9 +394,9 @@ class _TimelinePainter extends CustomPainter {
       canvas.drawRRect(
         ring,
         Paint()
-          ..color = accent.withValues(alpha: 0.75)
+          ..color = accent
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
+          ..strokeWidth = 2.5,
       );
     }
   }
@@ -391,7 +409,7 @@ class _TimelinePainter extends CustomPainter {
         oldDelegate.accent != accent ||
         oldDelegate.muted != muted ||
         oldDelegate.track != track ||
-        oldDelegate.focusColor != focusColor ||
-        oldDelegate.focused != focused;
+        oldDelegate.focused != focused ||
+        oldDelegate.isRtl != isRtl;
   }
 }

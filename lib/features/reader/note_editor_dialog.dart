@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 
 /// Multi-line note editor used for creating and editing device-local notes.
@@ -14,6 +15,7 @@ Future<bool> showNoteEditorDialog(
 }) async {
   final saved = await showDialog<bool>(
     context: context,
+    animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
     builder: (dialogContext) => _NoteEditorDialog(
       palette: palette,
       title: title,
@@ -87,12 +89,15 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
     final palette = widget.palette;
     return AlertDialog(
       backgroundColor: palette.surface,
-      title: Text(
-        widget.title,
-        style: PageVoiceType.displayStyle(
-          size: PageVoiceType.titleLarge,
-          weight: FontWeight.w600,
-          color: palette.ink,
+      title: Semantics(
+        header: true,
+        child: Text(
+          widget.title,
+          style: PageVoiceType.displayStyle(
+            size: PageVoiceType.titleLarge,
+            weight: FontWeight.w600,
+            color: palette.ink,
+          ),
         ),
       ),
       content: SingleChildScrollView(
@@ -129,10 +134,34 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                   color: palette.ink,
                   height: 1.45,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Note',
                   hintText: 'Write your note',
                   alignLabelWithHint: true,
+                  labelStyle: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    color: palette.mutedInk,
+                  ),
+                  hintStyle: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    color: palette.mutedInk,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                    borderSide: BorderSide(color: palette.mutedInk),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                    borderSide: BorderSide(color: palette.mutedInk),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                    borderSide: BorderSide(color: palette.accent, width: 2),
+                  ),
+                  errorStyle: PageVoiceType.ui(
+                    size: PageVoiceType.labelSmall,
+                    color: palette.accent,
+                  ),
                 ),
                 validator: (value) {
                   if ((value ?? '').trim().isEmpty) {
@@ -143,12 +172,15 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
               ),
               if (_saveError != null) ...[
                 const SizedBox(height: PageVoiceSpace.xs),
-                Text(
-                  _saveError!,
-                  key: const Key('note-editor-error'),
-                  style: PageVoiceType.ui(
-                    size: PageVoiceType.label,
-                    color: Theme.of(context).colorScheme.error,
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _saveError!,
+                    key: const Key('note-editor-error'),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.label,
+                      color: palette.accent,
+                    ),
                   ),
                 ),
               ],
@@ -157,19 +189,26 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          key: const Key('note-editor-cancel'),
-          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('note-editor-save'),
-          onPressed: _saving ? null : _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: palette.accent,
-            foregroundColor: palette.onAccent,
+        PageVoiceFocusRing(
+          color: palette.accent,
+          child: TextButton(
+            key: const Key('note-editor-cancel'),
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            style: TextButton.styleFrom(foregroundColor: palette.accent),
+            child: const Text('Cancel'),
           ),
-          child: Text(_saving ? 'Saving…' : 'Save note'),
+        ),
+        PageVoiceFocusRing(
+          color: palette.onAccent,
+          child: FilledButton(
+            key: const Key('note-editor-save'),
+            onPressed: _saving ? null : _save,
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.accent,
+              foregroundColor: palette.onAccent,
+            ),
+            child: Text(_saving ? 'Saving…' : 'Save note'),
+          ),
         ),
       ],
     );

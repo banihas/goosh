@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../ui/theme.dart';
+
 /// Crossfades text changes with Margin's 160 ms sentence-change motion. Under
 /// Reduce Motion / `MediaQuery.disableAnimations` the change is an instant cut.
 /// A generation key prevents duplicate keys when rapid updates happen.
@@ -39,7 +41,7 @@ class _NarrationCrossfadeTextState extends State<NarrationCrossfadeText> {
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
-      duration: widget.duration,
+      duration: PageVoiceMotion.resolve(context, widget.duration),
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
       child: Text(

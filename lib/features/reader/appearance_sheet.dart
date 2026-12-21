@@ -16,6 +16,7 @@ Future<void> showAppearanceSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    barrierLabel: 'Close appearance',
     sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (context) => ClipRRect(
@@ -59,6 +60,72 @@ class AppearanceSheet extends ConsumerWidget {
       controller.updateSettings(next);
     }
 
+    Widget paletteSlider({
+      required Key key,
+      required String label,
+      required String displayValue,
+      required double value,
+      required double min,
+      required double max,
+      int? divisions,
+      required ValueChanged<double> onChanged,
+      required String Function(double) semanticFormatterCallback,
+    }) {
+      return MergeSemantics(
+        child: Semantics(
+          label: label,
+          child: PageVoiceFocusRing(
+            color: palette.accent,
+            borderRadius: PageVoiceRadii.pill,
+            child: SliderTheme(
+              data: SliderThemeData(
+                activeTrackColor: palette.accent,
+                inactiveTrackColor: palette.mutedInk,
+                thumbColor: palette.accent,
+                overlayColor: palette.accent.withValues(alpha: 0.14),
+                valueIndicatorColor: palette.accent,
+                valueIndicatorTextStyle: PageVoiceType.ui(
+                  size: PageVoiceType.labelSmall,
+                  color: palette.onAccent,
+                ),
+              ),
+              child: Slider(
+                key: key,
+                value: value,
+                min: min,
+                max: max,
+                divisions: divisions,
+                label: displayValue,
+                semanticFormatterCallback: semanticFormatterCallback,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget paletteSwitch({
+      required Key key,
+      required bool value,
+      required ValueChanged<bool> onChanged,
+    }) {
+      return Switch(
+        key: key,
+        value: value,
+        activeThumbColor: palette.onAccent,
+        activeTrackColor: palette.accent,
+        inactiveThumbColor: palette.surface,
+        inactiveTrackColor: palette.mutedInk,
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          return states.contains(WidgetState.selected)
+              ? Colors.transparent
+              : palette.mutedInk;
+        }),
+        onChanged: onChanged,
+      );
+    }
+
     return Material(
       color: palette.surface,
       child: Padding(
@@ -78,24 +145,30 @@ class AppearanceSheet extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        'Appearance',
-                        style: PageVoiceType.displayStyle(
-                          size: PageVoiceType.titleLarge,
-                          weight: FontWeight.w600,
-                          color: palette.ink,
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Appearance',
+                          style: PageVoiceType.displayStyle(
+                            size: PageVoiceType.titleLarge,
+                            weight: FontWeight.w600,
+                            color: palette.ink,
+                          ),
                         ),
                       ),
                     ),
-                    TextButton(
-                      key: const Key('appearance-reset'),
-                      onPressed: () => apply(ReaderSettings.defaults),
-                      child: Text(
-                        'Reset',
-                        style: PageVoiceType.ui(
-                          size: PageVoiceType.body,
-                          weight: FontWeight.w600,
-                          color: palette.accent,
+                    PageVoiceFocusRing(
+                      color: palette.accent,
+                      child: TextButton(
+                        key: const Key('appearance-reset'),
+                        onPressed: () => apply(ReaderSettings.defaults),
+                        child: Text(
+                          'Reset',
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.body,
+                            weight: FontWeight.w600,
+                            color: palette.accent,
+                          ),
                         ),
                       ),
                     ),
@@ -136,17 +209,19 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                Slider(
+                paletteSlider(
                   key: const Key('font-size-slider'),
-                  value: settings.fontSize.clamp(
-                    ReaderSettings.minFontSize,
-                    ReaderSettings.maxFontSize,
-                  ),
+                  label: 'Text size',
+                  displayValue: '${settings.fontSize.round()} pt',
+                  value: settings.fontSize
+                      .clamp(
+                        ReaderSettings.minFontSize,
+                        ReaderSettings.maxFontSize,
+                      )
+                      .toDouble(),
                   min: ReaderSettings.minFontSize,
                   max: ReaderSettings.maxFontSize,
                   divisions: 20,
-                  activeColor: palette.accent,
-                  label: '${settings.fontSize.round()} pt',
                   semanticFormatterCallback: (v) => '${v.round()} point text',
                   onChanged: (value) =>
                       apply(current().copyWith(fontSize: value)),
@@ -165,17 +240,19 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                Slider(
+                paletteSlider(
                   key: const Key('line-height-slider'),
-                  value: settings.lineHeight.clamp(
-                    ReaderSettings.minLineHeight,
-                    ReaderSettings.maxLineHeight,
-                  ),
+                  label: 'Line spacing',
+                  displayValue: settings.lineHeight.toStringAsFixed(2),
+                  value: settings.lineHeight
+                      .clamp(
+                        ReaderSettings.minLineHeight,
+                        ReaderSettings.maxLineHeight,
+                      )
+                      .toDouble(),
                   min: ReaderSettings.minLineHeight,
                   max: ReaderSettings.maxLineHeight,
                   divisions: 10,
-                  activeColor: palette.accent,
-                  label: settings.lineHeight.toStringAsFixed(2),
                   semanticFormatterCallback: (v) =>
                       'Line height ${v.toStringAsFixed(2)}',
                   onChanged: (value) =>
@@ -259,10 +336,9 @@ class AppearanceSheet extends ConsumerWidget {
                           palette: palette,
                         ),
                       ),
-                      Switch(
+                      paletteSwitch(
                         key: const Key('fixed-toc-switch'),
                         value: settings.fixedToc,
-                        activeThumbColor: palette.accent,
                         onChanged: (value) =>
                             apply(current().copyWith(fixedToc: value)),
                       ),
@@ -279,10 +355,9 @@ class AppearanceSheet extends ConsumerWidget {
                           palette: palette,
                         ),
                       ),
-                      Switch(
+                      paletteSwitch(
                         key: const Key('page-nav-buttons-switch'),
                         value: settings.pageNavButtons,
-                        activeThumbColor: palette.accent,
                         onChanged: (value) =>
                             apply(current().copyWith(pageNavButtons: value)),
                       ),
@@ -321,17 +396,20 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                Slider(
+                paletteSlider(
                   key: const Key('paragraph-spacing-slider'),
-                  value: settings.paragraphSpacing.clamp(
-                    ReaderSettings.minParagraphSpacing,
-                    ReaderSettings.maxParagraphSpacing,
-                  ),
+                  label: 'Paragraph spacing',
+                  displayValue:
+                      '${settings.paragraphSpacing.toStringAsFixed(2)} em',
+                  value: settings.paragraphSpacing
+                      .clamp(
+                        ReaderSettings.minParagraphSpacing,
+                        ReaderSettings.maxParagraphSpacing,
+                      )
+                      .toDouble(),
                   min: ReaderSettings.minParagraphSpacing,
                   max: ReaderSettings.maxParagraphSpacing,
                   divisions: 35,
-                  activeColor: palette.accent,
-                  label: '${settings.paragraphSpacing.toStringAsFixed(2)} em',
                   semanticFormatterCallback: (v) =>
                       'Paragraph spacing ${v.toStringAsFixed(2)} em',
                   onChanged: (value) =>
@@ -351,17 +429,20 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                Slider(
+                paletteSlider(
                   key: const Key('letter-spacing-slider'),
-                  value: settings.letterSpacing.clamp(
-                    ReaderSettings.minLetterSpacing,
-                    ReaderSettings.maxLetterSpacing,
-                  ),
+                  label: 'Letter spacing',
+                  displayValue:
+                      '${settings.letterSpacing.toStringAsFixed(2)} em',
+                  value: settings.letterSpacing
+                      .clamp(
+                        ReaderSettings.minLetterSpacing,
+                        ReaderSettings.maxLetterSpacing,
+                      )
+                      .toDouble(),
                   min: ReaderSettings.minLetterSpacing,
                   max: ReaderSettings.maxLetterSpacing,
                   divisions: 20,
-                  activeColor: palette.accent,
-                  label: '${settings.letterSpacing.toStringAsFixed(2)} em',
                   semanticFormatterCallback: (v) =>
                       'Letter spacing ${v.toStringAsFixed(2)} em',
                   onChanged: (value) =>
@@ -381,17 +462,19 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                Slider(
+                paletteSlider(
                   key: const Key('word-spacing-slider'),
-                  value: settings.wordSpacing.clamp(
-                    ReaderSettings.minWordSpacing,
-                    ReaderSettings.maxWordSpacing,
-                  ),
+                  label: 'Word spacing',
+                  displayValue: '${settings.wordSpacing.toStringAsFixed(2)} em',
+                  value: settings.wordSpacing
+                      .clamp(
+                        ReaderSettings.minWordSpacing,
+                        ReaderSettings.maxWordSpacing,
+                      )
+                      .toDouble(),
                   min: ReaderSettings.minWordSpacing,
                   max: ReaderSettings.maxWordSpacing,
                   divisions: 24,
-                  activeColor: palette.accent,
-                  label: '${settings.wordSpacing.toStringAsFixed(2)} em',
                   semanticFormatterCallback: (v) =>
                       'Word spacing ${v.toStringAsFixed(2)} em',
                   onChanged: (value) =>
@@ -411,8 +494,10 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                Slider(
+                paletteSlider(
                   key: const Key('measure-chars-slider'),
+                  label: 'Reading width',
+                  displayValue: '${settings.measureChars} characters',
                   value: settings.measureChars
                       .clamp(
                         ReaderSettings.minMeasureChars,
@@ -424,8 +509,6 @@ class AppearanceSheet extends ConsumerWidget {
                   divisions:
                       ReaderSettings.maxMeasureChars -
                       ReaderSettings.minMeasureChars,
-                  activeColor: palette.accent,
-                  label: '${settings.measureChars} characters',
                   semanticFormatterCallback: (v) =>
                       'Reading width ${v.round()} characters',
                   onChanged: (value) =>
@@ -438,10 +521,9 @@ class AppearanceSheet extends ConsumerWidget {
                       Expanded(
                         child: _Label('Reading ruler', palette: palette),
                       ),
-                      Switch(
+                      paletteSwitch(
                         key: const Key('reading-ruler-switch'),
                         value: settings.readingRuler,
-                        activeThumbColor: palette.accent,
                         onChanged: (value) =>
                             apply(current().copyWith(readingRuler: value)),
                       ),
@@ -498,72 +580,83 @@ class _ThemeSwatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = PageVoiceTheme.readerPalette(kind);
     final minHeight = PageVoiceTargets.min(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: '${kind.label} theme',
-      value: selected ? 'Selected' : null,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: Material(
-        color: palette.background,
-        borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-        child: InkWell(
-          key: Key('theme-${kind.name}'),
-          borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: minHeight),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-                border: Border.all(
-                  color: selected ? palette.accent : palette.divider,
-                  width: selected ? 2 : 1,
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Aa',
-                    style: PageVoiceType.displayStyle(
-                      size: PageVoiceType.titleLarge,
-                      weight: FontWeight.w600,
-                      color: palette.ink,
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '${kind.label} theme',
+        value: selected ? 'Selected' : null,
+        onTap: onTap,
+        child: PageVoiceFocusRing(
+          color: palette.accent,
+          borderRadius: PageVoiceRadii.md,
+          child: Material(
+            color: palette.background,
+            borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+            child: InkWell(
+              key: Key('theme-${kind.name}'),
+              excludeFromSemantics: true,
+              borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+              onTap: onTap,
+              child: ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: minHeight),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                      horizontal: 6,
                     ),
-                  ),
-                  const SizedBox(height: PageVoiceSpace.xs),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (selected) ...[
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 14,
-                          color: palette.accent,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Flexible(
-                        child: Text(
-                          kind.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: PageVoiceType.ui(
-                            size: PageVoiceType.labelSmall,
-                            weight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                      border: Border.all(
+                        color: selected ? palette.accent : palette.mutedInk,
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Aa',
+                          style: PageVoiceType.displayStyle(
+                            size: PageVoiceType.titleLarge,
+                            weight: FontWeight.w600,
                             color: palette.ink,
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: PageVoiceSpace.xs),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (selected) ...[
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 14,
+                                color: palette.accent,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Flexible(
+                              child: Text(
+                                kind.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: PageVoiceType.ui(
+                                  size: PageVoiceType.labelSmall,
+                                  weight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ),

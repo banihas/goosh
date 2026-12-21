@@ -40,22 +40,24 @@ class BookCover extends ConsumerWidget {
       );
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.shadow.withValues(
-              alpha: theme.brightness == Brightness.dark ? 0.32 : 0.12,
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(borderRadius),
+          boxShadow: [
+            BoxShadow(
+              color: theme.colorScheme.shadow.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.32 : 0.12,
+              ),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
             ),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: AspectRatio(aspectRatio: 2 / 3, child: image),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(borderRadius),
+          child: AspectRatio(aspectRatio: 2 / 3, child: image),
+        ),
       ),
     );
   }

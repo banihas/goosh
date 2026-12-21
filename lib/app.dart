@@ -8,6 +8,7 @@ import 'features/settings/settings_screen.dart';
 import 'features/sync/sync_lifecycle.dart';
 import 'features/sync/sync_screen.dart';
 import 'features/tts/speech_settings_screen.dart';
+import 'ui/a11y.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
@@ -64,9 +65,13 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
 final GoRouter appRouter = createAppRouter();
 
 class PageVoiceApp extends ConsumerWidget {
-  const PageVoiceApp({super.key, this.routerConfig});
+  const PageVoiceApp({super.key, this.routerConfig, this.forcedTextDirection});
 
   final GoRouter? routerConfig;
+
+  /// Test hook for forced RTL layout verification. Production resolves
+  /// directionality from the platform locale normally.
+  final TextDirection? forcedTextDirection;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -78,6 +83,22 @@ class PageVoiceApp extends ConsumerWidget {
         darkTheme: PageVoiceTheme.libraryDark(),
         themeMode: ThemeMode.system,
         routerConfig: routerConfig ?? appRouter,
+        builder: (context, child) {
+          final direction = forcedTextDirection ?? Directionality.of(context);
+          return Directionality(
+            textDirection: direction,
+            child: Stack(
+              children: [
+                ?child,
+                const PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  child: NarrationStatusAnnouncer(),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

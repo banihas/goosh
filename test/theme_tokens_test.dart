@@ -38,8 +38,18 @@ void main() {
       const scaffold = PageVoiceBrand.chalk;
       expectContrast(t.ink, scaffold, 4.5, label: 'ink on chalk');
       expectContrast(t.ink, surface, 4.5, label: 'ink on surface');
-      expectContrast(t.accentText, scaffold, 4.5, label: 'accent text on chalk');
-      expectContrast(t.accentText, surface, 4.5, label: 'accent text on surface');
+      expectContrast(
+        t.accentText,
+        scaffold,
+        4.5,
+        label: 'accent text on chalk',
+      );
+      expectContrast(
+        t.accentText,
+        surface,
+        4.5,
+        label: 'accent text on surface',
+      );
       expectContrast(
         t.accentText,
         t.selectedBackground,
@@ -66,21 +76,37 @@ void main() {
       );
       expectContrast(t.mutedText, scaffold, 4.5, label: 'muted on chalk');
       expectContrast(t.mutedText, surface, 4.5, label: 'muted on surface');
-      expectContrast(t.mutedText, t.selectedBackground, 4.5, label: 'muted on selected tint');
+      expectContrast(
+        t.mutedText,
+        t.selectedBackground,
+        4.5,
+        label: 'muted on selected tint',
+      );
       expectContrast(t.success, scaffold, 4.5, label: 'success on chalk');
       expectContrast(t.success, surface, 4.5, label: 'success on surface');
-      expectContrast(t.onSuccess, t.success, 4.5, label: 'onSuccess on success');
+      expectContrast(
+        t.onSuccess,
+        t.success,
+        4.5,
+        label: 'onSuccess on success',
+      );
     });
 
     test('dark chrome pairs', () {
       const t = PageVoiceTokens.dark;
       const scaffold = PageVoiceBrand.night;
       const surface = PageVoiceBrand.ink;
-      final high = PageVoiceTheme.libraryDark().colorScheme.surfaceContainerHigh;
+      final high =
+          PageVoiceTheme.libraryDark().colorScheme.surfaceContainerHigh;
       expectContrast(t.chalk, scaffold, 4.5, label: 'chalk on night');
       expectContrast(t.chalk, surface, 4.5, label: 'chalk on ink surface');
       expectContrast(t.accentText, scaffold, 4.5, label: 'accent on night');
-      expectContrast(t.accentText, surface, 4.5, label: 'accent on ink surface');
+      expectContrast(
+        t.accentText,
+        surface,
+        4.5,
+        label: 'accent on ink surface',
+      );
       expectContrast(
         t.accentText,
         t.selectedBackground,
@@ -98,8 +124,71 @@ void main() {
       expectContrast(t.mutedText, high, 4.5, label: 'muted on high surface');
       expectContrast(t.success, scaffold, 4.5, label: 'success on night');
       expectContrast(t.success, surface, 4.5, label: 'success on ink surface');
-      expectContrast(t.onSuccess, t.success, 4.5, label: 'onSuccess on success');
+      expectContrast(
+        t.onSuccess,
+        t.success,
+        4.5,
+        label: 'onSuccess on success',
+      );
     });
+
+    test(
+      'non-text component boundaries, tracks and focus indicators meet 3:1',
+      () {
+        for (final entry in [
+          (PageVoiceTheme.libraryLight(), 'light'),
+          (PageVoiceTheme.libraryDark(), 'dark'),
+        ]) {
+          final theme = entry.$1;
+          final label = entry.$2;
+          final scheme = theme.colorScheme;
+          final tokens = theme.extension<PageVoiceTokens>()!;
+          final scaffold = theme.scaffoldBackgroundColor;
+          expectContrast(
+            scheme.outline,
+            scheme.surface,
+            3.0,
+            label: '$label outline on surface',
+          );
+          expectContrast(
+            scheme.outline,
+            scaffold,
+            3.0,
+            label: '$label outline on scaffold',
+          );
+          expectContrast(
+            scheme.outline,
+            tokens.selectedBackground,
+            3.0,
+            label: '$label outline on selected tint',
+          );
+          expectContrast(
+            scheme.primary,
+            scheme.surface,
+            3.0,
+            label: '$label primary track/thumb on surface',
+          );
+          expectContrast(
+            tokens.accentText,
+            scheme.surface,
+            3.0,
+            label: '$label focus ring on surface',
+          );
+          expectContrast(
+            tokens.accentText,
+            tokens.selectedBackground,
+            3.0,
+            label: '$label focus ring on selected tint',
+          );
+          expectContrast(
+            tokens.onAccentFill,
+            tokens.accentFill,
+            3.0,
+            label: '$label selected switch thumb on track',
+          );
+        }
+      },
+    );
 
     test('resolved theme onPrimary matches token and passes AA', () {
       for (final theme in [
@@ -134,12 +223,42 @@ void main() {
     for (final kind in ReaderThemeKind.values) {
       test('${kind.label} palette', () {
         final p = PageVoiceTheme.readerPalette(kind);
-        expectContrast(p.ink, p.background, 4.5, label: '${kind.label} ink on background');
-        expectContrast(p.ink, p.surface, 4.5, label: '${kind.label} ink on surface');
-        expectContrast(p.mutedInk, p.background, 4.5, label: '${kind.label} muted on background');
-        expectContrast(p.mutedInk, p.surface, 4.5, label: '${kind.label} muted on surface');
-        expectContrast(p.accent, p.background, 4.5, label: '${kind.label} accent on background');
-        expectContrast(p.accent, p.surface, 4.5, label: '${kind.label} accent on surface');
+        expectContrast(
+          p.ink,
+          p.background,
+          4.5,
+          label: '${kind.label} ink on background',
+        );
+        expectContrast(
+          p.ink,
+          p.surface,
+          4.5,
+          label: '${kind.label} ink on surface',
+        );
+        expectContrast(
+          p.mutedInk,
+          p.background,
+          4.5,
+          label: '${kind.label} muted on background',
+        );
+        expectContrast(
+          p.mutedInk,
+          p.surface,
+          4.5,
+          label: '${kind.label} muted on surface',
+        );
+        expectContrast(
+          p.accent,
+          p.background,
+          4.5,
+          label: '${kind.label} accent on background',
+        );
+        expectContrast(
+          p.accent,
+          p.surface,
+          4.5,
+          label: '${kind.label} accent on surface',
+        );
         expectContrast(
           p.accent,
           tint(p.accent, p.background, 0.12),
@@ -152,7 +271,12 @@ void main() {
           4.5,
           label: '${kind.label} selected accent on tinted surface',
         );
-        expectContrast(p.onAccent, p.accent, 4.5, label: '${kind.label} onAccent on accent');
+        expectContrast(
+          p.onAccent,
+          p.accent,
+          4.5,
+          label: '${kind.label} onAccent on accent',
+        );
         expectContrast(
           p.ink,
           Color.alphaBlend(p.highlight, p.background),
@@ -165,23 +289,71 @@ void main() {
           4.5,
           label: '${kind.label} ink on narration highlight',
         );
-        expectContrast(p.success, p.background, 4.5, label: '${kind.label} success on background');
-        expectContrast(p.onSuccess, p.success, 4.5, label: '${kind.label} onSuccess on success');
+        expectContrast(
+          p.success,
+          p.background,
+          4.5,
+          label: '${kind.label} success on background',
+        );
+        expectContrast(
+          p.onSuccess,
+          p.success,
+          4.5,
+          label: '${kind.label} onSuccess on success',
+        );
+        expectContrast(
+          p.ink,
+          tint(p.success, p.background, 0.30),
+          4.5,
+          label: '${kind.label} ink on search highlight',
+        );
+        expectContrast(
+          p.accent,
+          p.background,
+          3.0,
+          label: '${kind.label} accent focus ring on background',
+        );
+        expectContrast(
+          p.mutedInk,
+          p.surface,
+          3.0,
+          label: '${kind.label} muted control track on surface',
+        );
       });
     }
   });
 
   group('Bookplates and type scale', () {
     test('bookplate palettes are deterministic and readable', () {
-      expect(PageVoiceBookplates.forBook('same-id'), PageVoiceBookplates.forBook('same-id'));
-      for (final palette in [PageVoiceBookplates.chalk, PageVoiceBookplates.ink]) {
-        expectContrast(palette.ink, palette.background, 4.5, label: 'bookplate ink');
-        expectContrast(palette.accent, palette.background, 4.5, label: 'bookplate accent');
+      expect(
+        PageVoiceBookplates.forBook('same-id'),
+        PageVoiceBookplates.forBook('same-id'),
+      );
+      for (final palette in [
+        PageVoiceBookplates.chalk,
+        PageVoiceBookplates.ink,
+      ]) {
+        expectContrast(
+          palette.ink,
+          palette.background,
+          4.5,
+          label: 'bookplate ink',
+        );
+        expectContrast(
+          palette.accent,
+          palette.background,
+          4.5,
+          label: 'bookplate accent',
+        );
       }
       final variants = {
         for (var i = 0; i < 20; i++) PageVoiceBookplates.forBook('book-$i'),
       };
-      expect(variants, hasLength(2), reason: 'id seeds select both ink and chalk plates');
+      expect(
+        variants,
+        hasLength(2),
+        reason: 'id seeds select both ink and chalk plates',
+      );
     });
 
     test('type scale enforces 12 px UI floor and 14 px body floor', () {
@@ -199,7 +371,10 @@ void main() {
         expect(size, greaterThanOrEqualTo(PageVoiceType.minUi));
       }
       expect(PageVoiceType.body, greaterThanOrEqualTo(PageVoiceType.minBody));
-      expect(PageVoiceType.bodyLarge, greaterThanOrEqualTo(PageVoiceType.minBody));
+      expect(
+        PageVoiceType.bodyLarge,
+        greaterThanOrEqualTo(PageVoiceType.minBody),
+      );
     });
 
     test('theme text theme maps to type roles and minimums', () {
@@ -234,10 +409,7 @@ void main() {
           theme: theme,
           home: Scaffold(
             body: Center(
-              child: FilledButton(
-                onPressed: () {},
-                child: const Text('Open'),
-              ),
+              child: FilledButton(onPressed: () {}, child: const Text('Open')),
             ),
           ),
         ),
@@ -249,12 +421,22 @@ void main() {
       final foreground = resolvedStyle.foregroundColor!.resolve({});
       expect(foreground, theme.colorScheme.onPrimary);
       expect(background, theme.colorScheme.primary);
-      expectContrast(foreground!, background!, 4.5, label: 'FilledButton foreground');
-      final inherited = DefaultTextStyle.of(
-        tester.element(find.text('Open')),
-      ).style.color;
+      expectContrast(
+        foreground!,
+        background!,
+        4.5,
+        label: 'FilledButton foreground',
+      );
+      final inherited = DefaultTextStyle.of(tester.element(find.text('Open')))
+          .style
+          .color;
       if (inherited != null) {
-        expectContrast(inherited, background, 4.5, label: 'painted button label');
+        expectContrast(
+          inherited,
+          background,
+          4.5,
+          label: 'painted button label',
+        );
       }
     }
   });

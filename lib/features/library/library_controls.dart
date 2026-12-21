@@ -77,37 +77,43 @@ class _LibraryControlsState extends ConsumerState<LibraryControls> {
     );
 
     final sortDropdown = Semantics(
+      container: true,
       label: 'Sort library',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-          border: Border.all(color: scheme.outline),
-        ),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<LibrarySort>(
-            key: const Key('library-sort-dropdown'),
-            value: prefs.sort,
-            isExpanded: true,
+      child: PageVoiceFocusRing(
+        color: tokens.accentText,
+        borderRadius: PageVoiceRadii.md,
+        child: Container(
+          constraints: BoxConstraints(minHeight: PageVoiceTargets.min(context)),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-            dropdownColor: scheme.surface,
-            style: PageVoiceType.ui(
-              size: PageVoiceType.body,
-              color: scheme.onSurface,
+            border: Border.all(color: scheme.outline),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<LibrarySort>(
+              key: const Key('library-sort-dropdown'),
+              value: prefs.sort,
+              isExpanded: true,
+              borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+              dropdownColor: scheme.surface,
+              style: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                color: scheme.onSurface,
+              ),
+              onChanged: (value) {
+                if (value != null) {
+                  ref.read(libraryPrefsProvider.notifier).setSort(value);
+                }
+              },
+              items: [
+                for (final sort in LibrarySort.values)
+                  DropdownMenuItem(
+                    key: Key('library-sort-${sort.name}'),
+                    value: sort,
+                    child: Text(sort.label),
+                  ),
+              ],
             ),
-            onChanged: (value) {
-              if (value != null) {
-                ref.read(libraryPrefsProvider.notifier).setSort(value);
-              }
-            },
-            items: [
-              for (final sort in LibrarySort.values)
-                DropdownMenuItem(
-                  key: Key('library-sort-${sort.name}'),
-                  value: sort,
-                  child: Text(sort.label),
-                ),
-            ],
           ),
         ),
       ),
@@ -120,7 +126,15 @@ class _LibraryControlsState extends ConsumerState<LibraryControls> {
           ref.read(libraryPrefsProvider.notifier).setFilter(value),
       options: [
         for (final filter in LibraryFilter.values)
-          PageVoiceSegmentOption(value: filter, label: filter.label),
+          PageVoiceSegmentOption(
+            value: filter,
+            label: filter.label,
+            semanticLabel: switch (filter) {
+              LibraryFilter.all => 'All books',
+              LibraryFilter.reading => 'Reading',
+              LibraryFilter.finished => 'Completed',
+            },
+          ),
       ],
     );
 

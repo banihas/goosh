@@ -8,6 +8,7 @@ import '../data/pdf_source.dart';
 import '../features/import/import_flow.dart';
 import '../features/tts/narration_mini_player.dart';
 import 'brand.dart';
+import 'controls.dart';
 import 'theme.dart';
 
 /// Disabled in widget tests where desktop_drop's native/browser host is absent.
@@ -96,30 +97,36 @@ class _AppShellState extends ConsumerState<AppShell> {
         appBar: AppBar(
           title: const PageVoiceWordmark(compact: true),
           actions: [
-            IconButton(
-              key: const Key('appbar-import-action'),
-              tooltip: 'Import PDF. $kImportSupportHint',
-              onPressed: () => runImportFlow(context, ref),
-              icon: const Icon(Icons.file_upload_outlined),
+            PageVoiceFocusRing(
+              color: PageVoiceTokens.of(context).accentText,
+              child: IconButton(
+                key: const Key('appbar-import-action'),
+                tooltip: 'Import PDF. $kImportSupportHint',
+                onPressed: () => runImportFlow(context, ref),
+                icon: const Icon(Icons.file_upload_outlined),
+              ),
             ),
-            PopupMenuButton<String>(
-              key: const Key('appbar-overflow'),
-              tooltip: 'More',
-              onSelected: (value) {
-                if (value == 'settings') {
-                  context.go('/settings');
-                } else if (value == 'sample') {
-                  runSampleImportFlow(context, ref);
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  key: Key('appbar-try-sample'),
-                  value: 'sample',
-                  child: Text('Open sample PDF'),
-                ),
-                PopupMenuItem(value: 'settings', child: Text('Settings')),
-              ],
+            PageVoiceFocusRing(
+              color: PageVoiceTokens.of(context).accentText,
+              child: PopupMenuButton<String>(
+                key: const Key('appbar-overflow'),
+                tooltip: 'More',
+                onSelected: (value) {
+                  if (value == 'settings') {
+                    context.go('/settings');
+                  } else if (value == 'sample') {
+                    runSampleImportFlow(context, ref);
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    key: Key('appbar-try-sample'),
+                    value: 'sample',
+                    child: Text('Open sample PDF'),
+                  ),
+                  PopupMenuItem(value: 'settings', child: Text('Settings')),
+                ],
+              ),
             ),
           ],
         ),
@@ -231,26 +238,27 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
-    final items = <({IconData icon, IconData selectedIcon, String label, String route})>[
-      (
-        icon: Icons.home_outlined,
-        selectedIcon: Icons.home_rounded,
-        label: 'Home',
-        route: '/',
-      ),
-      (
-        icon: Icons.library_books_outlined,
-        selectedIcon: Icons.library_books_rounded,
-        label: 'Library',
-        route: '/library',
-      ),
-      (
-        icon: Icons.settings_outlined,
-        selectedIcon: Icons.settings_rounded,
-        label: 'Settings',
-        route: '/settings',
-      ),
-    ];
+    final items =
+        <({IconData icon, IconData selectedIcon, String label, String route})>[
+          (
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            label: 'Home',
+            route: '/',
+          ),
+          (
+            icon: Icons.library_books_outlined,
+            selectedIcon: Icons.library_books_rounded,
+            label: 'Library',
+            route: '/library',
+          ),
+          (
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings_rounded,
+            label: 'Settings',
+            route: '/settings',
+          ),
+        ];
     final selected = _selectedIndex;
     // Opaque "spine" rail: ink or chalk by theme with a 1 px hairline and no
     // glass blur. Destinations are Home, Library, Settings only.
@@ -292,7 +300,7 @@ class _Sidebar extends ConsumerWidget {
                   onPressed: () => runSampleImportFlow(context, ref),
                   style: TextButton.styleFrom(
                     foregroundColor: theme.colorScheme.onSurface,
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                   ),
                   child: Row(
@@ -307,7 +315,7 @@ class _Sidebar extends ConsumerWidget {
                       Flexible(
                         child: Text(
                           'Open sample PDF',
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: PageVoiceType.ui(
                             size: PageVoiceType.body,
@@ -357,62 +365,73 @@ class _SidebarDestination extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     final minHeight = PageVoiceTargets.min(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: Material(
-        color: selected ? tokens.selectedBackground : Colors.transparent,
-        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-        child: InkWell(
-          key: Key('sidebar-$label'),
-          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: minHeight),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: PageVoiceSpace.md,
-                vertical: 10,
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 3,
-                    height: 20,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? tokens.accentFill
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(
-                          PageVoiceRadii.pill,
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        onTap: onTap,
+        child: PageVoiceFocusRing(
+          color: tokens.accentText,
+          child: Material(
+            color: selected ? tokens.selectedBackground : Colors.transparent,
+            borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+            child: InkWell(
+              key: Key('sidebar-$label'),
+              excludeFromSemantics: true,
+              borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+              onTap: onTap,
+              child: ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: minHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: PageVoiceSpace.md,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 3,
+                          height: 20,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? tokens.accentFill
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                PageVoiceRadii.pill,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: PageVoiceSpace.sm),
+                        Icon(
+                          icon,
+                          size: 20,
+                          color: selected
+                              ? tokens.accentText
+                              : tokens.mutedText,
+                        ),
+                        const SizedBox(width: PageVoiceSpace.md),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: PageVoiceType.ui(
+                              size: PageVoiceType.body,
+                              weight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? tokens.accentText
+                                  : theme.colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: PageVoiceSpace.sm),
-                  Icon(
-                    icon,
-                    size: 20,
-                    color: selected ? tokens.accentText : tokens.mutedText,
-                  ),
-                  const SizedBox(width: PageVoiceSpace.md),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: PageVoiceType.ui(
-                        size: PageVoiceType.body,
-                        weight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected
-                            ? tokens.accentText
-                            : theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

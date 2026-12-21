@@ -380,6 +380,11 @@ class PageVoiceMotion {
   static Duration resolve(BuildContext context, Duration duration) {
     return reduced(context) ? Duration.zero : duration;
   }
+
+  /// Dialog routes resolve to an instant cut under Reduce Motion.
+  static AnimationStyle? dialogAnimationStyle(BuildContext context) {
+    return reduced(context) ? AnimationStyle.noAnimation : null;
+  }
 }
 
 /// Minimum pointer targets: 48 dp Android, 44 pt web pointer.
@@ -450,41 +455,44 @@ class PageVoiceTheme {
   }
 
   static ThemeData libraryLight() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: PageVoiceBrand.vermilion,
-      brightness: Brightness.light,
-    ).copyWith(
-      primary: PageVoiceBrand.vermilion,
-      onPrimary: const Color(0xFFFFFFFF),
-      primaryContainer: const Color(0xFFF6DDD5),
-      onPrimaryContainer: const Color(0xFF5A1B0D),
-      secondary: PageVoiceBrand.libraryGreen,
-      onSecondary: const Color(0xFFFFFFFF),
-      secondaryContainer: const Color(0xFFD5E9E7),
-      onSecondaryContainer: const Color(0xFF123634),
-      tertiary: PageVoiceBrand.vermilionBright,
-      onTertiary: PageVoiceBrand.ink,
-      error: const Color(0xFFB3261E),
-      onError: const Color(0xFFFFFFFF),
-      errorContainer: const Color(0xFFF9DEDC),
-      onErrorContainer: const Color(0xFF410E0B),
-      surface: const Color(0xFFF9FAF7),
-      onSurface: PageVoiceBrand.ink,
-      onSurfaceVariant: PageVoiceBrand.graphite,
-      surfaceContainerLowest: const Color(0xFFFFFFFF),
-      surfaceContainerLow: const Color(0xFFF5F6F2),
-      surfaceContainer: const Color(0xFFECEEE9),
-      surfaceContainerHigh: const Color(0xFFE5E8E2),
-      surfaceContainerHighest: const Color(0xFFDEE2DA),
-      outline: const Color(0xFFB8BEB6),
-      outlineVariant: const Color(0xFFD5DAD2),
-      inverseSurface: PageVoiceBrand.ink,
-      onInverseSurface: PageVoiceBrand.chalk,
-      inversePrimary: PageVoiceBrand.nightAccent,
-      scrim: const Color(0xFF000000),
-      shadow: const Color(0xFF000000),
-      surfaceTint: Colors.transparent,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: PageVoiceBrand.vermilion,
+          brightness: Brightness.light,
+        ).copyWith(
+          primary: PageVoiceBrand.vermilion,
+          onPrimary: const Color(0xFFFFFFFF),
+          primaryContainer: const Color(0xFFF6DDD5),
+          onPrimaryContainer: const Color(0xFF5A1B0D),
+          secondary: PageVoiceBrand.libraryGreen,
+          onSecondary: const Color(0xFFFFFFFF),
+          secondaryContainer: const Color(0xFFD5E9E7),
+          onSecondaryContainer: const Color(0xFF123634),
+          tertiary: PageVoiceBrand.vermilionBright,
+          onTertiary: PageVoiceBrand.ink,
+          error: const Color(0xFFB3261E),
+          onError: const Color(0xFFFFFFFF),
+          errorContainer: const Color(0xFFF9DEDC),
+          onErrorContainer: const Color(0xFF410E0B),
+          surface: const Color(0xFFF9FAF7),
+          onSurface: PageVoiceBrand.ink,
+          onSurfaceVariant: PageVoiceBrand.graphite,
+          surfaceContainerLowest: const Color(0xFFFFFFFF),
+          surfaceContainerLow: const Color(0xFFF5F6F2),
+          surfaceContainer: const Color(0xFFECEEE9),
+          surfaceContainerHigh: const Color(0xFFE5E8E2),
+          surfaceContainerHighest: const Color(0xFFDEE2DA),
+          // Component boundaries meet WCAG 1.4.11 non-text contrast (>=3:1 on
+          // surface, scaffold, and selected tint).
+          outline: const Color(0xFF7A8279),
+          outlineVariant: const Color(0xFFD5DAD2),
+          inverseSurface: PageVoiceBrand.ink,
+          onInverseSurface: PageVoiceBrand.chalk,
+          inversePrimary: PageVoiceBrand.nightAccent,
+          scrim: const Color(0xFF000000),
+          shadow: const Color(0xFF000000),
+          surfaceTint: Colors.transparent,
+        );
     return _base(
       scheme: scheme,
       scaffoldBackground: PageVoiceBrand.chalk,
@@ -494,41 +502,42 @@ class PageVoiceTheme {
   }
 
   static ThemeData libraryDark() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: PageVoiceBrand.nightAccent,
-      brightness: Brightness.dark,
-    ).copyWith(
-      primary: PageVoiceBrand.nightAccent,
-      onPrimary: PageVoiceBrand.ink,
-      primaryContainer: const Color(0xFF4A2B1E),
-      onPrimaryContainer: const Color(0xFFF7D8C6),
-      secondary: const Color(0xFF7CC4BC),
-      onSecondary: const Color(0xFF10211F),
-      secondaryContainer: const Color(0xFF1E4744),
-      onSecondaryContainer: const Color(0xFFD0EFEA),
-      tertiary: PageVoiceBrand.nightAccent,
-      onTertiary: PageVoiceBrand.ink,
-      error: const Color(0xFFF2B8B5),
-      onError: const Color(0xFF601410),
-      errorContainer: const Color(0xFF8C1D18),
-      onErrorContainer: const Color(0xFFF9DEDC),
-      surface: PageVoiceBrand.ink,
-      onSurface: PageVoiceBrand.chalk,
-      onSurfaceVariant: PageVoiceBrand.chalkMuted,
-      surfaceContainerLowest: const Color(0xFF111214),
-      surfaceContainerLow: const Color(0xFF151C26),
-      surfaceContainer: const Color(0xFF1B2430),
-      surfaceContainerHigh: const Color(0xFF232E3C),
-      surfaceContainerHighest: const Color(0xFF2C3949),
-      outline: const Color(0xFF566476),
-      outlineVariant: const Color(0xFF34404E),
-      inverseSurface: PageVoiceBrand.chalk,
-      onInverseSurface: PageVoiceBrand.ink,
-      inversePrimary: PageVoiceBrand.vermilion,
-      scrim: const Color(0xFF000000),
-      shadow: const Color(0xFF000000),
-      surfaceTint: Colors.transparent,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: PageVoiceBrand.nightAccent,
+          brightness: Brightness.dark,
+        ).copyWith(
+          primary: PageVoiceBrand.nightAccent,
+          onPrimary: PageVoiceBrand.ink,
+          primaryContainer: const Color(0xFF4A2B1E),
+          onPrimaryContainer: const Color(0xFFF7D8C6),
+          secondary: const Color(0xFF7CC4BC),
+          onSecondary: const Color(0xFF10211F),
+          secondaryContainer: const Color(0xFF1E4744),
+          onSecondaryContainer: const Color(0xFFD0EFEA),
+          tertiary: PageVoiceBrand.nightAccent,
+          onTertiary: PageVoiceBrand.ink,
+          error: const Color(0xFFF2B8B5),
+          onError: const Color(0xFF601410),
+          errorContainer: const Color(0xFF8C1D18),
+          onErrorContainer: const Color(0xFFF9DEDC),
+          surface: PageVoiceBrand.ink,
+          onSurface: PageVoiceBrand.chalk,
+          onSurfaceVariant: PageVoiceBrand.chalkMuted,
+          surfaceContainerLowest: const Color(0xFF111214),
+          surfaceContainerLow: const Color(0xFF151C26),
+          surfaceContainer: const Color(0xFF1B2430),
+          surfaceContainerHigh: const Color(0xFF232E3C),
+          surfaceContainerHighest: const Color(0xFF2C3949),
+          outline: const Color(0xFF76879C),
+          outlineVariant: const Color(0xFF34404E),
+          inverseSurface: PageVoiceBrand.chalk,
+          onInverseSurface: PageVoiceBrand.ink,
+          inversePrimary: PageVoiceBrand.vermilion,
+          scrim: const Color(0xFF000000),
+          shadow: const Color(0xFF000000),
+          surfaceTint: Colors.transparent,
+        );
     return _base(
       scheme: scheme,
       scaffoldBackground: PageVoiceBrand.night,
@@ -753,57 +762,89 @@ class PageVoiceTheme {
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: scheme.primary,
-          foregroundColor: scheme.onPrimary,
-          minimumSize: Size(64, minTarget),
-          tapTargetSize: MaterialTapTargetSize.padded,
-          textStyle: PageVoiceType.ui(
-            size: PageVoiceType.body,
-            weight: FontWeight.w600,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        ),
+        style:
+            FilledButton.styleFrom(
+              backgroundColor: scheme.primary,
+              foregroundColor: scheme.onPrimary,
+              minimumSize: Size(64, minTarget),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              textStyle: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                weight: FontWeight.w600,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return BorderSide(color: scheme.onPrimary, width: 2);
+                }
+                return BorderSide.none;
+              }),
+            ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: scheme.onSurface,
-          minimumSize: Size(64, minTarget),
-          tapTargetSize: MaterialTapTargetSize.padded,
-          textStyle: PageVoiceType.ui(
-            size: PageVoiceType.body,
-            weight: FontWeight.w600,
-          ),
-          side: BorderSide(color: scheme.outline),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        ),
+        style:
+            OutlinedButton.styleFrom(
+              foregroundColor: scheme.onSurface,
+              minimumSize: Size(64, minTarget),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              textStyle: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                weight: FontWeight.w600,
+              ),
+              side: BorderSide(color: scheme.outline),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return BorderSide(color: tokens.accentText, width: 2);
+                }
+                return BorderSide(color: scheme.outline);
+              }),
+            ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: tokens.accentText,
-          minimumSize: Size(48, minTarget),
-          tapTargetSize: MaterialTapTargetSize.padded,
-          textStyle: PageVoiceType.ui(
-            size: PageVoiceType.body,
-            weight: FontWeight.w600,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-          ),
-        ),
+        style:
+            TextButton.styleFrom(
+              foregroundColor: tokens.accentText,
+              minimumSize: Size(48, minTarget),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              textStyle: PageVoiceType.ui(
+                size: PageVoiceType.body,
+                weight: FontWeight.w600,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+              ),
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return BorderSide(color: tokens.accentText, width: 2);
+                }
+                return BorderSide.none;
+              }),
+            ),
       ),
       iconButtonTheme: IconButtonThemeData(
-        style: IconButton.styleFrom(
-          minimumSize: Size(minTarget, minTarget),
-          tapTargetSize: MaterialTapTargetSize.padded,
-          foregroundColor: scheme.onSurface,
-        ),
+        style:
+            IconButton.styleFrom(
+              minimumSize: Size(minTarget, minTarget),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              foregroundColor: scheme.onSurface,
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return BorderSide(color: tokens.accentText, width: 2);
+                }
+                return BorderSide.none;
+              }),
+            ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surface,
@@ -830,7 +871,8 @@ class PageVoiceTheme {
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: scheme.primary,
-        inactiveTrackColor: scheme.primary.withValues(alpha: 0.20),
+        // Inactive tracks and component outlines meet >=3:1 non-text contrast.
+        inactiveTrackColor: scheme.outline,
         thumbColor: scheme.primary,
         overlayColor: scheme.primary.withValues(alpha: 0.14),
         valueIndicatorTextStyle: PageVoiceType.ui(
@@ -840,21 +882,33 @@ class PageVoiceTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.onSurface.withValues(alpha: 0.38);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return tokens.onAccentFill;
+          }
+          return scheme.onSurface;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.onSurface.withValues(alpha: 0.24);
+          }
           if (states.contains(WidgetState.selected)) {
             return tokens.accentFill;
           }
-          return scheme.onSurfaceVariant;
+          return scheme.outline;
         }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return tokens.accentFill.withValues(alpha: 0.38);
+            return Colors.transparent;
           }
-          return scheme.outlineVariant;
+          return scheme.outline;
         }),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: scheme.primary,
-        linearTrackColor: scheme.primary.withValues(alpha: 0.16),
+        linearTrackColor: scheme.outline,
       ),
       listTileTheme: ListTileThemeData(
         textColor: scheme.onSurface,

@@ -69,7 +69,7 @@ class _ReadingRulerHostState extends State<ReadingRulerHost> {
                       pointer: _pointer,
                       bandHeight: bandHeight,
                       fill: widget.palette.accent.withValues(alpha: 0.10),
-                      border: widget.palette.accent.withValues(alpha: 0.48),
+                      border: widget.palette.accent,
                     ),
                   ),
                 ),
@@ -106,7 +106,7 @@ class _ReadingRulerPainter extends CustomPainter {
     canvas.drawRect(rect, Paint()..color = fill);
     final linePaint = Paint()
       ..color = border
-      ..strokeWidth = 1;
+      ..strokeWidth = 1.5;
     canvas.drawLine(Offset(0, top), Offset(size.width, top), linePaint);
     canvas.drawLine(Offset(0, bottom), Offset(size.width, bottom), linePaint);
   }

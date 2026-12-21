@@ -8,7 +8,8 @@ import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Size, SizedBox;
+import 'package:material_ui/material_ui.dart'
+    show Size, SizedBox, TextDirection;
 import 'package:pagevoice/app.dart';
 import 'package:pagevoice/config/app_config.dart';
 import 'package:pagevoice/config/platform_info.dart' show debugWebOverride;
@@ -335,6 +336,7 @@ Future<void> pumpPageVoiceApp(
   AppConfig config = const AppConfig(),
   List<Override> extraOverrides = const [],
   double textScale = 1.0,
+  TextDirection? textDirection,
 }) async {
   // Tests use `TargetPlatform.macOS` as shorthand for a web browser target so
   // they can exercise wide/narrow browser layouts on the Dart VM.
@@ -355,6 +357,7 @@ Future<void> pumpPageVoiceApp(
       overrides: harness.overrides(config: config, extra: extraOverrides),
       child: PageVoiceApp(
         routerConfig: createAppRouter(initialLocation: initialLocation),
+        forcedTextDirection: textDirection,
       ),
     ),
   );

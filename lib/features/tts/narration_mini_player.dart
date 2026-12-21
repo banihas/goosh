@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../config/platform_info.dart';
 import '../../data/data_providers.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import 'narration_crossfade.dart';
 import 'narration_engine.dart';
@@ -31,6 +32,8 @@ class NarrationMiniPlayer extends ConsumerWidget {
   ) {
     return showDialog<void>(
       context: context,
+      barrierLabel: 'Close voice source information',
+      animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
       builder: (context) => AlertDialog(
         title: Text(label),
         content: Text(explanation),
@@ -79,8 +82,10 @@ class NarrationMiniPlayer extends ConsumerWidget {
     final accent = palette?.accent ?? tokens.accentText;
     final divider = palette?.divider ?? tokens.hairline;
     final success = palette?.success ?? tokens.success;
+    final focusColor = palette?.accent ?? tokens.accentText;
     final target = PageVoiceTargets.min(context);
     final dense = compact || MediaQuery.textScalerOf(context).scale(1.0) > 1.4;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
 
     return ValueListenableBuilder<NarrationState>(
       valueListenable: engine.stateListenable,
@@ -144,90 +149,98 @@ class NarrationMiniPlayer extends ConsumerWidget {
           required VoidCallback onPressed,
           required IconData icon,
           required Color color,
+          bool mirrorInRtl = false,
         }) {
-          return Semantics(
-            button: true,
+          final iconWidget = Icon(icon, color: color);
+          return PageVoiceIconButton(
+            buttonKey: key,
             label: label,
-            onTap: onPressed,
-            excludeSemantics: true,
-            child: IconButton(
-              key: key,
-              tooltip: label,
-              style: buttonStyle,
-              onPressed: onPressed,
-              icon: Icon(icon, color: color),
-            ),
+            style: buttonStyle,
+            focusRingColor: focusColor,
+            onPressed: onPressed,
+            icon: mirrorInRtl && rtl
+                ? Transform.flip(flipX: true, child: iconWidget)
+                : iconWidget,
           );
         }
 
-        final chip = Semantics(
-          button: true,
-          label: 'Voice source: $sourceLabel. More info',
-          onTap: () => _openSourceInfo(context, sourceLabel, sourceExplanation),
-          excludeSemantics: true,
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
-            child: InkWell(
-              key: const Key('voice-source-chip'),
-              borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
-              onTap: () =>
-                  _openSourceInfo(context, sourceLabel, sourceExplanation),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: target,
-                  minWidth: target,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: chipFill,
-                        border: palette != null && !offline
-                            ? Border.all(color: divider)
-                            : null,
-                        borderRadius: BorderRadius.circular(
-                          PageVoiceRadii.pill,
-                        ),
+        final chip = MergeSemantics(
+          child: Semantics(
+            button: true,
+            label: 'Voice source: $sourceLabel. More info',
+            onTap: () =>
+                _openSourceInfo(context, sourceLabel, sourceExplanation),
+            child: PageVoiceFocusRing(
+              color: focusColor,
+              borderRadius: PageVoiceRadii.pill,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                child: InkWell(
+                  key: const Key('voice-source-chip'),
+                  excludeFromSemantics: true,
+                  borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                  onTap: () =>
+                      _openSourceInfo(context, sourceLabel, sourceExplanation),
+                  child: ExcludeSemantics(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: target,
+                        minWidth: target,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            offline
-                                ? Icons.speaker_rounded
-                                : Icons.cloud_outlined,
-                            size: 14,
-                            color: offline ? success : muted,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              sourceLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: PageVoiceType.ui(
-                                size: PageVoiceType.labelSmall,
-                                weight: FontWeight.w600,
-                                color: ink,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: chipFill,
+                              border: palette != null && !offline
+                                  ? Border.all(color: divider)
+                                  : null,
+                              borderRadius: BorderRadius.circular(
+                                PageVoiceRadii.pill,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.info_outline_rounded,
-                            size: 14,
-                            color: muted,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  offline
+                                      ? Icons.speaker_rounded
+                                      : Icons.cloud_outlined,
+                                  size: 14,
+                                  color: offline ? success : muted,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    sourceLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: PageVoiceType.ui(
+                                      size: PageVoiceType.labelSmall,
+                                      weight: FontWeight.w600,
+                                      color: ink,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 14,
+                                  color: muted,
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -244,8 +257,7 @@ class NarrationMiniPlayer extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (buffering)
-                  Container(height: 2, color: accent.withValues(alpha: 0.35)),
+                if (buffering) Container(height: 2, color: accent),
                 Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: compact ? 8 : 12,
@@ -343,6 +355,7 @@ class NarrationMiniPlayer extends ConsumerWidget {
                             onPressed: engine.previousSentence,
                             icon: Icons.skip_previous_rounded,
                             color: ink,
+                            mirrorInRtl: true,
                           ),
                           labelledIconButton(
                             key: const Key('mini-play-pause'),
@@ -367,6 +380,7 @@ class NarrationMiniPlayer extends ConsumerWidget {
                             onPressed: engine.nextSentence,
                             icon: Icons.skip_next_rounded,
                             color: ink,
+                            mirrorInRtl: true,
                           ),
                           labelledIconButton(
                             key: const Key('mini-stop'),
@@ -375,198 +389,210 @@ class NarrationMiniPlayer extends ConsumerWidget {
                             icon: Icons.stop_rounded,
                             color: ink,
                           ),
-                          PopupMenuButton<SleepTimerMode>(
-                            key: const Key('mini-sleep-menu'),
-                            color: background,
-                            tooltip: 'Sleep timer: ${state.sleepTimer.label}',
-                            initialValue: state.sleepTimer,
-                            onSelected: engine.setSleepTimer,
-                            itemBuilder: (context) => [
-                              for (final mode in SleepTimerMode.values)
-                                PopupMenuItem<SleepTimerMode>(
-                                  value: mode,
-                                  key: Key('sleep-option-${mode.name}'),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: 22,
-                                        child: mode == state.sleepTimer
-                                            ? Icon(
-                                                Icons.check_rounded,
-                                                size: 16,
-                                                color: accent,
-                                              )
-                                            : null,
-                                      ),
-                                      Flexible(
-                                        child: Text(
-                                          mode.label,
-                                          style: menuTextStyle,
+                          PageVoiceFocusRing(
+                            color: focusColor,
+                            child: PopupMenuButton<SleepTimerMode>(
+                              key: const Key('mini-sleep-menu'),
+                              color: background,
+                              tooltip: 'Sleep timer: ${state.sleepTimer.label}',
+                              initialValue: state.sleepTimer,
+                              onSelected: engine.setSleepTimer,
+                              itemBuilder: (context) => [
+                                for (final mode in SleepTimerMode.values)
+                                  PopupMenuItem<SleepTimerMode>(
+                                    value: mode,
+                                    key: Key('sleep-option-${mode.name}'),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 22,
+                                          child: mode == state.sleepTimer
+                                              ? Icon(
+                                                  Icons.check_rounded,
+                                                  size: 16,
+                                                  color: accent,
+                                                )
+                                              : null,
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: target,
-                                minHeight: target,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.bedtime_outlined,
-                                      size: 20,
-                                      color: activeSleep ? accent : ink,
-                                    ),
-                                    if (activeSleep) ...[
-                                      const SizedBox(width: 4),
-                                      ExcludeSemantics(
-                                        child: Text(
-                                          sleepShort,
-                                          style: PageVoiceType.ui(
-                                            size: PageVoiceType.labelSmall,
-                                            weight: FontWeight.w600,
-                                            color: accent,
+                                        Flexible(
+                                          child: Text(
+                                            mode.label,
+                                            style: menuTextStyle,
                                           ),
                                         ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: target,
+                                  minHeight: target,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.bedtime_outlined,
+                                        size: 20,
+                                        color: activeSleep ? accent : ink,
                                       ),
+                                      if (activeSleep) ...[
+                                        const SizedBox(width: 4),
+                                        ExcludeSemantics(
+                                          child: Text(
+                                            sleepShort,
+                                            style: PageVoiceType.ui(
+                                              size: PageVoiceType.labelSmall,
+                                              weight: FontWeight.w600,
+                                              color: accent,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                          PopupMenuButton<NarrationRepeatMode>(
-                            key: const Key('mini-repeat-menu'),
-                            color: background,
-                            tooltip: 'Repeat: ${state.repeatMode.label}',
-                            initialValue: state.repeatMode,
-                            onSelected: engine.setRepeatMode,
-                            itemBuilder: (context) => [
-                              for (final mode in NarrationRepeatMode.values)
-                                PopupMenuItem<NarrationRepeatMode>(
-                                  value: mode,
-                                  key: Key('repeat-option-${mode.name}'),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: 22,
-                                        child: mode == state.repeatMode
-                                            ? Icon(
-                                                Icons.check_rounded,
-                                                size: 16,
-                                                color: accent,
-                                              )
-                                            : null,
-                                      ),
-                                      Flexible(
-                                        child: Text(
-                                          mode.label,
-                                          style: menuTextStyle,
+                          PageVoiceFocusRing(
+                            color: focusColor,
+                            child: PopupMenuButton<NarrationRepeatMode>(
+                              key: const Key('mini-repeat-menu'),
+                              color: background,
+                              tooltip: 'Repeat: ${state.repeatMode.label}',
+                              initialValue: state.repeatMode,
+                              onSelected: engine.setRepeatMode,
+                              itemBuilder: (context) => [
+                                for (final mode in NarrationRepeatMode.values)
+                                  PopupMenuItem<NarrationRepeatMode>(
+                                    value: mode,
+                                    key: Key('repeat-option-${mode.name}'),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 22,
+                                          child: mode == state.repeatMode
+                                              ? Icon(
+                                                  Icons.check_rounded,
+                                                  size: 16,
+                                                  color: accent,
+                                                )
+                                              : null,
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: target,
-                                minHeight: target,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.repeat_rounded,
-                                      size: 20,
-                                      color: activeRepeat ? accent : ink,
-                                    ),
-                                    if (activeRepeat) ...[
-                                      const SizedBox(width: 4),
-                                      ExcludeSemantics(
-                                        child: Text(
-                                          state.repeatMode.label,
-                                          style: PageVoiceType.ui(
-                                            size: PageVoiceType.labelSmall,
-                                            weight: FontWeight.w600,
-                                            color: accent,
+                                        Flexible(
+                                          child: Text(
+                                            mode.label,
+                                            style: menuTextStyle,
                                           ),
                                         ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: target,
+                                  minHeight: target,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.repeat_rounded,
+                                        size: 20,
+                                        color: activeRepeat ? accent : ink,
                                       ),
+                                      if (activeRepeat) ...[
+                                        const SizedBox(width: 4),
+                                        ExcludeSemantics(
+                                          child: Text(
+                                            state.repeatMode.label,
+                                            style: PageVoiceType.ui(
+                                              size: PageVoiceType.labelSmall,
+                                              weight: FontWeight.w600,
+                                              color: accent,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                          PopupMenuButton<double>(
-                            key: const Key('mini-speed-menu'),
-                            color: background,
-                            tooltip: 'Playback speed',
-                            initialValue: state.speed,
-                            onSelected: engine.setSpeed,
-                            itemBuilder: (context) => [
-                              for (final option in speedOptions)
-                                PopupMenuItem<double>(
-                                  value: option,
-                                  key: Key('speed-option-$option'),
+                          PageVoiceFocusRing(
+                            color: focusColor,
+                            child: PopupMenuButton<double>(
+                              key: const Key('mini-speed-menu'),
+                              color: background,
+                              tooltip:
+                                  'Playback speed: ${_speedLabel(state.speed)}',
+                              initialValue: state.speed,
+                              onSelected: engine.setSpeed,
+                              itemBuilder: (context) => [
+                                for (final option in speedOptions)
+                                  PopupMenuItem<double>(
+                                    value: option,
+                                    key: Key('speed-option-$option'),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 22,
+                                          child: option == state.speed
+                                              ? Icon(
+                                                  Icons.check_rounded,
+                                                  size: 16,
+                                                  color: accent,
+                                                )
+                                              : null,
+                                        ),
+                                        Flexible(
+                                          child: Text(
+                                            '${_speedLabel(option)} speed',
+                                            style: menuTextStyle,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: target,
+                                  minHeight: target,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      SizedBox(
-                                        width: 22,
-                                        child: option == state.speed
-                                            ? Icon(
-                                                Icons.check_rounded,
-                                                size: 16,
-                                                color: accent,
-                                              )
-                                            : null,
-                                      ),
-                                      Flexible(
+                                      ExcludeSemantics(
                                         child: Text(
-                                          '${_speedLabel(option)} speed',
-                                          style: menuTextStyle,
+                                          _speedLabel(state.speed),
+                                          style: PageVoiceType.ui(
+                                            size: PageVoiceType.label,
+                                            weight: FontWeight.w600,
+                                            color: ink,
+                                          ),
                                         ),
                                       ),
                                     ],
                                   ),
-                                ),
-                            ],
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: target,
-                                minHeight: target,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _speedLabel(state.speed),
-                                      style: PageVoiceType.ui(
-                                        size: PageVoiceType.label,
-                                        weight: FontWeight.w600,
-                                        color: ink,
-                                      ),
-                                    ),
-                                  ],
                                 ),
                               ),
                             ),

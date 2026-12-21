@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/data_providers.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -18,43 +19,52 @@ class SettingsScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Settings',
-            style: PageVoiceType.displayStyle(
-              size: PageVoiceType.headline,
-              weight: FontWeight.w600,
-              color: theme.colorScheme.onSurface,
-              height: 1.15,
+          Semantics(
+            header: true,
+            child: Text(
+              'Settings',
+              style: PageVoiceType.displayStyle(
+                size: PageVoiceType.headline,
+                weight: FontWeight.w600,
+                color: theme.colorScheme.onSurface,
+                height: 1.15,
+              ),
             ),
           ),
           const SizedBox(height: PageVoiceSpace.xl),
           _SettingsCard(
             children: [
-              ListTile(
-                key: const Key('settings-speech-tile'),
-                leading: const Icon(Icons.record_voice_over_outlined),
-                title: const Text('Speech'),
-                subtitle: const Text(
-                  'Choose a voice source, model, and voice. API keys stay in '
-                  'this device’s secure storage.',
+              PageVoiceFocusRing(
+                color: tokens.accentText,
+                child: ListTile(
+                  key: const Key('settings-speech-tile'),
+                  leading: const Icon(Icons.record_voice_over_outlined),
+                  title: const Text('Speech'),
+                  subtitle: const Text(
+                    'Choose a voice source, model, and voice. API keys stay in '
+                    'this device’s secure storage.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/settings/speech'),
                 ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/settings/speech'),
               ),
               Divider(height: 1, color: tokens.hairline),
-              ListTile(
-                key: const Key('settings-sync-tile'),
-                leading: const Icon(Icons.cloud_sync_outlined),
-                title: const Text('Sync & Account'),
-                subtitle: Text(
-                  config.supabaseConfigured
-                      ? 'Sync reading progress, highlights, and settings with '
-                            'your Supabase account.'
-                      : 'Sync isn’t configured in this build. Goosh runs '
-                            'fully on this device.',
+              PageVoiceFocusRing(
+                color: tokens.accentText,
+                child: ListTile(
+                  key: const Key('settings-sync-tile'),
+                  leading: const Icon(Icons.cloud_sync_outlined),
+                  title: const Text('Sync & Account'),
+                  subtitle: Text(
+                    config.supabaseConfigured
+                        ? 'Sync reading progress, highlights, and settings with '
+                              'your Supabase account.'
+                        : 'Sync isn’t configured in this build. Goosh runs '
+                              'fully on this device.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/settings/sync'),
                 ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/settings/sync'),
               ),
             ],
           ),
@@ -66,12 +76,15 @@ class SettingsScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'About Goosh',
-                      style: PageVoiceType.displayStyle(
-                        size: PageVoiceType.title,
-                        weight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'About Goosh',
+                        style: PageVoiceType.displayStyle(
+                          size: PageVoiceType.title,
+                          weight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
                     ),
                     const SizedBox(height: PageVoiceSpace.sm),

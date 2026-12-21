@@ -19,6 +19,7 @@ Future<bool> showEditBookMetadataDialog(
   final repository = ref.read(bookRepositoryProvider);
   final saved = await showDialog<bool>(
     context: context,
+    animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
     builder: (dialogContext) => _EditBookMetadataDialog(
       initialTitle: initialTitle,
       initialAuthor: initialAuthor,
@@ -145,13 +146,16 @@ class _EditBookMetadataDialogState extends State<_EditBookMetadataDialog> {
               ),
               if (_saveError != null) ...[
                 const SizedBox(height: PageVoiceSpace.sm),
-                Text(
-                  _saveError!,
-                  key: const Key('metadata-save-error'),
-                  style: PageVoiceType.ui(
-                    size: PageVoiceType.label,
-                    color: Theme.of(context).colorScheme.error,
-                    height: 1.35,
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _saveError!,
+                    key: const Key('metadata-save-error'),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.label,
+                      color: Theme.of(context).colorScheme.error,
+                      height: 1.35,
+                    ),
                   ),
                 ),
               ],

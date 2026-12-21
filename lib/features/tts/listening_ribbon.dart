@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import 'narration_crossfade.dart';
 
@@ -34,7 +36,7 @@ class ListeningRibbon extends StatefulWidget {
   final int sentenceCount;
   final ReaderPalette palette;
   final String valueText;
-  final VoidCallback onOpenTransport;
+  final Future<void> Function() onOpenTransport;
   final ValueChanged<int> onMoveSentence;
   final ValueChanged<double> onSeekFraction;
   final VoidCallback onSeekStart;
@@ -70,13 +72,23 @@ class _ListeningRibbonState extends State<ListeningRibbon> {
     Tooltip.dismissAllToolTips();
   }
 
+  Future<void> _openTransport() async {
+    _focusNode.requestFocus();
+    _hideTooltip();
+    await widget.onOpenTransport();
+    if (mounted) _focusNode.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _hideTooltip();
+    });
+  }
+
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.numpadEnter) {
-      widget.onOpenTransport();
+      unawaited(_openTransport());
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowDown ||
@@ -102,10 +114,9 @@ class _ListeningRibbonState extends State<ListeningRibbon> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final accent = widget.palette.accent;
     final muted = widget.palette.mutedInk;
-    final track = widget.palette.divider;
+    final track = widget.palette.mutedInk;
     final percentLabel = '${(_effectivePercent * 100).round()}%';
     final valueText = widget.valueText.trim();
     final tooltipMessage = valueText.isEmpty
@@ -119,12 +130,15 @@ class _ListeningRibbonState extends State<ListeningRibbon> {
     return Semantics(
       container: true,
       slider: true,
+      focusable: true,
+      focused: _focused,
+      onFocus: _focusNode.requestFocus,
       label: 'Listening position',
       value: widget.valueText,
       increasedValue: increased,
       decreasedValue: decreased,
       hint: 'Tap to open narration controls; arrow keys move by sentence',
-      onTap: widget.onOpenTransport,
+      onTap: () => unawaited(widget.onOpenTransport()),
       onIncrease: widget.sentenceIndex + 1 < widget.sentenceCount
           ? () => widget.onMoveSentence(1)
           : null,
@@ -169,12 +183,7 @@ class _ListeningRibbonState extends State<ListeningRibbon> {
                     key: const Key('listening-ribbon-track'),
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
-                      _focusNode.requestFocus();
-                      _hideTooltip();
-                      widget.onOpenTransport();
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _hideTooltip();
-                      });
+                      unawaited(_openTransport());
                     },
                     onVerticalDragStart: (details) {
                       _focusNode.requestFocus();
@@ -213,7 +222,6 @@ class _ListeningRibbonState extends State<ListeningRibbon> {
                               track: track,
                               background: widget.palette.background,
                               focused: _focused,
-                              focusColor: theme.focusColor,
                               isRtl: isRtl,
                             ),
                           );
@@ -239,7 +247,6 @@ class _RibbonPainter extends CustomPainter {
     required this.track,
     required this.background,
     required this.focused,
-    required this.focusColor,
     required this.isRtl,
   });
 
@@ -249,7 +256,6 @@ class _RibbonPainter extends CustomPainter {
   final Color track;
   final Color background;
   final bool focused;
-  final Color focusColor;
   final bool isRtl;
 
   @override
@@ -264,7 +270,7 @@ class _RibbonPainter extends CustomPainter {
       Rect.fromLTWH(edgeX - ribbonWidth / 2, top, ribbonWidth, trackHeight),
       const Radius.circular(2),
     );
-    canvas.drawRRect(trackRect, Paint()..color = track.withValues(alpha: 0.85));
+    canvas.drawRRect(trackRect, Paint()..color = track);
 
     final clamped = percent.clamp(0.0, 1.0);
     final filledHeight = trackHeight * clamped;
@@ -298,7 +304,7 @@ class _RibbonPainter extends CustomPainter {
     // Hover/focus/active affordance: tiny muted grip dots near the ribbon.
     final gripX = edgeX + (isRtl ? 10 : -10);
     final gripPaint = Paint()
-      ..color = muted.withValues(alpha: focused ? 0.9 : 0.45);
+      ..color = focused ? muted : muted.withValues(alpha: 0.45);
     for (var i = -1; i <= 1; i++) {
       canvas.drawCircle(Offset(gripX, size.height / 2 + i * 5), 1.2, gripPaint);
     }
@@ -311,9 +317,7 @@ class _RibbonPainter extends CustomPainter {
       canvas.drawRRect(
         ring,
         Paint()
-          ..color = (focusColor.a > 0 ? focusColor : accent).withValues(
-            alpha: 0.8,
-          )
+          ..color = accent
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -328,7 +332,6 @@ class _RibbonPainter extends CustomPainter {
         oldDelegate.track != track ||
         oldDelegate.background != background ||
         oldDelegate.focused != focused ||
-        oldDelegate.focusColor != focusColor ||
         oldDelegate.isRtl != isRtl;
   }
 }
@@ -431,7 +434,6 @@ class RibbonTransportPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final target = PageVoiceTargets.min(context);
     final accent = palette.accent;
     final ink = palette.ink;
@@ -466,12 +468,15 @@ class RibbonTransportPanel extends StatelessWidget {
                   ),
                   const SizedBox(width: PageVoiceSpace.sm),
                   Expanded(
-                    child: Text(
-                      'Listening',
-                      style: PageVoiceType.displayStyle(
-                        size: PageVoiceType.titleLarge,
-                        weight: FontWeight.w600,
-                        color: ink,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Listening',
+                        style: PageVoiceType.displayStyle(
+                          size: PageVoiceType.titleLarge,
+                          weight: FontWeight.w600,
+                          color: ink,
+                        ),
                       ),
                     ),
                   ),
@@ -486,15 +491,18 @@ class RibbonTransportPanel extends StatelessWidget {
                   ),
                   if (close != null) ...[
                     const SizedBox(width: PageVoiceSpace.xs),
-                    IconButton(
-                      key: const Key('ribbon-transport-close'),
-                      tooltip: 'Close',
-                      onPressed: close,
-                      constraints: BoxConstraints(
-                        minWidth: target,
-                        minHeight: target,
+                    PageVoiceFocusRing(
+                      color: accent,
+                      child: IconButton(
+                        key: const Key('ribbon-transport-close'),
+                        tooltip: 'Close',
+                        onPressed: close,
+                        constraints: BoxConstraints(
+                          minWidth: target,
+                          minHeight: target,
+                        ),
+                        icon: Icon(Icons.close_rounded, color: ink),
                       ),
-                      icon: Icon(Icons.close_rounded, color: ink),
                     ),
                   ],
                 ],
@@ -503,13 +511,15 @@ class RibbonTransportPanel extends StatelessWidget {
               Semantics(
                 label: 'Listening progress',
                 value: progressText,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
-                  child: LinearProgressIndicator(
-                    value: percent.clamp(0.0, 1.0),
-                    minHeight: 4,
-                    color: accent,
-                    backgroundColor: accent.withValues(alpha: 0.16),
+                child: ExcludeSemantics(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                    child: LinearProgressIndicator(
+                      value: percent.clamp(0.0, 1.0),
+                      minHeight: 4,
+                      color: accent,
+                      backgroundColor: muted,
+                    ),
                   ),
                 ),
               ),
@@ -554,7 +564,7 @@ class RibbonTransportPanel extends StatelessWidget {
                   errorText!,
                   style: PageVoiceType.ui(
                     size: PageVoiceType.labelSmall,
-                    color: theme.colorScheme.error,
+                    color: palette.accent,
                     height: 1.35,
                   ),
                 ),
@@ -564,46 +574,57 @@ class RibbonTransportPanel extends StatelessWidget {
                 spacing: PageVoiceSpace.sm,
                 runSpacing: PageVoiceSpace.sm,
                 children: [
-                  FilledButton.icon(
-                    key: const Key('ribbon-listen-from-here'),
-                    onPressed: onListenFromHere,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: palette.onAccent,
-                      minimumSize: Size(44, target),
+                  PageVoiceFocusRing(
+                    color: palette.onAccent,
+                    child: FilledButton.icon(
+                      key: const Key('ribbon-listen-from-here'),
+                      onPressed: onListenFromHere,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        foregroundColor: palette.onAccent,
+                        minimumSize: Size(target, target),
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      label: const Text('Listen from here'),
                     ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    label: const Text('Listen from here'),
                   ),
-                  OutlinedButton.icon(
-                    key: const Key('ribbon-play-pause'),
-                    onPressed: onTogglePlayPause,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: ink,
-                      side: BorderSide(color: palette.divider),
-                      minimumSize: Size(44, target),
-                    ),
-                    icon: Icon(
-                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      size: 20,
-                    ),
-                    label: Text(
-                      playing
-                          ? 'Pause'
-                          : (hasActiveSession ? 'Resume' : 'Play'),
+                  PageVoiceFocusRing(
+                    color: accent,
+                    child: OutlinedButton.icon(
+                      key: const Key('ribbon-play-pause'),
+                      onPressed: onTogglePlayPause,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ink,
+                        side: BorderSide(color: muted),
+                        minimumSize: Size(target, target),
+                      ),
+                      icon: Icon(
+                        playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 20,
+                      ),
+                      label: Text(
+                        playing
+                            ? 'Pause'
+                            : (hasActiveSession ? 'Resume' : 'Play'),
+                      ),
                     ),
                   ),
                   if (hasActiveSession && onStop != null)
-                    OutlinedButton.icon(
-                      key: const Key('ribbon-stop'),
-                      onPressed: onStop,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: ink,
-                        side: BorderSide(color: palette.divider),
-                        minimumSize: Size(44, target),
+                    PageVoiceFocusRing(
+                      color: accent,
+                      child: OutlinedButton.icon(
+                        key: const Key('ribbon-stop'),
+                        onPressed: onStop,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: ink,
+                          side: BorderSide(color: muted),
+                          minimumSize: Size(target, target),
+                        ),
+                        icon: const Icon(Icons.stop_rounded, size: 20),
+                        label: const Text('Stop'),
                       ),
-                      icon: const Icon(Icons.stop_rounded, size: 20),
-                      label: const Text('Stop'),
                     ),
                 ],
               ),

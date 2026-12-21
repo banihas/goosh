@@ -62,12 +62,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         ),
       ),
       body: state.loading
-          ? const Center(
-              child: SizedBox(
-                width: 220,
-                child: LinearProgressIndicator(minHeight: 3),
-              ),
-            )
+          ? const _SyncSkeleton()
           : !state.configured
           ? _UnconfiguredBody(theme: theme)
           : Center(
@@ -234,10 +229,13 @@ class _EmailCard extends StatelessWidget {
     return _Card(
       theme: theme,
       children: [
-        Text(
-          'Sign in with email',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
+        Semantics(
+          header: true,
+          child: Text(
+            'Sign in with email',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -266,15 +264,22 @@ class _EmailCard extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Align(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: FilledButton(
             key: const Key('sync-send-code'),
             onPressed: busy ? null : onSend,
             child: state.sendingCode
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Flexible(child: Text('Sending…')),
+                    ],
                   )
                 : const Text('Send sign-in code'),
           ),
@@ -307,10 +312,13 @@ class _CodeCard extends StatelessWidget {
     return _Card(
       theme: theme,
       children: [
-        Text(
-          'Enter your sign-in code',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
+        Semantics(
+          header: true,
+          child: Text(
+            'Enter your sign-in code',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -347,10 +355,17 @@ class _CodeCard extends StatelessWidget {
               key: const Key('sync-verify-code'),
               onPressed: busy ? null : onVerify,
               child: state.verifying
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Flexible(child: Text('Verifying…')),
+                      ],
                     )
                   : const Text('Verify code'),
             ),
@@ -512,28 +527,67 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: textColor),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: PageVoiceType.ui(
-                size: PageVoiceType.label,
-                color: textColor,
-                height: 1.4,
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: textColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.label,
+                  color: textColor,
+                  height: 1.4,
+                ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncSkeleton extends StatelessWidget {
+  const _SyncSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).colorScheme.surfaceContainerHigh;
+    Widget box({double height = 96}) => Container(
+      width: double.infinity,
+      height: height,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+      ),
+    );
+    return Semantics(
+      label: 'Loading sync settings',
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
+            children: [
+              box(height: 44),
+              const SizedBox(height: PageVoiceSpace.md),
+              box(height: 36),
+              const SizedBox(height: PageVoiceSpace.lg),
+              box(height: 220),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

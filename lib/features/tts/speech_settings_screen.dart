@@ -36,7 +36,8 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
   void initState() {
     super.initState();
     Future<void>.microtask(
-      () => ref.read(speechSettingsControllerProvider.notifier).load(force: true),
+      () =>
+          ref.read(speechSettingsControllerProvider.notifier).load(force: true),
     );
   }
 
@@ -89,12 +90,15 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
           },
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: Text(
-          'Speech',
-          style: PageVoiceType.displayStyle(
-            size: PageVoiceType.titleLarge,
-            weight: FontWeight.w600,
-            color: theme.colorScheme.onSurface,
+        title: Semantics(
+          header: true,
+          child: Text(
+            'Speech',
+            style: PageVoiceType.displayStyle(
+              size: PageVoiceType.titleLarge,
+              weight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+            ),
           ),
         ),
       ),
@@ -192,28 +196,31 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        'Device speech',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                    ),
-                                    Container(
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final stacked =
+                                        constraints.maxWidth < 360 ||
+                                        MediaQuery.textScalerOf(context)
+                                                .scale(1.0) >
+                                            1.4;
+                                    final title = Text(
+                                      'Device speech',
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    );
+                                    final badge = Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: (state
-                                                    .systemSpeechAvailable
-                                                ? tokens.success
-                                                : theme.colorScheme.error)
-                                            .withValues(alpha: 0.12),
+                                        color:
+                                            (state.systemSpeechAvailable
+                                                    ? tokens.success
+                                                    : theme.colorScheme.error)
+                                                .withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(
                                           PageVoiceRadii.pill,
                                         ),
@@ -222,49 +229,66 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                         state.systemSpeechAvailable
                                             ? 'Available'
                                             : 'Unavailable',
-                                        key: const Key(
-                                          'speech-system-badge',
-                                        ),
+                                        key: const Key('speech-system-badge'),
                                         style: theme.textTheme.labelSmall
                                             ?.copyWith(
-                                              color:
-                                                  state.systemSpeechAvailable
+                                              color: state.systemSpeechAvailable
                                                   ? tokens.success
                                                   : theme.colorScheme.error,
                                               fontWeight: FontWeight.w600,
                                             ),
                                       ),
-                                    ),
-                                  ],
+                                    );
+                                    if (stacked) {
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          title,
+                                          const SizedBox(height: 6),
+                                          badge,
+                                        ],
+                                      );
+                                    }
+                                    return Row(
+                                      children: [
+                                        Expanded(child: title),
+                                        badge,
+                                      ],
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 8),
-                                Text(
-                                  state.systemSpeechAvailable
-                                      ? (isWebTarget
-                                            ? 'Browser speech is available. '
-                                                  'Choose a device voice below, '
-                                                  'or keep the system default.'
-                                            : 'Android text-to-speech is '
-                                                  'available. Choose a device '
-                                                  'voice below, or keep the '
-                                                  'system default.')
-                                      : (isWebTarget
-                                            ? "Device speech isn't available "
-                                                  'in this browser. Choose '
-                                                  'OpenRouter or ElevenLabs, '
-                                                  'or use a browser with '
-                                                  'speech voices enabled.'
-                                            : "Device speech isn't available "
-                                                  'on this device. Install a '
-                                                  'speech engine and voice '
-                                                  'data, or choose OpenRouter '
-                                                  'or ElevenLabs.'),
-                                  key: const Key('speech-system-status'),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: state.systemSpeechAvailable
-                                        ? tokens.mutedText
-                                        : theme.colorScheme.error,
-                                    height: 1.4,
+                                Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    state.systemSpeechAvailable
+                                        ? (isWebTarget
+                                              ? 'Browser speech is available. '
+                                                    'Choose a device voice below, '
+                                                    'or keep the system default.'
+                                              : 'Android text-to-speech is '
+                                                    'available. Choose a device '
+                                                    'voice below, or keep the '
+                                                    'system default.')
+                                        : (isWebTarget
+                                              ? "Device speech isn't available "
+                                                    'in this browser. Choose '
+                                                    'OpenRouter or ElevenLabs, '
+                                                    'or use a browser with '
+                                                    'speech voices enabled.'
+                                              : "Device speech isn't available "
+                                                    'on this device. Install a '
+                                                    'speech engine and voice '
+                                                    'data, or choose OpenRouter '
+                                                    'or ElevenLabs.'),
+                                    key: const Key('speech-system-status'),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: state.systemSpeechAvailable
+                                          ? tokens.mutedText
+                                          : theme.colorScheme.error,
+                                      height: 1.4,
+                                    ),
                                   ),
                                 ),
                                 if (state.systemSpeechAvailable) ...[
@@ -304,276 +328,322 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                       ),
                     ],
                     if (!isSystem) ...[
-                    const SizedBox(height: 16),
-                    _SectionCard(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
+                      const SizedBox(height: 16),
+                      _SectionCard(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final stacked =
+                                        constraints.maxWidth < 360 ||
+                                        MediaQuery.textScalerOf(context)
+                                                .scale(1.0) >
+                                            1.4;
+                                    final title = Text(
                                       '$providerLabel API key',
                                       style: theme.textTheme.titleSmall
                                           ?.copyWith(
                                             fontWeight: FontWeight.w600,
                                           ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: state.hasKey
-                                          ? tokens.success.withValues(alpha: 0.12)
-                                          : theme
-                                                .colorScheme
-                                                .surfaceContainerHigh,
-                                      borderRadius: BorderRadius.circular(
-                                        PageVoiceRadii.pill,
+                                    );
+                                    final badge = Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
                                       ),
-                                    ),
-                                    child: Text(
-                                      state.hasKey ? 'Key saved' : 'No key saved',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: state.hasKey
-                                                ? tokens.success
-                                                : tokens.mutedText,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Stored only in this device’s secure storage. '
-                                'Keys never enter the database, sync payloads, '
-                                'or logs.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: tokens.mutedText,
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              TextField(
-                                key: const Key('speech-key-field'),
-                                controller: _keyController,
-                                obscureText: true,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                decoration: InputDecoration(
-                                  labelText: state.hasKey
-                                      ? 'Replace API key'
-                                      : 'Paste API key',
-                                  hintText: providerId == 'openrouter'
-                                      ? 'sk-or-…'
-                                      : 'xi-…',
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  FilledButton(
-                                    key: const Key('speech-save-key'),
-                                    onPressed: state.testing
-                                        ? null
-                                        : () async {
-                                            final ok = await controller
-                                                .saveKey(_keyController.text);
-                                            if (ok && mounted) {
-                                              _keyController.clear();
-                                            }
-                                          },
-                                    child: const Text('Save key'),
-                                  ),
-                                  OutlinedButton(
-                                    key: const Key('speech-remove-key'),
-                                    onPressed: state.hasKey
-                                        ? () async {
-                                            _keyController.clear();
-                                            await controller.removeKey();
-                                          }
-                                        : null,
-                                    child: const Text('Remove key'),
-                                  ),
-                                  FilledButton.tonal(
-                                    key: const Key('speech-test-connection'),
-                                    onPressed: state.testing
-                                        ? null
-                                        : () => controller.testConnection(
-                                            _keyController.text,
-                                          ),
-                                    child: state.testing
-                                        ? const SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
+                                      decoration: BoxDecoration(
+                                        color: state.hasKey
+                                            ? tokens.success.withValues(
+                                                alpha: 0.12,
+                                              )
+                                            : theme
+                                                  .colorScheme
+                                                  .surfaceContainerHigh,
+                                        borderRadius: BorderRadius.circular(
+                                          PageVoiceRadii.pill,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        state.hasKey
+                                            ? 'Key saved'
+                                            : 'No key saved',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: state.hasKey
+                                                  ? tokens.success
+                                                  : tokens.mutedText,
+                                              fontWeight: FontWeight.w600,
                                             ),
-                                          )
-                                        : const Text('Test connection'),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              TextButton.icon(
-                                key: const Key('speech-key-link'),
-                                onPressed: () => _openKeyPage(providerId),
-                                icon: const Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 16,
+                                      ),
+                                    );
+                                    if (stacked) {
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          title,
+                                          const SizedBox(height: 6),
+                                          badge,
+                                        ],
+                                      );
+                                    }
+                                    return Row(
+                                      children: [
+                                        Expanded(child: title),
+                                        badge,
+                                      ],
+                                    );
+                                  },
                                 ),
-                                label: Text(
-                                  providerId == 'openrouter'
-                                      ? 'Get an OpenRouter key'
-                                      : 'Get an ElevenLabs key',
-                                ),
-                              ),
-                              if (state.error != null) ...[
                                 const SizedBox(height: 6),
                                 Text(
-                                  state.error!,
-                                  key: const Key('speech-error'),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.error,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                              if (state.message != null) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  state.message!,
-                                  key: const Key('speech-message'),
+                                  'Stored only in this device’s secure storage. '
+                                  'Keys never enter the database, sync payloads, '
+                                  'or logs.',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: tokens.mutedText,
                                     height: 1.4,
                                   ),
                                 ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    ],
-                    if (!isSystem) ...[
-                    const SizedBox(height: 16),
-                    _SectionCard(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Model & voice',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              if (state.models.isEmpty) ...[
-                                Text(
-                                  state.settings.modelId.isEmpty
-                                      ? 'Run Test connection to load available '
-                                            'models for $providerLabel.'
-                                      : 'Current model: ${state.settings.modelId}. '
-                                            'Run Test connection to refresh the catalog.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: tokens.mutedText,
-                                    height: 1.4,
+                                const SizedBox(height: 12),
+                                TextField(
+                                  key: const Key('speech-key-field'),
+                                  controller: _keyController,
+                                  obscureText: true,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  decoration: InputDecoration(
+                                    labelText: state.hasKey
+                                        ? 'Replace API key'
+                                        : 'Paste API key',
+                                    hintText: providerId == 'openrouter'
+                                        ? 'sk-or-…'
+                                        : 'xi-…',
                                   ),
                                 ),
-                                const SizedBox(height: 10),
-                              ],
-                              DropdownButtonFormField<String>(
-                                key: const Key('speech-model-dropdown'),
-                                initialValue: selectedModel?.id,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Model',
-                                ),
-                                items: [
-                                  for (final model in state.models)
-                                    DropdownMenuItem(
-                                      value: model.id,
-                                      child: Text(
-                                        model.name,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    FilledButton(
+                                      key: const Key('speech-save-key'),
+                                      onPressed: state.testing
+                                          ? null
+                                          : () async {
+                                              final ok = await controller
+                                                  .saveKey(_keyController.text);
+                                              if (ok && mounted) {
+                                                _keyController.clear();
+                                              }
+                                            },
+                                      child: const Text('Save key'),
                                     ),
-                                ],
-                                onChanged: state.models.isEmpty
-                                    ? null
-                                    : (value) {
-                                        if (value != null) {
-                                          controller.selectModel(value);
-                                        }
-                                      },
-                              ),
-                              const SizedBox(height: 12),
-                              DropdownButtonFormField<String>(
-                                key: const Key('speech-voice-dropdown'),
-                                initialValue: selectedVoiceId,
-                                isExpanded: true,
-                                decoration: InputDecoration(
-                                  labelText: 'Voice',
-                                  helperText: state.loadingVoices
-                                      ? 'Loading voices…'
-                                      : null,
-                                ),
-                                items: [
-                                  for (final voice in state.voices)
-                                    DropdownMenuItem(
-                                      value: voice.id,
-                                      child: Text(
-                                        voice.name,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                    OutlinedButton(
+                                      key: const Key('speech-remove-key'),
+                                      onPressed: state.hasKey
+                                          ? () async {
+                                              _keyController.clear();
+                                              await controller.removeKey();
+                                            }
+                                          : null,
+                                      child: const Text('Remove key'),
                                     ),
+                                    FilledButton.tonal(
+                                      key: const Key('speech-test-connection'),
+                                      onPressed: state.testing
+                                          ? null
+                                          : () => controller.testConnection(
+                                              _keyController.text,
+                                            ),
+                                      child: state.testing
+                                          ? const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                ),
+                                                SizedBox(width: 8),
+                                                Flexible(
+                                                  child: Text('Testing…'),
+                                                ),
+                                              ],
+                                            )
+                                          : const Text('Test connection'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton.icon(
+                                  key: const Key('speech-key-link'),
+                                  onPressed: () => _openKeyPage(providerId),
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    providerId == 'openrouter'
+                                        ? 'Get an OpenRouter key'
+                                        : 'Get an ElevenLabs key',
+                                  ),
+                                ),
+                                if (state.error != null) ...[
+                                  const SizedBox(height: 6),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      state.error!,
+                                      key: const Key('speech-error'),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: theme.colorScheme.error,
+                                            height: 1.4,
+                                          ),
+                                    ),
+                                  ),
                                 ],
-                                onChanged:
-                                    state.voices.isEmpty ||
-                                        state.loadingVoices ||
-                                        selectedVoiceId == null
-                                    ? null
-                                    : (value) {
-                                        if (value != null) {
-                                          controller.selectVoice(value);
-                                        }
-                                      },
-                              ),
-                              if (state.loadingVoices) ...[
-                                const SizedBox(height: 10),
-                                const LinearProgressIndicator(minHeight: 2),
+                                if (state.message != null) ...[
+                                  const SizedBox(height: 6),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      state.message!,
+                                      key: const Key('speech-message'),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: tokens.mutedText,
+                                            height: 1.4,
+                                          ),
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     ],
                     if (!isSystem) ...[
-                    const SizedBox(height: 16),
-                    _SectionCard(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
+                      const SizedBox(height: 16),
+                      _SectionCard(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Model & voice',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                if (state.models.isEmpty) ...[
+                                  Text(
+                                    state.settings.modelId.isEmpty
+                                        ? 'Run Test connection to load available '
+                                              'models for $providerLabel.'
+                                        : 'Current model: ${state.settings.modelId}. '
+                                              'Run Test connection to refresh the catalog.',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: tokens.mutedText,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                                DropdownButtonFormField<String>(
+                                  key: const Key('speech-model-dropdown'),
+                                  initialValue: selectedModel?.id,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Model',
+                                  ),
+                                  items: [
+                                    for (final model in state.models)
+                                      DropdownMenuItem(
+                                        value: model.id,
+                                        child: Text(
+                                          model.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: state.models.isEmpty
+                                      ? null
+                                      : (value) {
+                                          if (value != null) {
+                                            controller.selectModel(value);
+                                          }
+                                        },
+                                ),
+                                const SizedBox(height: 12),
+                                DropdownButtonFormField<String>(
+                                  key: const Key('speech-voice-dropdown'),
+                                  initialValue: selectedVoiceId,
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    labelText: 'Voice',
+                                    helperText: state.loadingVoices
+                                        ? 'Loading voices…'
+                                        : null,
+                                  ),
+                                  items: [
+                                    for (final voice in state.voices)
+                                      DropdownMenuItem(
+                                        value: voice.id,
+                                        child: Text(
+                                          voice.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged:
+                                      state.voices.isEmpty ||
+                                          state.loadingVoices ||
+                                          selectedVoiceId == null
+                                      ? null
+                                      : (value) {
+                                          if (value != null) {
+                                            controller.selectVoice(value);
+                                          }
+                                        },
+                                ),
+                                if (state.loadingVoices) ...[
+                                  const SizedBox(height: 10),
+                                  const LinearProgressIndicator(minHeight: 2),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (!isSystem) ...[
+                      const SizedBox(height: 16),
+                      _SectionCard(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final stacked =
+                                    constraints.maxWidth < 360 ||
+                                    MediaQuery.textScalerOf(context)
+                                            .scale(1.0) >
+                                        1.4;
+                                final copy = Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
@@ -588,24 +658,39 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                       '${formatCacheBytes(state.cacheBytes)} '
                                       'cached on this device',
                                       key: const Key('speech-cache-size'),
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                                color: tokens.mutedText,
-                                              ),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: tokens.mutedText),
                                     ),
                                   ],
-                                ),
-                              ),
-                              OutlinedButton(
-                                key: const Key('speech-clear-cache'),
-                                onPressed: controller.clearNarrationCache,
-                                child: const Text('Clear narration cache'),
-                              ),
-                            ],
+                                );
+                                final button = OutlinedButton(
+                                  key: const Key('speech-clear-cache'),
+                                  onPressed: controller.clearNarrationCache,
+                                  child: const Text('Clear narration cache'),
+                                );
+                                if (stacked) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      copy,
+                                      const SizedBox(height: PageVoiceSpace.sm),
+                                      button,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  children: [
+                                    Expanded(child: copy),
+                                    const SizedBox(width: PageVoiceSpace.sm),
+                                    button,
+                                  ],
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     ],
                   ],
                 ),

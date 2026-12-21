@@ -247,6 +247,8 @@ void main() {
           isSelected: true,
           hasSelectedState: true,
           hasTapAction: true,
+          isFocusable: true,
+          hasFocusAction: true,
         ),
       );
       final settings = find.bySemanticsLabel('Settings');
@@ -259,6 +261,8 @@ void main() {
           isSelected: false,
           hasSelectedState: true,
           hasTapAction: true,
+          isFocusable: true,
+          hasFocusAction: true,
         ),
       );
 
@@ -272,6 +276,8 @@ void main() {
           hint: 'Opens the reader',
           isButton: true,
           hasTapAction: true,
+          isFocusable: true,
+          hasFocusAction: true,
         ),
       );
       expect(
@@ -280,10 +286,7 @@ void main() {
       );
 
       // Continue card cover semantics.
-      expect(
-        find.bySemanticsLabel('Resume Accessible Book'),
-        findsWidgets,
-      );
+      expect(find.bySemanticsLabel('Resume Accessible Book'), findsWidgets);
       await unmountPageVoiceApp(tester);
 
       // Reader controls, page nav disabled state, TOC rows, theme swatches.
@@ -321,6 +324,8 @@ void main() {
           isSelected: true,
           hasSelectedState: true,
           hasTapAction: true,
+          isFocusable: true,
+          hasFocusAction: true,
         ),
       );
       await tester.tapAt(const Offset(4, 4));
@@ -349,9 +354,11 @@ void main() {
     );
     // Start narration to expose mini-player controls.
     await tester.tap(find.byKey(const Key('play-pause-button')));
-    for (var i = 0;
-        i < 200 && harness.engine.state.status != NarrationStatus.playing;
-        i++) {
+    for (
+      var i = 0;
+      i < 200 && harness.engine.state.status != NarrationStatus.playing;
+      i++
+    ) {
       await tester.pump(const Duration(milliseconds: 10));
     }
     expect(harness.engine.state.status, NarrationStatus.playing);
@@ -442,16 +449,20 @@ void main() {
     );
     expect(readerTextEditingHasFocus(), isFalse);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    for (var i = 0;
-        i < 200 && harness.engine.state.status != NarrationStatus.playing;
-        i++) {
+    for (
+      var i = 0;
+      i < 200 && harness.engine.state.status != NarrationStatus.playing;
+      i++
+    ) {
       await tester.pump(const Duration(milliseconds: 10));
     }
     expect(harness.engine.state.status, NarrationStatus.playing);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    for (var i = 0;
-        i < 200 && harness.engine.state.status != NarrationStatus.paused;
-        i++) {
+    for (
+      var i = 0;
+      i < 200 && harness.engine.state.status != NarrationStatus.paused;
+      i++
+    ) {
       await tester.pump(const Duration(milliseconds: 10));
     }
     expect(harness.engine.state.status, NarrationStatus.paused);

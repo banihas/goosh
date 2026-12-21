@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pagevoice/features/extraction/extraction_types.dart';
@@ -30,7 +31,9 @@ void main() {
       },
     );
     await seedSimpleBook(harness, hash: 'book-reading', book: reading);
-    final readingParagraphs = await harness.repository.getParagraphs('book-reading');
+    final readingParagraphs = await harness.repository.getParagraphs(
+      'book-reading',
+    );
     await harness.repository.saveReadingPosition(
       bookId: 'book-reading',
       chapterId: 'c0001',
@@ -334,10 +337,7 @@ void main() {
     expect(find.text('Page 2 of 5'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.byKey(const Key('import-cancel')), findsOneWidget);
-    expect(
-      find.textContaining('Text-based PDFs only'),
-      findsWidgets,
-    );
+    expect(find.textContaining('Text-based PDFs only'), findsWidgets);
 
     fake.completeError(const ScannedPdfException());
     await tester.pumpAndSettle();
@@ -375,9 +375,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Password-protected PDF'), findsOneWidget);
     expect(
-      tester
-          .widget<Text>(find.byKey(const Key('import-error-message')))
-          .data,
+      tester.widget<Text>(find.byKey(const Key('import-error-message'))).data,
       contains('password-protected'),
     );
     expect(find.byKey(const Key('import-choose-another')), findsOneWidget);
@@ -389,7 +387,7 @@ void main() {
     await unmountPageVoiceApp(tester);
   });
 
-  testWidgets('import dialog Cancel closes immediately and service cleanup runs', (
+  testWidgets('import dialog Escape and back cancel the import with cleanup', (
     tester,
   ) async {
     final fake = _HangingImportService(harness);
@@ -407,14 +405,65 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('Importing PDF'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('import-cancel')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Importing PDF'), findsNothing);
     expect(find.text('Import cancelled.'), findsOneWidget);
     await tester.runAsync(() => fake.cancelled.future);
     expect(fake.observedCancellation, isTrue);
     await unmountPageVoiceApp(tester);
+
+    final backFake = _HangingImportService(harness);
+    await pumpPageVoiceApp(
+      tester,
+      harness,
+      size: const Size(1000, 760),
+      platform: TargetPlatform.macOS,
+      extraOverrides: [
+        importServiceProvider.overrideWithValue(backFake),
+        pdfFilePickerProvider.overrideWithValue(_FakePicker()),
+      ],
+    );
+    await tester.tap(find.text('Import PDF').first);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Importing PDF'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Importing PDF'), findsNothing);
+    expect(find.text('Import cancelled.'), findsOneWidget);
+    await tester.runAsync(() => backFake.cancelled.future);
+    expect(backFake.observedCancellation, isTrue);
+    await unmountPageVoiceApp(tester);
   });
+
+  testWidgets(
+    'import dialog Cancel closes immediately and service cleanup runs',
+    (tester) async {
+      final fake = _HangingImportService(harness);
+      await pumpPageVoiceApp(
+        tester,
+        harness,
+        size: const Size(1000, 760),
+        platform: TargetPlatform.macOS,
+        extraOverrides: [
+          importServiceProvider.overrideWithValue(fake),
+          pdfFilePickerProvider.overrideWithValue(_FakePicker()),
+        ],
+      );
+      await tester.tap(find.text('Import PDF').first);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Importing PDF'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('import-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.text('Importing PDF'), findsNothing);
+      expect(find.text('Import cancelled.'), findsOneWidget);
+      await tester.runAsync(() => fake.cancelled.future);
+      expect(fake.observedCancellation, isTrue);
+      await unmountPageVoiceApp(tester);
+    },
+  );
 }
 
 class _FakePicker implements PdfFilePicker {
@@ -449,11 +498,7 @@ class _ControllableImportService extends ImportService {
     ImportCancellationToken? cancelToken,
   }) async {
     onProgress?.call(
-      const ImportProgress(
-        stage: 'Copying',
-        bytesCopied: 100,
-        totalBytes: 200,
-      ),
+      const ImportProgress(stage: 'Copying', bytesCopied: 100, totalBytes: 200),
     );
     onProgress?.call(
       const ImportProgress(stage: 'Reading pages', page: 2, pageCount: 5),

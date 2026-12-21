@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../config/platform_info.dart';
 import '../../data/database.dart';
 import '../../ui/brand.dart';
+import '../../ui/controls.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
@@ -68,6 +69,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   PageController _pageController = PageController();
   final ScrollController _continuousScrollController = ScrollController();
   final List<PageController> _retiredControllers = [];
+  final FocusNode _contentsToggleFocus = FocusNode(
+    debugLabel: 'ContentsToggle',
+  );
+  final FocusNode _appearanceToggleFocus = FocusNode(
+    debugLabel: 'AppearanceToggle',
+  );
+  final FocusScopeNode _contentsOverlayScope = FocusScopeNode(
+    debugLabel: 'ContentsOverlay',
+  );
+  FocusNode? _moreMenuInvokerFocus;
+  bool _overlayFocusPending = false;
   int? _controllerChapterIndex;
   int _controllerSpreadCount = -1;
   ReaderController? _controllerRef;
@@ -181,11 +193,71 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     _pageController.dispose();
     _continuousScrollController.dispose();
+    _contentsToggleFocus.dispose();
+    _appearanceToggleFocus.dispose();
+    _contentsOverlayScope.dispose();
     for (final retired in _retiredControllers) {
       retired.dispose();
     }
     _retiredControllers.clear();
     super.dispose();
+  }
+
+  void _restoreFocus(FocusNode? node) {
+    final target = node;
+    if (target == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && target.context != null && target.canRequestFocus) {
+        target.requestFocus();
+      }
+    });
+  }
+
+  void _restoreAfterSheet() {
+    final invoker = _moreMenuInvokerFocus;
+    if (invoker != null && invoker.context != null) {
+      _restoreFocus(invoker);
+    } else {
+      _restoreFocus(_contentsToggleFocus);
+    }
+  }
+
+  void _scheduleContentsOverlayFocus() {
+    _overlayFocusPending = true;
+  }
+
+  void _focusContentsOverlay() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final descendants = _contentsOverlayScope.traversalDescendants.where(
+        (node) => node.canRequestFocus && node.context != null,
+      );
+      for (final node in descendants) {
+        node.requestFocus();
+        return;
+      }
+      _contentsOverlayScope.requestFocus();
+    });
+  }
+
+  void _closeFixedContents({bool restoreFocus = true}) {
+    if (_fixedContentsOpen == false) return;
+    setState(() => _fixedContentsOpen = false);
+    if (restoreFocus) _restoreFocus(_contentsToggleFocus);
+  }
+
+  void _closeDesktopContents({bool restoreFocus = true}) {
+    if (!_showContents) return;
+    setState(() => _showContents = false);
+    if (restoreFocus) _restoreFocus(_contentsToggleFocus);
+  }
+
+  void _showReaderSnack(String text) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -297,11 +369,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         return KeyEventResult.handled;
       }
       if (readerState.settings.fixedToc && (_fixedContentsOpen ?? true)) {
-        setState(() => _fixedContentsOpen = false);
+        _closeFixedContents();
         return KeyEventResult.handled;
       }
       if (_showContents) {
-        setState(() => _showContents = false);
+        _closeDesktopContents();
         return KeyEventResult.handled;
       }
     }
@@ -339,14 +411,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _continuousScrollController.jumpTo(target);
   }
 
-  void _openSearch() {
+  Future<void> _openSearch() async {
     if (!mounted) return;
-    showReaderSearchSheet(context, bookId: widget.bookId);
+    await showReaderSearchSheet(context, bookId: widget.bookId);
+    if (mounted) _restoreAfterSheet();
   }
 
-  void _openExport() {
+  Future<void> _openExport() async {
     if (!mounted) return;
-    showAnnotationExportSheet(context, bookId: widget.bookId);
+    await showAnnotationExportSheet(context, bookId: widget.bookId);
+    if (mounted) _restoreAfterSheet();
+  }
+
+  Future<void> _openTextFilter() async {
+    if (!mounted) return;
+    await showTextFilterSheet(context, bookId: widget.bookId);
+    if (mounted) _restoreAfterSheet();
   }
 
   void _deleteHighlightWithUndo(Highlight highlight) {
@@ -382,7 +462,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         ? null
         : controller.snippetForRange(pid, start, end);
     if (!mounted) return;
-    await showNoteEditorDialog(
+    final saved = await showNoteEditorDialog(
       context,
       palette: palette,
       title: 'Add note',
@@ -397,6 +477,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         if (note == null) throw StateError('Could not anchor note');
       },
     );
+    if (saved) _showReaderSnack('Note saved');
   }
 
   Future<void> _editNote(Note note) async {
@@ -404,7 +485,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (controller == null || !mounted) return;
     final state = ref.read(readerControllerProvider(widget.bookId));
     final palette = PageVoiceTheme.readerPalette(state.settings.theme);
-    await showNoteEditorDialog(
+    final saved = await showNoteEditorDialog(
       context,
       palette: palette,
       title: 'Edit note',
@@ -415,6 +496,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         if (updated == null) throw StateError('Note not found');
       },
     );
+    if (saved) _showReaderSnack('Note updated');
   }
 
   Future<void> _startListeningAtSentence(
@@ -523,7 +605,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       },
       onDeleteHighlight: _deleteHighlightWithUndo,
       onRestoreHighlight: (highlight) {
-        unawaited(controller.restoreHighlight(highlight.id));
+        unawaited(
+          controller
+              .restoreHighlight(highlight.id)
+              .then((_) => _showReaderSnack('Highlight restored'))
+              .catchError((Object _) {}),
+        );
       },
       onAddBookmark: () {
         unawaited(controller.addBookmarkAtCurrentPosition());
@@ -533,7 +620,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         unawaited(controller.jumpToBookmark(bookmark));
       },
       onDeleteBookmark: (bookmark) {
-        unawaited(controller.removeBookmark(bookmark.id));
+        unawaited(
+          controller
+              .removeBookmark(bookmark.id)
+              .then((_) => _showReaderSnack('Bookmark removed'))
+              .catchError((Object _) {}),
+        );
       },
       onAddNote: () => unawaited(_addNoteAt()),
       onSelectNote: (note) {
@@ -542,28 +634,49 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       },
       onEditNote: (note) => unawaited(_editNote(note)),
       onDeleteNote: (note) {
-        unawaited(controller.deleteNote(note.id));
+        unawaited(
+          controller
+              .deleteNote(note.id)
+              .then((_) => _showReaderSnack('Note deleted'))
+              .catchError((Object _) {}),
+        );
       },
-      onSearch: () => openAfterClose(_openSearch),
-      onExport: () => openAfterClose(_openExport),
+      onSearch: () => openAfterClose(() => unawaited(_openSearch())),
+      onExport: () => openAfterClose(() => unawaited(_openExport())),
       onClose: onClose,
     );
   }
 
-  void _openContents(BuildContext context, ReaderSettings settings) {
+  Future<void> _openContents(
+    BuildContext context,
+    ReaderSettings settings,
+  ) async {
     if (settings.fixedToc) {
       final visible = _fixedContentsOpen ?? true;
-      setState(() => _fixedContentsOpen = !visible);
+      if (visible) {
+        _closeFixedContents();
+      } else {
+        setState(() => _fixedContentsOpen = true);
+        if (!isWideBrowserWidth(MediaQuery.sizeOf(context).width)) {
+          _scheduleContentsOverlayFocus();
+        }
+      }
       return;
     }
     if (isWideBrowserWidth(MediaQuery.sizeOf(context).width)) {
-      setState(() => _showContents = !_showContents);
+      if (_showContents) {
+        _closeDesktopContents();
+      } else {
+        setState(() => _showContents = true);
+        _scheduleContentsOverlayFocus();
+      }
       return;
     }
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      barrierLabel: 'Close contents',
       sheetAnimationStyle: PageVoiceMotion.reduced(context)
           ? AnimationStyle.noAnimation
           : null,
@@ -592,6 +705,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         },
       ),
     );
+    if (mounted) _restoreFocus(_contentsToggleFocus);
   }
 
   Future<void> _openRibbonTransport(
@@ -603,6 +717,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      barrierLabel: 'Close listening controls',
       constraints: const BoxConstraints(maxWidth: 560),
       sheetAnimationStyle: PageVoiceMotion.reduced(context)
           ? AnimationStyle.noAnimation
@@ -718,6 +833,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (settings.fixedToc != _lastFixedTocPref) {
       _lastFixedTocPref = settings.fixedToc;
       _fixedContentsOpen = settings.fixedToc;
+      if (settings.fixedToc && !wideWeb) _scheduleContentsOverlayFocus();
     }
     _orientation = settings.orientation;
     final fixedTocVisible =
@@ -735,8 +851,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       );
     }
 
-    Widget readingStack({bool showFixedOverlay = false}) {
-      final tokens = PageVoiceTokens.of(context);
+    Widget readingStack() {
       final ribbonWidth = PageVoiceTargets.min(context);
       final hasListeningAnchor = state.narrationBookmark != null;
       final ribbonReserve = hasListeningAnchor ? ribbonWidth : 0.0;
@@ -757,51 +872,61 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             PositionedDirectional(
               top: 10,
               end: 14 + ribbonReserve,
-              child: Semantics(
-                button: true,
-                label: 'Follow narration',
-                onTap: controller.enableAutoFollow,
-                excludeSemantics: true,
-                child: Material(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
-                  child: InkWell(
-                    key: const Key('follow-narration-chip'),
-                    borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
-                    onTap: controller.enableAutoFollow,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: PageVoiceTargets.min(context),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
+              child: MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  label: 'Follow narration',
+                  onTap: controller.enableAutoFollow,
+                  child: PageVoiceFocusRing(
+                    color: palette.accent,
+                    borderRadius: PageVoiceRadii.pill,
+                    child: Material(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                      child: InkWell(
+                        key: const Key('follow-narration-chip'),
+                        excludeFromSemantics: true,
+                        borderRadius: BorderRadius.circular(
+                          PageVoiceRadii.pill,
                         ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            PageVoiceRadii.pill,
-                          ),
-                          border: Border.all(color: palette.divider),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.my_location_rounded,
-                              size: 16,
-                              color: palette.accent,
+                        onTap: controller.enableAutoFollow,
+                        child: ExcludeSemantics(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: PageVoiceTargets.min(context),
                             ),
-                            const SizedBox(width: PageVoiceSpace.sm),
-                            Text(
-                              'Follow narration',
-                              style: PageVoiceType.ui(
-                                size: PageVoiceType.labelSmall,
-                                weight: FontWeight.w600,
-                                color: palette.ink,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  PageVoiceRadii.pill,
+                                ),
+                                border: Border.all(color: palette.divider),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.my_location_rounded,
+                                    size: 16,
+                                    color: palette.accent,
+                                  ),
+                                  const SizedBox(width: PageVoiceSpace.sm),
+                                  Text(
+                                    'Follow narration',
+                                    style: PageVoiceType.ui(
+                                      size: PageVoiceType.labelSmall,
+                                      weight: FontWeight.w600,
+                                      color: palette.ink,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -822,9 +947,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 sentenceCount: state.listeningSentenceCount,
                 palette: palette,
                 valueText: _ribbonValueText(state),
-                onOpenTransport: () {
-                  unawaited(_openRibbonTransport(context, controller, palette));
-                },
+                onOpenTransport: () =>
+                    _openRibbonTransport(context, controller, palette),
                 onMoveSentence: (delta) {
                   unawaited(controller.moveListeningBySentence(delta));
                 },
@@ -837,66 +961,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 onSeekEnd: () {
                   unawaited(controller.seekListeningToEdge(end: true));
                 },
-              ),
-            ),
-          if (!settings.fixedToc && _showContents && wideWeb)
-            Positioned.fill(
-              child: _buildDesktopContentsOverlay(
-                context,
-                state,
-                palette,
-                controller,
-              ),
-            ),
-          if (showFixedOverlay)
-            Positioned.fill(
-              child: Stack(
-                children: [
-                  ModalBarrier(
-                    dismissible: true,
-                    onDismiss: () => setState(() => _fixedContentsOpen = false),
-                    color: tokens.scrim,
-                    semanticsLabel: 'Close contents',
-                  ),
-                  PositionedDirectional(
-                    start: PageVoiceSpace.sm,
-                    top: PageVoiceSpace.sm,
-                    bottom: PageVoiceSpace.sm,
-                    width: math.min(320, windowWidth * 0.86),
-                    child: PageSettle(
-                      child: FocusScope(
-                        autofocus: true,
-                        child: Semantics(
-                          scopesRoute: true,
-                          namesRoute: true,
-                          label: 'Contents',
-                          explicitChildNodes: true,
-                          child: Material(
-                            key: const Key('fixed-toc-panel'),
-                            color: palette.surface,
-                            borderRadius: BorderRadius.circular(
-                              PageVoiceRadii.lg,
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(
-                                  PageVoiceRadii.lg,
-                                ),
-                                border: Border.all(color: palette.divider),
-                              ),
-                              child: buildContents(
-                                closeOnSelect: false,
-                                onClose: () =>
-                                    setState(() => _fixedContentsOpen = false),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ),
             ),
         ],
@@ -959,6 +1023,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
 
     final chromeHidden = _clearDesk && !_chromeRevealed;
+    final modalFixedToc = !chromeHidden && fixedTocVisible && !wideWeb;
+    final modalContents =
+        !chromeHidden && !settings.fixedToc && _showContents && wideWeb;
+    final modalOverlayOpen = modalFixedToc || modalContents;
+    if (modalOverlayOpen && _overlayFocusPending) {
+      _overlayFocusPending = false;
+      _focusContentsOverlay();
+    } else if (!modalOverlayOpen) {
+      _overlayFocusPending = false;
+    }
     if (widget.autoListen && !_autoListenHandled && state.ready) {
       _autoListenHandled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -969,86 +1043,181 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       });
     }
 
-    return Scaffold(
-      backgroundColor: palette.background,
-      body: Material(
-        color: palette.background,
-        child: SafeArea(
-          child: Focus(
-            autofocus: true,
-            onKeyEvent: _handleKeyEvent,
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    if (!chromeHidden)
-                      _buildTopBar(context, state, palette, controller)
-                    else
-                      _buildFocusRunningHead(state, palette),
-                    Expanded(
-                      child: !chromeHidden && wideWeb && fixedTocVisible
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  width: 320,
-                                  child: PageSettle(
-                                    child: Material(
-                                      key: const Key('fixed-toc-panel'),
-                                      color: palette.surface,
-                                      child: buildContents(
-                                        closeOnSelect: false,
-                                        onClose: () => setState(
-                                          () => _fixedContentsOpen = false,
+    return PopScope(
+      canPop: !modalOverlayOpen && !_clearDesk,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (modalFixedToc) {
+          _closeFixedContents();
+        } else if (modalContents) {
+          _closeDesktopContents();
+        } else if (_clearDesk) {
+          _exitClearDesk();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: palette.background,
+        body: Material(
+          color: palette.background,
+          child: SafeArea(
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: _handleKeyEvent,
+              child: Stack(
+                children: [
+                  IgnorePointer(
+                    ignoring: modalOverlayOpen,
+                    child: ExcludeSemantics(
+                      excluding: modalOverlayOpen,
+                      child: Column(
+                        children: [
+                          if (!chromeHidden)
+                            _buildTopBar(context, state, palette, controller)
+                          else
+                            _buildFocusRunningHead(state, palette),
+                          Expanded(
+                            child: !chromeHidden && wideWeb && fixedTocVisible
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      SizedBox(
+                                        width: 320,
+                                        child: PageSettle(
+                                          child: Material(
+                                            key: const Key('fixed-toc-panel'),
+                                            color: palette.surface,
+                                            child: buildContents(
+                                              closeOnSelect: false,
+                                              onClose: () =>
+                                                  _closeFixedContents(),
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                ),
-                                Container(width: 1, color: palette.divider),
-                                Expanded(child: readingStack()),
-                              ],
-                            )
-                          : readingStack(
-                              showFixedOverlay:
-                                  !chromeHidden && fixedTocVisible && !wideWeb,
-                            ),
+                                      Container(
+                                        width: 1,
+                                        color: palette.divider,
+                                      ),
+                                      Expanded(child: readingStack()),
+                                    ],
+                                  )
+                                : readingStack(),
+                          ),
+                          if (!chromeHidden &&
+                              settings.pageNavButtons &&
+                              !state.isContinuous)
+                            _buildPageNavBar(state, palette, controller),
+                          if (!chromeHidden)
+                            _buildFooter(state, palette, settings),
+                          if (!chromeHidden)
+                            NarrationMiniPlayer(palette: palette),
+                        ],
+                      ),
                     ),
-                    if (!chromeHidden &&
-                        settings.pageNavButtons &&
-                        !state.isContinuous)
-                      _buildPageNavBar(state, palette, controller),
-                    if (!chromeHidden) _buildFooter(state, palette, settings),
-                    if (!chromeHidden) NarrationMiniPlayer(palette: palette),
+                  ),
+                  if (modalFixedToc)
+                    _buildFixedTocOverlay(
+                      context,
+                      state,
+                      palette,
+                      controller,
+                      buildContents,
+                      windowWidth,
+                    ),
+                  if (modalContents)
+                    _buildDesktopContentsOverlay(
+                      context,
+                      state,
+                      palette,
+                      controller,
+                    ),
+                  if (chromeHidden) ...[
+                    PositionedDirectional(
+                      start: 0,
+                      end: 0,
+                      top: 0,
+                      height: 20,
+                      child: _EdgeRevealZone(
+                        key: const Key('clear-desk-top-edge'),
+                        onReveal: _revealChrome,
+                      ),
+                    ),
+                    PositionedDirectional(
+                      start: 0,
+                      end: 0,
+                      bottom: 0,
+                      height: 20,
+                      child: _EdgeRevealZone(
+                        key: const Key('clear-desk-bottom-edge'),
+                        onReveal: _revealChrome,
+                      ),
+                    ),
                   ],
-                ),
-                if (chromeHidden) ...[
-                  PositionedDirectional(
-                    start: 0,
-                    end: 0,
-                    top: 0,
-                    height: 20,
-                    child: _EdgeRevealZone(
-                      key: const Key('clear-desk-top-edge'),
-                      onReveal: _revealChrome,
-                    ),
-                  ),
-                  PositionedDirectional(
-                    start: 0,
-                    end: 0,
-                    bottom: 0,
-                    height: 20,
-                    child: _EdgeRevealZone(
-                      key: const Key('clear-desk-bottom-edge'),
-                      onReveal: _revealChrome,
-                    ),
-                  ),
                 ],
-              ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildFixedTocOverlay(
+    BuildContext context,
+    ReaderState state,
+    ReaderPalette palette,
+    ReaderController controller,
+    Widget Function({VoidCallback? onClose, required bool closeOnSelect})
+    buildContents,
+    double windowWidth,
+  ) {
+    final tokens = PageVoiceTokens.of(context);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ModalBarrier(
+            dismissible: true,
+            onDismiss: () => _closeFixedContents(),
+            color: tokens.scrim,
+            semanticsLabel: 'Close contents',
+          ),
+        ),
+        PositionedDirectional(
+          start: PageVoiceSpace.sm,
+          top: PageVoiceSpace.sm,
+          bottom: PageVoiceSpace.sm,
+          width: math.min(320, windowWidth * 0.86),
+          child: PageSettle(
+            child: FocusScope(
+              node: _contentsOverlayScope,
+              autofocus: true,
+              child: Semantics(
+                scopesRoute: true,
+                namesRoute: true,
+                label: 'Contents',
+                explicitChildNodes: true,
+                child: Material(
+                  key: const Key('fixed-toc-panel'),
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+                  clipBehavior: Clip.antiAlias,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+                      border: Border.all(color: palette.mutedInk),
+                    ),
+                    child: buildContents(
+                      closeOnSelect: false,
+                      onClose: () => _closeFixedContents(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1061,8 +1230,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           children: [
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: IconButton(
-                tooltip: 'Back',
+              child: PageVoiceIconButton(
+                label: 'Back',
+                focusRingColor: palette.accent,
                 onPressed: () {
                   if (context.canPop()) {
                     context.pop();
@@ -1082,23 +1252,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     children: [
                       const PageVoiceMark(size: 48),
                       const SizedBox(height: PageVoiceSpace.lg),
-                      Text(
-                        message,
-                        textAlign: TextAlign.center,
-                        style: PageVoiceType.ui(
-                          size: PageVoiceType.bodyLarge,
-                          color: palette.ink,
-                          height: 1.45,
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.bodyLarge,
+                            color: palette.ink,
+                            height: 1.45,
+                          ),
                         ),
                       ),
                       const SizedBox(height: PageVoiceSpace.xl),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: palette.accent,
-                          foregroundColor: palette.onAccent,
+                      PageVoiceFocusRing(
+                        color: palette.onAccent,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.accent,
+                            foregroundColor: palette.onAccent,
+                          ),
+                          onPressed: () => context.go('/library'),
+                          child: const Text('Back to library'),
                         ),
-                        onPressed: () => context.go('/library'),
-                        child: const Text('Back to library'),
                       ),
                     ],
                   ),
@@ -1130,7 +1306,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ].join(' · ');
     return Container(
       key: const Key('clear-desk-running-head'),
-      padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 2),
       decoration: BoxDecoration(
         color: palette.background,
         border: Border(
@@ -1157,9 +1333,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   ),
                 ),
               ),
-              IconButton(
-                key: const Key('clear-desk-hint'),
-                tooltip: 'Show controls (Esc or F)',
+              PageVoiceIconButton(
+                buttonKey: const Key('clear-desk-hint'),
+                label: 'Show controls (Esc or F)',
+                focusRingColor: palette.accent,
                 onPressed: _revealChrome,
                 icon: Icon(
                   Icons.keyboard_arrow_down_rounded,
@@ -1193,6 +1370,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   ) {
     final bookTitle = state.book?.title ?? '';
     final chapterTitle = state.currentChapter?.title ?? '';
+    final largeText = MediaQuery.textScalerOf(context).scale(1.0) > 1.4;
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1209,55 +1387,61 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             height: 1.2,
           ),
         ),
-        Text(
-          chapterTitle,
-          key: const Key('reader-chapter-title'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: PageVoiceType.displayStyle(
-            size: PageVoiceType.title,
-            weight: FontWeight.w600,
-            color: palette.ink,
-            height: 1.25,
+        Semantics(
+          header: true,
+          child: Text(
+            chapterTitle,
+            key: const Key('reader-chapter-title'),
+            maxLines: largeText ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: PageVoiceType.displayStyle(
+              size: PageVoiceType.title,
+              weight: FontWeight.w600,
+              color: palette.ink,
+              height: 1.25,
+            ),
           ),
         ),
       ],
     );
-    final backButton = IconButton(
-      key: const Key('reader-back-button'),
-      tooltip: 'Back',
+    final backButton = PageVoiceIconButton(
+      buttonKey: const Key('reader-back-button'),
+      label: 'Back',
+      focusRingColor: palette.accent,
       onPressed: _leaveReader,
       icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
     );
     final actions = <Widget>[
-      IconButton(
-        key: const Key('contents-toggle'),
-        tooltip: 'Contents',
+      PageVoiceIconButton(
+        buttonKey: const Key('contents-toggle'),
+        label: 'Contents',
+        focusNode: _contentsToggleFocus,
+        focusRingColor: palette.accent,
         onPressed: () => _openContents(context, state.settings),
         icon: Icon(Icons.format_list_bulleted_rounded, color: palette.ink),
       ),
-      IconButton(
-        key: const Key('appearance-toggle'),
-        tooltip: 'Appearance',
-        onPressed: () => showAppearanceSheet(context, bookId: widget.bookId),
+      PageVoiceIconButton(
+        buttonKey: const Key('appearance-toggle'),
+        label: 'Appearance',
+        focusNode: _appearanceToggleFocus,
+        focusRingColor: palette.accent,
+        onPressed: () async {
+          await showAppearanceSheet(context, bookId: widget.bookId);
+          if (mounted) _restoreFocus(_appearanceToggleFocus);
+        },
         icon: Icon(Icons.text_fields_rounded, color: palette.ink),
       ),
-      Semantics(
-        button: true,
-        selected: state.originalPageVisible,
+      PageVoiceIconButton(
+        buttonKey: const Key('original-page-toggle'),
         label: 'Original page',
-        onTap: controller.toggleOriginalPage,
-        excludeSemantics: true,
-        child: IconButton(
-          key: const Key('original-page-toggle'),
-          tooltip: 'Original page',
-          onPressed: controller.toggleOriginalPage,
-          icon: Icon(
-            state.originalPageVisible
-                ? Icons.auto_stories_rounded
-                : Icons.picture_as_pdf_outlined,
-            color: state.originalPageVisible ? palette.accent : palette.ink,
-          ),
+        selected: state.originalPageVisible,
+        focusRingColor: palette.accent,
+        onPressed: controller.toggleOriginalPage,
+        icon: Icon(
+          state.originalPageVisible
+              ? Icons.auto_stories_rounded
+              : Icons.picture_as_pdf_outlined,
+          color: state.originalPageVisible ? palette.accent : palette.ink,
         ),
       ),
       ValueListenableBuilder<NarrationState>(
@@ -1267,89 +1451,84 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               engineState.bookId == widget.bookId &&
               engineState.hasActiveSession;
           final playing = activeHere && engineState.isPlaying;
-          return Semantics(
-            button: true,
+          return PageVoiceIconButton(
+            buttonKey: const Key('play-pause-button'),
             label: playing ? 'Pause narration' : 'Play narration',
-            onTap: () => _handlePlayPause(context, controller),
-            excludeSemantics: true,
-            child: IconButton(
-              key: const Key('play-pause-button'),
-              tooltip: playing ? 'Pause narration' : 'Play narration',
-              onPressed: () => _handlePlayPause(context, controller),
-              icon: Icon(
-                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                color: palette.ink,
-              ),
+            focusRingColor: palette.accent,
+            onPressed: () => _handlePlayPause(context, controller),
+            icon: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              color: palette.ink,
             ),
           );
         },
       ),
-      Semantics(
-        button: true,
-        selected: _clearDesk,
+      PageVoiceIconButton(
+        buttonKey: const Key('clear-desk-toggle'),
         label: 'Clear desk',
-        onTap: _toggleClearDesk,
-        excludeSemantics: true,
-        child: IconButton(
-          key: const Key('clear-desk-toggle'),
-          tooltip: 'Clear desk (F)',
-          onPressed: _toggleClearDesk,
-          icon: Icon(
-            _clearDesk
-                ? Icons.fullscreen_exit_rounded
-                : Icons.fullscreen_rounded,
-            color: _clearDesk ? palette.accent : palette.ink,
-          ),
+        tooltip: 'Clear desk (F)',
+        selected: _clearDesk,
+        focusRingColor: palette.accent,
+        onPressed: _toggleClearDesk,
+        icon: Icon(
+          _clearDesk ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+          color: _clearDesk ? palette.accent : palette.ink,
         ),
       ),
-      PopupMenuButton<String>(
-        key: const Key('reader-more-menu'),
-        tooltip: 'More options',
-        icon: Icon(Icons.more_vert, color: palette.ink),
-        onSelected: (value) {
-          if (value == 'text-filter') {
-            showTextFilterSheet(context, bookId: widget.bookId);
-          } else if (value == 'search') {
-            _openSearch();
-          } else if (value == 'export') {
-            _openExport();
-          }
-        },
-        itemBuilder: (context) => [
-          PopupMenuItem<String>(
-            key: const Key('reader-search-menu-item'),
-            value: 'search',
-            child: Row(
-              children: [
-                Icon(Icons.search_rounded, size: 18),
-                const SizedBox(width: 10),
-                const Flexible(child: Text('Search in book')),
-              ],
+      PageVoiceFocusRing(
+        color: palette.accent,
+        child: PopupMenuButton<String>(
+          key: const Key('reader-more-menu'),
+          tooltip: 'More options',
+          icon: Icon(Icons.more_vert, color: palette.ink),
+          onOpened: () {
+            _moreMenuInvokerFocus = FocusManager.instance.primaryFocus;
+          },
+          onSelected: (value) {
+            if (value == 'text-filter') {
+              unawaited(_openTextFilter());
+            } else if (value == 'search') {
+              unawaited(_openSearch());
+            } else if (value == 'export') {
+              unawaited(_openExport());
+            }
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem<String>(
+              key: const Key('reader-search-menu-item'),
+              value: 'search',
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, size: 18),
+                  const SizedBox(width: 10),
+                  const Flexible(child: Text('Search in book')),
+                ],
+              ),
             ),
-          ),
-          PopupMenuItem<String>(
-            key: const Key('reader-export-menu-item'),
-            value: 'export',
-            child: Row(
-              children: [
-                Icon(Icons.download_rounded, size: 18),
-                const SizedBox(width: 10),
-                const Flexible(child: Text('Export annotations')),
-              ],
+            PopupMenuItem<String>(
+              key: const Key('reader-export-menu-item'),
+              value: 'export',
+              child: Row(
+                children: [
+                  Icon(Icons.download_rounded, size: 18),
+                  const SizedBox(width: 10),
+                  const Flexible(child: Text('Export annotations')),
+                ],
+              ),
             ),
-          ),
-          PopupMenuItem<String>(
-            key: const Key('text-filter-menu-item'),
-            value: 'text-filter',
-            child: Row(
-              children: [
-                Icon(Icons.filter_alt_outlined, size: 18),
-                const SizedBox(width: 10),
-                const Flexible(child: Text('Text Filter')),
-              ],
+            PopupMenuItem<String>(
+              key: const Key('text-filter-menu-item'),
+              value: 'text-filter',
+              child: Row(
+                children: [
+                  Icon(Icons.filter_alt_outlined, size: 18),
+                  const SizedBox(width: 10),
+                  const Flexible(child: Text('Text Filter')),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ];
     // Thin running head (book · chapter) with intrinsic height so 200% text
@@ -1365,7 +1544,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final stackActions = constraints.maxWidth < 348;
+          // 7 icon actions plus back consume ~384 dp; keep the running head
+          // readable on phone widths and large text instead of squeezing it to
+          // a few characters, and wrap actions to a second run.
+          final stackActions = constraints.maxWidth < 620 || largeText;
           if (stackActions) {
             return Column(
               mainAxisSize: MainAxisSize.min,
@@ -1414,43 +1596,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Semantics(
-            button: true,
-            enabled: canPrevious,
+          PageVoiceIconButton(
+            buttonKey: const Key('previous-page-button'),
             label: 'Previous page',
-            onTap: canPrevious
+            enabled: canPrevious,
+            focusRingColor: palette.accent,
+            onPressed: canPrevious
                 ? () => controller.previousPage(manual: true)
                 : null,
-            excludeSemantics: true,
-            child: IconButton(
-              key: const Key('previous-page-button'),
-              tooltip: 'Previous page',
-              onPressed: canPrevious
-                  ? () => controller.previousPage(manual: true)
-                  : null,
-              icon: Icon(
-                Icons.chevron_left_rounded,
-                color: canPrevious ? palette.ink : palette.mutedInk,
-              ),
+            icon: Icon(
+              Icons.chevron_left_rounded,
+              color: canPrevious ? palette.ink : palette.mutedInk,
             ),
           ),
           const SizedBox(width: PageVoiceSpace.xl),
-          Semantics(
-            button: true,
-            enabled: canNext,
+          PageVoiceIconButton(
+            buttonKey: const Key('next-page-button'),
             label: 'Next page',
-            onTap: canNext ? () => controller.nextPage(manual: true) : null,
-            excludeSemantics: true,
-            child: IconButton(
-              key: const Key('next-page-button'),
-              tooltip: 'Next page',
-              onPressed: canNext
-                  ? () => controller.nextPage(manual: true)
-                  : null,
-              icon: Icon(
-                Icons.chevron_right_rounded,
-                color: canNext ? palette.ink : palette.mutedInk,
-              ),
+            enabled: canNext,
+            focusRingColor: palette.accent,
+            onPressed: canNext ? () => controller.nextPage(manual: true) : null,
+            icon: Icon(
+              Icons.chevron_right_rounded,
+              color: canNext ? palette.ink : palette.mutedInk,
             ),
           ),
         ],
@@ -1584,7 +1752,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         Positioned.fill(
           child: ModalBarrier(
             dismissible: true,
-            onDismiss: () => setState(() => _showContents = false),
+            onDismiss: () => _closeDesktopContents(),
             color: tokens.scrim,
             semanticsLabel: 'Close contents',
           ),
@@ -1596,6 +1764,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           width: 320,
           child: PageSettle(
             child: FocusScope(
+              node: _contentsOverlayScope,
               autofocus: true,
               child: Semantics(
                 scopesRoute: true,
@@ -1607,7 +1776,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       border: BorderDirectional(
-                        end: BorderSide(color: palette.divider),
+                        end: BorderSide(color: palette.mutedInk),
                       ),
                     ),
                     child: _contentsPanel(
@@ -1615,7 +1784,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                       palette: palette,
                       controller: controller,
                       closeOnSelect: true,
-                      onClose: () => setState(() => _showContents = false),
+                      onClose: () => _closeDesktopContents(),
                     ),
                   ),
                 ),
@@ -2218,24 +2387,50 @@ class _ReaderLoadingSkeleton extends StatelessWidget {
 
 /// Invisible top/bottom edge zone used in Clear desk to reveal chrome on
 /// hover, tap/click, or keyboard focus without requesting focus itself.
-class _EdgeRevealZone extends StatelessWidget {
+class _EdgeRevealZone extends StatefulWidget {
   const _EdgeRevealZone({super.key, required this.onReveal});
 
   final VoidCallback onReveal;
 
   @override
+  State<_EdgeRevealZone> createState() => _EdgeRevealZoneState();
+}
+
+class _EdgeRevealZoneState extends State<_EdgeRevealZone> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'EdgeRevealZone');
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Focus(
+      focusNode: _focusNode,
       canRequestFocus: true,
       onFocusChange: (focused) {
-        if (focused) onReveal();
+        if (focused) widget.onReveal();
       },
-      child: MouseRegion(
-        onEnter: (_) => onReveal(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: onReveal,
-          child: const SizedBox.expand(),
+      child: Semantics(
+        container: true,
+        button: true,
+        focusable: true,
+        focused: _focusNode.hasFocus,
+        onFocus: _focusNode.requestFocus,
+        label: 'Show reading controls',
+        onTap: widget.onReveal,
+        child: ExcludeSemantics(
+          child: MouseRegion(
+            onEnter: (_) => widget.onReveal(),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              excludeFromSemantics: true,
+              onTap: widget.onReveal,
+              child: const SizedBox.expand(),
+            ),
+          ),
         ),
       ),
     );

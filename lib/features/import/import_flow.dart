@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,10 +63,9 @@ Future<void> runImportFlow(
     final outcome = await showDialog<ImportDialogResult>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => ImportProgressDialog(
-        service: service,
-        source: importSource,
-      ),
+      animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
+      builder: (dialogContext) =>
+          ImportProgressDialog(service: service, source: importSource),
     );
     if (!context.mounted) return;
     switch (outcome) {
@@ -73,9 +73,8 @@ Future<void> runImportFlow(
         context.push('/reader/${result.bookId}');
         return;
       case ImportDialogCancelled():
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(const SnackBar(content: Text('Import cancelled.')));
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(const SnackBar(content: Text('Import cancelled.')));
         return;
       case ImportDialogBack():
         return;
@@ -108,6 +107,7 @@ Future<void> runSampleImportFlow(BuildContext context, WidgetRef ref) async {
   final outcome = await showDialog<ImportDialogResult>(
     context: context,
     barrierDismissible: false,
+    animationStyle: PageVoiceMotion.dialogAnimationStyle(context),
     builder: (dialogContext) =>
         ImportProgressDialog(service: service, source: source),
   );
@@ -125,9 +125,8 @@ Future<void> runSampleImportFlow(BuildContext context, WidgetRef ref) async {
       await runImportFlow(context, ref);
       return;
     case ImportDialogCancelled():
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('Import cancelled.')));
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('Import cancelled.')));
       return;
     case ImportDialogBack():
     case null:
@@ -241,6 +240,33 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
     Navigator.of(context).pop(const ImportDialogCancelled());
   }
 
+  void _handleDismiss() {
+    if (_failed) {
+      _back();
+    } else if (!_done) {
+      _cancel();
+    }
+  }
+
+  String get _announcement {
+    if (_failed) {
+      return 'Import failed: ${_errorTitle ?? "Couldn't import PDF"}';
+    }
+    if (_done) {
+      return 'Import complete: ${_progress.pageCount} pages';
+    }
+    return 'Importing PDF: ${_progress.stage}';
+  }
+
+  KeyEventResult _handleDialogKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _handleDismiss();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _retry() {
     _failed = false;
     unawaited(_start());
@@ -261,146 +287,166 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     final activeIndex = _activeIndex < 0 ? 0 : _activeIndex;
-    return Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Importing PDF',
-                style: PageVoiceType.displayStyle(
-                  size: PageVoiceType.titleLarge,
-                  weight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: PageVoiceSpace.xs),
-              Text(
-                widget.source.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: PageVoiceType.ui(
-                  size: PageVoiceType.label,
-                  color: tokens.mutedText,
-                ),
-              ),
-              const SizedBox(height: PageVoiceSpace.xs),
-              Text(
-                kImportSupportHint,
-                key: const Key('import-dialog-support-hint'),
-                style: PageVoiceType.ui(
-                  size: PageVoiceType.labelSmall,
-                  color: tokens.mutedText,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: PageVoiceSpace.lg),
-              for (var i = 0; i < _stages.length; i++)
-                _StageRow(
-                  label: _stages[i],
-                  state: i < activeIndex
-                      ? _StageState.done
-                      : (i == activeIndex
-                            ? (_failed
-                                  ? _StageState.failed
-                                  : (_done
-                                        ? _StageState.done
-                                        : _StageState.active))
-                            : _StageState.pending),
-                  detail: _detailFor(_stages[i]),
-                ),
-              const SizedBox(height: PageVoiceSpace.lg),
-              LinearProgressIndicator(
-                value: _failed ? 0 : _progressValue(activeIndex),
-                minHeight: 4,
-                borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
-              ),
-              if (_failed) ...[
-                const SizedBox(height: PageVoiceSpace.lg),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(PageVoiceSpace.md),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleDismiss();
+      },
+      child: Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: _handleDialogKey,
+            child: SingleChildScrollView(
+              padding: const EdgeInsetsDirectional.fromSTEB(24, 24, 24, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    container: true,
+                    label: _announcement,
+                    child: const SizedBox(width: 1, height: 1),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Importing PDF',
+                      style: PageVoiceType.displayStyle(
+                        size: PageVoiceType.titleLarge,
+                        weight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: PageVoiceSpace.xs),
+                  Text(
+                    widget.source.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.label,
+                      color: tokens.mutedText,
+                    ),
+                  ),
+                  const SizedBox(height: PageVoiceSpace.xs),
+                  Text(
+                    kImportSupportHint,
+                    key: const Key('import-dialog-support-hint'),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.labelSmall,
+                      color: tokens.mutedText,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: PageVoiceSpace.lg),
+                  for (var i = 0; i < _stages.length; i++)
+                    _StageRow(
+                      label: _stages[i],
+                      state: i < activeIndex
+                          ? _StageState.done
+                          : (i == activeIndex
+                                ? (_failed
+                                      ? _StageState.failed
+                                      : (_done
+                                            ? _StageState.done
+                                            : _StageState.active))
+                                : _StageState.pending),
+                      detail: _detailFor(_stages[i]),
+                    ),
+                  const SizedBox(height: PageVoiceSpace.lg),
+                  LinearProgressIndicator(
+                    value: _failed ? 0 : _progressValue(activeIndex),
+                    minHeight: 4,
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                  ),
+                  if (_failed) ...[
+                    const SizedBox(height: PageVoiceSpace.lg),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(PageVoiceSpace.md),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                      ),
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.error_outline_rounded,
-                            size: 20,
-                            color: theme.colorScheme.onErrorContainer,
-                          ),
-                          const SizedBox(width: PageVoiceSpace.sm),
-                          Expanded(
-                            child: Text(
-                              _errorTitle ?? "Couldn't import PDF",
-                              key: const Key('import-error-title'),
-                              style: PageVoiceType.ui(
-                                size: PageVoiceType.body,
-                                weight: FontWeight.w600,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 20,
                                 color: theme.colorScheme.onErrorContainer,
                               ),
+                              const SizedBox(width: PageVoiceSpace.sm),
+                              Expanded(
+                                child: Text(
+                                  _errorTitle ?? "Couldn't import PDF",
+                                  key: const Key('import-error-title'),
+                                  style: PageVoiceType.ui(
+                                    size: PageVoiceType.body,
+                                    weight: FontWeight.w600,
+                                    color: theme.colorScheme.onErrorContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: PageVoiceSpace.xs),
+                          Text(
+                            _errorMessage ?? '',
+                            key: const Key('import-error-message'),
+                            style: PageVoiceType.ui(
+                              size: PageVoiceType.label,
+                              color: theme.colorScheme.onErrorContainer,
+                              height: 1.45,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: PageVoiceSpace.xs),
-                      Text(
-                        _errorMessage ?? '',
-                        key: const Key('import-error-message'),
-                        style: PageVoiceType.ui(
-                          size: PageVoiceType.label,
-                          color: theme.colorScheme.onErrorContainer,
-                          height: 1.45,
+                    ),
+                    const SizedBox(height: PageVoiceSpace.md),
+                    Wrap(
+                      spacing: PageVoiceSpace.sm,
+                      runSpacing: PageVoiceSpace.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton(
+                          key: const Key('import-choose-another'),
+                          autofocus: true,
+                          onPressed: _chooseAnother,
+                          child: const Text('Choose another file'),
                         ),
+                        OutlinedButton(
+                          key: const Key('import-back'),
+                          onPressed: _back,
+                          child: const Text('Back'),
+                        ),
+                        TextButton(
+                          key: const Key('import-retry'),
+                          onPressed: _retry,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ] else if (!_done) ...[
+                    const SizedBox(height: PageVoiceSpace.md),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: OutlinedButton(
+                        key: const Key('import-cancel'),
+                        onPressed: _cancel,
+                        child: const Text('Cancel'),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: PageVoiceSpace.md),
-                Wrap(
-                  spacing: PageVoiceSpace.sm,
-                  runSpacing: PageVoiceSpace.sm,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton(
-                      key: const Key('import-choose-another'),
-                      onPressed: _chooseAnother,
-                      child: const Text('Choose another file'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('import-back'),
-                      onPressed: _back,
-                      child: const Text('Back'),
-                    ),
-                    TextButton(
-                      key: const Key('import-retry'),
-                      onPressed: _retry,
-                      child: const Text('Retry'),
                     ),
                   ],
-                ),
-              ] else if (!_done) ...[
-                const SizedBox(height: PageVoiceSpace.md),
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: OutlinedButton(
-                    key: const Key('import-cancel'),
-                    onPressed: _cancel,
-                    child: const Text('Cancel'),
-                  ),
-                ),
-              ],
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -480,38 +526,49 @@ class _StageRow extends StatelessWidget {
           color: theme.colorScheme.error,
         );
     }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          icon,
-          const SizedBox(width: PageVoiceSpace.md),
-          Expanded(
-            child: Text(
-              label,
-              style: PageVoiceType.ui(
-                size: PageVoiceType.body,
-                weight: state == _StageState.active
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: state == _StageState.pending
-                    ? tokens.mutedText
-                    : theme.colorScheme.onSurface,
+    final stateLabel = switch (state) {
+      _StageState.done => 'completed',
+      _StageState.active => 'in progress',
+      _StageState.pending => 'pending',
+      _StageState.failed => 'failed',
+    };
+    return Semantics(
+      container: true,
+      label: '$label${detail != null ? ', $detail' : ''}, $stateLabel',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            icon,
+            const SizedBox(width: PageVoiceSpace.md),
+            Expanded(
+              child: Text(
+                label,
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.body,
+                  weight: state == _StageState.active
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: state == _StageState.pending
+                      ? tokens.mutedText
+                      : theme.colorScheme.onSurface,
+                ),
               ),
             ),
-          ),
-          if (detail != null) ...[
-            const SizedBox(width: PageVoiceSpace.sm),
-            Text(
-              detail!,
-              style: PageVoiceType.ui(
-                size: PageVoiceType.labelSmall,
-                color: tokens.mutedText,
+            if (detail != null) ...[
+              const SizedBox(width: PageVoiceSpace.sm),
+              Text(
+                detail!,
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.labelSmall,
+                  color: tokens.mutedText,
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

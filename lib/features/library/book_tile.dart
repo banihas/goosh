@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/book_repository.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import 'book_cover.dart';
 
@@ -54,27 +55,32 @@ class BookTile extends StatelessWidget {
         children: [
           Stack(
             children: [
-              Semantics(
-                button: true,
-                label: metadataOnly
-                    ? '${metadataOnly ? 'Import' : 'Open'} ${book.title}'
-                    : coverLabel,
-                hint: metadataOnly
-                    ? 'The PDF for this book is not on this device'
-                    : 'Opens the reader',
-                onTap: metadataOnly ? onImportPdf : onOpen,
-                excludeSemantics: true,
-                child: Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-                  child: InkWell(
-                    key: Key('book-cover-${book.id}'),
-                    borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-                    onTap: metadataOnly ? onImportPdf : onOpen,
-                    child: BookCover(
-                      bookId: book.id,
-                      title: book.title,
-                      author: book.author,
+              MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  label: metadataOnly
+                      ? '${metadataOnly ? 'Import' : 'Open'} ${book.title}'
+                      : coverLabel,
+                  hint: metadataOnly
+                      ? 'The PDF for this book is not on this device'
+                      : 'Opens the reader',
+                  onTap: metadataOnly ? onImportPdf : onOpen,
+                  child: PageVoiceFocusRing(
+                    color: tokens.accentText,
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+                      child: InkWell(
+                        key: Key('book-cover-${book.id}'),
+                        excludeFromSemantics: true,
+                        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+                        onTap: metadataOnly ? onImportPdf : onOpen,
+                        child: BookCover(
+                          bookId: book.id,
+                          title: book.title,
+                          author: book.author,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -91,42 +97,46 @@ class BookTile extends StatelessWidget {
                     child: SizedBox(
                       width: target,
                       height: target,
-                      child: PopupMenuButton<BookTileAction>(
-                        key: Key('book-actions-${book.id}'),
-                        tooltip: 'Book actions',
-                        padding: EdgeInsets.zero,
-                        iconSize: 20,
-                        icon: Icon(
-                          Icons.more_horiz_rounded,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                        onSelected: onAction,
-                        itemBuilder: (context) => [
-                          const PopupMenuItem(
-                            key: Key('book-action-edit'),
-                            value: BookTileAction.editDetails,
-                            child: Text('Edit details'),
+                      child: PageVoiceFocusRing(
+                        color: tokens.accentText,
+                        borderRadius: PageVoiceRadii.pill,
+                        child: PopupMenuButton<BookTileAction>(
+                          key: Key('book-actions-${book.id}'),
+                          tooltip: 'Book actions',
+                          padding: EdgeInsets.zero,
+                          iconSize: 20,
+                          icon: Icon(
+                            Icons.more_horiz_rounded,
+                            color: theme.colorScheme.onSurface,
                           ),
-                          const PopupMenuItem(
-                            key: Key('book-action-change-cover'),
-                            value: BookTileAction.changeCover,
-                            child: Text('Change cover'),
-                          ),
-                          const PopupMenuItem(
-                            key: Key('book-action-remove-cover'),
-                            value: BookTileAction.removeCover,
-                            child: Text('Remove cover'),
-                          ),
-                          if (!metadataOnly)
+                          onSelected: onAction,
+                          itemBuilder: (context) => [
                             const PopupMenuItem(
-                              value: BookTileAction.removeFromDevice,
-                              child: Text('Remove from this device'),
+                              key: Key('book-action-edit'),
+                              value: BookTileAction.editDetails,
+                              child: Text('Edit details'),
                             ),
-                          const PopupMenuItem(
-                            value: BookTileAction.deleteEverywhere,
-                            child: Text('Delete everywhere'),
-                          ),
-                        ],
+                            const PopupMenuItem(
+                              key: Key('book-action-change-cover'),
+                              value: BookTileAction.changeCover,
+                              child: Text('Change cover'),
+                            ),
+                            const PopupMenuItem(
+                              key: Key('book-action-remove-cover'),
+                              value: BookTileAction.removeCover,
+                              child: Text('Remove cover'),
+                            ),
+                            if (!metadataOnly)
+                              const PopupMenuItem(
+                                value: BookTileAction.removeFromDevice,
+                                child: Text('Remove from this device'),
+                              ),
+                            const PopupMenuItem(
+                              value: BookTileAction.deleteEverywhere,
+                              child: Text('Delete everywhere'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -199,9 +209,7 @@ class BookTile extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: position.percent.clamp(0.0, 1.0),
                         minHeight: 3,
-                        backgroundColor: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.12,
-                        ),
+                        backgroundColor: theme.colorScheme.outline,
                       ),
                     ),
                     const SizedBox(height: PageVoiceSpace.xs),

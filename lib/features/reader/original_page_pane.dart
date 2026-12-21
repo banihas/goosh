@@ -1,4 +1,3 @@
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -8,13 +7,12 @@ import '../../data/data_providers.dart';
 import '../../data/pdf_source.dart';
 import '../../ui/theme.dart';
 
-typedef OriginalPageContentBuilder =
-    Widget Function(
-      BuildContext context,
-      String bookId,
-      int targetPage,
-      ReaderPalette palette,
-    );
+typedef OriginalPageContentBuilder = Widget Function(
+  BuildContext context,
+  String bookId,
+  int targetPage,
+  ReaderPalette palette,
+);
 
 /// Original-page content: a swipeable [PdfViewer] that jumps to [targetPage]
 /// whenever the current paragraph/narration source page changes. Loads from a
@@ -104,8 +102,19 @@ class _DefaultOriginalPageLoader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(pdfSourceForBookProvider(bookId));
     return async.when(
-      loading: () => Center(
-        child: CircularProgressIndicator(color: palette.accent),
+      loading: () => Semantics(
+        label: 'Loading original page',
+        child: Center(
+          child: Container(
+            width: 180,
+            height: 260,
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+              border: Border.all(color: palette.mutedInk),
+            ),
+          ),
+        ),
       ),
       error: (_, _) => Center(
         child: Text(
@@ -153,8 +162,9 @@ Widget _defaultBuilder(
 
 /// Overridable in widget tests so original-page layout can be verified without
 /// loading native PDFium or browser WASM PDFium.
-final originalPageContentBuilderProvider =
-    Provider<OriginalPageContentBuilder>((ref) => _defaultBuilder);
+final originalPageContentBuilderProvider = Provider<OriginalPageContentBuilder>(
+  (ref) => _defaultBuilder,
+);
 
 /// Original-page companion pane. On wide browser viewports it sits in a 45%
 /// split beside the reflowed view; on narrow browsers and Android it replaces
@@ -186,9 +196,9 @@ class OriginalPagePane extends ConsumerWidget {
           child: builder(context, bookId, targetPage, palette),
         ),
         if (showReadingViewButton)
-          Positioned(
+          PositionedDirectional(
             top: 12,
-            right: 12,
+            end: 12,
             child: FilledButton.tonalIcon(
               key: const Key('reading-view-button'),
               onPressed: onReadingView,
@@ -200,4 +210,3 @@ class OriginalPagePane extends ConsumerWidget {
     );
   }
 }
-
