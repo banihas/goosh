@@ -79,7 +79,13 @@ Rendered page-1 covers remain preferred.
 - Radii: 8, 12, 16, pill (`PageVoiceRadii`).
 - Surface style: flat paper surfaces; no hairline-border + wide-shadow
   cliché. The desktop sidebar is an opaque spine rail (ink or chalk by theme)
-  separated by a 1 px hairline; no `BackdropFilter`.
+  separated by a 1 px hairline; no `BackdropFilter`; it collapses to a 72 px
+  icon rail whose reveal-on-hover/focus toggle is keyboard-focusable, 44 pt,
+  and labelled (`Collapse sidebar` / `Expand sidebar`).
+- Actions use one accent fill per group: the primary action uses the solid
+  accent (`FilledButton`) and secondary actions use the tonal
+  `primaryContainer` style (`PageVoiceTheme.tonalButtonStyle`); disabled
+  labels stay readable (>=3:1 against their disabled surface).
 
 ### Motion
 
@@ -131,6 +137,12 @@ Rendered page-1 covers remain preferred.
   clipping. Verified at 200% text scale and 320 px width on shell, speech,
   sync, reader, appearance sheet, contents, fixed TOC, search, export, Text
   Filter, library dialogs, and ribbon transport.
+- Library book tiles mark the current reading/listening book with an accent
+  edge, `Current · N% read` label, and list-item semantics, and expose a
+  per-item listen/resume control beside the book actions menu.
+- Reader surfaces set system bar icon brightness from the active reading
+  palette so Android status/navigation icons stay legible when Paper/Sepia
+  reading differs from the app's dark chrome.
 - Unsupported options (Two-page spread on Android/narrow web, or while
   Original page is visible) are disabled in place with an explanation.
 - Start/end directional spacing, positioning, text alignment, timeline

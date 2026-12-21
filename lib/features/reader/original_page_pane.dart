@@ -199,6 +199,7 @@ class OriginalPagePane extends ConsumerWidget {
         FilledButton.tonalIcon(
           key: const Key('reading-view-button'),
           onPressed: onReadingView,
+          style: PageVoiceTheme.tonalButtonStyle(context),
           icon: const Icon(Icons.auto_stories_rounded, size: 18),
           label: const Text('Reading view'),
         ),
@@ -206,6 +207,7 @@ class OriginalPagePane extends ConsumerWidget {
         FilledButton.tonalIcon(
           key: const Key('original-pages-button'),
           onPressed: onOpenPages,
+          style: PageVoiceTheme.tonalButtonStyle(context),
           icon: const Icon(Icons.grid_view_rounded, size: 18),
           label: const Text('Pages'),
         ),
@@ -213,6 +215,7 @@ class OriginalPagePane extends ConsumerWidget {
         FilledButton.tonalIcon(
           key: const Key('original-highlight-region'),
           onPressed: onHighlightRegion,
+          style: PageVoiceTheme.tonalButtonStyle(context),
           icon: const Icon(Icons.crop_rounded, size: 18),
           label: const Text('Highlight region'),
         ),

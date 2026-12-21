@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/platform_info.dart';
@@ -788,6 +789,18 @@ class PageVoiceTheme {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             ).copyWith(
+              backgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return scheme.onSurface.withValues(alpha: 0.08);
+                }
+                return scheme.primary;
+              }),
+              foregroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return tokens.mutedText.withValues(alpha: 0.78);
+                }
+                return scheme.onPrimary;
+              }),
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
                   return BorderSide(color: scheme.onPrimary, width: 2);
@@ -812,6 +825,12 @@ class PageVoiceTheme {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             ).copyWith(
+              foregroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return tokens.mutedText.withValues(alpha: 0.78);
+                }
+                return scheme.onSurface;
+              }),
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
                   return BorderSide(color: tokens.accentText, width: 2);
@@ -834,6 +853,12 @@ class PageVoiceTheme {
                 borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
               ),
             ).copyWith(
+              foregroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return tokens.mutedText.withValues(alpha: 0.78);
+                }
+                return tokens.accentText;
+              }),
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
                   return BorderSide(color: tokens.accentText, width: 2);

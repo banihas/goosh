@@ -575,7 +575,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   Future<void> _openExport() async {
     if (!mounted) return;
-    await showAnnotationExportSheet(context, bookId: widget.bookId);
+    final theme = ref
+        .read(readerControllerProvider(widget.bookId))
+        .settings
+        .theme;
+    await showAnnotationExportSheet(
+      context,
+      bookId: widget.bookId,
+      theme: theme,
+    );
     if (mounted) _restoreAfterSheet();
   }
 
@@ -1322,7 +1330,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       });
     }
 
-    return PopScope(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: PageVoiceTheme.readerSystemOverlayStyle(palette),
+      child: PopScope(
       canPop: !modalOverlayOpen && !_clearDesk,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -1502,8 +1512,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   Widget _buildErrorView(String message) {
     const palette = PageVoiceTheme.readerPaper;
-    return Scaffold(
-      backgroundColor: palette.background,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: PageVoiceTheme.readerSystemOverlayStyle(palette),
+      child: Scaffold(
+        backgroundColor: palette.background,
       body: SafeArea(
         child: Column(
           children: [

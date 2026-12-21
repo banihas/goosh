@@ -642,6 +642,9 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                     ),
                                     FilledButton.tonal(
                                       key: const Key('speech-test-connection'),
+                                      style: PageVoiceTheme.tonalButtonStyle(
+                                        context,
+                                      ),
                                       onPressed: state.testing
                                           ? null
                                           : () => controller.testConnection(
@@ -1903,7 +1906,10 @@ class _SectionCard extends StatelessWidget {
       color: theme.colorScheme.surface,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 }

@@ -281,7 +281,9 @@ void main() {
         ),
       );
       expect(
-        find.bySemanticsLabel('Accessible Book by Ada Reader, 35% read'),
+        find.bySemanticsLabel(
+          'Accessible Book by Ada Reader, 35% read, current book',
+        ),
         findsWidgets,
       );
 

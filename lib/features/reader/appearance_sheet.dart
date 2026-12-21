@@ -17,7 +17,7 @@ Future<void> showAppearanceSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    barrierLabel: 'Close appearance',
+    barrierLabel: 'Dismiss appearance',
     sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (context) => ClipRRect(
@@ -186,6 +186,17 @@ class AppearanceSheet extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (bookId != null)
+                      PageVoiceFocusRing(
+                        color: palette.accent,
+                        borderRadius: PageVoiceRadii.pill,
+                        child: IconButton(
+                          key: const Key('appearance-close'),
+                          tooltip: 'Close appearance',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: Icon(Icons.close_rounded, color: palette.ink),
+                        ),
+                      ),
                   ],
                 ),
                 if (bookId == null) ...[

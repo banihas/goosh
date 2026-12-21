@@ -592,6 +592,7 @@ class HomeScreen extends ConsumerWidget {
                     ? FilledButton.tonalIcon(
                         key: const Key('home-import-action'),
                         onPressed: () => runImportFlow(context, ref),
+                        style: PageVoiceTheme.tonalButtonStyle(context),
                         icon: const Icon(Icons.file_upload_outlined, size: 18),
                         label: const Text('Import PDF'),
                       )
@@ -672,10 +673,13 @@ class HomeScreen extends ConsumerWidget {
                           entry: entry,
                           compact: true,
                           showProgress: true,
+                          isCurrent: entry.book.id == continueEntry?.book.id,
                           collections: namesByBook[entry.book.id] ?? const [],
                           queuePosition: queueByBook[entry.book.id],
                           onOpen: () => openLibraryBook(context, ref, entry),
                           onImportPdf: () => runImportFlow(context, ref),
+                          onListen: () =>
+                              openListeningBook(context, ref, entry),
                           onAction: (action) =>
                               handleBookTileAction(context, ref, entry, action),
                         ),
@@ -894,6 +898,7 @@ class _ContinueCard extends ConsumerWidget {
                                   ),
                                   label: readingLabel,
                                   actionLabel: 'Resume reading',
+                                  primary: true,
                                   onAction: onResume,
                                 ),
                                 const SizedBox(height: PageVoiceSpace.sm),
@@ -988,6 +993,7 @@ class _ContinuePositionRow extends StatelessWidget {
     required this.label,
     required this.actionLabel,
     required this.onAction,
+    this.primary = false,
   });
 
   final Key rowKey;
@@ -997,6 +1003,10 @@ class _ContinuePositionRow extends StatelessWidget {
   final String label;
   final String actionLabel;
   final VoidCallback onAction;
+
+  /// The current reading position stays the single filled primary action;
+  /// listening is its tonal secondary.
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
@@ -1021,13 +1031,20 @@ class _ContinuePositionRow extends StatelessWidget {
       ],
     );
     final target = PageVoiceTargets.min(context);
-    final button = FilledButton.tonal(
+    final padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10);
+    final buttonStyle = primary
+        ? FilledButton.styleFrom(
+            minimumSize: Size(target, target),
+            padding: padding,
+          )
+        : PageVoiceTheme.tonalButtonStyle(context).copyWith(
+            minimumSize: WidgetStatePropertyAll(Size(target, target)),
+            padding: WidgetStatePropertyAll(padding),
+          );
+    final button = FilledButton(
       key: actionKey,
       onPressed: onAction,
-      style: FilledButton.styleFrom(
-        minimumSize: Size(target, target),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      ),
+      style: buttonStyle,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1155,6 +1172,7 @@ class _UpNextCard extends StatelessWidget {
                   FilledButton.tonalIcon(
                     key: const Key('home-queue-resume'),
                     onPressed: onResumeNext,
+                    style: PageVoiceTheme.tonalButtonStyle(context),
                     icon: const Icon(Icons.play_arrow_rounded, size: 18),
                     label: const Text('Resume next'),
                   ),
@@ -1241,6 +1259,14 @@ class LibraryScreen extends ConsumerWidget {
         final subtitle = filtering
             ? '${filtered.length} of ${entries.length} books'
             : '${entries.length} ${entries.length == 1 ? 'book' : 'books'}';
+        final currentEntry = entries
+            .where(
+              (e) =>
+                  ((e.position != null && !e.finished) ||
+                      e.listening != null) &&
+                  e.book.lastOpenedAt != null,
+            )
+            .firstOrNull;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1251,6 +1277,7 @@ class LibraryScreen extends ConsumerWidget {
                   ? FilledButton.tonalIcon(
                       key: const Key('library-import-action'),
                       onPressed: () => runImportFlow(context, ref),
+                      style: PageVoiceTheme.tonalButtonStyle(context),
                       icon: const Icon(Icons.file_upload_outlined, size: 18),
                       label: const Text('Import PDF'),
                     )
@@ -1267,8 +1294,11 @@ class LibraryScreen extends ConsumerWidget {
                       entries: filtered,
                       collectionsByBook: namesByBook,
                       queueByBook: queueByBook,
+                      currentBookId: currentEntry?.book.id,
                       onOpen: (entry) => openLibraryBook(context, ref, entry),
                       onImportPdf: (_) => runImportFlow(context, ref),
+                      onListen: (entry) =>
+                          openListeningBook(context, ref, entry),
                       onAction: (entry, action) =>
                           handleBookTileAction(context, ref, entry, action),
                     ),

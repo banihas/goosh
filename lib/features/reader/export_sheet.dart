@@ -15,6 +15,7 @@ import 'export_delivery.dart';
 Future<void> showAnnotationExportSheet(
   BuildContext context, {
   required String bookId,
+  ReaderThemeKind? theme,
 }) {
   final reduceMotion = PageVoiceMotion.reduced(context);
   return showModalBottomSheet<void>(
@@ -32,16 +33,20 @@ Future<void> showAnnotationExportSheet(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.9,
         ),
-        child: AnnotationExportSheet(bookId: bookId),
+        child: AnnotationExportSheet(bookId: bookId, theme: theme),
       ),
     ),
   );
 }
 
 class AnnotationExportSheet extends ConsumerStatefulWidget {
-  const AnnotationExportSheet({super.key, required this.bookId});
+  const AnnotationExportSheet({super.key, required this.bookId, this.theme});
 
   final String bookId;
+
+  /// Active reader theme when opened from the reader; settings-launched
+  /// exports fall back to the app brightness.
+  final ReaderThemeKind? theme;
 
   @override
   ConsumerState<AnnotationExportSheet> createState() =>
@@ -212,10 +217,8 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
     required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
+    required ReaderPalette palette,
   }) {
-    final palette = Theme.of(context).brightness == Brightness.dark
-        ? PageVoiceTheme.readerNight
-        : PageVoiceTheme.readerPaper;
     void toggle() {
       if (_busy) return;
       setState(() {
@@ -279,7 +282,9 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = Theme.of(context).brightness == Brightness.dark
+    final palette = widget.theme != null
+        ? PageVoiceTheme.readerPalette(widget.theme!)
+        : Theme.of(context).brightness == Brightness.dark
         ? PageVoiceTheme.readerNight
         : PageVoiceTheme.readerPaper;
     if (_loadingData || _loadError != null) {
@@ -420,30 +425,35 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
                 key: const Key('export-include-highlights'),
                 label: 'Highlights (${data.highlights.length})',
                 value: _includeHighlights,
+                palette: palette,
                 onChanged: (value) => _includeHighlights = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-notes'),
                 label: 'Notes (${data.notes.length})',
                 value: _includeNotes,
+                palette: palette,
                 onChanged: (value) => _includeNotes = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-bookmarks'),
                 label: 'Bookmarks (${data.bookmarks.length})',
                 value: _includeBookmarks,
+                palette: palette,
                 onChanged: (value) => _includeBookmarks = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-images'),
                 label: 'Image highlights (${data.imageHighlights.length})',
                 value: _includeImageHighlights,
+                palette: palette,
                 onChanged: (value) => _includeImageHighlights = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-positions'),
                 label: 'Reading & listening positions',
                 value: _includePositions,
+                palette: palette,
                 onChanged: (value) => _includePositions = value,
               ),
               const SizedBox(height: PageVoiceSpace.sm),

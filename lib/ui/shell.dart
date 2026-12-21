@@ -28,6 +28,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   bool _dragging = false;
+  bool _sidebarCollapsed = false;
 
   Future<void> _handleDrop(DropDoneDetails details) async {
     if (mounted) setState(() => _dragging = false);
@@ -82,7 +83,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                 color: theme.scaffoldBackgroundColor,
                 child: Row(
                   children: [
-                    _Sidebar(location: location),
+                    _Sidebar(
+                      location: location,
+                      collapsed: _sidebarCollapsed,
+                      onToggleCollapsed: () => setState(
+                        () => _sidebarCollapsed = !_sidebarCollapsed,
+                      ),
+                    ),
                     VerticalDivider(width: 1, color: theme.dividerColor),
                     Expanded(child: widget.child),
                   ],
@@ -249,21 +256,60 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
-class _Sidebar extends ConsumerWidget {
-  const _Sidebar({required this.location});
+class _Sidebar extends ConsumerStatefulWidget {
+  const _Sidebar({
+    required this.location,
+    required this.collapsed,
+    required this.onToggleCollapsed,
+  });
 
   final String location;
+  final bool collapsed;
+  final VoidCallback onToggleCollapsed;
+
+  @override
+  ConsumerState<_Sidebar> createState() => _SidebarState();
+}
+
+class _SidebarState extends ConsumerState<_Sidebar> {
+  bool _hovered = false;
+  bool _toggleFocused = false;
+  final FocusNode _toggleFocus = FocusNode(debugLabel: 'SidebarToggle');
+
+  @override
+  void initState() {
+    super.initState();
+    _toggleFocus.addListener(_handleToggleFocusChange);
+  }
+
+  void _handleToggleFocusChange() {
+    // A pointer activation happens while the sidebar is hovered; hover stays
+    // the reveal source so the control hides again when the pointer leaves.
+    // Keyboard focus (pointer outside the sidebar) pins it visible.
+    final focused = _toggleFocus.hasFocus && !_hovered;
+    if (focused != _toggleFocused && mounted) {
+      setState(() => _toggleFocused = focused);
+    }
+  }
+
+  @override
+  void dispose() {
+    _toggleFocus.removeListener(_handleToggleFocusChange);
+    _toggleFocus.dispose();
+    super.dispose();
+  }
 
   int get _selectedIndex {
-    if (location.startsWith('/library')) return 1;
-    if (location.startsWith('/settings')) return 2;
+    if (widget.location.startsWith('/library')) return 1;
+    if (widget.location.startsWith('/settings')) return 2;
     return 0;
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
+    final collapsed = widget.collapsed;
     final items =
         <({IconData icon, IconData selectedIcon, String label, String route})>[
           (
@@ -286,116 +332,278 @@ class _Sidebar extends ConsumerWidget {
           ),
         ];
     final selected = _selectedIndex;
+    final target = PageVoiceTargets.min(context);
+    final revealToggle = _hovered || _toggleFocused;
+    final ltr = Directionality.of(context) == TextDirection.ltr;
+    final toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    final toggleIcon = collapsed
+        ? (ltr
+              ? Icons.keyboard_double_arrow_right_rounded
+              : Icons.keyboard_double_arrow_left_rounded)
+        : (ltr
+              ? Icons.keyboard_double_arrow_left_rounded
+              : Icons.keyboard_double_arrow_right_rounded);
+    final toggleButton = AnimatedOpacity(
+      key: const Key('sidebar-toggle-reveal'),
+      opacity: revealToggle ? 1 : 0,
+      alwaysIncludeSemantics: true,
+      duration: PageVoiceMotion.resolve(
+        context,
+        const Duration(milliseconds: 120),
+      ),
+      child: PageVoiceFocusRing(
+        color: tokens.accentText,
+        borderRadius: PageVoiceRadii.pill,
+        child: IconButton(
+          key: const Key('sidebar-collapse-toggle'),
+          focusNode: _toggleFocus,
+          tooltip: toggleLabel,
+          onPressed: () {
+            final hadFocus = _toggleFocus.hasFocus;
+            widget.onToggleCollapsed();
+            if (hadFocus) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _toggleFocus.requestFocus();
+              });
+            }
+          },
+          constraints: BoxConstraints.tightFor(width: target, height: target),
+          padding: EdgeInsets.zero,
+          iconSize: 20,
+          style: IconButton.styleFrom(
+            minimumSize: Size(target, target),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.padded,
+            backgroundColor: collapsed ? tokens.spine : Colors.transparent,
+            foregroundColor: theme.colorScheme.onSurface,
+            shape: const CircleBorder(),
+          ),
+          icon: Icon(
+            toggleIcon,
+            size: 20,
+            color: collapsed ? tokens.accentText : tokens.mutedText,
+          ),
+        ),
+      ),
+    );
+
     // Opaque "spine" rail: ink or chalk by theme with a 1 px hairline and no
-    // glass blur. Destinations are Home, Library, Settings only.
-    return ColoredBox(
-      key: const Key('sidebar-spine'),
-      color: tokens.spine,
-      child: SafeArea(
-        child: SizedBox(
-          width: 224,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 22, 20, 16),
-                child: PageVoiceWordmark(),
-              ),
-              Divider(height: 1, color: tokens.hairline),
-              const SizedBox(height: PageVoiceSpace.sm),
-              for (var i = 0; i < items.length; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PageVoiceSpace.sm,
-                    vertical: 2,
-                  ),
-                  child: _SidebarDestination(
-                    icon: i == selected ? items[i].selectedIcon : items[i].icon,
-                    label: items[i].label,
-                    selected: i == selected,
-                    onTap: () => context.go(items[i].route),
-                  ),
-                ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: PageVoiceSpace.sm,
-                ),
-                child: TextButton.icon(
-                  key: const Key('sidebar-command-palette'),
-                  onPressed: () =>
-                      CommandPaletteScope.maybeOf(context)?.openPalette(),
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.onSurface,
-                    alignment: AlignmentDirectional.centerStart,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: Icon(
-                    Icons.keyboard_command_key_rounded,
-                    size: 18,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  label: Text(
-                    'Commands (Ctrl/Cmd+K)',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: PageVoiceType.ui(
-                      size: PageVoiceType.label,
-                      weight: FontWeight.w500,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: PageVoiceSpace.sm,
-                ),
-                child: TextButton(
-                  key: const Key('sidebar-try-sample'),
-                  onPressed: () => runSampleImportFlow(context, ref),
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.onSurface,
-                    alignment: AlignmentDirectional.centerStart,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+    // glass blur. Destinations are Home, Library, Settings only. On wide web
+    // it collapses to a 72 px icon rail; the collapse/expand control reveals
+    // on sidebar hover or keyboard focus (never hover-only).
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered && mounted) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered && mounted) setState(() => _hovered = false);
+      },
+      child: ColoredBox(
+        key: const Key('sidebar-spine'),
+        color: tokens.spine,
+        child: SafeArea(
+          child: SizedBox(
+            width: collapsed ? 72 : 224,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 68,
+                  child: Stack(
                     children: [
-                      Icon(
-                        Icons.auto_stories_outlined,
-                        size: 18,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      const SizedBox(width: PageVoiceSpace.sm),
-                      Flexible(
-                        child: Text(
-                          'Open sample PDF',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: PageVoiceType.ui(
-                            size: PageVoiceType.body,
-                            weight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
+                      if (collapsed)
+                        Positioned.fill(
+                          child: Center(
+                            child: Semantics(
+                              label: 'Goosh',
+                              header: true,
+                              excludeSemantics: true,
+                              child: const PageVoiceMark(size: 28),
+                            ),
+                          ),
+                        )
+                      else
+                        const PositionedDirectional(
+                          start: 20,
+                          top: 22,
+                          bottom: 16,
+                          child: PageVoiceWordmark(),
+                        ),
+                      Positioned.fill(
+                        child: Align(
+                          alignment: collapsed
+                              ? Alignment.center
+                              : AlignmentDirectional.centerEnd,
+                          child: Padding(
+                            padding: collapsed
+                                ? EdgeInsets.zero
+                                : const EdgeInsetsDirectional.only(end: 4),
+                            child: toggleButton,
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
-                child: Text(
-                  'Your PDFs stay on this device.',
-                  style: PageVoiceType.ui(
-                    size: PageVoiceType.labelSmall,
-                    color: tokens.mutedText,
-                    height: 1.4,
+                Divider(height: 1, color: tokens.hairline),
+                const SizedBox(height: PageVoiceSpace.sm),
+                for (var i = 0; i < items.length; i++)
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: collapsed ? 12 : PageVoiceSpace.sm,
+                      vertical: 2,
+                    ),
+                    child: _SidebarDestination(
+                      icon: i == selected
+                          ? items[i].selectedIcon
+                          : items[i].icon,
+                      label: items[i].label,
+                      selected: i == selected,
+                      collapsed: collapsed,
+                      onTap: () => context.go(items[i].route),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                const Spacer(),
+                if (collapsed) ...[
+                  Align(
+                    alignment: AlignmentDirectional.center,
+                    child: PageVoiceIconButton(
+                      buttonKey: const Key('sidebar-command-palette'),
+                      label: 'Commands (Ctrl/Cmd+K)',
+                      tooltip: 'Commands (Ctrl/Cmd+K)',
+                      focusRingColor: tokens.accentText,
+                      focusRingBorderRadius: PageVoiceRadii.pill,
+                      onPressed: () =>
+                          CommandPaletteScope.maybeOf(context)?.openPalette(),
+                      constraints: BoxConstraints.tightFor(
+                        width: target,
+                        height: target,
+                      ),
+                      style: IconButton.styleFrom(
+                        minimumSize: Size(target, target),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        foregroundColor: theme.colorScheme.onSurface,
+                        shape: const CircleBorder(),
+                      ),
+                      icon: Icon(
+                        Icons.keyboard_command_key_rounded,
+                        size: 20,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Align(
+                    alignment: AlignmentDirectional.center,
+                    child: PageVoiceIconButton(
+                      buttonKey: const Key('sidebar-try-sample'),
+                      label: 'Open sample PDF',
+                      tooltip: 'Open sample PDF',
+                      focusRingColor: tokens.accentText,
+                      focusRingBorderRadius: PageVoiceRadii.pill,
+                      onPressed: () => runSampleImportFlow(context, ref),
+                      constraints: BoxConstraints.tightFor(
+                        width: target,
+                        height: target,
+                      ),
+                      style: IconButton.styleFrom(
+                        minimumSize: Size(target, target),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        foregroundColor: theme.colorScheme.onSurface,
+                        shape: const CircleBorder(),
+                      ),
+                      icon: Icon(
+                        Icons.auto_stories_outlined,
+                        size: 20,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: PageVoiceSpace.md),
+                ] else ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: PageVoiceSpace.sm,
+                    ),
+                    child: TextButton.icon(
+                      key: const Key('sidebar-command-palette'),
+                      onPressed: () =>
+                          CommandPaletteScope.maybeOf(context)?.openPalette(),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.onSurface,
+                        alignment: AlignmentDirectional.centerStart,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      icon: Icon(
+                        Icons.keyboard_command_key_rounded,
+                        size: 18,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      label: Text(
+                        'Commands (Ctrl/Cmd+K)',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: PageVoiceType.ui(
+                          size: PageVoiceType.label,
+                          weight: FontWeight.w500,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: PageVoiceSpace.sm,
+                    ),
+                    child: TextButton(
+                      key: const Key('sidebar-try-sample'),
+                      onPressed: () => runSampleImportFlow(context, ref),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.onSurface,
+                        alignment: AlignmentDirectional.centerStart,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_stories_outlined,
+                            size: 18,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                          const SizedBox(width: PageVoiceSpace.sm),
+                          Flexible(
+                            child: Text(
+                              'Open sample PDF',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.body,
+                                weight: FontWeight.w600,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+                    child: Text(
+                      'Your PDFs stay on this device.',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.labelSmall,
+                        color: tokens.mutedText,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -409,89 +617,138 @@ class _SidebarDestination extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.collapsed = false,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool collapsed;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     final minHeight = PageVoiceTargets.min(context);
+    Widget surface = PageVoiceFocusRing(
+      color: tokens.accentText,
+      child: Material(
+        color: selected ? tokens.selectedBackground : Colors.transparent,
+        borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+        child: InkWell(
+          key: Key('sidebar-$label'),
+          excludeFromSemantics: true,
+          borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
+          onTap: onTap,
+          child: ExcludeSemantics(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: minHeight,
+                minWidth: collapsed ? minHeight : 0,
+              ),
+              child: collapsed
+                  ? Stack(
+                      alignment: AlignmentDirectional.center,
+                      children: [
+                        if (selected)
+                          PositionedDirectional(
+                            start: 0,
+                            top: 0,
+                            bottom: 0,
+                            child: Center(
+                              child: SizedBox(
+                                width: 3,
+                                height: 20,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: tokens.accentFill,
+                                    borderRadius: BorderRadius.circular(
+                                      PageVoiceRadii.pill,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Icon(
+                            icon,
+                            size: 22,
+                            color: selected
+                                ? tokens.accentText
+                                : tokens.mutedText,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: PageVoiceSpace.md,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 3,
+                            height: 20,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? tokens.accentFill
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(
+                                  PageVoiceRadii.pill,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: PageVoiceSpace.sm),
+                          Icon(
+                            icon,
+                            size: 20,
+                            color: selected
+                                ? tokens.accentText
+                                : tokens.mutedText,
+                          ),
+                          const SizedBox(width: PageVoiceSpace.md),
+                          Expanded(
+                            child: Text(
+                              label,
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.body,
+                                weight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? tokens.accentText
+                                    : theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (collapsed) {
+      surface = Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: surface,
+      );
+    }
     return MergeSemantics(
       child: Semantics(
         button: true,
         selected: selected,
         label: label,
         onTap: onTap,
-        child: PageVoiceFocusRing(
-          color: tokens.accentText,
-          child: Material(
-            color: selected ? tokens.selectedBackground : Colors.transparent,
-            borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-            child: InkWell(
-              key: Key('sidebar-$label'),
-              excludeFromSemantics: true,
-              borderRadius: BorderRadius.circular(PageVoiceRadii.sm),
-              onTap: onTap,
-              child: ExcludeSemantics(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: minHeight),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: PageVoiceSpace.md,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 3,
-                          height: 20,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? tokens.accentFill
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(
-                                PageVoiceRadii.pill,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: PageVoiceSpace.sm),
-                        Icon(
-                          icon,
-                          size: 20,
-                          color: selected
-                              ? tokens.accentText
-                              : tokens.mutedText,
-                        ),
-                        const SizedBox(width: PageVoiceSpace.md),
-                        Expanded(
-                          child: Text(
-                            label,
-                            style: PageVoiceType.ui(
-                              size: PageVoiceType.body,
-                              weight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? tokens.accentText
-                                  : theme.colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: surface,
       ),
     );
   }

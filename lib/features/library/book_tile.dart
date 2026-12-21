@@ -20,8 +20,10 @@ class BookTile extends StatelessWidget {
     required this.onOpen,
     required this.onImportPdf,
     this.onAction,
+    this.onListen,
     this.showProgress = true,
     this.compact = false,
+    this.isCurrent = false,
     this.collections = const [],
     this.queuePosition,
   });
@@ -30,8 +32,14 @@ class BookTile extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onImportPdf;
   final void Function(BookTileAction action)? onAction;
+
+  /// Optional per-item listen/resume action (opens the reader listening).
+  final VoidCallback? onListen;
   final bool showProgress;
   final bool compact;
+
+  /// Marks the book the Continue card currently points at.
+  final bool isCurrent;
 
   /// Collection names this book belongs to (device-local), shown as a quiet
   /// cover badge without adding tile height.
@@ -50,10 +58,15 @@ class BookTile extends StatelessWidget {
     final target = PageVoiceTargets.min(context);
     final author = book.author.trim();
     final percent = ((position?.percent ?? 0) * 100).round();
+    final hasListening = entry.listening != null;
     final coverLabel = author.isEmpty
         ? 'Open ${book.title}'
         : 'Open ${book.title} by $author';
     final progressLabel = position == null ? '' : ', $percent% read';
+    final currentLabel = isCurrent ? ', current book' : '';
+    final listenLabel = hasListening
+        ? 'Resume listening to ${book.title}'
+        : 'Listen to ${book.title}';
     final collectionsLabel = collections.isEmpty
         ? ''
         : ', in collections ${collections.join(', ')}';
@@ -100,6 +113,25 @@ class BookTile extends StatelessWidget {
                   ),
                 ),
               ),
+              if (isCurrent)
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: Key('book-current-${book.id}'),
+                      decoration: BoxDecoration(
+                        color: tokens.accentFill,
+                        borderRadius: const BorderRadiusDirectional.only(
+                          topStart: Radius.circular(PageVoiceRadii.sm),
+                          bottomStart: Radius.circular(PageVoiceRadii.sm),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (collections.isNotEmpty || queuePosition != null)
                 PositionedDirectional(
                   top: 6,
@@ -238,6 +270,50 @@ class BookTile extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (!metadataOnly && onListen != null)
+                PositionedDirectional(
+                  bottom: 4,
+                  end: 4,
+                  child: Material(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    shape: const CircleBorder(),
+                    elevation: 1,
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(
+                      width: target,
+                      height: target,
+                      child: PageVoiceIconButton(
+                        buttonKey: Key('book-listen-${book.id}'),
+                        label: listenLabel,
+                        tooltip: hasListening ? 'Resume listening' : 'Listen',
+                        focusRingColor: tokens.accentText,
+                        focusRingBorderRadius: PageVoiceRadii.pill,
+                        onPressed: onListen,
+                        constraints: BoxConstraints.tightFor(
+                          width: target,
+                          height: target,
+                        ),
+                        style: IconButton.styleFrom(
+                          minimumSize: Size(target, target),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          foregroundColor: theme.colorScheme.onSurface,
+                          backgroundColor: Colors.transparent,
+                          shape: const CircleBorder(),
+                        ),
+                        icon: Icon(
+                          hasListening
+                              ? Icons.graphic_eq_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 20,
+                          color: hasListening
+                              ? tokens.accentText
+                              : theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (metadataOnly)
                 PositionedDirectional(
                   start: 6,
@@ -252,15 +328,18 @@ class BookTile extends StatelessWidget {
                       textAlign: TextAlign.center,
                       maxLines: 2,
                     ),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
+                    style: PageVoiceTheme.tonalButtonStyle(context).copyWith(
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                       ),
-                      minimumSize: Size(0, PageVoiceTargets.min(context)),
-                      textStyle: PageVoiceType.ui(
-                        size: PageVoiceType.labelSmall,
-                        weight: FontWeight.w600,
+                      minimumSize: WidgetStatePropertyAll(
+                        Size(0, PageVoiceTargets.min(context)),
+                      ),
+                      textStyle: WidgetStatePropertyAll(
+                        PageVoiceType.ui(
+                          size: PageVoiceType.labelSmall,
+                          weight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -273,7 +352,7 @@ class BookTile extends StatelessWidget {
               container: true,
               label:
                   '${book.title}${author.isEmpty ? '' : ' by $author'}$progressLabel'
-                  '$collectionsLabel$queueLabel',
+                  '$currentLabel$collectionsLabel$queueLabel',
               excludeSemantics: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -312,10 +391,11 @@ class BookTile extends StatelessWidget {
                     ),
                     const SizedBox(height: PageVoiceSpace.xs),
                     Text(
-                      '$percent% read',
+                      isCurrent ? 'Current · $percent% read' : '$percent% read',
                       style: PageVoiceType.ui(
                         size: PageVoiceType.labelSmall,
-                        color: tokens.mutedText,
+                        weight: isCurrent ? FontWeight.w600 : FontWeight.w400,
+                        color: isCurrent ? tokens.accentText : tokens.mutedText,
                       ),
                     ),
                   ],
@@ -339,6 +419,8 @@ class BookGrid extends StatelessWidget {
     required this.onOpen,
     required this.onImportPdf,
     this.onAction,
+    this.onListen,
+    this.currentBookId,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 32),
     this.maxCrossAxisExtent = 176,
     this.collectionsByBook = const {},
@@ -349,6 +431,8 @@ class BookGrid extends StatelessWidget {
   final void Function(LibraryBook entry) onOpen;
   final void Function(LibraryBook entry) onImportPdf;
   final void Function(LibraryBook entry, BookTileAction action)? onAction;
+  final void Function(LibraryBook entry)? onListen;
+  final String? currentBookId;
   final EdgeInsets padding;
   final double maxCrossAxisExtent;
   final Map<String, List<String>> collectionsByBook;
@@ -383,8 +467,10 @@ class BookGrid extends StatelessWidget {
             final entry = entries[index];
             return BookTile(
               entry: entry,
+              isCurrent: entry.book.id == currentBookId,
               onOpen: () => onOpen(entry),
               onImportPdf: () => onImportPdf(entry),
+              onListen: onListen == null ? null : () => onListen!(entry),
               collections: collectionsByBook[entry.book.id] ?? const [],
               queuePosition: queueByBook[entry.book.id],
               onAction: onAction == null
