@@ -354,10 +354,10 @@ class PdfExtractor {
       // 2. Reject unsupported documents.
       final blankRatio = blankPages / pageCount;
       if (blankRatio >= 0.8) {
-        throw const ScannedPdfException();
+        throw ScannedPdfException(pageCount: pageCount);
       }
       if (totalNonWhitespace < 500) {
-        throw const InsufficientTextPdfException();
+        throw InsufficientTextPdfException(pageCount: pageCount);
       }
 
       onProgress?.call(

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config/platform_info.dart';
 import '../data/pdf_source.dart';
+import '../features/commands/command_palette_host.dart';
+import '../features/commands/shortcuts.dart';
 import '../features/import/import_flow.dart';
 import '../features/tts/narration_mini_player.dart';
 import 'brand.dart';
@@ -100,6 +102,16 @@ class _AppShellState extends ConsumerState<AppShell> {
             PageVoiceFocusRing(
               color: PageVoiceTokens.of(context).accentText,
               child: IconButton(
+                key: const Key('command-palette-button'),
+                tooltip: 'Commands (Ctrl/Cmd+K)',
+                onPressed: () =>
+                    CommandPaletteScope.maybeOf(context)?.openPalette(),
+                icon: const Icon(Icons.keyboard_command_key_rounded),
+              ),
+            ),
+            PageVoiceFocusRing(
+              color: PageVoiceTokens.of(context).accentText,
+              child: IconButton(
                 key: const Key('appbar-import-action'),
                 tooltip: 'Import PDF. $kImportSupportHint',
                 onPressed: () => runImportFlow(context, ref),
@@ -116,6 +128,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                     context.go('/settings');
                   } else if (value == 'sample') {
                     runSampleImportFlow(context, ref);
+                  } else if (value == 'palette') {
+                    CommandPaletteScope.maybeOf(context)?.openPalette();
+                  } else if (value == 'shortcuts') {
+                    showShortcutsHelpDialog(context);
                   }
                 },
                 itemBuilder: (context) => const [
@@ -123,6 +139,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                     key: Key('appbar-try-sample'),
                     value: 'sample',
                     child: Text('Open sample PDF'),
+                  ),
+                  PopupMenuItem(
+                    key: Key('appbar-command-palette'),
+                    value: 'palette',
+                    child: Text('Commands'),
+                  ),
+                  PopupMenuItem(
+                    key: Key('appbar-shortcuts'),
+                    value: 'shortcuts',
+                    child: Text('Keyboard shortcuts'),
                   ),
                   PopupMenuItem(value: 'settings', child: Text('Settings')),
                 ],
@@ -291,6 +317,36 @@ class _Sidebar extends ConsumerWidget {
                   ),
                 ),
               const Spacer(),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: PageVoiceSpace.sm,
+                ),
+                child: TextButton.icon(
+                  key: const Key('sidebar-command-palette'),
+                  onPressed: () =>
+                      CommandPaletteScope.maybeOf(context)?.openPalette(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.onSurface,
+                    alignment: AlignmentDirectional.centerStart,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: Icon(
+                    Icons.keyboard_command_key_rounded,
+                    size: 18,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                  label: Text(
+                    'Commands (Ctrl/Cmd+K)',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.label,
+                      weight: FontWeight.w500,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: PageVoiceSpace.sm,

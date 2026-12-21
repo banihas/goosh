@@ -224,18 +224,64 @@ class PasswordProtectedPdfException extends ExtractionException {
 }
 
 class ScannedPdfException extends ExtractionException {
-  const ScannedPdfException([
-    super.message =
-        "This looks like a scanned or image-only PDF. Goosh needs "
-        "text-based PDFs, and OCR isn't supported.",
-  ]);
+  const ScannedPdfException({
+    this.pageCount,
+    String message =
+        "This looks like a scanned or image-only PDF. You can read it with "
+        "on-device OCR when available, or choose a text-based PDF.",
+  }) : super(message);
+
+  final int? pageCount;
 }
 
 class InsufficientTextPdfException extends ExtractionException {
-  const InsufficientTextPdfException([
+  const InsufficientTextPdfException({
+    this.pageCount,
+    String message =
+        "This PDF doesn't contain enough selectable text to import. You can "
+        "try on-device OCR when available, or choose a text-based PDF.",
+  }) : super(message);
+
+  final int? pageCount;
+}
+
+/// Raised when no local OCR engine is available on this platform/build.
+class OcrUnavailableException extends ExtractionException {
+  const OcrUnavailableException([
     super.message =
-        "This PDF doesn't contain enough selectable text to import. "
-        "Goosh supports text-based PDFs only.",
+        "On-device OCR isn't available in this build or browser. Text-based "
+        "PDFs still import normally.",
+  ]);
+}
+
+/// Raised when a scanned PDF exceeds the bounded local OCR page limit.
+class OcrPageLimitException extends ExtractionException {
+  const OcrPageLimitException({required this.maxPages, this.pageCount})
+    : super(
+        'This scanned PDF has ${pageCount ?? 'more than $maxPages'} pages. '
+        'On-device OCR is limited to the first $maxPages pages to keep '
+        'memory and processing bounded.',
+      );
+
+  final int maxPages;
+  final int? pageCount;
+}
+
+/// Raised when a page cannot be rasterized or the local OCR engine fails.
+class OcrFailedException extends ExtractionException {
+  const OcrFailedException([
+    super.message =
+        "On-device OCR couldn't read this PDF. Try a clearer scan, retry, or "
+        "choose another file.",
+  ]);
+}
+
+/// Raised when OCR runs but no readable text is found in any page.
+class OcrNoTextException extends ExtractionException {
+  const OcrNoTextException([
+    super.message =
+        "On-device OCR couldn't find readable text in this PDF. Try a clearer, "
+        "upright scan or choose another file.",
   ]);
 }
 

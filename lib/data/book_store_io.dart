@@ -22,6 +22,7 @@ class IoBookStore extends BookStore {
   String get coversDirectory => p.join(rootPath, 'covers');
   String get figuresDirectory => p.join(rootPath, 'figures');
   String get ttsDirectory => p.join(rootPath, 'tts');
+  String get thumbnailsDirectory => p.join(rootPath, 'thumbs');
 
   @override
   String pdfPathFor(String hash) => p.join(booksDirectory, '$hash.pdf');
@@ -168,6 +169,45 @@ class IoBookStore extends BookStore {
   }
 
   @override
+  Future<String> storeThumbnailBytes(
+    Uint8List bytes,
+    String hash,
+    int pageNumber,
+  ) async {
+    final relative = thumbnailPathFor(hash, pageNumber);
+    await writeBytesAtomic(resolveRelative(relative), bytes);
+    return relative;
+  }
+
+  @override
+  Future<Uint8List?> readThumbnailBytes(String hash, int pageNumber) async {
+    final file = File(resolveRelative(thumbnailPathFor(hash, pageNumber)));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  @override
+  Future<void> deleteThumbnail(String hash, int pageNumber) =>
+      _deleteIfExists(resolveRelative(thumbnailPathFor(hash, pageNumber)));
+
+  @override
+  Future<void> deleteThumbnailsForBook(String hash) async {
+    final dir = Directory(p.join(thumbnailsDirectory, hash));
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  @override
+  Future<void> clearAllThumbnails() async {
+    final dir = Directory(thumbnailsDirectory);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+    await Directory(thumbnailsDirectory).create(recursive: true);
+  }
+
+  @override
   Future<String> storeTtsAudioBytes(
     String providerId,
     String cacheKey,
@@ -232,6 +272,51 @@ class IoBookStore extends BookStore {
       await dir.delete(recursive: true);
     }
     await Directory(ttsDirectory).create(recursive: true);
+  }
+
+  @override
+  Future<void> clearAllBlobs() async {
+    for (final dir in [
+      booksDirectory,
+      coversDirectory,
+      figuresDirectory,
+      ttsDirectory,
+      thumbnailsDirectory,
+    ]) {
+      final directory = Directory(dir);
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    }
+    await ensureBaseDirectories();
+  }
+
+  @override
+  Future<Map<String, int>> usageBytes() async {
+    Future<int> dirSize(String path) async {
+      final dir = Directory(path);
+      if (!await dir.exists()) return 0;
+      var total = 0;
+      await for (final entity in dir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File) {
+          try {
+            total += await entity.length();
+          } catch (_) {}
+        }
+      }
+      return total;
+    }
+
+    return {
+      'books': await dirSize(booksDirectory),
+      'covers': await dirSize(coversDirectory),
+      'figures': await dirSize(figuresDirectory),
+      'tts': await dirSize(ttsDirectory),
+      'thumbnails': await dirSize(thumbnailsDirectory),
+    };
   }
 
   Future<void> writeBytesAtomic(String destination, Uint8List bytes) async {

@@ -22,6 +22,8 @@ class BookTile extends StatelessWidget {
     this.onAction,
     this.showProgress = true,
     this.compact = false,
+    this.collections = const [],
+    this.queuePosition,
   });
 
   final LibraryBook entry;
@@ -30,6 +32,13 @@ class BookTile extends StatelessWidget {
   final void Function(BookTileAction action)? onAction;
   final bool showProgress;
   final bool compact;
+
+  /// Collection names this book belongs to (device-local), shown as a quiet
+  /// cover badge without adding tile height.
+  final List<String> collections;
+
+  /// Zero-based reading queue position, or null when not queued.
+  final int? queuePosition;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +54,12 @@ class BookTile extends StatelessWidget {
         ? 'Open ${book.title}'
         : 'Open ${book.title} by $author';
     final progressLabel = position == null ? '' : ', $percent% read';
+    final collectionsLabel = collections.isEmpty
+        ? ''
+        : ', in collections ${collections.join(', ')}';
+    final queueLabel = queuePosition == null
+        ? ''
+        : ', up next number ${queuePosition! + 1}';
 
     return Semantics(
       container: true,
@@ -85,6 +100,88 @@ class BookTile extends StatelessWidget {
                   ),
                 ),
               ),
+              if (collections.isNotEmpty || queuePosition != null)
+                PositionedDirectional(
+                  top: 6,
+                  start: 6,
+                  child: IgnorePointer(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (collections.isNotEmpty)
+                          Container(
+                            key: Key('book-collections-${book.id}'),
+                            constraints: const BoxConstraints(maxWidth: 116),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(
+                                PageVoiceRadii.pill,
+                              ),
+                              border: Border.all(color: tokens.hairline),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.collections_bookmark_outlined,
+                                  size: 12,
+                                  color: tokens.mutedText,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    collections.length == 1
+                                        ? collections.first
+                                        : '${collections.length} collections',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textScaler: TextScaler.noScaling,
+                                    style: PageVoiceType.ui(
+                                      size: PageVoiceType.labelSmall,
+                                      weight: FontWeight.w600,
+                                      color: tokens.mutedText,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (queuePosition != null) ...[
+                          if (collections.isNotEmpty)
+                            const SizedBox(height: PageVoiceSpace.xs),
+                          Container(
+                            key: Key('book-queue-${book.id}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.selectedBackground,
+                              borderRadius: BorderRadius.circular(
+                                PageVoiceRadii.pill,
+                              ),
+                            ),
+                            child: Text(
+                              'Up next #${queuePosition! + 1}',
+                              maxLines: 1,
+                              textScaler: TextScaler.noScaling,
+                              style: PageVoiceType.ui(
+                                size: PageVoiceType.labelSmall,
+                                weight: FontWeight.w600,
+                                color: tokens.accentText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               if (onAction != null)
                 PositionedDirectional(
                   top: 4,
@@ -175,7 +272,8 @@ class BookTile extends StatelessWidget {
             child: Semantics(
               container: true,
               label:
-                  '${book.title}${author.isEmpty ? '' : ' by $author'}$progressLabel',
+                  '${book.title}${author.isEmpty ? '' : ' by $author'}$progressLabel'
+                  '$collectionsLabel$queueLabel',
               excludeSemantics: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,6 +341,8 @@ class BookGrid extends StatelessWidget {
     this.onAction,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 32),
     this.maxCrossAxisExtent = 176,
+    this.collectionsByBook = const {},
+    this.queueByBook = const {},
   });
 
   final List<LibraryBook> entries;
@@ -251,6 +351,8 @@ class BookGrid extends StatelessWidget {
   final void Function(LibraryBook entry, BookTileAction action)? onAction;
   final EdgeInsets padding;
   final double maxCrossAxisExtent;
+  final Map<String, List<String>> collectionsByBook;
+  final Map<String, int> queueByBook;
 
   @override
   Widget build(BuildContext context) {
@@ -283,6 +385,8 @@ class BookGrid extends StatelessWidget {
               entry: entry,
               onOpen: () => onOpen(entry),
               onImportPdf: () => onImportPdf(entry),
+              collections: collectionsByBook[entry.book.id] ?? const [],
+              queuePosition: queueByBook[entry.book.id],
               onAction: onAction == null
                   ? null
                   : (action) => onAction!(entry, action),

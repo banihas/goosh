@@ -33,26 +33,50 @@ class LibraryPrefs {
   const LibraryPrefs({
     this.sort = LibrarySort.lastRead,
     this.filter = LibraryFilter.all,
+    this.collectionId,
   });
 
   static const defaults = LibraryPrefs();
+  static const Object _unset = Object();
 
   final LibrarySort sort;
   final LibraryFilter filter;
 
-  LibraryPrefs copyWith({LibrarySort? sort, LibraryFilter? filter}) {
-    return LibraryPrefs(sort: sort ?? this.sort, filter: filter ?? this.filter);
+  /// Selected device-local collection filter, or null for all books.
+  final String? collectionId;
+
+  LibraryPrefs copyWith({
+    LibrarySort? sort,
+    LibraryFilter? filter,
+    Object? collectionId = _unset,
+  }) {
+    return LibraryPrefs(
+      sort: sort ?? this.sort,
+      filter: filter ?? this.filter,
+      collectionId: collectionId == _unset
+          ? this.collectionId
+          : collectionId as String?,
+    );
   }
 
-  Map<String, dynamic> toJson() => {'sort': sort.name, 'filter': filter.name};
+  Map<String, dynamic> toJson() => {
+    'sort': sort.name,
+    'filter': filter.name,
+    if (collectionId != null) 'collectionId': collectionId,
+  };
 
   /// Persisted string omits defaults so legacy/empty rows decode cleanly.
   String encode() {
-    if (sort == defaults.sort && filter == defaults.filter) return '{}';
+    if (sort == defaults.sort &&
+        filter == defaults.filter &&
+        collectionId == null) {
+      return '{}';
+    }
     return jsonEncode(toJson());
   }
 
   factory LibraryPrefs.fromJson(Map<String, dynamic> json) {
+    final collection = json['collectionId'];
     return LibraryPrefs(
       sort: LibrarySort.values.firstWhere(
         (value) => value.name == json['sort'],
@@ -62,6 +86,9 @@ class LibraryPrefs {
         (value) => value.name == json['filter'],
         orElse: () => defaults.filter,
       ),
+      collectionId: collection is String && collection.isNotEmpty
+          ? collection
+          : null,
     );
   }
 
@@ -80,10 +107,13 @@ class LibraryPrefs {
 
   @override
   bool operator ==(Object other) =>
-      other is LibraryPrefs && other.sort == sort && other.filter == filter;
+      other is LibraryPrefs &&
+      other.sort == sort &&
+      other.filter == filter &&
+      other.collectionId == collectionId;
 
   @override
-  int get hashCode => Object.hash(sort, filter);
+  int get hashCode => Object.hash(sort, filter, collectionId);
 }
 
 /// Applies case-insensitive title/author search, status filter, and sort.
@@ -93,9 +123,18 @@ List<LibraryBook> filterAndSortLibrary(
   List<LibraryBook> entries, {
   required LibraryPrefs prefs,
   String query = '',
+  Set<String>? collectionBookIds,
 }) {
   final needle = query.trim().toLowerCase();
+  final activeCollection = prefs.collectionId != null &&
+          collectionBookIds != null
+      ? collectionBookIds
+      : null;
   final filtered = entries.where((entry) {
+    if (activeCollection != null &&
+        !activeCollection.contains(entry.book.id)) {
+      return false;
+    }
     final finished = entry.finished;
     switch (prefs.filter) {
       case LibraryFilter.all:

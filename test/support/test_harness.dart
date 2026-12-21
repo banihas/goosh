@@ -20,6 +20,7 @@ import 'package:pagevoice/data/memory_book_store.dart';
 import 'package:pagevoice/features/extraction/extraction_types.dart';
 import 'package:pagevoice/features/extraction/pdf_extractor.dart';
 import 'package:pagevoice/features/import/import_service.dart';
+import 'package:pagevoice/features/ocr/ocr_extractor.dart';
 import 'package:pagevoice/features/tts/credential_store.dart';
 import 'package:pagevoice/features/tts/narration_audio_backend.dart';
 import 'package:pagevoice/features/tts/narration_engine.dart';
@@ -91,6 +92,7 @@ class TestHarness {
     NarrationAudioBackend? audioBackend,
     SystemSpeechBackend? systemSpeechBackend,
     NarrationEngine? engine,
+    OcrExtractor? ocrExtractor,
     Timer Function(Duration, void Function())? timerFactory,
   }) async {
     final store = MemoryBookStore();
@@ -102,6 +104,7 @@ class TestHarness {
       repository: repo,
       store: store,
       extractor: extractorImpl,
+      ocrExtractor: ocrExtractor,
     );
     final cache = TtsCache(repository: repo, store: store);
     final providers = ttsProviders ?? const <String, TtsProvider>{};

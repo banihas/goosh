@@ -18,6 +18,7 @@ import '../tts/narration_engine.dart';
 import '../tts/tts_providers.dart';
 import 'book_cover.dart';
 import 'book_tile.dart';
+import 'collections_queue.dart';
 import 'library_controls.dart';
 import 'library_edit_dialog.dart';
 import 'library_prefs.dart';
@@ -508,6 +509,12 @@ class HomeScreen extends ConsumerWidget {
     final query = ref.watch(libraryQueryProvider);
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
+    final collections =
+        ref.watch(collectionsProvider).value ?? const <Collection>[];
+    final memberships =
+        ref.watch(collectionBooksProvider).value ?? const <CollectionBook>[];
+    final queue =
+        ref.watch(readingQueueProvider).value ?? const <ReadingQueueItem>[];
     return library.when(
       loading: () => const _LibrarySkeleton(),
       error: (error, _) => Center(
@@ -528,8 +535,34 @@ class HomeScreen extends ConsumerWidget {
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
+        final selectedCollectionId = collections.any(
+          (collection) => collection.id == prefs.collectionId,
+        )
+            ? prefs.collectionId
+            : null;
+        final collectionBookIds = selectedCollectionId == null
+            ? null
+            : {
+                for (final membership in memberships)
+                  if (membership.collectionId == selectedCollectionId)
+                    membership.bookId,
+              };
+        final namesByBook = collectionNamesByBook(
+          collections: collections,
+          memberships: memberships,
+        );
+        final queueByBook = <String, int>{
+          for (var i = 0; i < queue.length; i++) queue[i].bookId: i,
+        };
+        final entryById = {for (final entry in entries) entry.book.id: entry};
+        final queuedEntries = [
+          for (final item in queue)
+            if (entryById[item.bookId] != null) entryById[item.bookId]!,
+        ];
         final filtering =
-            query.trim().isNotEmpty || prefs.filter != LibraryFilter.all;
+            query.trim().isNotEmpty ||
+            prefs.filter != LibraryFilter.all ||
+            selectedCollectionId != null;
         final continueEntry = filtering
             ? null
             : entries
@@ -544,6 +577,7 @@ class HomeScreen extends ConsumerWidget {
           entries,
           prefs: prefs,
           query: query,
+          collectionBookIds: collectionBookIds,
         );
         final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
@@ -579,9 +613,28 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+            if (queuedEntries.isNotEmpty && !filtering)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
+                  child: _UpNextCard(
+                    entries: queuedEntries,
+                    onResumeNext: () =>
+                        openLibraryBook(context, ref, queuedEntries.first),
+                    onManage: () => showReadingQueueDialog(
+                      context,
+                      ref,
+                      onOpenBook: (entry) =>
+                          openLibraryBook(context, ref, entry),
+                    ),
+                  ),
+                ),
+              ),
             SliverToBoxAdapter(
               child: LibraryControls(
                 resultCount: filtering ? recent.length : null,
+                onOpenBook: (entry) =>
+                    openLibraryBook(context, ref, entry),
               ),
             ),
             SliverToBoxAdapter(
@@ -619,6 +672,8 @@ class HomeScreen extends ConsumerWidget {
                           entry: entry,
                           compact: true,
                           showProgress: true,
+                          collections: namesByBook[entry.book.id] ?? const [],
+                          queuePosition: queueByBook[entry.book.id],
                           onOpen: () => openLibraryBook(context, ref, entry),
                           onImportPdf: () => runImportFlow(context, ref),
                           onAction: (action) =>
@@ -1014,6 +1069,111 @@ class _ContinuePositionRow extends StatelessWidget {
   }
 }
 
+class _UpNextCard extends StatelessWidget {
+  const _UpNextCard({
+    required this.entries,
+    required this.onResumeNext,
+    required this.onManage,
+  });
+
+  final List<LibraryBook> entries;
+  final VoidCallback onResumeNext;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = PageVoiceTokens.of(context);
+    final next = entries.first;
+    final queueLabel =
+        'Up next, ${entries.length} ${entries.length == 1 ? 'book' : 'books'} in queue';
+    return Material(
+      key: const Key('home-up-next-card'),
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(PageVoiceRadii.lg),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 16, 14),
+        child: Semantics(
+          container: true,
+          label:
+              '$queueLabel. Next: ${next.book.title} by ${next.book.author}.',
+          explicitChildNodes: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.playlist_play_rounded,
+                    size: 18,
+                    color: tokens.accentText,
+                  ),
+                  const SizedBox(width: PageVoiceSpace.sm),
+                  Expanded(
+                    child: Text(
+                      'UP NEXT · 1 OF ${entries.length}',
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.labelSmall,
+                        weight: FontWeight.w600,
+                        color: tokens.accentText,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: PageVoiceSpace.sm),
+              Text(
+                next.book.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: PageVoiceType.displayStyle(
+                  size: PageVoiceType.title,
+                  weight: FontWeight.w600,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: PageVoiceSpace.xxs),
+              Text(
+                next.book.author.trim().isEmpty
+                    ? 'Unknown author'
+                    : next.book.author,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: PageVoiceType.ui(
+                  size: PageVoiceType.label,
+                  color: tokens.mutedText,
+                ),
+              ),
+              const SizedBox(height: PageVoiceSpace.md),
+              Wrap(
+                spacing: PageVoiceSpace.sm,
+                runSpacing: PageVoiceSpace.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const Key('home-queue-resume'),
+                    onPressed: onResumeNext,
+                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    label: const Text('Resume next'),
+                  ),
+                  TextButton.icon(
+                    key: const Key('home-queue-manage'),
+                    onPressed: onManage,
+                    icon: const Icon(Icons.list_rounded, size: 18),
+                    label: const Text('Manage queue'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
@@ -1022,6 +1182,12 @@ class LibraryScreen extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final prefs = ref.watch(libraryPrefsProvider);
     final query = ref.watch(libraryQueryProvider);
+    final collections =
+        ref.watch(collectionsProvider).value ?? const <Collection>[];
+    final memberships =
+        ref.watch(collectionBooksProvider).value ?? const <CollectionBook>[];
+    final queue =
+        ref.watch(readingQueueProvider).value ?? const <ReadingQueueItem>[];
     final wide = isWideBrowserWidth(MediaQuery.sizeOf(context).width);
     return library.when(
       loading: () => const _LibrarySkeleton(),
@@ -1043,13 +1209,35 @@ class LibraryScreen extends ConsumerWidget {
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
+        final selectedCollectionId = collections.any(
+          (collection) => collection.id == prefs.collectionId,
+        )
+            ? prefs.collectionId
+            : null;
+        final collectionBookIds = selectedCollectionId == null
+            ? null
+            : {
+                for (final membership in memberships)
+                  if (membership.collectionId == selectedCollectionId)
+                    membership.bookId,
+              };
+        final namesByBook = collectionNamesByBook(
+          collections: collections,
+          memberships: memberships,
+        );
+        final queueByBook = <String, int>{
+          for (var i = 0; i < queue.length; i++) queue[i].bookId: i,
+        };
         final filtered = filterAndSortLibrary(
           entries,
           prefs: prefs,
           query: query,
+          collectionBookIds: collectionBookIds,
         );
         final filtering =
-            query.trim().isNotEmpty || prefs.filter != LibraryFilter.all;
+            query.trim().isNotEmpty ||
+            prefs.filter != LibraryFilter.all ||
+            selectedCollectionId != null;
         final subtitle = filtering
             ? '${filtered.length} of ${entries.length} books'
             : '${entries.length} ${entries.length == 1 ? 'book' : 'books'}';
@@ -1068,12 +1256,17 @@ class LibraryScreen extends ConsumerWidget {
                     )
                   : null,
             ),
-            LibraryControls(resultCount: filtering ? filtered.length : null),
+            LibraryControls(
+              resultCount: filtering ? filtered.length : null,
+              onOpenBook: (entry) => openLibraryBook(context, ref, entry),
+            ),
             Expanded(
               child: filtered.isEmpty
                   ? LibraryNoMatchView(query: query, filter: prefs.filter)
                   : BookGrid(
                       entries: filtered,
+                      collectionsByBook: namesByBook,
+                      queueByBook: queueByBook,
                       onOpen: (entry) => openLibraryBook(context, ref, entry),
                       onImportPdf: (_) => runImportFlow(context, ref),
                       onAction: (entry, action) =>

@@ -107,6 +107,36 @@ class MemoryBookStore extends BookStore {
   }
 
   @override
+  Future<String> storeThumbnailBytes(
+    Uint8List bytes,
+    String hash,
+    int pageNumber,
+  ) async {
+    final relative = thumbnailPathFor(hash, pageNumber);
+    blobs[relative] = Uint8List.fromList(bytes);
+    return relative;
+  }
+
+  @override
+  Future<Uint8List?> readThumbnailBytes(String hash, int pageNumber) async =>
+      blobs[thumbnailPathFor(hash, pageNumber)];
+
+  @override
+  Future<void> deleteThumbnail(String hash, int pageNumber) async =>
+      blobs.remove(thumbnailPathFor(hash, pageNumber));
+
+  @override
+  Future<void> deleteThumbnailsForBook(String hash) async {
+    final prefix = 'thumbs/$hash/';
+    blobs.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
+  @override
+  Future<void> clearAllThumbnails() async {
+    blobs.removeWhere((key, _) => key.startsWith('thumbs/'));
+  }
+
+  @override
   Future<String> storeTtsAudioBytes(
     String providerId,
     String cacheKey,
@@ -158,5 +188,24 @@ class MemoryBookStore extends BookStore {
   @override
   Future<void> clearAllTtsFiles() async {
     blobs.removeWhere((key, _) => key.startsWith('tts/'));
+  }
+
+  @override
+  Future<void> clearAllBlobs() async {
+    blobs.clear();
+  }
+
+  @override
+  Future<Map<String, int>> usageBytes() async {
+    int sum(String prefix) => blobs.entries
+        .where((entry) => entry.key.startsWith(prefix))
+        .fold<int>(0, (total, entry) => total + entry.value.length);
+    return {
+      'books': sum('books/'),
+      'covers': sum('covers/'),
+      'figures': sum('figures/'),
+      'tts': sum('tts/'),
+      'thumbnails': sum('thumbs/'),
+    };
   }
 }

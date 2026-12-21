@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../ui/controls.dart';
 import '../../ui/theme.dart';
+import 'page_thumbnail_grid.dart';
 
 /// Formats a local annotation timestamp compactly (YYYY-MM-DD HH:MM).
 String formatAnnotationTimestamp(DateTime value) {
@@ -46,7 +47,31 @@ class ContentsPanel extends StatefulWidget {
     this.onSearch,
     this.onExport,
     this.onClose,
+    this.initialSegment = 0,
+    this.imageHighlights = const [],
+    this.onSelectImageHighlight,
+    this.onEditImageHighlight,
+    this.onDeleteImageHighlight,
+    this.onAddPageHighlight,
+    this.pageCount = 0,
+    this.currentSourcePage = 1,
+    this.onSelectPage,
+    this.bookId = '',
   });
+
+  final String bookId;
+
+  /// Initial tab index (0 Contents, 1 Highlights, 2 Bookmarks, 3 Notes,
+  /// 4 Pages, 5 Images). Ignored after the panel is built.
+  final int initialSegment;
+  final List<ImageHighlight> imageHighlights;
+  final ValueChanged<ImageHighlight>? onSelectImageHighlight;
+  final ValueChanged<ImageHighlight>? onEditImageHighlight;
+  final ValueChanged<ImageHighlight>? onDeleteImageHighlight;
+  final VoidCallback? onAddPageHighlight;
+  final int pageCount;
+  final int currentSourcePage;
+  final ValueChanged<int>? onSelectPage;
 
   final List<TocEntry> tocEntries;
   final List<Chapter> chapters;
@@ -78,7 +103,7 @@ class ContentsPanel extends StatefulWidget {
 }
 
 class _ContentsPanelState extends State<ContentsPanel> {
-  int _segment = 0;
+  late int _segment = widget.initialSegment.clamp(0, 5);
   Highlight? _lastDeletedHighlight;
 
   void _deleteHighlight(Highlight highlight) {
@@ -235,17 +260,32 @@ class _ContentsPanelState extends State<ContentsPanel> {
                           selected: _segment,
                           onSelected: (selection) =>
                               setState(() => _segment = selection),
-                          options: const [
-                            PageVoiceSegmentOption(value: 0, label: 'Contents'),
-                            PageVoiceSegmentOption(
+                          options: [
+                            const PageVoiceSegmentOption(
+                              value: 0,
+                              label: 'Contents',
+                            ),
+                            const PageVoiceSegmentOption(
                               value: 1,
                               label: 'Highlights',
                             ),
-                            PageVoiceSegmentOption(
+                            const PageVoiceSegmentOption(
                               value: 2,
                               label: 'Bookmarks',
                             ),
-                            PageVoiceSegmentOption(value: 3, label: 'Notes'),
+                            const PageVoiceSegmentOption(
+                              value: 3,
+                              label: 'Notes',
+                            ),
+                            if (widget.pageCount > 0)
+                              const PageVoiceSegmentOption(
+                                value: 4,
+                                label: 'Pages',
+                              ),
+                            const PageVoiceSegmentOption(
+                              value: 5,
+                              label: 'Images',
+                            ),
                           ],
                         ),
                       ),
@@ -259,7 +299,9 @@ class _ContentsPanelState extends State<ContentsPanel> {
                   0 => _buildToc(context),
                   1 => _buildHighlights(context),
                   2 => _buildBookmarks(context),
-                  _ => _buildNotes(context),
+                  3 => _buildNotes(context),
+                  4 => _buildPages(context),
+                  _ => _buildImageHighlights(context),
                 },
               ),
             ],
@@ -764,6 +806,189 @@ class _ContentsPanelState extends State<ContentsPanel> {
                         ),
                     ],
                   ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPages(BuildContext context) {
+    final palette = widget.palette;
+    if (widget.pageCount <= 0 || widget.bookId.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Page thumbnails are unavailable for this book.',
+            textAlign: TextAlign.center,
+            style: PageVoiceType.ui(
+              size: PageVoiceType.label,
+              height: 1.4,
+              color: palette.mutedInk,
+            ),
+          ),
+        ),
+      );
+    }
+    return PageThumbnailGrid(
+      bookId: widget.bookId,
+      pageCount: widget.pageCount,
+      selectedPage: widget.currentSourcePage,
+      palette: palette,
+      imageHighlights: widget.imageHighlights,
+      onSelectPage: (page) => widget.onSelectPage?.call(page),
+    );
+  }
+
+  Widget _buildImageHighlights(BuildContext context) {
+    final palette = widget.palette;
+    final items = widget.imageHighlights;
+    final addButton = widget.onAddPageHighlight == null
+        ? null
+        : _headerAction(
+            key: const Key('add-page-highlight-button'),
+            label: 'Highlight page ${widget.currentSourcePage} region',
+            icon: Icons.crop_rounded,
+            onPressed: widget.onAddPageHighlight!,
+          );
+    if (items.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?addButton,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No image highlights yet. Choose Highlight figure on a '
+                  'figure, or highlight a rectangular region of the original '
+                  'page. Image highlights stay on this device.',
+                  key: const Key('image-highlights-empty'),
+                  textAlign: TextAlign.center,
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.label,
+                    height: 1.4,
+                    color: palette.mutedInk,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?addButton,
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: palette.divider.withValues(alpha: 0.6),
+            ),
+            itemBuilder: (context, index) {
+              final highlight = items[index];
+              final isFigure = highlight.targetKind == 'figure';
+              final target = isFigure
+                  ? 'Figure highlight · page ${highlight.pageNumber}'
+                  : 'Page ${highlight.pageNumber} region';
+              final region =
+                  'left ${(highlight.left * 100).round()}%, '
+                  'top ${(highlight.top * 100).round()}%, '
+                  'width ${(highlight.width * 100).round()}%, '
+                  'height ${(highlight.height * 100).round()}%';
+              final note = highlight.note?.trim();
+              return PageVoiceFocusRing(
+                color: palette.accent,
+                child: ListTile(
+                  key: Key('image-highlight-row-${highlight.id}'),
+                  onTap: widget.onSelectImageHighlight == null
+                      ? null
+                      : () => widget.onSelectImageHighlight!(highlight),
+                  leading: Icon(
+                    isFigure
+                        ? Icons.image_outlined
+                        : Icons.crop_free_rounded,
+                    size: 20,
+                    color: palette.accent,
+                  ),
+                  title: Text(
+                    target,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.body,
+                      weight: FontWeight.w600,
+                      height: 1.35,
+                      color: palette.ink,
+                    ),
+                  ),
+                  subtitle: Text(
+                    [
+                      region,
+                      if (note != null && note.isNotEmpty) note,
+                      formatAnnotationTimestamp(highlight.createdAt),
+                    ].join(' · '),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.labelSmall,
+                      color: palette.mutedInk,
+                      height: 1.35,
+                    ),
+                  ),
+                  trailing:
+                      widget.onEditImageHighlight == null &&
+                          widget.onDeleteImageHighlight == null
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.onEditImageHighlight != null)
+                              PageVoiceFocusRing(
+                                color: palette.accent,
+                                child: IconButton(
+                                  key: Key(
+                                    'image-highlight-edit-${highlight.id}',
+                                  ),
+                                  tooltip: 'Edit note',
+                                  onPressed: () => widget
+                                      .onEditImageHighlight!(highlight),
+                                  icon: Icon(
+                                    Icons.edit_note_rounded,
+                                    size: 20,
+                                    color: palette.mutedInk,
+                                  ),
+                                ),
+                              ),
+                            if (widget.onDeleteImageHighlight != null)
+                              PageVoiceFocusRing(
+                                color: palette.accent,
+                                child: IconButton(
+                                  key: Key(
+                                    'image-highlight-delete-${highlight.id}',
+                                  ),
+                                  tooltip: 'Remove image highlight',
+                                  onPressed: () =>
+                                      widget.onDeleteImageHighlight!(highlight),
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 20,
+                                    color: palette.mutedInk,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
               );
             },

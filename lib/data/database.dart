@@ -239,6 +239,65 @@ class SyncState extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Device-local image/figure/page-region highlights. Rectangles are normalized
+/// 0..1 within the figure or page. Never uploaded to Supabase; documented as a
+/// device-local limit.
+@DataClassName('ImageHighlight')
+class ImageHighlights extends Table {
+  TextColumn get id => text()();
+  TextColumn get bookId => text()();
+  TextColumn get targetKind => text()();
+  TextColumn get figureId => text().nullable()();
+  IntColumn get pageNumber => integer().withDefault(const Constant(1))();
+  RealColumn get left => real()();
+  RealColumn get top => real()();
+  RealColumn get width => real()();
+  RealColumn get height => real()();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Device-local library collections/tags. Device-local only; never uploaded to
+/// Supabase.
+@DataClassName('Collection')
+class Collections extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Device-local book membership in a collection. Rows are removed when either
+/// the collection or the book is deleted/purged.
+@DataClassName('CollectionBook')
+class CollectionBooks extends Table {
+  TextColumn get collectionId => text()();
+  TextColumn get bookId => text()();
+  DateTimeColumn get addedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {collectionId, bookId};
+}
+
+/// Device-local ordered reading queue (want-to-read / up-next). Position is a
+/// zero-based contiguous order maintained by the repository.
+@DataClassName('ReadingQueueItem')
+class ReadingQueueItems extends Table {
+  TextColumn get bookId => text()();
+  IntColumn get position => integer()();
+  DateTimeColumn get addedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {bookId};
+}
+
 @DriftDatabase(
   tables: [
     Books,
@@ -255,6 +314,10 @@ class SyncState extends Table {
     SyncState,
     Bookmarks,
     Notes,
+    ImageHighlights,
+    Collections,
+    CollectionBooks,
+    ReadingQueueItems,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -281,7 +344,7 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -307,6 +370,12 @@ class AppDatabase extends _$AppDatabase {
         await migrator.addColumn(appSettings, appSettings.libraryJson);
         await migrator.createTable(bookmarks);
         await migrator.createTable(notes);
+      }
+      if (from < 7) {
+        await migrator.createTable(imageHighlights);
+        await migrator.createTable(collections);
+        await migrator.createTable(collectionBooks);
+        await migrator.createTable(readingQueueItems);
       }
     },
   );

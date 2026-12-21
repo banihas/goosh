@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../config/platform_info.dart';
 import '../../ui/controls.dart';
 import '../../ui/theme.dart';
+import '../settings/reading_defaults_controller.dart';
 import 'reader_controller.dart';
 import 'reader_settings.dart';
 
@@ -34,30 +35,43 @@ Future<void> showAppearanceSheet(
 }
 
 class AppearanceSheet extends ConsumerWidget {
-  const AppearanceSheet({super.key, required this.bookId});
+  const AppearanceSheet({super.key, this.bookId});
 
-  final String bookId;
+  /// When null, edits app-wide reader defaults from Settings instead of an
+  /// active reader session.
+  final String? bookId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(readerControllerProvider(bookId));
-    final controller = ref.read(readerControllerProvider(bookId).notifier);
-    final settings = state.settings;
+    final readerId = bookId;
+    final state = readerId == null
+        ? null
+        : ref.watch(readerControllerProvider(readerId));
+    final settings = readerId == null
+        ? ref.watch(readingDefaultsProvider)
+        : state!.settings;
     final palette = PageVoiceTheme.readerPalette(settings.theme);
     final wideWeb =
         isWebTarget &&
         MediaQuery.sizeOf(context).width >= kWideBrowserBreakpoint;
-    final twoPageEnabled = wideWeb && !state.originalPageVisible;
-    final twoPageHint = state.originalPageVisible
+    final twoPageEnabled = wideWeb && !(state?.originalPageVisible ?? false);
+    final twoPageHint = (state?.originalPageVisible ?? false)
         ? 'Turn off Original page to use Two-page spread.'
         : 'Two-page spread is available in wide browser windows (1000 px+). '
               'Use Auto or Single page here.';
 
-    ReaderSettings current() =>
-        ref.read(readerControllerProvider(bookId)).settings;
+    ReaderSettings current() => readerId == null
+        ? ref.read(readingDefaultsProvider)
+        : ref.read(readerControllerProvider(readerId)).settings;
 
     void apply(ReaderSettings next) {
-      controller.updateSettings(next);
+      if (readerId == null) {
+        ref.read(readingDefaultsProvider.notifier).update(next);
+      } else {
+        ref.read(readerControllerProvider(readerId).notifier).updateSettings(
+          next,
+        );
+      }
     }
 
     Widget paletteSlider({
@@ -148,7 +162,7 @@ class AppearanceSheet extends ConsumerWidget {
                       child: Semantics(
                         header: true,
                         child: Text(
-                          'Appearance',
+                          bookId == null ? 'Reading defaults' : 'Appearance',
                           style: PageVoiceType.displayStyle(
                             size: PageVoiceType.titleLarge,
                             weight: FontWeight.w600,
@@ -174,6 +188,19 @@ class AppearanceSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (bookId == null) ...[
+                  const SizedBox(height: PageVoiceSpace.xs),
+                  Text(
+                    'These defaults apply when you open a book. You can still '
+                    'adjust Appearance inside the reader at any time.',
+                    key: const Key('reading-defaults-hint'),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.label,
+                      color: palette.mutedInk,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: PageVoiceSpace.sm),
                 _Label('Typeface', palette: palette),
                 const SizedBox(height: PageVoiceSpace.sm),

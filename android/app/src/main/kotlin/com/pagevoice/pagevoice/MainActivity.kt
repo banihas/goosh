@@ -1,5 +1,6 @@
 package com.pagevoice.pagevoice
 
+import android.content.Intent
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -20,6 +21,28 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.pagevoice.pagevoice/system_speech/events",
         ).setStreamHandler(bridge)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.pagevoice.pagevoice/share",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "shareText") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val text = call.argument<String>("text") ?: ""
+            val subject = call.argument<String>("subject") ?: "Goosh"
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            try {
+                startActivity(Intent.createChooser(send, subject))
+                result.success(null)
+            } catch (error: Exception) {
+                result.error("share_failed", error.message, null)
+            }
+        }
     }
 
     override fun onDestroy() {

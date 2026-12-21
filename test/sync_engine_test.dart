@@ -675,4 +675,77 @@ void main() {
     expect(localBook.dirty, isTrue);
     expect(await harness.repository.getDirtyBooks(), hasLength(1));
   });
+
+  test('sync uploads only syncable data and never device-local rows or secrets', () async {
+    await _seedLocalBook(harness, withCover: false);
+    final paragraphs = await harness.repository.getParagraphs('local-hash');
+    await harness.repository.addBookmark(
+      bookId: 'local-hash',
+      chapterId: 'c0001',
+      paragraphId: paragraphs.first.id,
+      charOffset: 2,
+    );
+    await harness.repository.addNote(
+      bookId: 'local-hash',
+      chapterId: 'c0001',
+      paragraphId: paragraphs.first.id,
+      startOffset: 0,
+      endOffset: 4,
+      content: 'Private local note',
+    );
+    await harness.repository.addImageHighlight(
+      bookId: 'local-hash',
+      targetKind: 'page',
+      pageNumber: 1,
+      left: 0.1,
+      top: 0.1,
+      width: 0.2,
+      height: 0.2,
+      note: 'Private region',
+    );
+    final collection = await harness.repository.createCollection('Local shelf');
+    await harness.repository.addBookToCollection(
+      collection.id,
+      'local-hash',
+    );
+    await harness.repository.addToReadingQueue('local-hash');
+    await harness.repository.saveTtsSettingsJson(
+      '{"providerId":"openrouter","modelId":"m","voiceId":"v",'
+      '"speed":1.0,"apiKey":"sk-never-upload","token":"tok-never-upload"}',
+    );
+
+    final result = await engine.syncNow();
+    expect(result.outcome, SyncOutcome.synced);
+    expect(gateway.pushedBookBatches.single.single.id, 'local-hash');
+    expect(gateway.pushedSettingsRows, hasLength(1));
+    final pushedTts = gateway.pushedSettingsRows.single.ttsJson;
+    expect(pushedTts, isNot(contains('sk-never-upload')));
+    expect(pushedTts, isNot(contains('tok-never-upload')));
+    expect(pushedTts.toLowerCase(), isNot(contains('apikey')));
+    expect(pushedTts.toLowerCase(), isNot(contains('token')));
+    expect(
+      gateway.callLog.any(
+        (entry) =>
+            entry.contains('Note') ||
+            entry.contains('Bookmark') ||
+            entry.contains('Image') ||
+            entry.contains('Collection') ||
+            entry.contains('Queue'),
+      ),
+      isFalse,
+    );
+    // Device-local data remains intact and local-only after sync.
+    expect(await harness.repository.getNotes('local-hash'), hasLength(1));
+    expect(await harness.repository.getBookmarks('local-hash'), hasLength(1));
+    expect(
+      await harness.repository.getImageHighlights('local-hash'),
+      hasLength(1),
+    );
+    expect(await harness.repository.getCollections(), hasLength(1));
+    expect(await harness.repository.getReadingQueueBookIds(), ['local-hash']);
+    expect(
+      (await harness.repository.getAllBooks(includeDeleted: false)).single.dirty,
+      isFalse,
+    );
+  });
 }

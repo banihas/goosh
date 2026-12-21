@@ -9,6 +9,7 @@ import '../../data/data_providers.dart';
 import '../../data/pdf_source.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
+import '../ocr/ocr_engine.dart';
 import 'file_picker_service.dart';
 import 'import_service.dart';
 import 'sample_pdf.dart';
@@ -18,8 +19,8 @@ const _stages = ['Copying', 'Reading pages', 'Building chapters', 'Done'];
 /// Upfront expectation shown wherever an import starts (picker triggers, drop
 /// overlay, empty states, and the progress dialog).
 const String kImportSupportHint =
-    'Text-based PDFs only; scanned and password-protected PDFs aren’t '
-    'supported yet.';
+    'Text-based PDFs import directly. Scanned PDFs can use on-device OCR when '
+    'available; password-protected PDFs aren’t supported.';
 
 sealed class ImportDialogResult {
   const ImportDialogResult();
@@ -134,12 +135,18 @@ Future<void> runSampleImportFlow(BuildContext context, WidgetRef ref) async {
   }
 }
 
-String importErrorTitle(ExtractionException error) {
+String importErrorTitle(ExtractionException error, {bool ocrAvailable = false}) {
   if (error is PasswordProtectedPdfException) return 'Password-protected PDF';
-  if (error is ScannedPdfException) return 'Scanned PDF not supported';
-  if (error is InsufficientTextPdfException) {
-    return 'Not enough text to import';
+  if (error is ScannedPdfException) {
+    return ocrAvailable ? 'Scanned PDF detected' : 'Scanned PDF not supported';
   }
+  if (error is InsufficientTextPdfException) {
+    return ocrAvailable ? 'Not enough text — OCR available' : 'Not enough text to import';
+  }
+  if (error is OcrUnavailableException) return 'On-device OCR unavailable';
+  if (error is OcrPageLimitException) return 'Too many pages for OCR';
+  if (error is OcrFailedException) return "OCR couldn't read this PDF";
+  if (error is OcrNoTextException) return 'No readable text found';
   return "Couldn't import PDF";
 }
 
@@ -163,38 +170,66 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
   bool _running = false;
   bool _failed = false;
   bool _done = false;
+  bool _needsOcr = false;
+  bool _ocrAttempted = false;
+  OcrCapability? _ocrCapability;
+  int? _ocrPageCount;
   String? _errorTitle;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadOcrCapability();
+      _start();
+    });
   }
 
-  Future<void> _start() async {
+  Future<void> _loadOcrCapability() async {
+    try {
+      final capability = await widget.service.ocrCapability();
+      if (mounted) setState(() => _ocrCapability = capability);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _ocrCapability = const OcrCapability.unavailable());
+      }
+    }
+  }
+
+  Future<void> _start({bool? useOcr}) async {
     if (_running) return;
     _running = true;
+    final ocrRun = useOcr ?? _ocrAttempted;
+    if (ocrRun) _ocrAttempted = true;
     _cancelToken = ImportCancellationToken();
     final token = _cancelToken;
     if (mounted) {
       setState(() {
         _failed = false;
         _done = false;
+        _needsOcr = false;
         _errorTitle = null;
         _errorMessage = null;
         _progress = const ImportProgress(stage: 'Copying');
       });
     }
     try {
-      final result = await widget.service.importSource(
-        widget.source,
-        onProgress: (progress) {
-          if (!mounted || token.isCancelled) return;
-          setState(() => _progress = progress);
-        },
-        cancelToken: token,
-      );
+      void onProgress(ImportProgress progress) {
+        if (!mounted || token.isCancelled) return;
+        setState(() => _progress = progress);
+      }
+      final result = ocrRun
+          ? await widget.service.importWithOcr(
+              widget.source,
+              onProgress: onProgress,
+              cancelToken: token,
+            )
+          : await widget.service.importSource(
+              widget.source,
+              onProgress: onProgress,
+              cancelToken: token,
+            );
       if (!mounted || token.isCancelled) return;
       setState(() {
         _done = true;
@@ -217,10 +252,34 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
       }
     } on ExtractionException catch (error) {
       if (!mounted || token.isCancelled) return;
+      final capability = _ocrCapability ?? await widget.service.ocrCapability();
+      if (!mounted || token.isCancelled) return;
+      _ocrCapability = capability;
+      final ocrEligible =
+          error is ScannedPdfException ||
+          error is InsufficientTextPdfException;
+      if (!ocrRun && ocrEligible && capability.available) {
+        setState(() {
+          _needsOcr = true;
+          _failed = false;
+          _errorTitle = null;
+          _errorMessage = null;
+          _ocrPageCount =
+              error is ScannedPdfException
+                  ? error.pageCount
+                  : (error as InsufficientTextPdfException).pageCount;
+        });
+        return;
+      }
       setState(() {
         _failed = true;
-        _errorTitle = importErrorTitle(error);
-        _errorMessage = error.message;
+        _errorTitle = importErrorTitle(
+          error,
+          ocrAvailable: capability.available && ocrRun == false,
+        );
+        _errorMessage = ocrEligible && !capability.available
+            ? '${error.message}\n\n${capability.note}'
+            : error.message;
       });
     } catch (_) {
       if (!mounted || token.isCancelled) return;
@@ -241,7 +300,7 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
   }
 
   void _handleDismiss() {
-    if (_failed) {
+    if (_failed || _needsOcr) {
       _back();
     } else if (!_done) {
       _cancel();
@@ -249,11 +308,18 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
   }
 
   String get _announcement {
+    if (_needsOcr) {
+      return 'Scanned PDF detected. On-device OCR is available.';
+    }
     if (_failed) {
       return 'Import failed: ${_errorTitle ?? "Couldn't import PDF"}';
     }
     if (_done) {
       return 'Import complete: ${_progress.pageCount} pages';
+    }
+    if (_progress.ocr && _progress.pageCount > 0) {
+      return 'Running on-device OCR: page ${_progress.page} of '
+          '${_progress.pageCount}';
     }
     return 'Importing PDF: ${_progress.stage}';
   }
@@ -268,8 +334,20 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
   }
 
   void _retry() {
-    _failed = false;
+    setState(() {
+      _failed = false;
+      _needsOcr = false;
+    });
     unawaited(_start());
+  }
+
+  void _runOcr() {
+    setState(() {
+      _needsOcr = false;
+      _failed = false;
+      _ocrAttempted = true;
+    });
+    unawaited(_start(useOcr: true));
   }
 
   void _chooseAnother() {
@@ -341,6 +419,24 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
                       height: 1.4,
                     ),
                   ),
+                  if (_ocrCapability != null) ...[
+                    const SizedBox(height: PageVoiceSpace.xs),
+                    Text(
+                      _ocrCapability!.available
+                          ? 'Scanned PDFs: ${_ocrCapability!.engineLabel} is '
+                                'available offline (up to '
+                                '${_ocrCapability!.maxPages} pages).'
+                          : 'Scanned PDFs: ${_ocrCapability!.note}',
+                      key: const Key('import-ocr-capability'),
+                      style: PageVoiceType.ui(
+                        size: PageVoiceType.labelSmall,
+                        color: _ocrCapability!.available
+                            ? tokens.success
+                            : tokens.mutedText,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: PageVoiceSpace.lg),
                   for (var i = 0; i < _stages.length; i++)
                     _StageRow(
@@ -348,7 +444,7 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
                       state: i < activeIndex
                           ? _StageState.done
                           : (i == activeIndex
-                                ? (_failed
+                                ? ((_failed || _needsOcr)
                                       ? _StageState.failed
                                       : (_done
                                             ? _StageState.done
@@ -358,11 +454,92 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
                     ),
                   const SizedBox(height: PageVoiceSpace.lg),
                   LinearProgressIndicator(
-                    value: _failed ? 0 : _progressValue(activeIndex),
+                    value: (_failed || _needsOcr)
+                        ? 0
+                        : _progressValue(activeIndex),
                     minHeight: 4,
                     borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
                   ),
-                  if (_failed) ...[
+                  if (_needsOcr) ...[
+                    const SizedBox(height: PageVoiceSpace.lg),
+                    Container(
+                      key: const Key('import-ocr-offer'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(PageVoiceSpace.md),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.document_scanner_outlined,
+                                size: 20,
+                                color: tokens.accentText,
+                              ),
+                              const SizedBox(width: PageVoiceSpace.sm),
+                              Expanded(
+                                child: Text(
+                                  'Scanned PDF detected',
+                                  key: const Key('import-ocr-title'),
+                                  style: PageVoiceType.ui(
+                                    size: PageVoiceType.body,
+                                    weight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: PageVoiceSpace.xs),
+                          Text(
+                            'This PDF has no usable text layer. Goosh can read '
+                            '${_ocrPageCount == null ? 'its pages' : '${_ocrPageCount! > _ocrCapability!.maxPages ? _ocrCapability!.maxPages : _ocrPageCount!} pages'} '
+                            'with ${_ocrCapability!.engineLabel} entirely on '
+                            'this device. ${_ocrCapability!.note}',
+                            key: const Key('import-ocr-message'),
+                            style: PageVoiceType.ui(
+                              size: PageVoiceType.label,
+                              color: tokens.mutedText,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: PageVoiceSpace.md),
+                    Wrap(
+                      spacing: PageVoiceSpace.sm,
+                      runSpacing: PageVoiceSpace.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          key: const Key('import-run-ocr'),
+                          autofocus: true,
+                          onPressed: _runOcr,
+                          icon: const Icon(
+                            Icons.document_scanner_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Run on-device OCR'),
+                        ),
+                        OutlinedButton(
+                          key: const Key('import-choose-another'),
+                          onPressed: _chooseAnother,
+                          child: const Text('Choose another file'),
+                        ),
+                        TextButton(
+                          key: const Key('import-back'),
+                          onPressed: _back,
+                          child: const Text('Back'),
+                        ),
+                      ],
+                    ),
+                  ] else if (_failed) ...[
                     const SizedBox(height: PageVoiceSpace.lg),
                     Container(
                       width: double.infinity,
@@ -463,6 +640,9 @@ class _ImportProgressDialogState extends State<ImportProgressDialog> {
           : '${(_progress.totalBytes / 1024).round()} KB';
     }
     if (stage == 'Reading pages' && _progress.pageCount > 0) {
+      if (_progress.ocr) {
+        return 'OCR page ${_progress.page} of ${_progress.pageCount}';
+      }
       return 'Page ${_progress.page} of ${_progress.pageCount}';
     }
     if (stage == 'Done' && _progress.pageCount > 0) {

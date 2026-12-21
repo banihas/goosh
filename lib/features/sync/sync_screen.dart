@@ -83,13 +83,28 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                     const SizedBox(height: 8),
                     Text(
                       'Only your provider, model, voice, font, theme, and '
-                      'reading preferences sync. API keys stay on this device.',
+                      'reading preferences sync. API keys stay on this device. '
+                      'Notes, bookmarks, image highlights, collections, the '
+                      'reading queue, page thumbnails, and extracted text '
+                      'stay on this device.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: PageVoiceTokens.of(context).mutedText,
                         height: 1.4,
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 12),
+                    if (state.offline && state.signedIn) ...[
+                      _Banner(
+                        key: const Key('sync-offline-banner'),
+                        color: theme.colorScheme.surfaceContainerHigh,
+                        textColor: theme.colorScheme.onSurface,
+                        icon: Icons.cloud_off_rounded,
+                        message:
+                            'You’re offline. Local changes are saved on this '
+                            'device and will sync when you reconnect.',
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (state.error != null) ...[
                       _Banner(
                         key: const Key('sync-error'),
@@ -98,6 +113,24 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         icon: Icons.error_outline_rounded,
                         message: state.error!,
                       ),
+                      if (state.signedIn || state.codeSent) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: OutlinedButton.icon(
+                            key: const Key('sync-retry-button'),
+                            onPressed: state.busy
+                                ? null
+                                : (state.signedIn
+                                      ? controller.syncNow
+                                      : controller.resendCode),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: Text(
+                              state.signedIn ? 'Retry sync' : 'Resend code',
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                     ],
                     if (state.message != null) ...[
@@ -109,6 +142,22 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         textColor: theme.colorScheme.onSurface,
                         icon: Icons.check_circle_outline_rounded,
                         message: state.message!,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (!state.signedIn &&
+                        !state.codeSent &&
+                        state.pendingChanges > 0) ...[
+                      Text(
+                        '${state.pendingChanges} local '
+                        '${state.pendingChanges == 1 ? 'change is' : 'changes are'} '
+                        'saved on this device and will sync after you sign in.',
+                        key: const Key('sync-pending-local'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: PageVoiceTokens.of(context).mutedText,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                        ),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -450,6 +499,45 @@ class _SignedInCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Row(
+                children: [
+                  Icon(
+                    state.offline
+                        ? Icons.cloud_off_rounded
+                        : Icons.cloud_done_outlined,
+                    size: 18,
+                    color: state.offline
+                        ? PageVoiceTokens.of(context).mutedText
+                        : PageVoiceTokens.of(context).success,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    state.offline ? 'Offline' : 'Online',
+                    key: const Key('sync-connection-state'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      state.pendingChanges == 0
+                          ? 'Up to date'
+                          : '${state.pendingChanges} pending '
+                                '${state.pendingChanges == 1 ? 'change' : 'changes'}',
+                      key: const Key('sync-pending-state'),
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: state.pendingChanges == 0
+                            ? PageVoiceTokens.of(context).success
+                            : PageVoiceTokens.of(context).accentText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
               Text(
                 'Last synced: ${_formatSyncedAt(state.lastSyncedAt)}',
                 key: const Key('sync-last-synced'),
@@ -466,6 +554,21 @@ class _SignedInCard extends StatelessWidget {
                   height: 1.4,
                 ),
               ),
+              if (state.lastConflictCount > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '${state.lastConflictCount} remote '
+                  '${state.lastConflictCount == 1 ? 'change was' : 'changes were'} '
+                  'kept as your local edits. They will be pushed on the next '
+                  'sync.',
+                  key: const Key('sync-conflict-summary'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: PageVoiceTokens.of(context).accentText,
+                    fontWeight: FontWeight.w500,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

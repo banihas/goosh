@@ -2,9 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'features/commands/command_palette_host.dart';
 import 'features/library/library_screens.dart';
 import 'features/reader/reader_screen.dart';
+import 'features/settings/reading_settings_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/settings/storage_settings_screen.dart';
 import 'features/sync/sync_lifecycle.dart';
 import 'features/sync/sync_screen.dart';
 import 'features/tts/speech_settings_screen.dart';
@@ -48,6 +51,14 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
         builder: (context, state) => const SpeechSettingsScreen(),
       ),
       GoRoute(
+        path: '/settings/reading',
+        builder: (context, state) => const ReadingSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/storage',
+        builder: (context, state) => const StorageSettingsScreen(),
+      ),
+      GoRoute(
         path: '/settings/sync',
         builder: (context, state) => const SyncScreen(),
       ),
@@ -75,6 +86,7 @@ class PageVoiceApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final router = routerConfig ?? appRouter;
     return SyncLifecycleObserver(
       child: MaterialApp.router(
         title: 'Goosh',
@@ -82,20 +94,23 @@ class PageVoiceApp extends ConsumerWidget {
         theme: PageVoiceTheme.libraryLight(),
         darkTheme: PageVoiceTheme.libraryDark(),
         themeMode: ThemeMode.system,
-        routerConfig: routerConfig ?? appRouter,
+        routerConfig: router,
         builder: (context, child) {
           final direction = forcedTextDirection ?? Directionality.of(context);
           return Directionality(
             textDirection: direction,
-            child: Stack(
-              children: [
-                ?child,
-                const PositionedDirectional(
-                  start: 0,
-                  top: 0,
-                  child: NarrationStatusAnnouncer(),
-                ),
-              ],
+            child: CommandPaletteHost(
+              navigatorKey: router.routerDelegate.navigatorKey,
+              child: Stack(
+                children: [
+                  ?child,
+                  const PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    child: NarrationStatusAnnouncer(),
+                  ),
+                ],
+              ),
             ),
           );
         },

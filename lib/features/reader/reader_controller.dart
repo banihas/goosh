@@ -19,7 +19,6 @@ import '../tts/tts_providers.dart';
 import '../tts/tts_provider.dart';
 import '../tts/text_filter_settings.dart';
 import '../tts/tts_settings.dart';
-import 'annotation_export.dart';
 import 'book_search.dart';
 import 'pagination/paginator.dart';
 import 'reader_settings.dart';
@@ -153,6 +152,8 @@ class ReaderState {
     this.listeningSentenceCount = 0,
     this.bookmarks = const [],
     this.notes = const [],
+    this.imageHighlights = const [],
+    this.originalPageOverride,
     this.searchHighlight,
     this.jumpRequestId = 0,
     this.jumpParagraphId,
@@ -213,9 +214,13 @@ class ReaderState {
   final int listeningSentenceIndex;
   final int listeningSentenceCount;
 
-  /// Device-local user bookmarks and notes for this book.
+  /// Device-local user bookmarks, notes, and image highlights for this book.
   final List<BookBookmark> bookmarks;
   final List<Note> notes;
+  final List<ImageHighlight> imageHighlights;
+
+  /// Direct page target from the Pages thumbnail picker / image highlight jump.
+  final int? originalPageOverride;
 
   /// Active in-book search match highlight (not persisted as a user highlight).
   final SearchMatchHighlight? searchHighlight;
@@ -275,6 +280,7 @@ class ReaderState {
   /// Original-page viewer target: narration segment page while playing,
   /// otherwise the current reflowed page's source page.
   int get originalSourcePage =>
+      originalPageOverride ??
       narrationHighlight?.sourcePage ??
       narrationSourcePage ??
       currentSourcePage;
@@ -310,6 +316,8 @@ class ReaderState {
     int? listeningSentenceCount,
     List<BookBookmark>? bookmarks,
     List<Note>? notes,
+    List<ImageHighlight>? imageHighlights,
+    Object? originalPageOverride = _unsetReaderState,
     Object? searchHighlight = _unsetReaderState,
     int? jumpRequestId,
     Object? jumpParagraphId = _unsetReaderState,
@@ -355,6 +363,10 @@ class ReaderState {
           listeningSentenceCount ?? this.listeningSentenceCount,
       bookmarks: bookmarks ?? this.bookmarks,
       notes: notes ?? this.notes,
+      imageHighlights: imageHighlights ?? this.imageHighlights,
+      originalPageOverride: originalPageOverride == _unsetReaderState
+          ? this.originalPageOverride
+          : originalPageOverride as int?,
       searchHighlight: searchHighlight == _unsetReaderState
           ? this.searchHighlight
           : searchHighlight as SearchMatchHighlight?,
@@ -387,6 +399,7 @@ class ReaderController extends Notifier<ReaderState> {
   List<Highlight> _highlights = [];
   List<BookBookmark> _bookmarks = [];
   List<Note> _notes = [];
+  List<ImageHighlight> _imageHighlights = [];
   final Map<String, ParagraphLayout> _layoutByParagraph = {};
   final Map<String, List<Figure>> _figuresByChapter = {};
   final Map<String, String> _chapterTitlesById = {};
@@ -429,6 +442,11 @@ class ReaderController extends Notifier<ReaderState> {
       if (_loaded) state = state.copyWith(notes: rows);
     });
     ref.onDispose(noteSub.cancel);
+    final imageSub = repository.watchImageHighlights(bookId).listen((rows) {
+      _imageHighlights = rows;
+      if (_loaded) state = state.copyWith(imageHighlights: rows);
+    });
+    ref.onDispose(imageSub.cancel);
     final bookSub = repository.watchBook(bookId).listen((book) {
       if (!_loaded || !state.ready || book == null || book.deletedAt != null) {
         return;
@@ -475,6 +493,15 @@ class ReaderController extends Notifier<ReaderState> {
 
   Paragraph? paragraphById(String paragraphId) => _paragraphById[paragraphId];
 
+  Figure? figureById(String figureId) {
+    for (final figures in _figuresByChapter.values) {
+      for (final figure in figures) {
+        if (figure.id == figureId) return figure;
+      }
+    }
+    return null;
+  }
+
   Future<void> _load() async {
     try {
       final repository = _repository;
@@ -515,12 +542,14 @@ class ReaderController extends Notifier<ReaderState> {
       final listeningRow = await repository.getListeningPosition(bookId);
       final bookmarks = await repository.getBookmarks(bookId);
       final notes = await repository.getNotes(bookId);
+      final imageHighlights = await repository.getImageHighlights(bookId);
 
       _chapters = chapters;
       _tocEntries = tocEntries;
       _allParagraphs = paragraphs;
       _bookmarks = bookmarks;
       _notes = notes;
+      _imageHighlights = imageHighlights;
       _chapterTitlesById
         ..clear()
         ..addEntries(chapters.map((c) => MapEntry(c.id, c.title)));
@@ -613,6 +642,7 @@ class ReaderController extends Notifier<ReaderState> {
               : 0,
           bookmarks: _bookmarks,
           notes: _notes,
+          imageHighlights: _imageHighlights,
         ),
       );
       await repository.updateLastOpened(bookId);
@@ -1430,7 +1460,136 @@ class ReaderController extends Notifier<ReaderState> {
   }
 
   void toggleOriginalPage() {
-    state = state.copyWith(originalPageVisible: !state.originalPageVisible);
+    final nextVisible = !state.originalPageVisible;
+    state = state.copyWith(
+      originalPageVisible: nextVisible,
+      originalPageOverride: nextVisible ? state.originalPageOverride : null,
+    );
+  }
+
+  /// Moves reading to [pageNumber]'s first paragraph. When the original-page
+  /// view is visible, also targets that page in the PDF viewer.
+  Future<void> jumpToSourcePage(int pageNumber) async {
+    if (!state.ready || _chapters.isEmpty) return;
+    final target =
+        _allParagraphs
+            .where((paragraph) => paragraph.sourcePage == pageNumber)
+            .firstOrNull ??
+        _allParagraphs
+            .where((paragraph) => paragraph.sourcePage >= pageNumber)
+            .firstOrNull ??
+        _allParagraphs.lastOrNull;
+    state = state.copyWith(originalPageOverride: pageNumber);
+    if (target == null) return;
+    await _jumpToLocation(
+      chapterId: target.chapterId,
+      paragraphId: target.id,
+      charOffset: 0,
+    );
+  }
+
+  /// Jumps to the figure or page referenced by an image highlight.
+  Future<void> jumpToImageHighlight(ImageHighlight highlight) async {
+    if (!state.ready) return;
+    if (highlight.targetKind == 'figure' && highlight.figureId != null) {
+      Figure? figure;
+      for (final figures in _figuresByChapter.values) {
+        for (final item in figures) {
+          if (item.id == highlight.figureId) {
+            figure = item;
+            break;
+          }
+        }
+        if (figure != null) break;
+      }
+      if (figure != null) {
+        final pid =
+            figure.beforeParagraphId ??
+            figure.captionParagraphId ??
+            _allParagraphs
+                .where((paragraph) => paragraph.sourcePage == figure!.sourcePage)
+                .firstOrNull
+                ?.id;
+        if (pid != null && _paragraphById.containsKey(pid)) {
+          await _jumpToLocation(
+            chapterId: figure.chapterId,
+            paragraphId: pid,
+            charOffset: 0,
+          );
+          return;
+        }
+      }
+    }
+    await jumpToSourcePage(highlight.pageNumber);
+  }
+
+  Future<ImageHighlight?> addFigureImageHighlight(
+    Figure figure, {
+    String? note,
+  }) async {
+    final row = await _repository.addImageHighlight(
+      bookId: bookId,
+      targetKind: 'figure',
+      figureId: figure.id,
+      pageNumber: figure.sourcePage,
+      left: 0,
+      top: 0,
+      width: 1,
+      height: 1,
+      note: note,
+    );
+    _syncImageHighlights();
+    return row;
+  }
+
+  Future<ImageHighlight?> addPageImageHighlight({
+    required int pageNumber,
+    required double left,
+    required double top,
+    required double width,
+    required double height,
+    String? note,
+  }) async {
+    final row = await _repository.addImageHighlight(
+      bookId: bookId,
+      targetKind: 'page',
+      pageNumber: pageNumber,
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      note: note,
+    );
+    _syncImageHighlights();
+    return row;
+  }
+
+  Future<void> removeImageHighlight(String id) async {
+    await _repository.deleteImageHighlight(id);
+    _syncImageHighlights();
+  }
+
+  Future<void> restoreImageHighlight(ImageHighlight highlight) async {
+    await _repository.restoreImageHighlight(highlight);
+    _syncImageHighlights();
+  }
+
+  Future<ImageHighlight?> updateImageHighlightNote(
+    String id,
+    String? note,
+  ) async {
+    final updated = await _repository.updateImageHighlightNote(id, note);
+    _syncImageHighlights();
+    return updated;
+  }
+
+  void _syncImageHighlights() {
+    unawaited(
+      _repository.getImageHighlights(bookId).then((rows) {
+        _imageHighlights = rows;
+        if (_loaded) state = state.copyWith(imageHighlights: rows);
+      }),
+    );
   }
 
   Future<void> jumpToTocEntry(TocEntry entry) {
@@ -1708,96 +1867,6 @@ class ReaderController extends Notifier<ReaderState> {
       chapterId: note.chapterId,
       paragraphId: note.paragraphId,
       charOffset: note.startOffset,
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Annotation export data
-  // ---------------------------------------------------------------------------
-
-  AnnotationExportData buildExportData({DateTime? now}) {
-    final book = state.book;
-    final highlights = [
-      for (final h in _highlights)
-        ExportHighlight(
-          id: h.id,
-          chapterTitle: chapterTitleFor(h.chapterId),
-          paragraphId: h.paragraphId,
-          startOffset: h.startOffset,
-          endOffset: h.endOffset,
-          text: snippetForHighlight(h),
-          createdAt: h.createdAt,
-        ),
-    ];
-    final notes = [
-      for (final note in _notes)
-        ExportNote(
-          id: note.id,
-          chapterTitle: chapterTitleFor(note.chapterId),
-          paragraphId: note.paragraphId,
-          startOffset: note.startOffset,
-          endOffset: note.endOffset,
-          context: snippetForNote(note),
-          text: note.content,
-          createdAt: note.createdAt,
-          updatedAt: note.updatedAt,
-        ),
-    ];
-    final bookmarks = [
-      for (final bookmark in _bookmarks)
-        ExportBookmark(
-          id: bookmark.id,
-          chapterTitle: chapterTitleFor(bookmark.chapterId),
-          paragraphId: bookmark.paragraphId,
-          charOffset: bookmark.charOffset,
-          snippet: snippetForBookmark(bookmark),
-          createdAt: bookmark.createdAt,
-        ),
-    ];
-
-    ExportPosition? reading;
-    final snapshot = _snapshotCurrentPosition();
-    if (snapshot != null) {
-      reading = ExportPosition(
-        chapterTitle: chapterTitleFor(snapshot.chapterId),
-        paragraphId: snapshot.paragraphId,
-        charOffset: snapshot.charOffset,
-        percent: snapshot.percent,
-        finished: snapshot.finished,
-      );
-    } else if (_position != null) {
-      reading = ExportPosition(
-        chapterTitle: chapterTitleFor(_position!.chapterId),
-        paragraphId: _position!.paragraphId,
-        charOffset: _position!.charOffset,
-        percent: _position!.percent,
-        finished: _position!.finished,
-      );
-    }
-
-    ExportPosition? listening;
-    final bookmark = _bookmark;
-    if (bookmark != null) {
-      final paragraph = _paragraphById[bookmark.paragraphId];
-      listening = ExportPosition(
-        chapterTitle: chapterTitleFor(
-          paragraph?.chapterId ?? state.currentChapterId ?? '',
-        ),
-        paragraphId: bookmark.paragraphId,
-        charOffset: bookmark.startOffset,
-        percent: _listeningPercentForBookmark(bookmark),
-      );
-    }
-
-    return AnnotationExportData(
-      bookTitle: book?.title ?? 'Untitled',
-      bookAuthor: book?.author ?? '',
-      exportedAt: (now ?? DateTime.now()).toUtc(),
-      highlights: highlights,
-      notes: notes,
-      bookmarks: bookmarks,
-      readingPosition: reading,
-      listeningPosition: listening,
     );
   }
 

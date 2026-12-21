@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goosh — A private reading room for PDFs</title>
+  <meta name="description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
+  <meta name="theme-color" content="#F0F1EC">
+  <link rel="icon" href="assets/goosh-mark.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="wordmark" href="#top" aria-label="Goosh home">
+        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <rect width="64" height="64" rx="12.8" fill="#1B2430"/>
+          <rect x="16" y="13.44" width="32" height="37.12" fill="#F0F1EC"/>
+          <path d="M35.52 7.36H42.56V44.8L39.04 40.96L35.52 44.8Z" fill="#D4532E"/>
+        </svg>
+        <span>Goosh</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#margin">Identity</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#docs">Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero" id="overview" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1 id="hero-title">A private reading room for PDFs</h1>
+          <p class="lead">Goosh turns text-based PDFs into reflowed chapters you can read, highlight, annotate, and hear read aloud, with your library kept on your own device. Scanned PDFs can join the same pipeline through on-device OCR.</p>
+          <div class="actions">
+            <a class="button-primary" href="#features">See what it does</a>
+            <a class="text-link" href="#docs">Read the project docs</a>
+          </div>
+          <ul class="hero-points">
+            <li>Web and Android</li>
+            <li>Device speech works offline</li>
+            <li>No account required</li>
+          </ul>
+        </div>
+
+        <figure class="reading-sample" aria-labelledby="sample-caption">
+          <div class="sample-page">
+            <span class="sample-ribbon" aria-hidden="true"></span>
+            <div class="sample-top">
+              <span class="sample-book">The Quiet Page</span>
+              <span class="sample-pos">Chapter 2 · page 34</span>
+            </div>
+            <p class="sample-title">Light on paper</p>
+            <p class="sample-text">The room was quiet enough to hear a page turn. Morning light <mark>lay across the margin</mark>, and the lines settled into a comfortable measure.</p>
+            <p class="sample-text">A reading room asks for little: a clear column of text, a ribbon to keep your place, and a surface that steps out of the way.</p>
+          </div>
+          <figcaption id="sample-caption">Reading view sample: Paper theme, a reflowed chapter, one text highlight, and the voice ribbon at the page edge.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section margin-section" id="margin" aria-labelledby="margin-title">
+      <div class="wrap margin-grid">
+        <div class="section-copy">
+          <h2 id="margin-title">The Margin identity</h2>
+          <p>Goosh is laid out as a reading room, not a dashboard. Brand surfaces stay in Ink &amp; Chalk: a cool chalk ground, ink type, and one vermilion accent. The page itself uses the warmer reading themes of Paper, Sepia, and Night.</p>
+          <p>Three marks carry that identity across the app, its covers, and this page.</p>
+          <dl class="identity-list">
+            <div class="identity-item">
+              <dt>Voice ribbon</dt>
+              <dd>A 3&nbsp;px bookmark ribbon with a notched end. It marks the listening anchor at the page edge and opens the compact narration transport.</dd>
+            </div>
+            <div class="identity-item">
+              <dt>Bookplate</dt>
+              <dd>A deterministic typographic cover with a Literata monogram, title, author, accent rule, and the ribbon on its edge. It stands in when a PDF has no page-one cover.</dd>
+            </div>
+            <div class="identity-item">
+              <dt>Bookroom</dt>
+              <dd>An opaque spine rail holds navigation at wide widths; the same rooms become a calm top and bottom bar on narrow screens. Chrome stays quiet around the page.</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="margin-visual">
+          <figure class="bookplate-figure">
+            <div class="bookplate">
+              <span class="bookplate-ribbon" aria-hidden="true"></span>
+              <span class="bookplate-monogram" aria-hidden="true">G</span>
+              <div class="bookplate-meta">
+                <span class="bookplate-rule" aria-hidden="true"></span>
+                <p class="bookplate-title">The Quiet Page</p>
+                <p class="bookplate-author">A. Reader</p>
+              </div>
+            </div>
+            <figcaption>Ink bookplate specimen: monogram, accent rule, title, author, and the voice ribbon.</figcaption>
+          </figure>
+
+          <div class="palette" role="group" aria-labelledby="palette-title">
+            <p class="palette-title" id="palette-title">Ink &amp; Chalk palette</p>
+            <ul class="swatches">
+              <li class="swatch swatch-ink">
+                <span class="swatch-name">Ink</span>
+                <span class="swatch-hex">#1B2430</span>
+              </li>
+              <li class="swatch swatch-chalk">
+                <span class="swatch-name">Chalk</span>
+                <span class="swatch-hex">#F0F1EC</span>
+              </li>
+              <li class="swatch swatch-vermilion">
+                <span class="swatch-name">Vermilion</span>
+                <span class="swatch-hex">#B83C22</span>
+              </li>
+              <li class="swatch swatch-paper">
+                <span class="swatch-name">Reading paper</span>
+                <span class="swatch-hex">#FAF8F3</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">What the reading room does</h2>
+        <p class="section-intro">A reader first: a generous text column, an original-page view, and annotation tools that stay close to the passage. Everything else is optional and quiet.</p>
+
+        <ul class="feature-grid">
+          <li class="feature">
+            <h3>Reflowed reading, original page</h3>
+            <p>Chapters reflow into a comfortable measure for your screen in paginated or continuous scroll. Keep the original PDF page one action away, and tune width, spacing, and an optional reading ruler.</p>
+            <p class="feature-meta">Themes: Paper · Sepia · Night</p>
+          </li>
+          <li class="feature">
+            <h3>Highlights, notes, bookmarks</h3>
+            <p>Select a passage to highlight it, attach a note anchored to a paragraph or sentence, or set a bookmark. Export annotations as Markdown or JSON generated on the device.</p>
+            <p class="feature-meta">Notes and bookmarks stay on the device</p>
+          </li>
+          <li class="feature">
+            <h3>Image highlights and thumbnails</h3>
+            <p>Mark a figure or a rectangular region of a page with an optional note, then revisit it from the annotation list. Page thumbnails make long PDFs easier to navigate.</p>
+            <p class="feature-meta">Stored locally, included in local exports</p>
+          </li>
+          <li class="feature">
+            <h3>Text-synced narration</h3>
+            <p>Listen with device or browser speech, or bring your own key for ElevenLabs or OpenRouter. The voice ribbon marks where listening left off, and reading progress and listening position are kept apart so one never overwrites the other.</p>
+            <p class="feature-meta">Voice sources: Device voice · Chrome · ElevenLabs · OpenRouter</p>
+          </li>
+          <li class="feature">
+            <h3>Collections and reading queue</h3>
+            <p>Group books into collections and keep an ordered up-next queue. Reorder with menu or keyboard controls rather than drag alone, and resume the next queued book from Home or Library.</p>
+            <p class="feature-meta">Device-local: no collection or queue data is uploaded</p>
+          </li>
+          <li class="feature">
+            <h3>On-device OCR for scanned PDFs</h3>
+            <p>When a PDF has no usable extracted text, import offers OCR that runs offline: Tesseract.js in the browser or ML Kit on Android. Progress is visible and cancellable, and recognized pages rejoin the normal reader, search, and narration pipeline.</p>
+            <p class="feature-meta">Runs on device · English/Latin text · layout limits apply</p>
+          </li>
+          <li class="feature">
+            <h3>Backup and restore</h3>
+            <p>Export library metadata, annotations, and settings to a versioned local file, then import it later with validation and a confirmation before anything is overwritten. Errors and cancellations leave your data intact.</p>
+            <p class="feature-meta">No PDFs or API keys in backups</p>
+          </li>
+          <li class="feature">
+            <h3>Optional account sync</h3>
+            <p>Sign in only if you want your metadata, reading progress, text highlights, and syncable preferences on another device. PDFs are matched by content hash and never uploaded; notes, bookmarks, image highlights, collections, the queue, thumbnails, and OCR text stay local.</p>
+            <p class="feature-meta">Never uploads PDFs</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section privacy" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <h2 id="privacy-title">Local first, by default</h2>
+        <p class="section-intro">Goosh works without an account. PDFs, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage.</p>
+
+        <div class="privacy-grid">
+          <div class="privacy-col">
+            <h3>Stays on this device</h3>
+            <ul>
+              <li>PDF files, plus extracted chapters, figures, and covers</li>
+              <li>Notes, bookmarks, and image highlights</li>
+              <li>Collections, tags, and the reading queue</li>
+              <li>Page thumbnails and the narration cache</li>
+              <li>OCR text extraction</li>
+              <li>Listening position and device-local layout preferences</li>
+              <li>API keys, kept only in platform secure storage</li>
+              <li>Markdown and JSON annotation exports</li>
+            </ul>
+          </div>
+          <div class="privacy-col">
+            <h3>Syncs only when you sign in</h3>
+            <ul>
+              <li>Account metadata and book records</li>
+              <li>Reading progress</li>
+              <li>Text highlights</li>
+              <li>Syncable preferences</li>
+            </ul>
+            <p class="privacy-note">Sync matches each PDF by content hash so the right file lines up on each device; the PDF itself stays where it is. Device-local layout preferences are stripped from sync payloads. There is no hosted Goosh voice service and no telemetry.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section docs" id="docs" aria-labelledby="docs-title">
+      <div class="wrap">
+        <h2 id="docs-title">Project docs</h2>
+        <p class="section-intro">The product and design record sits next to this site in the repository.</p>
+        <ul class="docs-list">
+          <li>
+            <a href="../README.md">
+              <span class="doc-name">README.md</span>
+              <span class="doc-desc">Goosh overview and pointers to the product context, design system, and sync notes.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../PRODUCT.md">
+              <span class="doc-name">PRODUCT.md</span>
+              <span class="doc-desc">Audience, local-first product truth, platform support, and terminology.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../DESIGN.md">
+              <span class="doc-name">DESIGN.md</span>
+              <span class="doc-desc">The Margin design system: Ink &amp; Chalk tokens, reading themes, typography, motion, and accessibility commitments.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../supabase/README.md">
+              <span class="doc-name">supabase/README.md</span>
+              <span class="doc-desc">Local Supabase configuration notes for the optional account sync path.</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="wordmark wordmark-footer" href="#top" aria-label="Goosh home">
+          <svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <rect width="64" height="64" rx="12.8" fill="#F0F1EC"/>
+            <rect x="16" y="13.44" width="32" height="37.12" fill="#1B2430"/>
+            <path d="M35.52 7.36H42.56V44.8L39.04 40.96L35.52 44.8Z" fill="#D4532E"/>
+          </svg>
+          <span>Goosh</span>
+        </a>
+        <p class="footer-tagline">A private, local-first PDF reading room for web and Android.</p>
+      </div>
+      <nav aria-label="Footer">
+        <ul class="footer-nav">
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#margin">Identity</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#docs">Docs</a></li>
+        </ul>
+      </nav>
+      <div class="footer-note">
+        <p>This page is plain HTML and CSS with bundled fonts and no external requests, scripts, or trackers. Literata and Atkinson Hyperlegible are used under the SIL Open Font License.</p>
+        <ul class="license-links">
+          <li><a href="fonts/OFL-Literata.txt">Literata license</a></li>
+          <li><a href="fonts/OFL-AtkinsonHyperlegible.txt">Atkinson Hyperlegible license</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="wrap footer-base">
+      <p>Goosh · Margin design system</p>
+      <p>Private reading room, local by construction.</p>
+    </div>
+  </footer>
+</body>
+</html>

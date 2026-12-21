@@ -175,6 +175,41 @@ class WebBookStore extends BookStore {
   }
 
   @override
+  Future<String> storeThumbnailBytes(
+    Uint8List bytes,
+    String hash,
+    int pageNumber,
+  ) async {
+    final relative = thumbnailPathFor(hash, pageNumber);
+    await _put(relative, bytes);
+    return relative;
+  }
+
+  @override
+  Future<Uint8List?> readThumbnailBytes(String hash, int pageNumber) =>
+      _get(thumbnailPathFor(hash, pageNumber));
+
+  @override
+  Future<void> deleteThumbnail(String hash, int pageNumber) =>
+      _delete(thumbnailPathFor(hash, pageNumber));
+
+  @override
+  Future<void> deleteThumbnailsForBook(String hash) async {
+    final keys = await _keysWithPrefix('thumbs/$hash/');
+    for (final key in keys) {
+      await _delete(key);
+    }
+  }
+
+  @override
+  Future<void> clearAllThumbnails() async {
+    final keys = await _keysWithPrefix('thumbs/');
+    for (final key in keys) {
+      await _delete(key);
+    }
+  }
+
+  @override
   Future<String> storeTtsAudioBytes(
     String providerId,
     String cacheKey,
@@ -231,5 +266,60 @@ class WebBookStore extends BookStore {
     for (final key in keys) {
       await _delete(key);
     }
+  }
+
+  @override
+  Future<void> clearAllBlobs() async {
+    final db = await _db();
+    final txn = db.transaction(storeName, idbModeReadWrite);
+    await txn.objectStore(storeName).clear();
+    await txn.completed;
+  }
+
+  @override
+  Future<Map<String, int>> usageBytes() async {
+    final db = await _db();
+    final txn = db.transaction(storeName, idbModeReadOnly);
+    final keys = await txn.objectStore(storeName).getAllKeys();
+    final values = await txn.objectStore(storeName).getAll();
+    await txn.completed;
+    final totals = <String, int>{
+      'books': 0,
+      'covers': 0,
+      'figures': 0,
+      'tts': 0,
+      'thumbnails': 0,
+    };
+    for (var i = 0; i < keys.length && i < values.length; i++) {
+      final key = keys[i];
+      final value = values[i];
+      if (key is! String) continue;
+      final int length;
+      if (value is Uint8List) {
+        length = value.length;
+      } else if (value is List<int>) {
+        length = value.length;
+      } else if (value is List) {
+        length = value.length;
+      } else {
+        continue;
+      }
+      final String category;
+      if (key.startsWith('books/')) {
+        category = 'books';
+      } else if (key.startsWith('covers/')) {
+        category = 'covers';
+      } else if (key.startsWith('figures/')) {
+        category = 'figures';
+      } else if (key.startsWith('tts/')) {
+        category = 'tts';
+      } else if (key.startsWith('thumbs/')) {
+        category = 'thumbnails';
+      } else {
+        continue;
+      }
+      totals[category] = totals[category]! + length;
+    }
+    return totals;
   }
 }

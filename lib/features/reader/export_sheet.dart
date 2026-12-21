@@ -1,14 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/data_providers.dart';
 import '../../ui/controls.dart';
 import '../../ui/theme.dart';
 import 'annotation_export.dart';
+import 'annotation_export_service.dart';
 import 'export_delivery.dart';
-import 'reader_controller.dart';
 
 Future<void> showAnnotationExportSheet(
   BuildContext context, {
@@ -51,8 +53,11 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
   bool _includeHighlights = true;
   bool _includeNotes = true;
   bool _includeBookmarks = true;
+  bool _includeImageHighlights = true;
   bool _includePositions = true;
   bool _busy = false;
+  bool _loadingData = true;
+  String? _loadError;
   String? _status;
   late final DateTime _exportedAt;
   AnnotationExportData? _data;
@@ -61,47 +66,62 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
   void initState() {
     super.initState();
     _exportedAt = DateTime.now().toUtc();
+    unawaited(_loadData());
   }
 
-  AnnotationExportData get _dataSnapshot {
-    return _data ??= ref
-        .read(readerControllerProvider(widget.bookId).notifier)
-        .buildExportData(now: _exportedAt);
+  Future<void> _loadData() async {
+    try {
+      final data = await loadAnnotationExportData(
+        repository: ref.read(bookRepositoryProvider),
+        bookId: widget.bookId,
+        now: _exportedAt,
+      );
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _loadingData = false;
+        _loadError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingData = false;
+        _loadError = 'Could not load annotations for this book.';
+      });
+    }
   }
 
   bool get _hasSelection =>
       _includeHighlights ||
       _includeNotes ||
       _includeBookmarks ||
+      _includeImageHighlights ||
       _includePositions;
 
   String _serialize() {
-    final data = _dataSnapshot;
-    if (_format == AnnotationExportFormat.json) {
-      return buildAnnotationJson(
-        data,
-        includeHighlights: _includeHighlights,
-        includeNotes: _includeNotes,
-        includeBookmarks: _includeBookmarks,
-        includePositions: _includePositions,
-      );
-    }
-    return buildAnnotationMarkdown(
+    final data = _data;
+    if (data == null) return '';
+    return serializeAnnotationExport(
       data,
+      _format,
       includeHighlights: _includeHighlights,
       includeNotes: _includeNotes,
       includeBookmarks: _includeBookmarks,
+      includeImageHighlights: _includeImageHighlights,
       includePositions: _includePositions,
     );
   }
 
   String _fileName() {
-    final base = exportFileBaseName(_dataSnapshot.bookTitle);
-    return '$base-annotations.${_format.extension}';
+    final data = _data;
+    return annotationExportFileName(
+      data?.bookTitle ?? 'Untitled',
+      _format,
+    );
   }
 
   Future<void> _copy() async {
-    if (!_hasSelection || _busy) return;
+    if (!_hasSelection || _busy || _data == null) return;
     setState(() => _busy = true);
     try {
       await Clipboard.setData(ClipboardData(text: _serialize()));
@@ -121,8 +141,36 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
     }
   }
 
+  Future<void> _share() async {
+    if (!_hasSelection || _busy || _data == null) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    final text = _serialize();
+    final subject = '${_data!.bookTitle} — Goosh annotations';
+    try {
+      await ref
+          .read(exportShareServiceProvider)
+          .shareText(subject: subject, text: text);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = 'Share sheet opened.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = 'Could not open the share sheet. Try Save file or Copy.';
+        });
+      }
+    }
+  }
+
   Future<void> _save() async {
-    if (!_hasSelection || _busy) return;
+    if (!_hasSelection || _busy || _data == null) return;
     setState(() {
       _busy = true;
       _status = null;
@@ -165,9 +213,9 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    final palette = PageVoiceTheme.readerPalette(
-      ref.watch(readerControllerProvider(widget.bookId)).settings.theme,
-    );
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? PageVoiceTheme.readerNight
+        : PageVoiceTheme.readerPaper;
     void toggle() {
       if (_busy) return;
       setState(() {
@@ -231,8 +279,67 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(readerControllerProvider(widget.bookId));
-    final palette = PageVoiceTheme.readerPalette(state.settings.theme);
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? PageVoiceTheme.readerNight
+        : PageVoiceTheme.readerPaper;
+    if (_loadingData || _loadError != null) {
+      return Material(
+        color: palette.surface,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Export annotations',
+                          style: PageVoiceType.displayStyle(
+                            size: PageVoiceType.titleLarge,
+                            weight: FontWeight.w600,
+                            color: palette.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    PageVoiceFocusRing(
+                      color: palette.accent,
+                      child: IconButton(
+                        key: const Key('export-close-button'),
+                        tooltip: 'Close export',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: Icon(Icons.close_rounded, color: palette.ink),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: PageVoiceSpace.lg),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _loadError ?? 'Loading annotations…',
+                    key: const Key('export-loading-status'),
+                    style: PageVoiceType.ui(
+                      size: PageVoiceType.body,
+                      color: _loadError == null
+                          ? palette.mutedInk
+                          : palette.accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final data = _data!;
     final preview = _hasSelection
         ? _serialize()
         : 'Choose at least one section to export.';
@@ -280,8 +387,7 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
               ),
               const SizedBox(height: PageVoiceSpace.xs),
               Text(
-                'Create a local Markdown or JSON file with highlights, notes, '
-                'bookmarks, and reading/listening positions. Nothing is '
+                'Choose a local export format and sections. Nothing is '
                 'uploaded.',
                 style: PageVoiceType.ui(
                   size: PageVoiceType.label,
@@ -312,21 +418,27 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
               _SectionLabel('Include', palette: palette),
               _scopeSwitch(
                 key: const Key('export-include-highlights'),
-                label: 'Highlights (${_dataSnapshot.highlights.length})',
+                label: 'Highlights (${data.highlights.length})',
                 value: _includeHighlights,
                 onChanged: (value) => _includeHighlights = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-notes'),
-                label: 'Notes (${_dataSnapshot.notes.length})',
+                label: 'Notes (${data.notes.length})',
                 value: _includeNotes,
                 onChanged: (value) => _includeNotes = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-bookmarks'),
-                label: 'Bookmarks (${_dataSnapshot.bookmarks.length})',
+                label: 'Bookmarks (${data.bookmarks.length})',
                 value: _includeBookmarks,
                 onChanged: (value) => _includeBookmarks = value,
+              ),
+              _scopeSwitch(
+                key: const Key('export-include-images'),
+                label: 'Image highlights (${data.imageHighlights.length})',
+                value: _includeImageHighlights,
+                onChanged: (value) => _includeImageHighlights = value,
               ),
               _scopeSwitch(
                 key: const Key('export-include-positions'),
@@ -339,8 +451,8 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
               const SizedBox(height: PageVoiceSpace.xs),
               ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: 80,
-                  maxHeight: 220,
+                  minHeight: 72,
+                  maxHeight: 140,
                 ),
                 child: Container(
                   key: const Key('export-preview'),
@@ -383,6 +495,20 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
                 runSpacing: PageVoiceSpace.sm,
                 alignment: WrapAlignment.end,
                 children: [
+                  if (supportsExportShare)
+                    PageVoiceFocusRing(
+                      color: palette.accent,
+                      child: OutlinedButton.icon(
+                        key: const Key('export-share-button'),
+                        onPressed: _hasSelection && !_busy ? _share : null,
+                        icon: const Icon(Icons.share_rounded, size: 18),
+                        label: const Text('Share'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: palette.ink,
+                          side: BorderSide(color: palette.mutedInk),
+                        ),
+                      ),
+                    ),
                   PageVoiceFocusRing(
                     color: palette.accent,
                     child: OutlinedButton.icon(

@@ -26,6 +26,10 @@ abstract class BookStore {
   String figurePathFor(String hash, String figureId) =>
       p.posix.join('figures', hash, '$figureId.jpg');
 
+  /// Relative device-local identifier for a cached page thumbnail.
+  String thumbnailPathFor(String hash, int pageNumber) =>
+      p.posix.join('thumbs', hash, '$pageNumber.jpg');
+
   /// Relative cache path stored in `TtsCacheEntries.relativeAudioPath`.
   String relativeTtsAudioPath(String providerId, String cacheKey) =>
       p.posix.join('tts', providerId, '$cacheKey.mp3');
@@ -80,6 +84,21 @@ abstract class BookStore {
 
   Future<void> deleteFigureImagesForBook(String hash);
 
+  /// Stores a page thumbnail JPEG atomically and returns the relative path.
+  Future<String> storeThumbnailBytes(
+    Uint8List bytes,
+    String hash,
+    int pageNumber,
+  );
+
+  Future<Uint8List?> readThumbnailBytes(String hash, int pageNumber);
+
+  Future<void> deleteThumbnail(String hash, int pageNumber);
+
+  Future<void> deleteThumbnailsForBook(String hash);
+
+  Future<void> clearAllThumbnails();
+
   /// Stores MP3 bytes atomically and returns the relative path for the cache
   /// table.
   Future<String> storeTtsAudioBytes(
@@ -109,6 +128,14 @@ abstract class BookStore {
   Future<void> deleteProviderTtsCache(String providerId);
 
   Future<void> clearAllTtsFiles();
+
+  /// Removes every device-local blob (PDFs, covers, figures, narration cache,
+  /// and page thumbnails). Used by "Remove all local data".
+  Future<void> clearAllBlobs();
+
+  /// Best-available local footprint in bytes keyed by category:
+  /// `books`, `covers`, `figures`, `tts`, `thumbnails`.
+  Future<Map<String, int>> usageBytes();
 
   /// Absolute filesystem path for a relative blob when the platform has real
   /// files (Android); null on web/memory so callers pass bytes instead.

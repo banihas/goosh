@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/data_providers.dart';
+import '../../data/database.dart';
+import '../../ui/controls.dart';
 import '../../ui/theme.dart';
+import 'image_highlight_dialog.dart';
 import 'pagination/paginator.dart';
 
 /// Inline figure rendered inside reflowed chapters. Its box height is the exact
@@ -18,12 +21,18 @@ class ReaderFigureBlock extends ConsumerWidget {
     required this.height,
     required this.spacingBefore,
     required this.palette,
+    this.imageHighlights = const [],
+    this.onHighlightFigure,
+    this.onDeleteImageHighlight,
   });
 
   final FlowFigure figure;
   final double height;
   final double spacingBefore;
   final ReaderPalette palette;
+  final List<ImageHighlight> imageHighlights;
+  final VoidCallback? onHighlightFigure;
+  final ValueChanged<ImageHighlight>? onDeleteImageHighlight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -76,16 +85,103 @@ class ReaderFigureBlock extends ConsumerWidget {
         },
       );
     }
+    final highlight = imageHighlights.isEmpty ? null : imageHighlights.first;
     return Padding(
       padding: EdgeInsets.only(top: spacingBefore),
-      child: Semantics(
-        label: figure.label,
-        image: true,
-        container: true,
-        child: SizedBox(
-          height: reservedHeight,
-          width: double.infinity,
-          child: content,
+      child: SizedBox(
+        height: reservedHeight,
+        width: double.infinity,
+        child: Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: [
+            Semantics(
+              label: figure.label,
+              image: true,
+              container: true,
+              child: content,
+            ),
+            if (highlight != null)
+              ImageHighlightOverlay(
+                key: Key('figure-highlight-overlay-${figure.id}'),
+                rect: Rect.fromLTWH(
+                  highlight.left,
+                  highlight.top,
+                  highlight.width,
+                  highlight.height,
+                ),
+                color: palette.accent,
+                onColor: palette.onAccent,
+              ),
+            if (onHighlightFigure != null && highlight == null)
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: PageVoiceFocusRing(
+                  color: palette.accent,
+                  borderRadius: PageVoiceRadii.pill,
+                  child: Material(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                    child: InkWell(
+                      key: Key('figure-highlight-${figure.id}'),
+                      borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                      onTap: onHighlightFigure,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: PageVoiceTargets.min(context),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.highlight_alt_rounded,
+                                size: 18,
+                                color: palette.accent,
+                              ),
+                              const SizedBox(width: PageVoiceSpace.sm),
+                              Text(
+                                'Highlight figure',
+                                style: PageVoiceType.ui(
+                                  size: PageVoiceType.label,
+                                  weight: FontWeight.w600,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (highlight != null && onDeleteImageHighlight != null)
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: PageVoiceFocusRing(
+                  color: palette.accent,
+                  borderRadius: PageVoiceRadii.pill,
+                  child: Material(
+                    color: palette.surface,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      key: Key('figure-unhighlight-${figure.id}'),
+                      tooltip: 'Remove image highlight',
+                      onPressed: () => onDeleteImageHighlight!(highlight),
+                      icon: Icon(
+                        Icons.highlight_off_rounded,
+                        size: 20,
+                        color: palette.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

@@ -9,6 +9,7 @@ import '../features/library/library_prefs.dart';
 import '../features/reader/reader_settings.dart';
 import 'book_store.dart';
 import 'database.dart';
+import 'storage_summary.dart';
 
 /// Snapshot captured before a book is removed from the device or deleted so
 /// the destructive action can be undone in the same session (restoring local
@@ -28,6 +29,9 @@ class BookDeleteUndo {
     this.listeningPosition,
     this.bookmarks = const [],
     this.notes = const [],
+    this.imageHighlights = const [],
+    this.collectionIds = const [],
+    this.queuePosition,
     this.pdfBytes,
     this.coverBytes,
   });
@@ -45,6 +49,9 @@ class BookDeleteUndo {
   final ListeningPosition? listeningPosition;
   final List<BookBookmark> bookmarks;
   final List<Note> notes;
+  final List<ImageHighlight> imageHighlights;
+  final List<String> collectionIds;
+  final int? queuePosition;
   final Uint8List? pdfBytes;
   final Uint8List? coverBytes;
 
@@ -105,6 +112,10 @@ class BookRepository {
   void _notifyMutation() {
     if (!_mutations.isClosed) _mutations.add(null);
   }
+
+  /// Lets non-repository writers (backup restore, data controls) signal that
+  /// syncable rows changed so signed-in sync schedules a debounced push.
+  void notifyLocalMutation() => _notifyMutation();
 
   Future<void> dispose() async {
     await _mutations.close();
@@ -175,6 +186,27 @@ class BookRepository {
     return query.get();
   }
 
+  /// Count of local syncable rows waiting to be pushed (dirty books, reading
+  /// positions, highlights, and settings). Device-local rows are excluded.
+  Future<int> getPendingSyncChangeCount() async {
+    var count = 0;
+    final dirtyBooks = await (db.select(
+      db.books,
+    )..where((t) => t.dirty.equals(true))).get();
+    count += dirtyBooks.length;
+    final dirtyPositions = await (db.select(
+      db.readingPositions,
+    )..where((t) => t.dirty.equals(true))).get();
+    count += dirtyPositions.length;
+    final dirtyHighlights = await (db.select(
+      db.highlights,
+    )..where((t) => t.dirty.equals(true))).get();
+    count += dirtyHighlights.length;
+    final row = await getSettings();
+    if (row.dirty) count++;
+    return count;
+  }
+
   Future<List<Chapter>> getChapters(String bookId) {
     final query = db.select(db.chapters)
       ..where((t) => t.bookId.equals(bookId))
@@ -220,6 +252,420 @@ class BookRepository {
       ..where((t) => t.bookId.equals(bookId))
       ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
     return query.get();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Device-local collections, reading queue, and image highlights
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Collection>> watchCollections() {
+    final query = db.select(db.collections)
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.name),
+        (t) => OrderingTerm.asc(t.createdAt),
+      ]);
+    return query.watch();
+  }
+
+  Future<List<Collection>> getCollections() {
+    final query = db.select(db.collections)
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.name),
+        (t) => OrderingTerm.asc(t.createdAt),
+      ]);
+    return query.get();
+  }
+
+  Future<Collection?> getCollection(String id) {
+    final query = db.select(db.collections)..where((t) => t.id.equals(id));
+    return query.getSingleOrNull();
+  }
+
+  Future<Collection> createCollection(String rawName) async {
+    final name = rawName.trim();
+    if (name.isEmpty) {
+      throw ArgumentError.value(rawName, 'name', 'Name cannot be empty');
+    }
+    final existing = await getCollections();
+    final lower = name.toLowerCase();
+    if (existing.any((c) => c.name.trim().toLowerCase() == lower)) {
+      throw ArgumentError.value(
+        rawName,
+        'name',
+        'A collection with this name already exists',
+      );
+    }
+    final now = _clock();
+    final id = _uuid.v4();
+    await db
+        .into(db.collections)
+        .insert(
+          CollectionsCompanion.insert(
+            id: id,
+            name: name,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    return (await getCollection(id))!;
+  }
+
+  Future<void> renameCollection(String id, String rawName) async {
+    final name = rawName.trim();
+    if (name.isEmpty) {
+      throw ArgumentError.value(rawName, 'name', 'Name cannot be empty');
+    }
+    final existing = await getCollections();
+    final lower = name.toLowerCase();
+    if (existing.any(
+      (c) => c.id != id && c.name.trim().toLowerCase() == lower,
+    )) {
+      throw ArgumentError.value(
+        rawName,
+        'name',
+        'A collection with this name already exists',
+      );
+    }
+    await (db.update(db.collections)..where((t) => t.id.equals(id))).write(
+      CollectionsCompanion(name: Value(name), updatedAt: Value(_clock())),
+    );
+  }
+
+  Future<void> deleteCollection(String id) async {
+    await db.transaction(() async {
+      await (db.delete(
+        db.collectionBooks,
+      )..where((t) => t.collectionId.equals(id))).go();
+      await (db.delete(db.collections)..where((t) => t.id.equals(id))).go();
+    });
+  }
+
+  Future<void> addBookToCollection(String collectionId, String bookId) async {
+    final collection = await getCollection(collectionId);
+    final book = await getBook(bookId);
+    if (collection == null || book == null || book.deletedAt != null) return;
+    await db
+        .into(db.collectionBooks)
+        .insert(
+          CollectionBooksCompanion.insert(
+            collectionId: collectionId,
+            bookId: bookId,
+            addedAt: _clock(),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+  }
+
+  Future<void> removeBookFromCollection(
+    String collectionId,
+    String bookId,
+  ) async {
+    await (db.delete(db.collectionBooks)..where(
+          (t) => t.collectionId.equals(collectionId) & t.bookId.equals(bookId),
+        ))
+        .go();
+  }
+
+  Stream<List<CollectionBook>> watchCollectionBooks() {
+    final query = db.select(db.collectionBooks)
+      ..orderBy([(t) => OrderingTerm.asc(t.addedAt)]);
+    return query.watch();
+  }
+
+  Future<List<CollectionBook>> getCollectionBooks() {
+    return db.select(db.collectionBooks).get();
+  }
+
+  Future<Set<String>> getCollectionBookIds(String collectionId) async {
+    final rows = await (db.select(
+      db.collectionBooks,
+    )..where((t) => t.collectionId.equals(collectionId))).get();
+    return rows.map((row) => row.bookId).toSet();
+  }
+
+  Stream<List<ReadingQueueItem>> watchReadingQueue() {
+    final query = db.select(db.readingQueueItems)
+      ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+    return query.watch();
+  }
+
+  Future<List<ReadingQueueItem>> getReadingQueue() {
+    final query = db.select(db.readingQueueItems)
+      ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+    return query.get();
+  }
+
+  Future<List<String>> getReadingQueueBookIds() async {
+    final rows = await getReadingQueue();
+    return [for (final row in rows) row.bookId];
+  }
+
+  Future<void> addToReadingQueue(String bookId) async {
+    final book = await getBook(bookId);
+    if (book == null || book.deletedAt != null) return;
+    final existing = await getReadingQueue();
+    if (existing.any((row) => row.bookId == bookId)) return;
+    await db
+        .into(db.readingQueueItems)
+        .insert(
+          ReadingQueueItemsCompanion.insert(
+            bookId: bookId,
+            position: existing.length,
+            addedAt: _clock(),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+  }
+
+  Future<void> removeFromReadingQueue(String bookId) async {
+    await db.transaction(() async {
+      await (db.delete(
+        db.readingQueueItems,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await _normalizeReadingQueueInTransaction();
+    });
+  }
+
+  Future<void> moveReadingQueueItem(String bookId, int delta) async {
+    final rows = await getReadingQueue();
+    final index = rows.indexWhere((row) => row.bookId == bookId);
+    if (index < 0 || delta == 0) return;
+    final target = (index + delta).clamp(0, rows.length - 1);
+    if (target == index) return;
+    final ids = [for (final row in rows) row.bookId];
+    final moved = ids.removeAt(index);
+    ids.insert(target, moved);
+    await reorderReadingQueue(ids);
+  }
+
+  Future<void> reorderReadingQueue(List<String> orderedBookIds) async {
+    final existing = await getReadingQueue();
+    final known = {for (final row in existing) row.bookId: row};
+    final ordered = <ReadingQueueItem>[];
+    final seen = <String>{};
+    for (final id in orderedBookIds) {
+      final row = known[id];
+      if (row != null && seen.add(id)) ordered.add(row);
+    }
+    for (final row in existing) {
+      if (seen.add(row.bookId)) ordered.add(row);
+    }
+    await db.transaction(() async {
+      for (var i = 0; i < ordered.length; i++) {
+        await (db.update(db.readingQueueItems)..where(
+              (t) => t.bookId.equals(ordered[i].bookId),
+            ))
+            .write(ReadingQueueItemsCompanion(position: Value(i)));
+      }
+    });
+  }
+
+  Future<void> _normalizeReadingQueueInTransaction() async {
+    final rows = await getReadingQueue();
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].position == i) continue;
+      await (db.update(db.readingQueueItems)..where(
+            (t) => t.bookId.equals(rows[i].bookId),
+          ))
+          .write(ReadingQueueItemsCompanion(position: Value(i)));
+    }
+  }
+
+  Stream<List<ImageHighlight>> watchImageHighlights(String bookId) {
+    final query = db.select(db.imageHighlights)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
+    return query.watch();
+  }
+
+  Future<List<ImageHighlight>> getImageHighlights(String bookId) {
+    final query = db.select(db.imageHighlights)
+      ..where((t) => t.bookId.equals(bookId))
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
+    return query.get();
+  }
+
+  Future<List<ImageHighlight>> getAllImageHighlights({String? bookId}) {
+    final query = db.select(db.imageHighlights);
+    if (bookId != null) {
+      query.where((t) => t.bookId.equals(bookId));
+    }
+    query.orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
+    return query.get();
+  }
+
+  Future<ImageHighlight> addImageHighlight({
+    required String bookId,
+    required String targetKind,
+    int pageNumber = 1,
+    String? figureId,
+    double left = 0,
+    double top = 0,
+    double width = 1,
+    double height = 1,
+    String? note,
+  }) async {
+    final kind = targetKind == 'page' ? 'page' : 'figure';
+    var l = left.clamp(0.0, 1.0).toDouble();
+    var t = top.clamp(0.0, 1.0).toDouble();
+    var w = width.clamp(0.0, 1.0).toDouble();
+    var h = height.clamp(0.0, 1.0).toDouble();
+    if (w <= 0 || h <= 0) {
+      throw ArgumentError('Image highlight rectangle must have positive size.');
+    }
+    if (l + w > 1) l = (1 - w).clamp(0.0, 1.0).toDouble();
+    if (t + h > 1) t = (1 - h).clamp(0.0, 1.0).toDouble();
+    final cleanNote = note?.trim();
+    final now = _clock();
+    final id = _uuid.v4();
+    await db
+        .into(db.imageHighlights)
+        .insert(
+          ImageHighlightsCompanion.insert(
+            id: id,
+            bookId: bookId,
+            targetKind: kind,
+            figureId: Value(figureId),
+            pageNumber: Value(pageNumber.clamp(1, 1 << 20)),
+            left: l,
+            top: t,
+            width: w,
+            height: h,
+            note: Value(
+              cleanNote == null || cleanNote.isEmpty ? null : cleanNote,
+            ),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    final query = db.select(db.imageHighlights)
+      ..where((t) => t.id.equals(id));
+    return query.getSingle();
+  }
+
+  Future<ImageHighlight?> updateImageHighlightNote(
+    String id,
+    String? note,
+  ) async {
+    final clean = note?.trim();
+    await (db.update(
+      db.imageHighlights,
+    )..where((t) => t.id.equals(id))).write(
+      ImageHighlightsCompanion(
+        note: Value(clean == null || clean.isEmpty ? null : clean),
+        updatedAt: Value(_clock()),
+      ),
+    );
+    final query = db.select(db.imageHighlights)
+      ..where((t) => t.id.equals(id));
+    return query.getSingleOrNull();
+  }
+
+  Future<void> deleteImageHighlight(String id) async {
+    await (db.delete(db.imageHighlights)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// Restores a deleted image highlight (Undo) with its original id/timestamps.
+  Future<void> restoreImageHighlight(ImageHighlight row) async {
+    await db
+        .into(db.imageHighlights)
+        .insertOnConflictUpdate(
+          ImageHighlightsCompanion.insert(
+            id: row.id,
+            bookId: row.bookId,
+            targetKind: row.targetKind,
+            figureId: Value(row.figureId),
+            pageNumber: Value(row.pageNumber),
+            left: row.left,
+            top: row.top,
+            width: row.width,
+            height: row.height,
+            note: Value(row.note),
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          ),
+        );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Local storage summary and data controls
+  // ---------------------------------------------------------------------------
+
+  Future<int> _databaseBytes() async {
+    try {
+      final pageCount = await db
+          .customSelect('PRAGMA page_count')
+          .map((row) => row.read<int>('page_count'))
+          .getSingle();
+      final pageSize = await db
+          .customSelect('PRAGMA page_size')
+          .map((row) => row.read<int>('page_size'))
+          .getSingle();
+      return pageCount * pageSize;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<StorageSummary> getStorageSummary() async {
+    final books = await db.select(db.books).get();
+    final active = books.where((book) => book.deletedAt == null).toList();
+    final usage = await store.usageBytes();
+    final ttsEntries = await db.select(db.ttsCacheEntries).get();
+    return StorageSummary(
+      booksCount: active.length,
+      localBooksCount: active
+          .where((book) => book.localPdfPath != null)
+          .length,
+      dbBytes: await _databaseBytes(),
+      booksBytes: usage['books'] ?? 0,
+      coversBytes: usage['covers'] ?? 0,
+      figuresBytes: usage['figures'] ?? 0,
+      ttsBytes: usage['tts'] ?? 0,
+      ttsEntries: ttsEntries.length,
+      thumbnailsBytes: usage['thumbnails'] ?? 0,
+    );
+  }
+
+  Future<void> clearNarrationCache() => clearAllTtsCache();
+
+  Future<void> clearPageThumbnails() => store.clearAllThumbnails();
+
+  Future<Uint8List?> readPageThumbnail(String bookId, int pageNumber) =>
+      store.readThumbnailBytes(bookId, pageNumber);
+
+  Future<String> storePageThumbnail(
+    Uint8List bytes,
+    String bookId,
+    int pageNumber,
+  ) => store.storeThumbnailBytes(bytes, bookId, pageNumber);
+
+  /// Removes every local database row, blob, and device-local preference. Used
+  /// by the Settings "Remove all local data" action. Remote synced account
+  /// data is not touched; sync binding is cleared so a different account can be
+  /// used afterwards.
+  Future<void> removeAllLocalData() async {
+    await db.transaction(() async {
+      await db.delete(db.paragraphs).go();
+      await db.delete(db.paragraphLayouts).go();
+      await db.delete(db.figures).go();
+      await db.delete(db.tocEntries).go();
+      await db.delete(db.chapters).go();
+      await db.delete(db.highlights).go();
+      await db.delete(db.readingPositions).go();
+      await db.delete(db.listeningPositions).go();
+      await db.delete(db.bookmarks).go();
+      await db.delete(db.notes).go();
+      await db.delete(db.imageHighlights).go();
+      await db.delete(db.collectionBooks).go();
+      await db.delete(db.collections).go();
+      await db.delete(db.readingQueueItems).go();
+      await db.delete(db.ttsCacheEntries).go();
+      await db.delete(db.books).go();
+      await db.delete(db.appSettings).go();
+      await db.delete(db.syncState).go();
+    });
+    await store.clearAllBlobs();
   }
 
   Future<List<Paragraph>> getParagraphs(String bookId) {
@@ -845,6 +1291,7 @@ class BookRepository {
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
     await store.deleteFigureImagesForBook(bookId);
+    await store.deleteThumbnailsForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
     return undo;
   }
@@ -886,6 +1333,16 @@ class BookRepository {
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(db.notes)..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
+        db.imageHighlights,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.collectionBooks,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.readingQueueItems,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await _normalizeReadingQueueInTransaction();
+      await (db.delete(
         db.ttsCacheEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
@@ -900,6 +1357,7 @@ class BookRepository {
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
     await store.deleteFigureImagesForBook(bookId);
+    await store.deleteThumbnailsForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
     _notifyMutation();
     return undo;
@@ -942,6 +1400,21 @@ class BookRepository {
           : await getListeningPosition(bookId),
       bookmarks: removedLocallyOnly ? const [] : await getBookmarks(bookId),
       notes: removedLocallyOnly ? const [] : await getNotes(bookId),
+      imageHighlights: removedLocallyOnly
+          ? const []
+          : await getImageHighlights(bookId),
+      collectionIds: removedLocallyOnly
+          ? const []
+          : [
+              for (final row in await getCollectionBooks())
+                if (row.bookId == bookId) row.collectionId,
+            ],
+      queuePosition: removedLocallyOnly
+          ? null
+          : (await getReadingQueue())
+                .where((row) => row.bookId == bookId)
+                .map((row) => row.position)
+                .firstOrNull,
       pdfBytes: pdfBytes,
       coverBytes: coverBytes,
     );
@@ -1120,6 +1593,9 @@ class BookRepository {
         db.bookmarks,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(db.notes)..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.imageHighlights,
+      )..where((t) => t.bookId.equals(bookId))).go();
 
       await db.batch((batch) {
         if (undo.highlights.isNotEmpty) {
@@ -1199,7 +1675,62 @@ class BookRepository {
               ),
           ]);
         }
+        if (undo.imageHighlights.isNotEmpty) {
+          batch.insertAll(db.imageHighlights, [
+            for (final highlight in undo.imageHighlights)
+              ImageHighlightsCompanion.insert(
+                id: highlight.id,
+                bookId: highlight.bookId,
+                targetKind: highlight.targetKind,
+                figureId: Value(highlight.figureId),
+                pageNumber: Value(highlight.pageNumber),
+                left: highlight.left,
+                top: highlight.top,
+                width: highlight.width,
+                height: highlight.height,
+                note: Value(highlight.note),
+                createdAt: highlight.createdAt,
+                updatedAt: highlight.updatedAt,
+              ),
+          ]);
+        }
+        if (undo.collectionIds.isNotEmpty) {
+          batch.insertAll(db.collectionBooks, [
+            for (final collectionId in undo.collectionIds)
+              CollectionBooksCompanion.insert(
+                collectionId: collectionId,
+                bookId: bookId,
+                addedAt: _clock(),
+              ),
+          ], mode: InsertMode.insertOrIgnore);
+        }
       });
+      final queuePosition = undo.queuePosition;
+      if (queuePosition != null) {
+        final existingQueue = await getReadingQueue();
+        final orderedIds = [
+          for (final row in existingQueue)
+            if (row.bookId != bookId) row.bookId,
+        ];
+        final insertAt = queuePosition.clamp(0, orderedIds.length);
+        orderedIds.insert(insertAt, bookId);
+        await db
+            .into(db.readingQueueItems)
+            .insert(
+              ReadingQueueItemsCompanion.insert(
+                bookId: bookId,
+                position: insertAt,
+                addedAt: _clock(),
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+        for (var i = 0; i < orderedIds.length; i++) {
+          await (db.update(db.readingQueueItems)..where(
+                (t) => t.bookId.equals(orderedIds[i]),
+              ))
+              .write(ReadingQueueItemsCompanion(position: Value(i)));
+        }
+      }
     });
     _notifyMutation();
   }
@@ -1236,6 +1767,16 @@ class BookRepository {
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(db.notes)..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(
+        db.imageHighlights,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.collectionBooks,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await (db.delete(
+        db.readingQueueItems,
+      )..where((t) => t.bookId.equals(bookId))).go();
+      await _normalizeReadingQueueInTransaction();
+      await (db.delete(
         db.ttsCacheEntries,
       )..where((t) => t.bookId.equals(bookId))).go();
       await (db.delete(db.books)..where((t) => t.id.equals(bookId))).go();
@@ -1243,6 +1784,7 @@ class BookRepository {
     await store.deletePdf(bookId);
     await store.deleteCover(bookId);
     await store.deleteFigureImagesForBook(bookId);
+    await store.deleteThumbnailsForBook(bookId);
     await _deleteCacheFiles(cacheEntries);
   }
 

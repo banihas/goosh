@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
+import 'image_highlight_dialog.dart';
 import 'note_editor_dialog.dart';
 import 'pagination/paginator.dart';
 import 'reader_controller.dart';
@@ -689,6 +690,67 @@ class _ContinuousReaderState extends ConsumerState<ContinuousReader> {
                             ),
                             spacingBefore: gap,
                             palette: palette,
+                            imageHighlights: [
+                              for (final highlight in state.imageHighlights)
+                                if (highlight.targetKind == 'figure' &&
+                                    highlight.figureId == entry.figure!.id)
+                                  highlight,
+                            ],
+                            onHighlightFigure: () async {
+                              final figure = entry.figure!;
+                              final note =
+                                  await showFigureHighlightNoteDialog(
+                                    context,
+                                    figureLabel: figure.label,
+                                  );
+                              if (note == null) return;
+                              await _controller.addFigureImageHighlight(
+                                figure,
+                                note: note.isEmpty ? null : note,
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.maybeOf(
+                                  context,
+                                )?.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Figure highlighted'),
+                                  ),
+                                );
+                              }
+                            },
+                            onDeleteImageHighlight: (highlight) {
+                              final messenger = ScaffoldMessenger.maybeOf(
+                                context,
+                              );
+                              unawaited(
+                                _controller
+                                    .removeImageHighlight(highlight.id)
+                                    .then((_) {
+                                      if (!context.mounted) return;
+                                      messenger?.clearSnackBars();
+                                      messenger?.showSnackBar(
+                                        SnackBar(
+                                          content: const Text(
+                                            'Image highlight removed',
+                                          ),
+                                          duration: const Duration(seconds: 6),
+                                          action: SnackBarAction(
+                                            label: 'Undo',
+                                            onPressed: () {
+                                              unawaited(
+                                                _controller
+                                                    .restoreImageHighlight(
+                                                      highlight,
+                                                    ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      );
+                                    })
+                                    .catchError((Object _) {}),
+                              );
+                            },
                           ),
                         ),
                       ),

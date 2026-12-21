@@ -177,6 +177,9 @@ class OriginalPagePane extends ConsumerWidget {
     required this.palette,
     this.showReadingViewButton = false,
     this.onReadingView,
+    this.onOpenPages,
+    this.onHighlightRegion,
+    this.pageHighlightCount = 0,
   });
 
   final String bookId;
@@ -184,10 +187,36 @@ class OriginalPagePane extends ConsumerWidget {
   final ReaderPalette palette;
   final bool showReadingViewButton;
   final VoidCallback? onReadingView;
+  final VoidCallback? onOpenPages;
+  final VoidCallback? onHighlightRegion;
+  final int pageHighlightCount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final builder = ref.watch(originalPageContentBuilderProvider);
+    final actions = <Widget>[
+      if (showReadingViewButton)
+        FilledButton.tonalIcon(
+          key: const Key('reading-view-button'),
+          onPressed: onReadingView,
+          icon: const Icon(Icons.auto_stories_rounded, size: 18),
+          label: const Text('Reading view'),
+        ),
+      if (onOpenPages != null)
+        FilledButton.tonalIcon(
+          key: const Key('original-pages-button'),
+          onPressed: onOpenPages,
+          icon: const Icon(Icons.grid_view_rounded, size: 18),
+          label: const Text('Pages'),
+        ),
+      if (onHighlightRegion != null)
+        FilledButton.tonalIcon(
+          key: const Key('original-highlight-region'),
+          onPressed: onHighlightRegion,
+          icon: const Icon(Icons.crop_rounded, size: 18),
+          label: const Text('Highlight region'),
+        ),
+    ];
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -195,15 +224,48 @@ class OriginalPagePane extends ConsumerWidget {
           color: palette.surface,
           child: builder(context, bookId, targetPage, palette),
         ),
-        if (showReadingViewButton)
+        if (actions.isNotEmpty)
           PositionedDirectional(
-            top: 12,
-            end: 12,
-            child: FilledButton.tonalIcon(
-              key: const Key('reading-view-button'),
-              onPressed: onReadingView,
-              icon: const Icon(Icons.auto_stories_rounded, size: 18),
-              label: const Text('Reading view'),
+            top: 8,
+            start: 8,
+            end: 8,
+            child: Align(
+              alignment: AlignmentDirectional.topEnd,
+              child: Wrap(
+                spacing: PageVoiceSpace.sm,
+                runSpacing: PageVoiceSpace.sm,
+                alignment: WrapAlignment.end,
+                children: actions,
+              ),
+            ),
+          ),
+        if (pageHighlightCount > 0)
+          PositionedDirectional(
+            start: 12,
+            bottom: 12,
+            child: IgnorePointer(
+              child: Container(
+                key: const Key('page-highlight-count-badge'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(PageVoiceRadii.pill),
+                  border: Border.all(color: palette.accent),
+                ),
+                child: Text(
+                  '$pageHighlightCount image '
+                  '${pageHighlightCount == 1 ? 'highlight' : 'highlights'} on '
+                  'this page',
+                  style: PageVoiceType.ui(
+                    size: PageVoiceType.labelSmall,
+                    weight: FontWeight.w600,
+                    color: palette.ink,
+                  ),
+                ),
+              ),
             ),
           ),
       ],

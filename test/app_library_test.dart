@@ -337,7 +337,10 @@ void main() {
     expect(find.text('Page 2 of 5'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.byKey(const Key('import-cancel')), findsOneWidget);
-    expect(find.textContaining('Text-based PDFs only'), findsWidgets);
+    expect(
+      find.textContaining('Text-based PDFs import directly'),
+      findsWidgets,
+    );
 
     fake.completeError(const ScannedPdfException());
     await tester.pumpAndSettle();

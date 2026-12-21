@@ -13,6 +13,9 @@ import '../../ui/brand.dart';
 import '../../ui/controls.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme.dart';
+import '../commands/command_palette_host.dart';
+import '../commands/reader_ui_actions.dart';
+import '../commands/shortcuts.dart';
 import '../extraction/extraction_types.dart';
 import '../tts/listening_ribbon.dart';
 import '../tts/narration_engine.dart';
@@ -24,6 +27,7 @@ import 'appearance_sheet.dart';
 import 'continuous_reader.dart';
 import 'contents_panel.dart';
 import 'export_sheet.dart';
+import 'image_highlight_dialog.dart';
 import 'note_editor_dialog.dart';
 import 'original_page_pane.dart';
 import 'pagination/paginator.dart';
@@ -100,6 +104,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   bool _clearDesk = false;
   bool _chromeRevealed = false;
   bool _autoListenHandled = false;
+  int _contentsInitialSegment = 0;
+  ReaderUiActionsController? _readerActionsController;
 
   bool _isContinuous() {
     return ref.read(readerControllerProvider(widget.bookId)).isContinuous;
@@ -182,11 +188,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _readerActionsController = ref.read(readerUiActionsProvider.notifier);
+    Future<void>.microtask(() {
+      if (mounted) {
+        _readerActionsController?.register(_buildReaderUiActions());
+      }
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    final actionsController = _readerActionsController;
+    final bookId = widget.bookId;
+    Future<void>.microtask(() => actionsController?.clear(bookId));
     final controller = _controllerRef;
     if (controller != null) {
       unawaited(controller.persistCurrentPosition());
@@ -279,6 +294,113 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  ReaderUiActions _buildReaderUiActions() {
+    return ReaderUiActions(
+      bookId: widget.bookId,
+      openContents: () => _openContentsAtSegment(0),
+      openBookmarks: () => _openContentsAtSegment(2),
+      openNotes: () => _openContentsAtSegment(3),
+      openSearch: () {
+        if (mounted) unawaited(_openSearch());
+      },
+      openAppearance: () {
+        if (mounted) unawaited(_openAppearanceAction());
+      },
+      openTextFilter: () {
+        if (mounted) unawaited(_openTextFilter());
+      },
+      togglePlayPause: () {
+        final controller = _controllerRef;
+        if (controller != null && mounted) {
+          unawaited(_handlePlayPause(context, controller));
+        }
+      },
+      toggleClearDesk: () {
+        if (mounted) _toggleClearDesk();
+      },
+      openExport: () {
+        if (mounted) unawaited(_openExport());
+      },
+      toggleOriginalPage: () {
+        _controllerRef?.toggleOriginalPage();
+      },
+      nextPage: () {
+        final controller = _controllerRef;
+        if (controller == null) return;
+        if (_isContinuous()) {
+          _scrollContinuous(1);
+        } else {
+          controller.nextPage(manual: true);
+        }
+      },
+      previousPage: () {
+        final controller = _controllerRef;
+        if (controller == null) return;
+        if (_isContinuous()) {
+          _scrollContinuous(-1);
+        } else {
+          controller.previousPage(manual: true);
+        }
+      },
+      addBookmark: () {
+        final controller = _controllerRef;
+        if (controller != null) {
+          unawaited(controller.addBookmarkAtCurrentPosition());
+        }
+      },
+    );
+  }
+
+  Future<void> _openAppearanceAction() async {
+    if (!mounted) return;
+    await showAppearanceSheet(context, bookId: widget.bookId);
+    if (mounted) _restoreFocus(_appearanceToggleFocus);
+  }
+
+  void _openContentsAtSegment(int segment) {
+    if (!mounted) return;
+    final settings = ref.read(readerControllerProvider(widget.bookId)).settings;
+    setState(() => _contentsInitialSegment = segment);
+    if (settings.fixedToc) {
+      if (!isWideBrowserWidth(MediaQuery.sizeOf(context).width)) {
+        setState(() => _fixedContentsOpen = true);
+        _scheduleContentsOverlayFocus();
+      } else {
+        setState(() => _fixedContentsOpen = true);
+      }
+      return;
+    }
+    if (isWideBrowserWidth(MediaQuery.sizeOf(context).width)) {
+      if (!_showContents) {
+        setState(() => _showContents = true);
+        _scheduleContentsOverlayFocus();
+      }
+      return;
+    }
+    unawaited(_openContents(context, settings));
+  }
+
+  void _toggleContentsShortcut() {
+    if (!mounted) return;
+    final settings = ref.read(readerControllerProvider(widget.bookId)).settings;
+    if (settings.fixedToc) {
+      unawaited(_openContents(context, settings));
+      return;
+    }
+    _openContentsAtSegment(0);
+  }
+
+  void _changeFontSize(double delta) {
+    final controller = _controllerRef;
+    if (controller == null || !mounted) return;
+    final settings = ref.read(readerControllerProvider(widget.bookId)).settings;
+    final nextSize = (settings.fontSize + delta).clamp(
+      ReaderSettings.minFontSize,
+      ReaderSettings.maxFontSize,
+    );
+    unawaited(controller.updateSettings(settings.copyWith(fontSize: nextSize)));
+  }
+
   Future<void> _openSpeechSettings(
     BuildContext context,
     ReaderController controller,
@@ -343,15 +465,48 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (controller == null) return KeyEventResult.ignored;
     final readerState = ref.read(readerControllerProvider(widget.bookId));
     final key = event.logicalKey;
+    final hardware = HardwareKeyboard.instance;
+    final noModifiers =
+        !hardware.isControlPressed &&
+        !hardware.isMetaPressed &&
+        !hardware.isAltPressed;
     if (key == LogicalKeyboardKey.space) {
-      if (event is KeyDownEvent && _isShortcutContextFree()) {
+      if (event is KeyDownEvent &&
+          _isShortcutContextFree() &&
+          noModifiers) {
         unawaited(_handlePlayPause(context, controller));
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
     }
+    if (event is KeyDownEvent && _isShortcutContextFree() && noModifiers) {
+      if (key == LogicalKeyboardKey.keyT) {
+        _toggleContentsShortcut();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyA) {
+        unawaited(_openAppearanceAction());
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.slash && !hardware.isShiftPressed) {
+        unawaited(_openSearch());
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.equal ||
+          key == LogicalKeyboardKey.add ||
+          key == LogicalKeyboardKey.numpadAdd) {
+        _changeFontSize(1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.minus ||
+          key == LogicalKeyboardKey.numpadSubtract) {
+        _changeFontSize(-1);
+        return KeyEventResult.handled;
+      }
+    }
     if (event is KeyDownEvent &&
         _isShortcutContextFree() &&
+        noModifiers &&
         (key == LogicalKeyboardKey.keyJ || key == LogicalKeyboardKey.keyK)) {
       final delta = key == LogicalKeyboardKey.keyJ ? -1 : 1;
       unawaited(controller.moveListeningBySentence(delta));
@@ -359,6 +514,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     if (event is KeyDownEvent &&
         _isShortcutContextFree() &&
+        noModifiers &&
         key == LogicalKeyboardKey.keyF) {
       _toggleClearDesk();
       return KeyEventResult.handled;
@@ -435,6 +591,98 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     unawaited(
       controller.removeHighlight(highlight.id).catchError((Object _) {}),
     );
+  }
+
+  Future<void> _highlightFigure(String figureId, String fallbackLabel) async {
+    final controller = _controllerRef;
+    if (controller == null || !mounted) return;
+    final figure = controller.figureById(figureId);
+    if (figure == null) return;
+    final label = figure.label.trim().isEmpty
+        ? fallbackLabel
+        : figure.label;
+    final note = await showFigureHighlightNoteDialog(
+      context,
+      figureLabel: label,
+    );
+    if (note == null || !mounted) return;
+    await controller.addFigureImageHighlight(
+      figure,
+      note: note.isEmpty ? null : note,
+    );
+    if (mounted) _showReaderSnack('Figure highlighted');
+  }
+
+  Future<void> _editImageHighlight(ImageHighlight highlight) async {
+    final controller = _controllerRef;
+    if (controller == null || !mounted) return;
+    final note = await showImageHighlightNoteDialog(
+      context,
+      title: 'Edit image highlight note',
+      initialNote: highlight.note,
+    );
+    if (note == null || !mounted) return;
+    await controller.updateImageHighlightNote(
+      highlight.id,
+      note.isEmpty ? null : note,
+    );
+    if (mounted) _showReaderSnack('Image highlight updated');
+  }
+
+  void _deleteImageHighlight(ImageHighlight highlight) {
+    final controller = _controllerRef;
+    if (controller == null) return;
+    unawaited(
+      controller.removeImageHighlight(highlight.id).then((_) {
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.clearSnackBars();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: const Text('Image highlight removed'),
+            duration: const Duration(seconds: 6),
+            action: SnackBarAction(
+              key: const Key('image-highlight-undo-action'),
+              label: 'Undo',
+              onPressed: () {
+                unawaited(controller.restoreImageHighlight(highlight));
+              },
+            ),
+          ),
+        );
+      }).catchError((Object _) {}),
+    );
+  }
+
+  Future<void> _addPageHighlight() async {
+    final controller = _controllerRef;
+    if (controller == null || !mounted) return;
+    final state = ref.read(readerControllerProvider(widget.bookId));
+    final pageNumber = state.originalSourcePage;
+    final palette = PageVoiceTheme.readerPalette(state.settings.theme);
+    final saved = await showPageRegionHighlightDialog(
+      context,
+      bookId: widget.bookId,
+      pageNumber: pageNumber,
+      palette: palette,
+      onSave: ({
+        required double left,
+        required double top,
+        required double width,
+        required double height,
+        String? note,
+      }) async {
+        await controller.addPageImageHighlight(
+          pageNumber: pageNumber,
+          left: left,
+          top: top,
+          width: width,
+          height: height,
+          note: note,
+        );
+      },
+    );
+    if (saved && mounted) _showReaderSnack('Page highlight saved');
   }
 
   Future<void> _addNoteAt({
@@ -585,16 +833,34 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
 
     return ContentsPanel(
+      key: ValueKey('contents-panel-$_contentsInitialSegment'),
+      bookId: widget.bookId,
+      initialSegment: _contentsInitialSegment,
       tocEntries: state.tocEntries,
       chapters: state.chapters,
       activeTocEntryId: state.activeTocEntryId,
       highlights: state.highlights,
+      imageHighlights: state.imageHighlights,
       palette: palette,
       snippetFor: controller.snippetForHighlight,
       bookmarks: state.bookmarks,
       notes: state.notes,
       snippetForBookmark: controller.snippetForBookmark,
       snippetForNote: controller.snippetForNote,
+      pageCount: state.book?.pageCount ?? 0,
+      currentSourcePage: state.originalSourcePage,
+      onSelectPage: (page) {
+        if (closeOnSelect) onClose?.call();
+        unawaited(controller.jumpToSourcePage(page));
+      },
+      onSelectImageHighlight: (highlight) {
+        if (closeOnSelect) onClose?.call();
+        unawaited(controller.jumpToImageHighlight(highlight));
+      },
+      onEditImageHighlight: (highlight) =>
+          unawaited(_editImageHighlight(highlight)),
+      onDeleteImageHighlight: _deleteImageHighlight,
+      onAddPageHighlight: () => unawaited(_addPageHighlight()),
       onSelectToc: (entry) {
         if (closeOnSelect) onClose?.call();
         controller.jumpToTocEntry(entry);
@@ -967,6 +1233,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       );
     }
 
+    final pageHighlightCount = state.imageHighlights
+        .where(
+          (highlight) =>
+              highlight.targetKind == 'page' &&
+              highlight.pageNumber == state.originalSourcePage,
+        )
+        .length;
     if (state.originalPageVisible && hasLocalPdf && !wideWeb) {
       final ribbonReserve = state.narrationBookmark != null
           ? PageVoiceTargets.min(context)
@@ -979,6 +1252,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           palette: palette,
           showReadingViewButton: true,
           onReadingView: controller.toggleOriginalPage,
+          onOpenPages: () => _openContentsAtSegment(4),
+          onHighlightRegion: () => unawaited(_addPageHighlight()),
+          pageHighlightCount: pageHighlightCount,
         ),
       );
     } else if (state.originalPageVisible && hasLocalPdf && wideWeb) {
@@ -994,6 +1270,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   bookId: widget.bookId,
                   targetPage: state.originalSourcePage,
                   palette: palette,
+                  onOpenPages: () => _openContentsAtSegment(4),
+                  onHighlightRegion: () => unawaited(_addPageHighlight()),
+                  pageHighlightCount: pageHighlightCount,
                 ),
               ),
               Container(width: 1, color: palette.divider),
@@ -1425,10 +1704,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         label: 'Appearance',
         focusNode: _appearanceToggleFocus,
         focusRingColor: palette.accent,
-        onPressed: () async {
-          await showAppearanceSheet(context, bookId: widget.bookId);
-          if (mounted) _restoreFocus(_appearanceToggleFocus);
-        },
+        onPressed: _openAppearanceAction,
         icon: Icon(Icons.text_fields_rounded, color: palette.ink),
       ),
       PageVoiceIconButton(
@@ -1475,6 +1751,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           color: _clearDesk ? palette.accent : palette.ink,
         ),
       ),
+      PageVoiceIconButton(
+        buttonKey: const Key('reader-palette-button'),
+        label: 'Commands',
+        tooltip: 'Commands (Ctrl/Cmd+K)',
+        focusRingColor: palette.accent,
+        onPressed: () =>
+            CommandPaletteScope.maybeOf(context)?.openPalette(),
+        icon: Icon(Icons.keyboard_command_key_rounded, color: palette.ink),
+      ),
       PageVoiceFocusRing(
         color: palette.accent,
         child: PopupMenuButton<String>(
@@ -1491,6 +1776,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               unawaited(_openSearch());
             } else if (value == 'export') {
               unawaited(_openExport());
+            } else if (value == 'palette') {
+              CommandPaletteScope.maybeOf(context)?.openPalette();
+            } else if (value == 'shortcuts') {
+              showShortcutsHelpDialog(context);
             }
           },
           itemBuilder: (context) => [
@@ -1524,6 +1813,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   Icon(Icons.filter_alt_outlined, size: 18),
                   const SizedBox(width: 10),
                   const Flexible(child: Text('Text Filter')),
+                ],
+              ),
+            ),
+            PopupMenuItem<String>(
+              key: const Key('reader-palette-menu-item'),
+              value: 'palette',
+              child: Row(
+                children: [
+                  Icon(Icons.keyboard_command_key_rounded, size: 18),
+                  const SizedBox(width: 10),
+                  const Flexible(child: Text('Commands')),
+                ],
+              ),
+            ),
+            PopupMenuItem<String>(
+              key: const Key('reader-shortcuts-menu-item'),
+              value: 'shortcuts',
+              child: Row(
+                children: [
+                  Icon(Icons.keyboard_outlined, size: 18),
+                  const SizedBox(width: 10),
+                  const Flexible(child: Text('Keyboard shortcuts')),
                 ],
               ),
             ),
@@ -2158,6 +2469,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     ),
                 spacingBefore: slice.spacingBefore,
                 palette: palette,
+                imageHighlights: [
+                  for (final highlight in state.imageHighlights)
+                    if (highlight.targetKind == 'figure' &&
+                        highlight.figureId == slice.figure!.id)
+                      highlight,
+                ],
+                onHighlightFigure: () => unawaited(
+                  _highlightFigure(slice.figure!.id, slice.figure!.label),
+                ),
+                onDeleteImageHighlight: _deleteImageHighlight,
               ),
             )
           else

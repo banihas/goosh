@@ -9,6 +9,8 @@ import '../../data/data_providers.dart';
 import '../../data/pdf_source.dart';
 import '../extraction/extraction_types.dart';
 import '../extraction/pdf_extractor.dart';
+import '../ocr/ocr_engine.dart';
+import '../ocr/ocr_extractor.dart';
 
 class ImportProgress {
   const ImportProgress({
@@ -17,6 +19,7 @@ class ImportProgress {
     this.pageCount = 0,
     this.bytesCopied = 0,
     this.totalBytes = 0,
+    this.ocr = false,
   });
 
   /// One of `Copying`, `Reading pages`, `Building chapters`, `Done`.
@@ -25,6 +28,9 @@ class ImportProgress {
   final int pageCount;
   final int bytesCopied;
   final int totalBytes;
+
+  /// True while the `Reading pages` stage runs on-device OCR.
+  final bool ocr;
 }
 
 /// Cooperative cancellation token for long imports. The UI cancels the token
@@ -160,11 +166,37 @@ class ImportService {
     required this.repository,
     required this.store,
     required this.extractor,
+    this.ocrExtractor,
   });
 
   final BookRepository repository;
   final BookStore store;
   final PdfExtractor extractor;
+
+  /// Optional on-device OCR pipeline. When null (or its engine is unavailable
+  /// on this platform) scanned PDFs keep the explicit unsupported recovery.
+  final OcrExtractor? ocrExtractor;
+
+  Future<OcrCapability> ocrCapability() async {
+    final extractor = ocrExtractor;
+    if (extractor == null) return const OcrCapability.unavailable();
+    return extractor.capability();
+  }
+
+  /// Runs the OCR pipeline for scanned/image-only PDFs, then persists the
+  /// extracted result through the same pipeline as text imports.
+  Future<ImportResult> importWithOcr(
+    PickedPdfFile source, {
+    void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
+  }) {
+    return _importSource(
+      source,
+      useOcr: true,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
+    );
+  }
 
   /// Convenience for tests and local callers with a filesystem path.
   Future<ImportResult> importPath(
@@ -199,6 +231,20 @@ class ImportService {
 
   Future<ImportResult> importSource(
     PickedPdfFile source, {
+    void Function(ImportProgress progress)? onProgress,
+    ImportCancellationToken? cancelToken,
+  }) {
+    return _importSource(
+      source,
+      useOcr: false,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<ImportResult> _importSource(
+    PickedPdfFile source, {
+    required bool useOcr,
     void Function(ImportProgress progress)? onProgress,
     ImportCancellationToken? cancelToken,
   }) async {
@@ -261,22 +307,51 @@ class ImportService {
         hash,
         name: effectiveName,
       );
-      final result = await extractor.extractSource(
-        storedSource,
-        sourceFileName: effectiveName,
-        onProgress: (progress) {
-          ensureActive();
-          onProgress?.call(
-            ImportProgress(
-              stage: progress.stage,
-              page: progress.page,
-              pageCount: progress.pageCount,
-              bytesCopied: progress.stage == 'Reading pages' ? totalBytes : 0,
-              totalBytes: totalBytes,
-            ),
-          );
-        },
-      );
+      final ExtractionResult result;
+      if (useOcr) {
+        final ocr = ocrExtractor;
+        if (ocr == null) throw const OcrUnavailableException();
+        final capability = await ocr.capability();
+        if (!capability.available) {
+          throw OcrUnavailableException(capability.note);
+        }
+        ensureActive();
+        result = await ocr.extractSource(
+          storedSource,
+          sourceFileName: effectiveName,
+          cancelToken: cancelToken,
+          onProgress: (progress) {
+            ensureActive();
+            onProgress?.call(
+              ImportProgress(
+                stage: progress.stage,
+                page: progress.page,
+                pageCount: progress.pageCount,
+                bytesCopied: totalBytes,
+                totalBytes: totalBytes,
+                ocr: true,
+              ),
+            );
+          },
+        );
+      } else {
+        result = await extractor.extractSource(
+          storedSource,
+          sourceFileName: effectiveName,
+          onProgress: (progress) {
+            ensureActive();
+            onProgress?.call(
+              ImportProgress(
+                stage: progress.stage,
+                page: progress.page,
+                pageCount: progress.pageCount,
+                bytesCopied: progress.stage == 'Reading pages' ? totalBytes : 0,
+                totalBytes: totalBytes,
+              ),
+            );
+          },
+        );
+      }
       ensureActive();
 
       String? coverPath;

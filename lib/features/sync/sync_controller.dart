@@ -6,11 +6,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/data_providers.dart';
 import '../../data/database.dart';
+import 'network_status.dart';
 import 'supabase_auth_gateway.dart';
 import 'supabase_sync_gateway.dart';
 import 'sync_auth.dart';
 import 'sync_engine.dart';
 import 'sync_gateway.dart';
+
+final networkStatusProvider = Provider<NetworkStatus>((ref) {
+  final status = createNetworkStatus();
+  ref.onDispose(status.dispose);
+  return status;
+});
 
 const Object _syncUnset = Object();
 
@@ -60,6 +67,9 @@ class SyncControllerState {
     this.lastSyncedAt,
     this.error,
     this.message,
+    this.offline = false,
+    this.pendingChanges = 0,
+    this.lastConflictCount = 0,
   });
 
   final bool configured;
@@ -76,6 +86,16 @@ class SyncControllerState {
   final String? error;
   final String? message;
 
+  /// True when the device reports offline or the last sync failed due to
+  /// network connectivity.
+  final bool offline;
+
+  /// Number of dirty syncable local rows not yet pushed.
+  final int pendingChanges;
+
+  /// Remote rows skipped during the last sync because local edits were newer.
+  final int lastConflictCount;
+
   bool get busy => sendingCode || verifying || syncing;
 
   SyncControllerState copyWith({
@@ -89,10 +109,13 @@ class SyncControllerState {
     bool? sendingCode,
     bool? verifying,
     bool? syncing,
-    Object? lastSyncedAt = _syncUnset,
-    Object? error = _syncUnset,
-    Object? message = _syncUnset,
-  }) {
+     Object? lastSyncedAt = _syncUnset,
+     Object? error = _syncUnset,
+     Object? message = _syncUnset,
+     bool? offline,
+     int? pendingChanges,
+     int? lastConflictCount,
+   }) {
     return SyncControllerState(
       configured: configured ?? this.configured,
       loading: loading ?? this.loading,
@@ -113,6 +136,9 @@ class SyncControllerState {
           : lastSyncedAt as DateTime?,
       error: error == _syncUnset ? this.error : error as String?,
       message: message == _syncUnset ? this.message : message as String?,
+      offline: offline ?? this.offline,
+      pendingChanges: pendingChanges ?? this.pendingChanges,
+      lastConflictCount: lastConflictCount ?? this.lastConflictCount,
     );
   }
 }
@@ -135,6 +161,10 @@ class SyncController extends Notifier<SyncControllerState> {
   Future<void> _authTail = Future<void>.value();
   StreamSubscription<SyncUser?>? _authSub;
   StreamSubscription<void>? _mutationSub;
+  StreamSubscription<bool>? _networkSub;
+  NetworkStatus? _network;
+  bool _networkOnline = true;
+  bool _syncOfflineFailure = false;
   SyncAuthGateway? _auth;
   SyncEngine? _engine;
 
@@ -162,12 +192,43 @@ class SyncController extends Notifier<SyncControllerState> {
       _debounceTimer = null;
       _authSub?.cancel();
       _mutationSub?.cancel();
+      _networkSub?.cancel();
     });
+    final network = ref.watch(networkStatusProvider);
+    _network = network;
+    _networkOnline = network.isOnline;
     final config = ref.watch(appConfigProvider);
     if (!config.supabaseConfigured) {
       return const SyncControllerState(configured: false, loading: false);
     }
-    return const SyncControllerState(configured: true, loading: true);
+    return SyncControllerState(
+      configured: true,
+      loading: true,
+      offline: !_networkOnline,
+    );
+  }
+
+  void _updateOffline() {
+    if (_disposed || !state.configured) return;
+    final offline = !_networkOnline || _syncOfflineFailure;
+    if (state.offline != offline) {
+      state = state.copyWith(offline: offline);
+    }
+  }
+
+  Future<void> _refreshPendingChanges() async {
+    if (_disposed || !state.configured) return;
+    try {
+      final count = await ref
+          .read(bookRepositoryProvider)
+          .getPendingSyncChangeCount();
+      if (_disposed) return;
+      if (count != state.pendingChanges) {
+        state = state.copyWith(pendingChanges: count);
+      }
+    } catch (_) {
+      // Pending count is best-effort UI feedback.
+    }
   }
 
   /// Starts auth/session observation once. Idempotent; safe to call from the
@@ -178,6 +239,15 @@ class SyncController extends Notifier<SyncControllerState> {
     _debounce = ref.read(syncDebounceDurationProvider);
     final auth = _authGateway;
     final repository = ref.read(bookRepositoryProvider);
+    final NetworkStatus network = _network ?? ref.read(networkStatusProvider);
+    _networkOnline = network.isOnline;
+    _networkSub ??= network.changes.listen((online) {
+      _networkOnline = online;
+      _updateOffline();
+      if (online && state.configured && state.signedIn) {
+        unawaited(syncNow());
+      }
+    });
     _authSub = auth.authStateChanges.listen((user) {
       if (_verifyInProgress) return;
       unawaited(_enqueueAuth(user).then((_) {}, onError: (_) {}));
@@ -187,10 +257,13 @@ class SyncController extends Notifier<SyncControllerState> {
     try {
       final syncState = await repository.getSyncState();
       if (_disposed) return;
+      final pending = await repository.getPendingSyncChangeCount();
       state = state.copyWith(
         loading: false,
         boundEmail: syncState.boundEmail,
         lastSyncedAt: syncState.lastSyncedAt,
+        pendingChanges: pending,
+        offline: !_networkOnline || _syncOfflineFailure,
       );
     } catch (_) {
       if (_disposed) return;
@@ -379,6 +452,11 @@ class SyncController extends Notifier<SyncControllerState> {
     if (!state.configured || _disposed) return;
     final auth = _authGateway;
     if (!state.signedIn || auth.currentUser == null) return;
+    if (!_networkOnline) {
+      _updateOffline();
+      await _refreshPendingChanges();
+      return;
+    }
     _syncInFlight++;
     state = state.copyWith(syncing: true, error: null);
     try {
@@ -393,14 +471,26 @@ class SyncController extends Notifier<SyncControllerState> {
         );
         return;
       }
+      _syncOfflineFailure = false;
       final row = await ref.read(bookRepositoryProvider).getSyncState();
+      final pending = await ref
+          .read(bookRepositoryProvider)
+          .getPendingSyncChangeCount();
       if (_disposed) return;
+      final conflicts = result.conflicts;
       state = state.copyWith(
         syncing: _syncInFlight > 1,
         lastSyncedAt: result.lastSyncedAt ?? row.lastSyncedAt,
         boundEmail: row.boundEmail,
         error: null,
-        message: 'Sync complete.',
+        message: conflicts > 0
+            ? 'Sync complete. $conflicts remote '
+                  '${conflicts == 1 ? 'change was' : 'changes were'} kept as '
+                  'local edits and will push on the next sync.'
+            : 'Sync complete.',
+        pendingChanges: pending,
+        lastConflictCount: conflicts,
+        offline: !_networkOnline,
       );
       // Metadata-only cloud books may have just downloaded covers into the
       // local blob store; refresh any cached cover futures.
@@ -422,9 +512,11 @@ class SyncController extends Notifier<SyncControllerState> {
       state = state.copyWith(error: error.message, message: null);
     } catch (_) {
       if (_disposed) return;
+      _syncOfflineFailure = true;
       state = state.copyWith(
         error: 'Sync failed. Check your connection and try again.',
         message: null,
+        offline: !_networkOnline || _syncOfflineFailure,
       );
     } finally {
       _syncInFlight = _syncInFlight > 0 ? _syncInFlight - 1 : 0;
@@ -455,7 +547,9 @@ class SyncController extends Notifier<SyncControllerState> {
   }
 
   void _onLocalMutation() {
-    if (_disposed || !state.configured || !state.signedIn) return;
+    if (_disposed || !state.configured) return;
+    unawaited(_refreshPendingChanges());
+    if (!state.signedIn) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounce, () {
       _debounceTimer = null;
@@ -570,10 +664,15 @@ class SyncController extends Notifier<SyncControllerState> {
       message: 'Signed in as ${user.email}.',
       codeSent: false,
       pendingEmail: null,
+      lastConflictCount: 0,
     );
+    unawaited(_refreshPendingChanges());
     unawaited(syncNow());
     return true;
   }
+
+  /// Refreshes the dirty/pending count (for Sync screen init or manual refresh).
+  Future<void> refreshPendingChanges() => _refreshPendingChanges();
 
   static bool _looksLikeEmail(String email) {
     if (email.isEmpty || email.contains(' ') || email.contains('\n')) {

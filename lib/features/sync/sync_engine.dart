@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/book_repository.dart';
 import '../../data/book_store.dart';
 import '../reader/reader_settings.dart';
+import '../tts/tts_settings.dart';
 import 'sync_auth.dart';
 import 'sync_gateway.dart';
 
@@ -23,6 +24,7 @@ class SyncResult {
     this.pulledReadingPositions = 0,
     this.pulledHighlights = 0,
     this.downloadedCovers = 0,
+    this.conflicts = 0,
   });
 
   const SyncResult.notSignedIn()
@@ -35,7 +37,8 @@ class SyncResult {
       pulledBooks = 0,
       pulledReadingPositions = 0,
       pulledHighlights = 0,
-      downloadedCovers = 0;
+      downloadedCovers = 0,
+      conflicts = 0;
 
   final SyncOutcome outcome;
   final DateTime? lastSyncedAt;
@@ -47,6 +50,10 @@ class SyncResult {
   final int pulledReadingPositions;
   final int pulledHighlights;
   final int downloadedCovers;
+
+  /// Number of remote rows skipped because the matching local row still had
+  /// unsynced edits (local wins; the next sync pushes the local version).
+  final int conflicts;
 }
 
 /// Push-before-pull sync engine over [SyncGateway].
@@ -205,7 +212,7 @@ class SyncEngine {
       await gateway.pushSettings(
         RemoteSettings(
           readerJson: stripLocalOnlyReaderSettings(settingsRow.readerJson),
-          ttsJson: settingsRow.ttsJson,
+          ttsJson: TtsSettings.decode(settingsRow.ttsJson).encode(),
         ),
       );
       await repository.clearSettingsDirty();
@@ -217,6 +224,7 @@ class SyncEngine {
     var pulledPositions = 0;
     var pulledHighlights = 0;
     var downloadedCovers = 0;
+    var conflicts = 0;
     final tombstonedBooks = <String>{};
 
     final remoteBooks = await gateway.pullBooks();
@@ -232,6 +240,7 @@ class SyncEngine {
         lastOpenedAt: remote.lastOpenedAt,
         deletedAt: remote.deletedAt,
       );
+      if (result == ApplyBookResult.skippedDirty) conflicts++;
       if (remote.deletedAt != null) {
         if (result != ApplyBookResult.skippedDirty) {
           // Remote tombstone already purged local artifacts via applyRemoteBook.
@@ -259,6 +268,8 @@ class SyncEngine {
     final remotePositions = await gateway.pullReadingPositions();
     for (final row in remotePositions) {
       if (tombstonedBooks.contains(row.bookId)) continue;
+      final localPosition = await repository.getReadingPosition(row.bookId);
+      if (localPosition != null && localPosition.dirty) conflicts++;
       final applied = await repository.applyRemoteReadingPosition(
         bookId: row.bookId,
         chapterId: row.chapterId,
@@ -273,6 +284,8 @@ class SyncEngine {
     final remoteHighlights = await gateway.pullHighlights();
     for (final row in remoteHighlights) {
       if (tombstonedBooks.contains(row.bookId)) continue;
+      final localHighlight = await repository.getHighlight(row.id);
+      if (localHighlight != null && localHighlight.dirty) conflicts++;
       final applied = await repository.applyRemoteHighlight(
         id: row.id,
         bookId: row.bookId,
@@ -290,10 +303,15 @@ class SyncEngine {
 
     final remoteSettings = await gateway.pullSettings();
     if (remoteSettings != null) {
-      await repository.applyRemoteSettings(
-        readerJson: remoteSettings.readerJson,
-        ttsJson: remoteSettings.ttsJson,
-      );
+      final localSettings = await repository.getSettings();
+      if (localSettings.dirty) {
+        conflicts++;
+      } else {
+        await repository.applyRemoteSettings(
+          readerJson: stripLocalOnlyReaderSettings(remoteSettings.readerJson),
+          ttsJson: TtsSettings.decode(remoteSettings.ttsJson).encode(),
+        );
+      }
     }
 
     final syncedAt = _clock().toUtc();
@@ -309,6 +327,7 @@ class SyncEngine {
       pulledReadingPositions: pulledPositions,
       pulledHighlights: pulledHighlights,
       downloadedCovers: downloadedCovers,
+      conflicts: conflicts,
     );
   }
 }

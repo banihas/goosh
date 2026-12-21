@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show ZLibEncoder;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -31,6 +32,7 @@ class FixtureImage {
     this.pixelWidth = 64,
     this.pixelHeight = 48,
     this.channel = 0,
+    this.rgbPixels,
   });
 
   /// Placement in PDF page coordinates (origin bottom-left, in points).
@@ -45,6 +47,11 @@ class FixtureImage {
 
   /// Selects a deterministic RGB pattern.
   final int channel;
+
+  /// Optional raw RGB24 pixel data (row-major, 3 bytes per pixel). When set,
+  /// the fixture embeds this exact image (Flate-compressed) instead of the
+  /// deterministic pattern.
+  final List<int>? rgbPixels;
 }
 
 class FixtureRect {
@@ -315,21 +322,33 @@ Uint8List buildFixturePdf(PdfFixture fixture) {
     for (final image in page.images) {
       final width = image.pixelWidth;
       final height = image.pixelHeight;
-      final pixels = <int>[];
-      for (var y = 0; y < height; y++) {
-        for (var x = 0; x < width; x++) {
-          final r = ((x * 255) ~/ math.max(1, width - 1) + image.channel * 40) % 256;
-          final g = ((y * 255) ~/ math.max(1, height - 1) + image.channel * 90) % 256;
-          final b = (64 + ((x + y) * 7 + image.channel * 60) % 180) % 256;
-          pixels
-            ..add(r)
-            ..add(g)
-            ..add(b);
+      final List<int> pixels;
+      final String filter;
+      if (image.rgbPixels != null) {
+        pixels = ZLibEncoder().convert(image.rgbPixels!);
+        filter = ' /Filter /FlateDecode';
+      } else {
+        final raw = <int>[];
+        for (var y = 0; y < height; y++) {
+          for (var x = 0; x < width; x++) {
+            final r =
+                ((x * 255) ~/ math.max(1, width - 1) + image.channel * 40) % 256;
+            final g =
+                ((y * 255) ~/ math.max(1, height - 1) + image.channel * 90) % 256;
+            final b = (64 + ((x + y) * 7 + image.channel * 60) % 180) % 256;
+            raw
+              ..add(r)
+              ..add(g)
+              ..add(b);
+          }
         }
+        pixels = raw;
+        filter = '';
       }
       final header = latin1.encode(
         '<< /Type /XObject /Subtype /Image /Width $width /Height $height '
-        '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${pixels.length} >>\nstream\n',
+        '/ColorSpace /DeviceRGB /BitsPerComponent 8$filter '
+        '/Length ${pixels.length} >>\nstream\n',
       );
       final footer = latin1.encode('\nendstream');
       objects[cursor] = <int>[...header, ...pixels, ...footer];
