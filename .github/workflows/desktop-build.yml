@@ -70,6 +70,8 @@ jobs:
         run: pnpm -C apps/web typecheck
       - name: Test web
         run: pnpm -C apps/web test
+      - name: Build web
+        run: pnpm -C apps/web build
       - name: Test Rust workspace
         run: cargo test --workspace
       - name: Build Tauri bundle

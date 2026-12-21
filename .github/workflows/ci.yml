@@ -43,12 +43,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build web
+        run: pnpm -C apps/web build
       - name: Format check
         run: cargo fmt --all --check
       - name: Clippy
