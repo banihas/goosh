@@ -29,7 +29,7 @@ while IFS= read -r path; do
       report "local-build-state" "$path"
       ;;
   esac
-done < <(git -C "$ROOT" ls-files)
+done < <(git -C "$ROOT" ls-files --cached --others --exclude-standard)
 
 # 2. High-confidence secret patterns in tracked text files. Skill docs are
 # vendored third-party references and excluded from pattern matching.
@@ -48,8 +48,8 @@ patterns=(
 )
 
 for pattern in "${patterns[@]}"; do
-  matches="$(git -C "$ROOT" grep -nIE -e "$pattern" -- . \
-    ':(exclude).agents' ':(exclude).claude' || true)"
+  matches="$(git -C "$ROOT" grep --untracked -nIE -e "$pattern" -- . \
+  ':(exclude).agents' ':(exclude).claude' || true)"
   if [ -n "$matches" ]; then
     while IFS= read -r line; do
       [ -n "$line" ] || continue
