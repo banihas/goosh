@@ -7,7 +7,16 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'icons/*.png', 'fonts/*', 'sample.pdf'],
+      includeAssets: [
+        'favicon.png',
+        'icons/*.png',
+        'fonts/*',
+        'sample.pdf',
+        'ocr/tesseract.min.js',
+        'ocr/worker.min.js',
+        'ocr/tesseract-core-lstm.wasm.js',
+        'ocr/eng.traineddata.gz',
+      ],
       manifest: {
         name: 'Goosh — Private reading room',
         short_name: 'Goosh',
@@ -51,7 +60,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: [
-          '**/*.{js,mjs,css,html,png,svg,ico,ttf,woff2,pdf,webmanifest,wasm}',
+          '**/*.{js,mjs,css,html,png,svg,ico,ttf,woff2,pdf,webmanifest,wasm,gz}',
         ],
         navigateFallback: '/index.html',
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

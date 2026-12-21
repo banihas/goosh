@@ -2,13 +2,16 @@
 
 The TypeScript + React web lead for Goosh: a Spotify-style desktop shell around
 Goosh's Ink & Chalk ("Margin") reading room. Local-first storage, reflowed PDF
-chapters, highlights, bookmarks, Text Filter and on-device narration (Web Speech
-API) run in the browser; the Flutter app remains the Android client.
+chapters, highlights, bookmarks/notes, Text Filter, collections and reading
+queue, in-book search, on-device OCR, and text-synced narration run in the
+browser. The Flutter app remains the Android client and the behavioral source
+of truth.
 
 ## Requirements
 
 - Node 22+
 - pnpm 10+ (workspace root `pnpm-workspace.yaml`)
+- Optional: Docker + Supabase CLI for local cloud sync verification
 
 ## Commands
 
@@ -23,22 +26,128 @@ pnpm -C apps/web typecheck  # strict TypeScript check
 pnpm -C apps/web test       # Vitest unit tests
 ```
 
+## Runtime configuration
+
+Copy `apps/web/.env.example` to `apps/web/.env.local` (or provide build env) and
+set only what you use. Values are read at build time through Vite `VITE_*` env.
+No secrets or keys are committed or bundled.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Supabase project URL for optional sync/auth | unset |
+| `VITE_SUPABASE_ANON_KEY` | Supabase anon/publishable key | unset |
+| `VITE_OPENROUTER_BASE_URL` | OpenRouter API base override | `https://openrouter.ai/api/v1` |
+| `VITE_ELEVENLABS_BASE_URL` | ElevenLabs API base override | `https://api.elevenlabs.io` |
+
+When Supabase values are absent the app stays fully local-only and Settings →
+Sync & Account shows "Sync isn't configured". Provider base overrides are
+useful for local mock TTS endpoints during development/verification; never put
+API keys in env — TTS keys are entered in Settings → Narration and stored
+encrypted per device (AES-GCM with a random browser device key where WebCrypto
+is available), never synced, logged, or exported.
+
+### Local Supabase
+
+The migration and RLS tests live in the repository root `supabase/`:
+
+```sh
+supabase start                      # applies supabase/migrations
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+supabase status                     # shows API URL + anon/publishable key
+```
+
+Use `VITE_SUPABASE_URL=http://127.0.0.1:54321` and the local anon/publishable
+key in `apps/web/.env.local`. Local email OTPs are captured by Mailpit at
+`http://127.0.0.1:54324` (template subject "Your Goosh sign-in code").
+
+Sync is push-before-pull, dirty-flag/tombstone aware, and local-dirty-wins on
+conflicts. It syncs book metadata, reading progress, highlights, covers (private
+`book-covers` bucket at `<user_id>/<book_hash>.jpg`), and synced reader/TTS
+preferences. PDFs, notes, bookmarks, collections, reading queue, listening
+positions, caches, and API keys stay device-local. The first account that signs
+in binds this install; a different account is refused until local data is
+removed. Remote books without a local PDF appear as metadata-only tiles and
+attach when the same PDF is imported.
+
 ## What is inside
 
 - `src/styles/tokens.css` — Margin tokens ported from `DESIGN.md` and
   `lib/ui/theme.dart`: Ink & Chalk light/dark brand chrome, Paper/Sepia/Night
   reading palettes, spacing, radii, motion (reduced-motion aware), 44 px targets.
-- `src/lib/` — IndexedDB persistence (`storage.ts`), pdf.js extraction
-  (`pdfExtract.ts`, `extraction.ts`), code detection, narration Text Filter,
-  device speech engine, contrast audit.
+- `src/lib/` — IndexedDB v2 persistence (`storage.ts`, migrating v1 stores),
+  pdf.js extraction and structural analysis, code detection, Text Filter,
+  narration units, device/browser speech and cloud TTS (`tts/`), Supabase sync
+  (`sync/`), versioned backup/restore (`backup.ts`), annotation export
+  (`annotations.ts`), in-book search (`bookSearch.ts`), OCR (`ocr.ts`,
+  `ocrExtract.ts`), command palette (`commandPalette.ts`), library/queue
+  helpers (`library.ts`), and contrast audit.
+- `src/lib/tts/` — OpenRouter and ElevenLabs clients matching the Flutter
+  request shapes and error copy, 1200-char segment chunking with Text Filter
+  offsets, pronunciation dictionary mapping, 180-char browser speech chunking,
+  SHA-256 cache keys (provider/model/voice/speed/pitch/format/filtered + spoken
+  text), IndexedDB audio cache with prefetch and per-book accounting, aligned
+  sentence/word highlighting (fallback to sentence range), voice cast, device
+  speech up to 3×, cloud speed up to 2×, Web Audio/HTMLAudio gapless sequential
+  playback, sleep timer/repeat modes, timeline/scrubber, error recovery, and
+  Media Session metadata/actions with screen wake lock.
 - `src/state/store.ts` — Zustand app store (library, import queue, reader
-  details, narration, toasts, undo delete).
+  details, narration, speech settings/cache/offline downloads, sync, library
+  prefs, collections/queue, toasts, undo delete).
 - `src/components/` — shell (top bar, collapsible library sidebar, right
-  context panel, persistent bottom player bar) and shared UI primitives.
-- `src/pages/` — Home, Library, Import, Reader, Settings.
-- `public/` — bundled fonts (Literata, Atkinson Hyperlegible, Roboto Mono),
-  Goosh icons, and `sample.pdf` (auto-imported on first run, bypassable).
+  context panel, persistent bottom narration transport) plus Settings IA,
+  speech/narration settings, sync/account, data/backup, annotation export,
+  collections/queue dialogs, in-book search, command palette and shortcut sheet.
+- `src/pages/` — Home, Library, Import (with on-device OCR), Reader, Settings.
+- `public/` — bundled fonts and icons, `sample.pdf`, and bundled OCR assets in
+  `public/ocr/` (`tesseract.min.js`, `worker.min.js`,
+  `tesseract-core-lstm.wasm.js` + wasm, `eng.traineddata.gz`).
 
-No runtime network requests are made: fonts, icons, the pdf.js worker, the
-sample PDF and the PWA app shell are all local. Cloud TTS providers, sync and
-offline audio downloads are intentionally out of scope for this first ship.
+## OCR bundle size and behavior
+
+OCR uses Tesseract.js with all runtime assets served locally (no CDN/network).
+Bundled OCR assets are about 9.5 MiB uncompressed (`eng.traineddata.gz` 2.9 MiB,
+`tesseract-core-lstm.wasm.js` 3.8 MiB, wasm 2.8 MiB, scripts ~170 KiB) and are
+precached by the PWA service worker so offline OCR works after first load. The
+production precache totals roughly 13.6 MiB. OCR is limited to the first 120
+pages, English LSTM recognition, and runs entirely on-device; scanned framing
+drops page images after recognition and leaves no partial book if cancelled or
+failed. Password-protected PDFs are rejected before OCR with recovery copy.
+
+## Cloud narration notes
+
+Cloud narration is bring-your-own-key. Providers are catalog-driven: run Test
+connection in Settings → Narration to load models/voices for OpenRouter or
+ElevenLabs; catalogs are kept in memory and refreshed on demand, while selected
+provider/model/voice/speed/pitch/pause/pronunciations sync as `ttsJson` (never
+keys). Cached clips live in IndexedDB (`audioCache`) with per-book size, clear,
+and orphan cleanup. Offline audio download pre-synthesizes selected books or
+chapters after a network/cost confirmation; playback never calls a cloud
+provider while offline.
+
+## Network and privacy
+
+All fonts, icons, sample PDF, pdf.js worker, OCR assets, and the PWA shell are
+local. The only runtime network requests are user-configured cloud TTS
+(OpenRouter/ElevenLabs), optional Supabase auth/sync/storage, or links the user
+explicitly opens. PDFs, extracted text, annotations, and keys are never uploaded
+unless the user configures the cloud features above.
+
+## Verification notes / limitations
+
+- Unit tests cover contrast/tokens, Text Filter, extraction (including
+  de-hyphenation), IndexedDB v1→v2 stores, TTS chunking/cache keys/pronunciation
+  mapping/provider HTTP shapes, sync push/pull/conflicts/tombstones/account
+  binding, backup validation/round-trip, command palette filtering, in-book
+  search, OCR text helpers, and annotation export.
+- Browser live checks run on the production build with a fresh Chrome profile:
+  cloud narration against local mock OpenRouter/ElevenLabs endpoints (real
+  provider credentials are never committed), OTP/sync against local Supabase,
+  OCR on a generated scanned PDF, backup export/restore, collections/queue, search,
+  export, Media Session, responsive 390 px, and offline reload.
+- Device/browser speech availability and voices depend on the browser/OS; when
+  unavailable the app shows a clear "Not configured" state.
+- OCR recognition accuracy for handwriting, rotated, or complex multi-column
+  scans is limited; OCR books contain text chapters only (no extracted figures).
+- Remote metadata-only books require importing the same PDF on the device to
+  attach content; annotations and progress preserved locally are retained.

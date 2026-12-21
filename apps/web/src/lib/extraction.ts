@@ -603,11 +603,18 @@ function buildParagraphsFromLines(
         mono: line.mono,
       };
     } else {
-      // De-hyphenate words broken across lines.
-      if (/[A-Za-z]-$/.test(prev.text) && /^[a-z]/.test(line.text.trim())) {
-        prev.text = prev.text.slice(0, -1) + line.text.trim();
+      // De-hyphenate words broken across lines by merging the continuation
+      // into the previous line once; pushing the original line too would
+      // duplicate the suffix ("appro-" + "priate" -> "appropriate priate").
+      const trimmedNext = line.text.trim();
+      if (/[A-Za-z]-$/.test(prev.text) && /^[a-z]/.test(trimmedNext)) {
+        prev.text = prev.text.slice(0, -1) + trimmedNext;
+        prev.right = Math.max(prev.right, line.right);
+        prev.bottom = Math.max(prev.bottom, line.bottom);
+        prev.wideGaps += line.wideGaps;
+      } else {
+        current.lines.push(line);
       }
-      current.lines.push(line);
     }
   }
   flush();

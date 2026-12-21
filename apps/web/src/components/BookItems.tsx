@@ -11,8 +11,14 @@ function useBookActions(book: Book, onEdit?: (book: Book) => void) {
   const togglePlay = useAppStore((s) => s.togglePlay);
   const deleteBook = useAppStore((s) => s.deleteBook);
   const narration = useAppStore((s) => s.narration);
+  const queue = useAppStore((s) => s.queue);
+  const addQueueItem = useAppStore((s) => s.addQueueItem);
+  const removeQueueItem = useAppStore((s) => s.removeQueueItem);
   const playingThis = narration.playing && narration.bookId === book.id;
   const percent = Math.round(book.progressPercent);
+  const metadataOnly = book.hasLocalPdf === false;
+  const inQueue = queue.some((item) => item.bookId === book.id);
+  const readHref = metadataOnly ? '/import' : `/reader/${book.id}`;
 
   const toggleListen = () => {
     if (playingThis) void togglePlay();
@@ -22,15 +28,32 @@ function useBookActions(book: Book, onEdit?: (book: Book) => void) {
   const actions: MenuAction[] = [
     {
       key: 'read',
-      label: percent > 0 ? `Resume reading · ${percent}%` : 'Start reading',
+      label: metadataOnly
+        ? 'Import PDF to read on this device'
+        : percent > 0
+          ? `Resume reading · ${percent}%`
+          : 'Start reading',
       icon: 'book-open',
-      onSelect: () => navigate(`/reader/${book.id}`),
+      onSelect: () => navigate(readHref),
     },
     {
       key: 'listen',
-      label: playingThis ? 'Pause listening' : 'Listen with device voice',
+      label: metadataOnly
+        ? 'Import PDF to listen'
+        : playingThis
+          ? 'Pause listening'
+          : 'Listen with narration',
       icon: 'headphones',
       onSelect: toggleListen,
+    },
+    {
+      key: 'queue',
+      label: inQueue ? 'Remove from reading queue' : 'Add to reading queue',
+      icon: 'queue',
+      onSelect: () => {
+        if (inQueue) void removeQueueItem(book.id);
+        else void addQueueItem(book.id);
+      },
     },
     ...(onEdit
       ? [
@@ -51,7 +74,7 @@ function useBookActions(book: Book, onEdit?: (book: Book) => void) {
     },
   ];
 
-  return { playingThis, percent, toggleListen, actions };
+  return { playingThis, percent, toggleListen, actions, metadataOnly, readHref };
 }
 
 function listenLabel(playing: boolean, title: string) {
@@ -68,7 +91,7 @@ export function BookCard({
   showTags?: boolean;
 }) {
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
-  const { playingThis, percent, toggleListen, actions } = useBookActions(book, onEdit);
+  const { playingThis, percent, toggleListen, actions, metadataOnly, readHref } = useBookActions(book, onEdit);
   const isCurrent = book.id === activeBookId;
 
   return (
@@ -82,9 +105,13 @@ export function BookCard({
           size="fill"
         />
         <Link
-          to={`/reader/${book.id}`}
+          to={readHref}
           className="book-card-cover-link"
-          aria-label={`Open ${book.title} by ${book.author}`}
+          aria-label={
+            metadataOnly
+              ? `Import PDF for ${book.title}`
+              : `Open ${book.title} by ${book.author}`
+          }
         />
         <button
           type="button"
@@ -92,12 +119,13 @@ export function BookCard({
           aria-label={listenLabel(playingThis, book.title)}
           title={playingThis ? 'Pause' : 'Listen'}
           onClick={toggleListen}
+          disabled={metadataOnly}
         >
           <Icon name={playingThis ? 'pause' : 'play'} size={18} />
         </button>
       </div>
       <div className="book-card-body">
-        <Link to={`/reader/${book.id}`} className="book-card-title">
+        <Link to={readHref} className="book-card-title">
           {book.title}
         </Link>
         <span className="book-card-author">{book.author}</span>
@@ -127,12 +155,16 @@ export function BookCard({
       ) : null}
       <div className="book-card-foot">
         <Link
-          to={`/reader/${book.id}`}
+          to={readHref}
           className="book-card-read"
-          aria-label={`${percent > 0 ? 'Resume' : 'Read'} ${book.title}`}
+          aria-label={
+            metadataOnly
+              ? `Import PDF for ${book.title}`
+              : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
+          }
         >
           <Icon name="book-open" size={14} />
-          {percent > 0 ? 'Resume' : 'Read'}
+          {metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
         </Link>
         <div className="book-card-actions">
           <ActionMenu
@@ -162,7 +194,7 @@ export function BookRow({
 }) {
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
   const narration = useAppStore((s) => s.narration);
-  const { playingThis, percent, toggleListen, actions } = useBookActions(book, onEdit);
+  const { playingThis, percent, toggleListen, actions, metadataOnly, readHref } = useBookActions(book, onEdit);
   const isCurrent = book.id === activeBookId;
   const listeningChapter =
     narration.bookId === book.id && narration.chapterTitle
@@ -193,7 +225,7 @@ export function BookRow({
         />
       </div>
       <div className="track-body">
-        <Link to={`/reader/${book.id}`} className="track-title">
+        <Link to={readHref} className="track-title">
           {book.title}
         </Link>
         <div className="track-meta">
@@ -247,7 +279,7 @@ export function BookRow({
           className="btn btn-ghost btn-sm queue-read-btn"
           aria-label={`${percent > 0 ? 'Resume' : 'Read'} ${book.title}`}
         >
-          {percent > 0 ? 'Resume' : 'Read'}
+          {metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
         </Link>
         <button
           type="button"
@@ -255,6 +287,7 @@ export function BookRow({
           aria-label={listenLabel(playingThis, book.title)}
           title={playingThis ? 'Pause' : 'Listen'}
           onClick={toggleListen}
+          disabled={metadataOnly}
         >
           <Icon name={playingThis ? 'pause' : 'play'} size={18} />
         </button>

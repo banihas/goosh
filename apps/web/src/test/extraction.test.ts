@@ -195,6 +195,17 @@ describe('block building', () => {
     );
   });
 
+  it('de-hyphenates words broken across lines without duplicating the suffix', () => {
+    const lines = [
+      line('The appro-', 60, 120, 120),
+      line('priate passage continues here.', 60, 132, 240),
+    ];
+    const blocks = layoutPageBlocks(lines, 1, 600, 800, stats);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].text).toBe('The appropriate passage continues here.');
+    expect(blocks[0].text).not.toContain('priate priate');
+  });
+
   it('recognizes list items and separates bullets', () => {
     const lines = [
       line('• First item', 60, 120, 120),

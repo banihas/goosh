@@ -2,3 +2,4 @@ packages:
   - 'apps/*'
 allowBuilds:
   esbuild: true
+  tesseract.js: false

@@ -105,7 +105,13 @@ export interface Book {
   toc: TocEntry[];
   progressPercent: number;
   progressChapterTitle: string | null;
+  finished?: boolean;
   sample: boolean;
+  /** Sync bookkeeping. Device-local; never exported or shown as a conflict. */
+  dirty?: boolean;
+  deletedAt?: number | null;
+  /** False for metadata-only books attached from another device. */
+  hasLocalPdf?: boolean;
 }
 
 export type PositionKind = 'reading' | 'listening';
@@ -119,6 +125,9 @@ export interface ReadingPosition {
   pageIndex: number;
   percent: number;
   updatedAt: number;
+  charOffset?: number;
+  finished?: boolean;
+  dirty?: boolean;
 }
 
 export type HighlightColor = 'amber' | 'rose' | 'teal' | 'violet';
@@ -134,6 +143,9 @@ export interface Highlight {
   color: HighlightColor;
   note: string;
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number | null;
+  dirty?: boolean;
 }
 
 export interface Bookmark {
@@ -213,6 +225,115 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   showOriginal: false,
 };
 
+export type TtsProviderId = 'openrouter' | 'elevenlabs' | 'system';
+
+export interface TtsVoice {
+  id: string;
+  name: string;
+}
+
+export interface TtsModel {
+  id: string;
+  name: string;
+  supportedVoices: TtsVoice[];
+  supportedFormats: string[];
+  minSpeed?: number;
+  maxSpeed?: number;
+}
+
+export type NarrationPauseMode = 'off' | 'short' | 'medium' | 'long';
+
+export interface PronunciationEntry {
+  id: string;
+  source: string;
+  replacement: string;
+  enabled: boolean;
+}
+
+export type VoiceCastMode = 'off' | 'paragraph' | 'chapter';
+
+export interface TtsSettings {
+  providerId: TtsProviderId;
+  modelId: string;
+  voiceId: string;
+  speed: number;
+  pitch: number;
+  pauseMode: NarrationPauseMode;
+  secondaryVoiceId: string;
+  voiceCastMode: VoiceCastMode;
+  pronunciations: PronunciationEntry[];
+}
+
+export const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  providerId: 'system',
+  modelId: '',
+  voiceId: '',
+  speed: 1,
+  pitch: 1,
+  pauseMode: 'off',
+  secondaryVoiceId: '',
+  voiceCastMode: 'off',
+  pronunciations: [],
+};
+
+export interface CharacterTiming {
+  characters: string[];
+  startMs: number[];
+  endMs: number[];
+}
+
+export interface TtsOffsetSpan {
+  filteredStart: number;
+  filteredEnd: number;
+  originalStart: number;
+  originalEnd: number;
+}
+
+export interface TtsSegment {
+  id: string;
+  bookId: string;
+  paragraphId: string;
+  chapterId: string;
+  chapterTitle: string;
+  sourcePage: number;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+  offsetSpans: TtsOffsetSpan[];
+}
+
+export interface NarrationSentence {
+  index: number;
+  segmentIndex: number;
+  localStart: number;
+  localEnd: number;
+  paragraphId: string;
+  chapterId: string;
+  chapterTitle: string;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+}
+
+export interface NarrationRange {
+  paragraphId: string;
+  start: number;
+  end: number;
+}
+
+export type NarrationStatus = 'idle' | 'buffering' | 'playing' | 'paused' | 'error';
+
+export type SleepTimerMode =
+  | 'off'
+  | 'fiveMinutes'
+  | 'tenMinutes'
+  | 'fifteenMinutes'
+  | 'thirtyMinutes'
+  | 'endOfSentence'
+  | 'endOfChapter';
+
+export type NarrationRepeatMode = 'off' | 'sentence' | 'paragraph' | 'chapter';
+
 export interface AppSettings {
   chromeTheme: ChromeTheme;
   sidebarCollapsed: boolean;
@@ -221,6 +342,8 @@ export interface AppSettings {
   activeBookId: string | null;
   reader: ReaderSettings;
   textFilter: TextFilterSettings;
+  tts: TtsSettings;
+  syncDirty?: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -231,6 +354,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   activeBookId: null,
   reader: DEFAULT_READER_SETTINGS,
   textFilter: DEFAULT_TEXT_FILTER,
+  tts: DEFAULT_TTS_SETTINGS,
+  syncDirty: false,
 };
 
 export interface NarrationUnit {
@@ -251,14 +376,18 @@ export type ImportErrorCode =
   | 'insufficient'
   | 'not-pdf'
   | 'duplicate'
-  | 'failed';
+  | 'failed'
+  | 'ocr-page-limit'
+  | 'ocr-failed'
+  | 'ocr-no-text';
 
 export interface ImportErrorInfo {
   code: ImportErrorCode;
   title: string;
   message: string;
-  actions: Array<'choose' | 'retry' | 'open'>;
+  actions: Array<'choose' | 'retry' | 'open' | 'back' | 'ocr'>;
   existingBookId?: string;
+  ocrPageCount?: number;
 }
 
 export interface ImportProgress {
@@ -294,6 +423,7 @@ export interface NarrationState {
   bookTitle: string | null;
   chapterId: string | null;
   chapterTitle: string | null;
+  paragraphId: string | null;
   unitIndex: number;
   unitCount: number;
   playing: boolean;
@@ -301,6 +431,30 @@ export interface NarrationState {
   rate: number;
   activeText: string;
   activeChapterTitle: string;
+  status: NarrationStatus;
+  providerId: TtsProviderId | null;
+  modelId: string | null;
+  modelName: string | null;
+  voiceId: string | null;
+  voiceName: string | null;
+  voiceModelLabel: string;
+  speakingVoiceLabel: string | null;
+  segmentIndex: number;
+  segmentCount: number;
+  sentenceIndex: number;
+  sentenceCount: number;
+  sentenceText: string;
+  activeRange: NarrationRange | null;
+  activeRanges: NarrationRange[];
+  activeWordRange: NarrationRange | null;
+  durationMs: number | null;
+  positionMs: number;
+  estimatedTotalMs: number;
+  estimatedElapsedMs: number;
+  sleepTimer: SleepTimerMode;
+  repeatMode: NarrationRepeatMode;
+  completed: boolean;
+  error: string | null;
 }
 
 export const HIGHLIGHT_COLORS: HighlightColor[] = [
@@ -309,3 +463,73 @@ export const HIGHLIGHT_COLORS: HighlightColor[] = [
   'teal',
   'violet',
 ];
+
+export interface Collection {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CollectionBook {
+  id: string;
+  collectionId: string;
+  bookId: string;
+  addedAt: number;
+}
+
+export interface ReadingQueueItem {
+  bookId: string;
+  position: number;
+  addedAt: number;
+}
+
+export interface SyncState {
+  userId: string | null;
+  boundEmail: string;
+  lastSyncedAt: number | null;
+}
+
+export interface CachedTtsAudio {
+  cacheKey: string;
+  bookId: string;
+  providerId: TtsProviderId;
+  modelId: string;
+  voiceId: string;
+  audioBytes: ArrayBuffer;
+  timing: CharacterTiming | null;
+  bytes: number;
+  createdAt: number;
+}
+
+export interface TtsCacheUsage {
+  bookId: string;
+  bookTitle: string;
+  clipCount: number;
+  bytes: number;
+}
+
+export type LibrarySortKey = 'lastRead' | 'added' | 'title' | 'author' | 'unfinished';
+export type LibraryFilterKey = 'all' | 'reading' | 'finished';
+
+export interface LibraryPrefs {
+  sort: LibrarySortKey;
+  filter: LibraryFilterKey;
+  collectionId: string | null;
+}
+
+export const DEFAULT_LIBRARY_PREFS: LibraryPrefs = {
+  sort: 'lastRead',
+  filter: 'all',
+  collectionId: null,
+};
+
+export interface BookmarkExportRecord {
+  id: string;
+  bookId: string;
+  chapterId: string;
+  paragraphId: string;
+  charOffset: number;
+  snippet: string;
+  createdAt: number;
+}

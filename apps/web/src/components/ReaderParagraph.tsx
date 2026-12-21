@@ -1,45 +1,68 @@
 import { memo, type MouseEvent, type ReactNode } from 'react';
-import type { Highlight, Paragraph } from '../types';
+import type { Highlight, NarrationRange, Paragraph } from '../types';
 
-interface NarrationRange {
+interface TextRange {
   start: number;
   end: number;
+}
+
+function clampRange(
+  range: TextRange,
+  length: number,
+): TextRange | null {
+  const start = Math.max(0, Math.min(length, range.start));
+  const end = Math.max(0, Math.min(length, range.end));
+  return end > start ? { start, end } : null;
 }
 
 function renderSegments(
   paragraph: Paragraph,
   highlights: Highlight[],
-  activeNarration: NarrationRange | null,
+  activeRanges: TextRange[],
+  activeWordRange: TextRange | null,
+  searchHighlight: TextRange | null,
   onHighlightClick: (id: string, event: MouseEvent<HTMLSpanElement>) => void,
 ): ReactNode[] {
   const text = paragraph.text;
-  if (text.length === 0) return [];
+  const length = text.length;
+  if (length === 0) return [];
   const nodes: ReactNode[] = [];
-  const boundaries = new Set<number>([0, text.length]);
+  const boundaries = new Set<number>([0, length]);
 
   const ranges = highlights
     .map((highlight) => ({
       ...highlight,
-      start: Math.max(0, Math.min(text.length, highlight.start)),
-      end: Math.max(0, Math.min(text.length, highlight.end)),
+      start: Math.max(0, Math.min(length, highlight.start)),
+      end: Math.max(0, Math.min(length, highlight.end)),
     }))
     .filter((highlight) => highlight.end > highlight.start);
   for (const highlight of ranges) {
     boundaries.add(highlight.start);
     boundaries.add(highlight.end);
   }
-  if (activeNarration) {
-    const start = Math.max(0, Math.min(text.length, activeNarration.start));
-    const end = Math.max(0, Math.min(text.length, activeNarration.end));
-    if (end > start) {
-      boundaries.add(start);
-      boundaries.add(end);
-    }
+  const narrationRanges = activeRanges
+    .map((range) => clampRange(range, length))
+    .filter((range): range is TextRange => range !== null);
+  for (const range of narrationRanges) {
+    boundaries.add(range.start);
+    boundaries.add(range.end);
+  }
+  const wordRange = activeWordRange ? clampRange(activeWordRange, length) : null;
+  if (wordRange) {
+    boundaries.add(wordRange.start);
+    boundaries.add(wordRange.end);
+  }
+  const searchRange = searchHighlight
+    ? clampRange(searchHighlight, length)
+    : null;
+  if (searchRange) {
+    boundaries.add(searchRange.start);
+    boundaries.add(searchRange.end);
   }
   const codeRuns = (paragraph.layout?.inlineCodeRuns ?? [])
     .map((run) => ({
-      start: Math.max(0, Math.min(text.length, run.start)),
-      end: Math.max(0, Math.min(text.length, run.end)),
+      start: Math.max(0, Math.min(length, run.start)),
+      end: Math.max(0, Math.min(length, run.end)),
     }))
     .filter((run) => run.end > run.start);
   for (const run of codeRuns) {
@@ -56,20 +79,27 @@ function renderSegments(
     const highlight = [...ranges]
       .reverse()
       .find((item) => item.start <= start && item.end >= end);
-    const isNarration =
-      activeNarration !== null &&
-      Math.max(0, Math.min(text.length, activeNarration.start)) <= start &&
-      Math.max(0, Math.min(text.length, activeNarration.end)) >= end;
+    const isNarration = narrationRanges.some(
+      (range) => range.start <= start && range.end >= end,
+    );
+    const isWord = Boolean(
+      wordRange && wordRange.start <= start && wordRange.end >= end,
+    );
+    const isSearch = Boolean(
+      searchRange && searchRange.start <= start && searchRange.end >= end,
+    );
     const isCode = codeRuns.some(
       (run) => run.start <= start && run.end >= end,
     );
-    if (!highlight && !isNarration && !isCode) {
+    if (!highlight && !isNarration && !isWord && !isSearch && !isCode) {
       nodes.push(segment);
       continue;
     }
     const classes = [
       highlight ? 'reader-highlight' : '',
       isNarration ? 'reader-narration' : '',
+      isWord ? 'reader-narration-word' : '',
+      isSearch ? 'reader-search-hit' : '',
       isCode ? 'inline-code' : '',
     ]
       .filter(Boolean)
@@ -100,20 +130,26 @@ function renderSegments(
 export const ReaderParagraph = memo(function ReaderParagraph({
   paragraph,
   highlights,
-  activeNarration,
+  activeRanges = [],
+  activeWordRange = null,
+  searchHighlight = null,
   onHighlightClick,
   chapterHeading = false,
 }: {
   paragraph: Paragraph;
   highlights: Highlight[];
-  activeNarration: NarrationRange | null;
+  activeRanges?: NarrationRange[];
+  activeWordRange?: NarrationRange | null;
+  searchHighlight?: { start: number; end: number } | null;
   onHighlightClick: (id: string, event: MouseEvent<HTMLSpanElement>) => void;
   chapterHeading?: boolean;
 }) {
   const content = renderSegments(
     paragraph,
     highlights,
-    activeNarration,
+    activeRanges,
+    activeWordRange,
+    searchHighlight,
     onHighlightClick,
   );
   if (chapterHeading) {

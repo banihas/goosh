@@ -13,11 +13,15 @@ export function BookMetadataDialog({
   onClose: () => void;
 }) {
   const updateBookMetadata = useAppStore((s) => s.updateBookMetadata);
+  const collections = useAppStore((s) => s.collections);
+  const collectionBooks = useAppStore((s) => s.collectionBooks);
+  const setBookCollections = useAppStore((s) => s.setBookCollections);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
   const [collection, setCollection] = useState('');
+  const [collectionIds, setCollectionIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -27,7 +31,12 @@ export function BookMetadataDialog({
     setDescription(book.description);
     setTags(book.tags.join(', '));
     setCollection(book.collection ?? '');
-  }, [book, open]);
+    setCollectionIds(
+      collectionBooks
+        .filter((entry) => entry.bookId === book.id)
+        .map((entry) => entry.collectionId),
+    );
+  }, [book, open, collectionBooks]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -44,6 +53,7 @@ export function BookMetadataDialog({
           .filter(Boolean),
         collection: collection.trim() ? collection.trim() : null,
       });
+      await setBookCollections(book.id, collectionIds);
       onClose();
     } finally {
       setSaving(false);
@@ -98,7 +108,8 @@ export function BookMetadataDialog({
           </span>
         </label>
         <label className="field-label">
-          Collection
+          Collection label
+          <span className="field-hint">Shown on cards and searchable in Library.</span>
           <span className="field">
             <input
               value={collection}
@@ -108,6 +119,33 @@ export function BookMetadataDialog({
             />
           </span>
         </label>
+        {collections.length > 0 ? (
+          <fieldset className="collection-picker">
+            <legend>Collections</legend>
+            <p className="field-hint">
+              Collections stay on this device and are not synced.
+            </p>
+            {collections.map((item) => {
+              const checked = collectionIds.includes(item.id);
+              return (
+                <label className="checkbox-row" key={item.id}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) =>
+                      setCollectionIds((prev) =>
+                        event.target.checked
+                          ? [...prev, item.id]
+                          : prev.filter((id) => id !== item.id),
+                      )
+                    }
+                  />
+                  <span>{item.name}</span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ) : null}
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel

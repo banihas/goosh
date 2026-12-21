@@ -38,7 +38,13 @@ function useInstallPrompt() {
   return { deferred, installed, setDeferred, setInstalled };
 }
 
-export function TopBar({ onOpenDrawer }: { onOpenDrawer: () => void }) {
+export function TopBar({
+  onOpenDrawer,
+  onOpenPalette,
+}: {
+  onOpenDrawer: () => void;
+  onOpenPalette?: () => void;
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useAppStore((s) => s.toast);
@@ -101,6 +107,25 @@ export function TopBar({ onOpenDrawer }: { onOpenDrawer: () => void }) {
   };
 
   const menuActions = [
+    ...(onOpenPalette
+      ? [
+          {
+            key: 'commands',
+            label: 'Commands (Ctrl/Cmd+K)',
+            icon: 'search' as const,
+            onSelect: onOpenPalette,
+          },
+          {
+            key: 'shortcuts',
+            label: 'Keyboard shortcuts (?)',
+            icon: 'info' as const,
+            onSelect: () =>
+              window.dispatchEvent(
+                new KeyboardEvent('keydown', { key: '?', bubbles: true }),
+              ),
+          },
+        ]
+      : []),
     {
       key: 'settings',
       label: 'Settings',

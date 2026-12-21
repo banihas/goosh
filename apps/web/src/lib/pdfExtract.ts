@@ -456,8 +456,8 @@ export async function extractPdfDocument(
       throw new ImportError(
         errorInfo(
           'password',
-          'This PDF is password-protected',
-          'Goosh cannot open locked PDFs yet. Remove the password or export an unlocked copy, then choose the file again.',
+          'Password-protected PDF',
+          'This PDF is password-protected. Remove its password and try again.',
           ['choose'],
         ),
       );
@@ -546,14 +546,15 @@ export async function extractPdfDocument(
       textPages === 0 ||
       (textPages / pageCount < 0.25 && totalTextChars < pageCount * 60)
     ) {
-      throw new ImportError(
-        errorInfo(
+      throw new ImportError({
+        ...errorInfo(
           'scanned',
-          'This looks like a scanned PDF',
-          `Goosh found almost no selectable text in ${pageCount} page${pageCount === 1 ? '' : 's'}. Scanned and image-only PDFs need OCR, which is not available yet. Try a text-based PDF, or scan with OCR enabled.`,
-          ['choose', 'retry'],
+          'Scanned PDF detected',
+          'This looks like a scanned or image-only PDF. You can read it with on-device OCR, or choose a text-based PDF.',
+          ['ocr', 'choose', 'back'],
         ),
-      );
+        ocrPageCount: pageCount,
+      });
     }
 
     checkAborted(options.signal);
@@ -590,14 +591,15 @@ export async function extractPdfDocument(
       );
     }
     if (blocks.length === 0) {
-      throw new ImportError(
-        errorInfo(
+      throw new ImportError({
+        ...errorInfo(
           'insufficient',
-          'No readable text found',
-          "This PDF doesn't contain enough selectable text to import. Choose a text-based PDF, or run OCR on the scan first.",
-          ['choose'],
+          'Not enough text — OCR available',
+          "This PDF doesn't contain enough selectable text to import. You can try on-device OCR, or choose a text-based PDF.",
+          ['ocr', 'choose', 'back'],
         ),
-      );
+        ocrPageCount: pageCount,
+      });
     }
 
     const structural = classifyStructural(blocks, pageCount);

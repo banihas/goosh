@@ -12,6 +12,8 @@ import { LibraryPage } from './pages/LibraryPage';
 import { ImportPage } from './pages/ImportPage';
 import { ReaderPage } from './pages/ReaderPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
+import { MediaSessionController } from './lib/tts/mediaSession';
 
 export default function App() {
   const ready = useAppStore((s) => s.ready);
@@ -22,6 +24,8 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   useEffect(() => {
     void init();
@@ -50,6 +54,78 @@ export default function App() {
     }
   }, [drawerOpen]);
 
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new MediaSessionController({
+      handlers: {
+        play: () => {
+          const state = useAppStore.getState();
+          if (!state.narration.playing) void state.togglePlay();
+        },
+        pause: () => {
+          const state = useAppStore.getState();
+          if (state.narration.playing) void state.togglePlay();
+        },
+        stop: () => useAppStore.getState().stopListening(),
+        next: () => useAppStore.getState().nextSentence(),
+        previous: () => useAppStore.getState().prevSentence(),
+        seekTo: (positionMs) => useAppStore.getState().seekTo(positionMs),
+        seekBy: (offsetMs) => useAppStore.getState().seekBy(offsetMs),
+      },
+    });
+    let lastCover: string | null | undefined;
+    const sync = () => {
+      const state = useAppStore.getState();
+      const book =
+        state.books.find((item) => item.id === state.narration.bookId) ??
+        state.books.find((item) => item.id === state.settings.activeBookId);
+      const cover = book?.coverDataUrl ?? null;
+      if (cover !== lastCover) {
+        controller.setCover(cover);
+        lastCover = cover;
+      }
+      controller.update(state.narration);
+    };
+    sync();
+    const unsubscribe = useAppStore.subscribe(sync);
+    return () => {
+      unsubscribe();
+      controller.dispose();
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      const editing =
+        target instanceof Element &&
+        Boolean(
+          target.closest(
+            'input, textarea, select, [contenteditable="true"]',
+          ),
+        );
+      if (editing) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (event.repeat) return;
+        setPaletteOpen((value) => !value);
+        return;
+      }
+      if (
+        event.key === '?' &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   if (!ready) {
     return (
       <div className="app-loading" role="status">
@@ -68,7 +144,10 @@ export default function App() {
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      <TopBar onOpenDrawer={() => setDrawerOpen(true)} />
+      <TopBar
+        onOpenDrawer={() => setDrawerOpen(true)}
+        onOpenPalette={() => setPaletteOpen(true)}
+      />
       <div className="workspace">
         <Sidebar />
         <main
@@ -92,6 +171,18 @@ export default function App() {
       <PlayerBar />
       <Toasts />
       <ImportBanner />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenShortcuts={() => {
+          setPaletteOpen(false);
+          setShortcutsOpen(true);
+        }}
+      />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
 
       <dialog
         ref={drawerRef}

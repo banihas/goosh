@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { TocEntry } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon } from './Icons';
+import { AnnotationExportDialog } from './AnnotationExportDialog';
 
 const SWATCH_VAR: Record<string, string> = {
   amber: 'var(--highlight-amber)',
@@ -19,10 +20,17 @@ export function RightPanel() {
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
   const selectedBookId = useAppStore((s) => s.selectedBookId);
   const narration = useAppStore((s) => s.narration);
+  const collections = useAppStore((s) => s.collections);
+  const collectionBooks = useAppStore((s) => s.collectionBooks);
+  const queue = useAppStore((s) => s.queue);
   const loadBookDetails = useAppStore((s) => s.loadBookDetails);
   const startListening = useAppStore((s) => s.startListening);
   const togglePlay = useAppStore((s) => s.togglePlay);
+  const addQueueItem = useAppStore((s) => s.addQueueItem);
+  const removeQueueItem = useAppStore((s) => s.removeQueueItem);
+  const removeBookmark = useAppStore((s) => s.removeBookmark);
   const navigate = useNavigate();
+  const [exportOpen, setExportOpen] = useState(false);
 
   const targetId = activeBookId ?? selectedBookId ?? books[0]?.id ?? null;
   const book = books.find((b) => b.id === targetId) ?? null;
@@ -83,6 +91,14 @@ export function RightPanel() {
   const chapters = bookDetails?.chapters ?? [];
   const percent = Math.round(book.progressPercent);
   const playingThis = narration.playing && narration.bookId === book.id;
+  const metadataOnly = book.hasLocalPdf === false;
+  const inQueue = queue.some((item) => item.bookId === book.id);
+  const bookCollections = collections.filter((collection) =>
+    collectionBooks.some(
+      (entry) =>
+        entry.collectionId === collection.id && entry.bookId === book.id,
+    ),
+  );
 
   const tocItems: TocEntry[] =
     book.toc.length > 0
@@ -98,6 +114,10 @@ export function RightPanel() {
         }));
 
   const openAt = (chapterId: string, paragraphId: string) => {
+    if (metadataOnly) {
+      navigate('/import');
+      return;
+    }
     const search = new URLSearchParams({ chapter: chapterId });
     if (paragraphId) search.set('paragraph', paragraphId);
     navigate(`/reader/${book.id}?${search.toString()}`);
@@ -122,11 +142,25 @@ export function RightPanel() {
         />
       </div>
 
+      {metadataOnly ? (
+        <p className="muted small">
+          This book was synced from another device. Its PDF is not on this
+          device yet — import the same PDF to attach chapters and start reading.
+        </p>
+      ) : null}
+
       <div className="context-actions">
-        <Link to={`/reader/${book.id}`} className="btn btn-primary btn-sm">
-          <Icon name="book-open" size={16} />
-          {percent > 0 ? 'Resume reading' : 'Start reading'}
-        </Link>
+        {metadataOnly ? (
+          <Link to="/import" className="btn btn-primary btn-sm">
+            <Icon name="upload" size={16} />
+            Import PDF
+          </Link>
+        ) : (
+          <Link to={`/reader/${book.id}`} className="btn btn-primary btn-sm">
+            <Icon name="book-open" size={16} />
+            {percent > 0 ? 'Resume reading' : 'Start reading'}
+          </Link>
+        )}
         <button
           type="button"
           className="btn btn-tonal btn-sm"
@@ -134,15 +168,28 @@ export function RightPanel() {
             if (playingThis) void togglePlay();
             else void startListening(book.id);
           }}
-          disabled={!narration.configured}
+          disabled={!narration.configured || metadataOnly}
           title={
-            narration.configured
-              ? 'Listen with device voice'
-              : narration.statusMessage
+            metadataOnly
+              ? 'Import the PDF on this device to listen.'
+              : narration.configured
+                ? 'Listen with narration'
+                : narration.statusMessage
           }
         >
           <Icon name={playingThis ? 'pause' : 'headphones'} size={16} />
           {playingThis ? 'Listening' : 'Listen'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            if (inQueue) void removeQueueItem(book.id);
+            else void addQueueItem(book.id);
+          }}
+        >
+          <Icon name="queue" size={16} />
+          {inQueue ? 'In queue' : 'Queue'}
         </button>
       </div>
 
@@ -155,6 +202,11 @@ export function RightPanel() {
         {book.tags.map((tag) => (
           <span className="tag" key={tag}>
             {tag}
+          </span>
+        ))}
+        {bookCollections.map((collection) => (
+          <span className="tag tag-accent" key={collection.id}>
+            {collection.name}
           </span>
         ))}
       </div>
@@ -198,29 +250,46 @@ export function RightPanel() {
             {highlights.length} highlight{highlights.length === 1 ? '' : 's'}
           </span>
         </div>
+        <button
+          type="button"
+          className="btn btn-tonal btn-sm annotation-export-btn"
+          onClick={() => setExportOpen(true)}
+        >
+          <Icon name="upload" size={14} />
+          Export annotations
+        </button>
         {bookmarks.length === 0 && highlights.length === 0 ? (
           <p className="muted small">
             No bookmarks or highlights yet. Bookmark a section or select text in
-            the reader to highlight it.
+            the reader to highlight it. Bookmarks and notes stay on this device.
           </p>
         ) : (
           <>
-            {bookmarks.slice(0, 4).map((bookmark) => (
-              <button
-                key={bookmark.id}
-                type="button"
-                className="context-annotation-item"
-                onClick={() => openAt(bookmark.chapterId, bookmark.paragraphId)}
-              >
-                <Icon name="bookmark" size={14} />
-                <span className="annotation-snippet">
-                  <strong>{bookmark.label}</strong>
-                  <br />
-                  {bookmark.chapterTitle}
-                </span>
-              </button>
+            {bookmarks.map((bookmark) => (
+              <div className="context-annotation-row" key={bookmark.id}>
+                <button
+                  type="button"
+                  className="context-annotation-item"
+                  onClick={() => openAt(bookmark.chapterId, bookmark.paragraphId)}
+                >
+                  <Icon name="bookmark" size={14} />
+                  <span className="annotation-snippet">
+                    <strong>{bookmark.label}</strong>
+                    <br />
+                    {bookmark.chapterTitle}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove bookmark ${bookmark.label}`}
+                  onClick={() => void removeBookmark(bookmark.id)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
             ))}
-            {highlights.slice(0, 5).map((highlight) => (
+            {highlights.map((highlight) => (
               <button
                 key={highlight.id}
                 type="button"
@@ -255,6 +324,12 @@ export function RightPanel() {
           .
         </p>
       ) : null}
+
+      <AnnotationExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        initialBookId={book.id}
+      />
     </aside>
   );
 }

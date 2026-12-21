@@ -8,6 +8,7 @@ export function ImportPage() {
   const importFile = useAppStore((s) => s.importFile);
   const importSample = useAppStore((s) => s.importSample);
   const retryImport = useAppStore((s) => s.retryImport);
+  const importFileWithOcr = useAppStore((s) => s.importFileWithOcr);
   const cancelImport = useAppStore((s) => s.cancelImport);
   const clearImportError = useAppStore((s) => s.clearImportError);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -19,8 +20,22 @@ export function ImportPage() {
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
-      await importFile(file, {});
+      const bookId = await importFile(file, {});
+      if (bookId) {
+        navigate(`/reader/${bookId}`);
+        return;
+      }
     }
+  };
+
+  const importSampleAndOpen = async () => {
+    const bookId = await importSample();
+    if (bookId) navigate(`/reader/${bookId}`);
+  };
+
+  const runOcrAndOpen = async () => {
+    const bookId = await importFileWithOcr();
+    if (bookId) navigate(`/reader/${bookId}`);
   };
 
   const error = importUi.error;
@@ -38,13 +53,13 @@ export function ImportPage() {
           <h1 className="page-title">Import a PDF</h1>
           <p className="page-subtitle">
             Add a text-based PDF to your local reading room. Extraction runs
-            entirely on this device.
+            entirely on this device; scanned PDFs can use on-device OCR.
           </p>
         </div>
         <button
           type="button"
           className="btn btn-tonal btn-sm"
-          onClick={() => void importSample()}
+          onClick={() => void importSampleAndOpen()}
           disabled={importUi.active}
         >
           <Icon name="book-open" size={16} />
@@ -73,9 +88,11 @@ export function ImportPage() {
               {importUi.stage ? ` — ${importUi.stage}` : ''}
             </strong>
             <span className="muted small">
-              {importUi.total > 1
-                ? `Step ${Math.min(importUi.current, importUi.total)} of ${importUi.total}`
-                : 'Reading the file on this device'}
+              {importUi.stage.toLowerCase().includes('ocr')
+                ? `${Math.min(importUi.current, Math.max(1, importUi.total))} of ${importUi.total} pages recognized on this device`
+                : importUi.total > 1
+                  ? `Step ${Math.min(importUi.current, importUi.total)} of ${importUi.total}`
+                  : 'Reading the file on this device'}
             </span>
             <div
               className="import-progress"
@@ -137,7 +154,7 @@ export function ImportPage() {
             <button
               type="button"
               className="btn btn-tonal"
-              onClick={() => void importSample()}
+              onClick={() => void importSampleAndOpen()}
             >
               Try sample PDF
             </button>
@@ -159,10 +176,25 @@ export function ImportPage() {
                 Open book
               </Link>
             ) : null}
-            {error.actions.includes('choose') ? (
+            {error.actions.includes('ocr') ? (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
+                disabled={importUi.active}
+                onClick={() => void runOcrAndOpen()}
+              >
+                <Icon name="file-text" size={16} />
+                Run on-device OCR
+              </button>
+            ) : null}
+            {error.actions.includes('choose') ? (
+              <button
+                type="button"
+                className={
+                  error.actions.includes('ocr')
+                    ? 'btn btn-tonal btn-sm'
+                    : 'btn btn-primary btn-sm'
+                }
                 onClick={openPicker}
               >
                 Choose another file
@@ -178,10 +210,17 @@ export function ImportPage() {
                 Retry
               </button>
             ) : null}
+            {error.actions.includes('ocr') ? (
+              <p className="muted small import-ocr-note">
+                Runs Tesseract.js entirely in this browser with bundled assets
+                (up to 120 pages, English). Password-protected PDFs are rejected
+                and must be unlocked before import.
+              </p>
+            ) : null}
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => void importSample()}
+              onClick={() => void importSampleAndOpen()}
             >
               Try sample PDF
             </button>
@@ -193,7 +232,7 @@ export function ImportPage() {
                 navigate('/');
               }}
             >
-              Back to Home
+              Back
             </button>
           </div>
         </div>
@@ -201,19 +240,21 @@ export function ImportPage() {
 
       <div className="import-notes">
         <div className="card import-note">
-          <h3>Text-based PDFs</h3>
+          <h3>Text-based &amp; scanned PDFs</h3>
           <p>
-            Goosh reads selectable text. Scanned, image-only and
-            password-protected PDFs are rejected in this release with a clear
-            recovery path — OCR arrives in a later ship.
+            Goosh reads selectable text directly. Scanned or image-only PDFs can
+            run on-device Tesseract.js OCR to build searchable reflowed text;
+            password-protected PDFs are rejected with recovery copy — remove the
+            password and try again.
           </p>
         </div>
         <div className="card import-note">
           <h3>Stays on this device</h3>
           <p>
             Your PDF, extracted chapters, figures, highlights and reading
-            position are stored in this browser's local IndexedDB. No runtime
-            network requests are made.
+            position are stored in this browser's local IndexedDB. OCR runs
+            locally with bundled assets; no runtime network requests are made
+            except user-configured cloud TTS and optional Supabase sync.
           </p>
         </div>
         <div className="card import-note">

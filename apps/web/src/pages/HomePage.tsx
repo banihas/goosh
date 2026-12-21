@@ -7,12 +7,15 @@ import { BookCard, BookRow } from '../components/BookItems';
 import { Icon } from '../components/Icons';
 import { ActionMenu, type MenuAction } from '../components/ui';
 import { BookMetadataDialog } from '../components/BookMetadataDialog';
+import { CollectionsManagerDialog, QueueDialog } from '../components/CollectionsDialogs';
+import { voiceSourceLabel } from '../lib/tts/settings';
 
 export function HomePage() {
   const books = useAppStore((s) => s.books);
   const details = useAppStore((s) => s.details);
   const settings = useAppStore((s) => s.settings);
   const narration = useAppStore((s) => s.narration);
+  const queue = useAppStore((s) => s.queue);
   const importUi = useAppStore((s) => s.importUi);
   const importSample = useAppStore((s) => s.importSample);
   const startListening = useAppStore((s) => s.startListening);
@@ -20,13 +23,19 @@ export function HomePage() {
   const deleteBook = useAppStore((s) => s.deleteBook);
   const location = useLocation();
   const [editingBook, setEditingBook] = useState<Book | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
 
   useEffect(() => {
     if (location.hash === '#queue') {
       const element = document.getElementById('queue');
       element?.scrollIntoView({ block: 'start' });
     }
-  }, [location.hash, location.key, books.length]);
+    const params = new URLSearchParams(location.search);
+    if (params.get('queue') === '1') setQueueOpen(true);
+    if (params.get('collections') === '1') setCollectionsOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.hash, location.key, location.search, books.length]);
 
   const sortedBooks = useMemo(
     () =>
@@ -47,6 +56,13 @@ export function HomePage() {
       ),
     [books],
   );
+
+  const queuedBooks = useMemo(() => {
+    const byId = new Map(books.map((book) => [book.id, book]));
+    return queue
+      .map((item) => byId.get(item.bookId))
+      .filter((book): book is Book => Boolean(book));
+  }, [books, queue]);
 
   if (books.length === 0) {
     return (
@@ -130,13 +146,34 @@ export function HomePage() {
           <h1>Your reading room</h1>
           <p>
             {books.length} book{books.length === 1 ? '' : 's'} · saved on this
-            device · device voice {narration.configured ? 'ready' : 'not configured'}
+            device · narration{' '}
+            {narration.configured
+              ? voiceSourceLabel(narration.providerId ?? settings.tts.providerId)
+              : 'not configured'}
           </p>
         </div>
-        <Link to="/import" className="btn btn-tonal btn-sm">
-          <Icon name="plus" size={16} />
-          Import PDF
-        </Link>
+        <div className="empty-actions">
+          <button
+            type="button"
+            className="btn btn-tonal btn-sm"
+            onClick={() => setCollectionsOpen(true)}
+          >
+            <Icon name="library" size={16} />
+            Collections
+          </button>
+          <button
+            type="button"
+            className="btn btn-tonal btn-sm"
+            onClick={() => setQueueOpen(true)}
+          >
+            <Icon name="queue" size={16} />
+            Reading queue
+          </button>
+          <Link to="/import" className="btn btn-tonal btn-sm">
+            <Icon name="plus" size={16} />
+            Import PDF
+          </Link>
+        </div>
       </div>
 
       <section className="hero" aria-label="Continue reading">
@@ -226,7 +263,9 @@ export function HomePage() {
             title={narration.statusMessage}
           >
             <span className="voice-dot" aria-hidden="true" />
-            {narration.configured ? 'Device voice · offline' : 'Not configured'}
+            {narration.configured
+              ? voiceSourceLabel(narration.providerId ?? settings.tts.providerId)
+              : 'Not configured'}
           </span>
         </div>
         <div className="continue-listening card">
@@ -242,7 +281,11 @@ export function HomePage() {
             ) : null}
           </div>
           <div className="continue-listening-body">
-            <span className="eyebrow">Device speech</span>
+            <span className="eyebrow">
+              {narration.configured
+                ? voiceSourceLabel(narration.providerId ?? settings.tts.providerId)
+                : 'Narration'}
+            </span>
             <strong>
               {listeningBook ? listeningBook.title : 'Choose a book to listen'}
             </strong>
@@ -252,10 +295,10 @@ export function HomePage() {
                 : narration.started &&
                     narration.bookId === listeningBook?.id &&
                     narration.chapterTitle
-                  ? `${narration.chapterTitle} · sentence ${narration.unitIndex + 1} of ${narration.unitCount}`
+                  ? `${narration.chapterTitle} · sentence ${narration.sentenceIndex + 1} of ${narration.sentenceCount}`
                   : listeningBook?.progressChapterTitle
                     ? `Continue from ${listeningBook.progressChapterTitle}`
-                    : 'Sentence-by-sentence playback with highlighting and speed control.'}
+                    : 'Sentence-by-sentence playback with highlighting, word timing, and speed control.'}
             </span>
           </div>
           <button
@@ -283,22 +326,48 @@ export function HomePage() {
           <h2 className="section-title" id="queue-title">
             Reading queue
           </h2>
-          <Link to="/library" className="section-link">
-            Show all
-            <Icon name="arrow-right" size={14} />
-          </Link>
+          <div className="settings-inline">
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setQueueOpen(true)}
+            >
+              Manage queue
+            </button>
+            <Link to="/library" className="section-link">
+              Show all
+              <Icon name="arrow-right" size={14} />
+            </Link>
+          </div>
         </div>
-        <div className="track-list" role="list" aria-label="Reading queue">
-          {sortedBooks.map((book, index) => (
-            <BookRow
-              key={book.id}
-              book={book}
-              index={index}
-              mode="queue"
-              onEdit={setEditingBook}
-            />
-          ))}
-        </div>
+        {queuedBooks.length === 0 ? (
+          <div className="card queue-empty">
+            <p className="muted small">
+              No books queued yet. Add books from Library or Home to plan what to
+              read next.
+            </p>
+            <button
+              type="button"
+              className="btn btn-tonal btn-sm"
+              onClick={() => setQueueOpen(true)}
+            >
+              <Icon name="queue" size={16} />
+              Manage queue
+            </button>
+          </div>
+        ) : (
+          <div className="track-list" role="list" aria-label="Reading queue">
+            {queuedBooks.map((book, index) => (
+              <BookRow
+                key={book.id}
+                book={book}
+                index={index}
+                mode="queue"
+                onEdit={setEditingBook}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="section" aria-labelledby="listening-list-title">
@@ -342,6 +411,11 @@ export function HomePage() {
         book={editingBook}
         open={editingBook !== null}
         onClose={() => setEditingBook(null)}
+      />
+      <QueueDialog open={queueOpen} onClose={() => setQueueOpen(false)} />
+      <CollectionsManagerDialog
+        open={collectionsOpen}
+        onClose={() => setCollectionsOpen(false)}
       />
     </div>
   );

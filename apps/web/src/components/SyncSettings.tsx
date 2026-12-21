@@ -1,0 +1,266 @@
+import { useState, type FormEvent } from 'react';
+import { useAppStore } from '../state/store';
+
+function formatLastSynced(timestamp: number | null): string {
+  if (!timestamp) return 'Never';
+  const date = new Date(timestamp);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function SyncSettings() {
+  const sync = useAppStore((s) => s.syncUi);
+  const sendSyncCode = useAppStore((s) => s.sendSyncCode);
+  const resendSyncCode = useAppStore((s) => s.resendSyncCode);
+  const resetSyncSignIn = useAppStore((s) => s.resetSyncSignIn);
+  const verifySyncCode = useAppStore((s) => s.verifySyncCode);
+  const signOutSync = useAppStore((s) => s.signOutSync);
+  const syncNow = useAppStore((s) => s.syncNow);
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+
+  const busy = sync.sendingCode || sync.verifying || sync.syncing;
+
+  if (!sync.configured) {
+    return (
+      <div className="sync-settings">
+        <p className="panel-note">
+          Keep reading progress, highlights, book metadata, covers, and
+          preferences in sync across your devices. PDFs stay on each device and
+          match by content hash.
+        </p>
+        <section className="reader-panel-section" aria-labelledby="sync-unconfigured-title">
+          <h3 id="sync-unconfigured-title">Sync isn’t configured</h3>
+          <p className="muted small">
+            Goosh runs fully on this device. Add VITE_SUPABASE_URL and
+            VITE_SUPABASE_ANON_KEY at build time to enable optional cloud sync
+            for progress, highlights, metadata, covers, and preferences.
+          </p>
+          <p className="muted small">
+            See <code>apps/web/.env.example</code> and{' '}
+            <code>apps/web/README.md</code> for local Supabase setup. No secrets
+            are bundled in the app.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
+  const submitEmail = (event: FormEvent) => {
+    event.preventDefault();
+    void sendSyncCode(email);
+  };
+  const submitCode = (event: FormEvent) => {
+    event.preventDefault();
+    void verifySyncCode(code);
+  };
+
+  const conflictText =
+    sync.lastConflictCount > 0
+      ? `${sync.lastConflictCount} remote change${sync.lastConflictCount === 1 ? ' was' : 's were'} kept as your local edits. They will be pushed on the next sync.`
+      : null;
+
+  return (
+    <div className="sync-settings">
+      <p className="panel-note">
+        Keep reading progress, highlights, book metadata, covers, and
+        preferences in sync across your devices. PDFs stay on each device and
+        match by content hash.
+      </p>
+      <p className="muted small">
+        Only your provider, model, voice, font, theme, and reading preferences
+        sync. API keys stay on this device. Notes, bookmarks, image highlights,
+        collections, the reading queue, page thumbnails, and extracted text stay
+        on this device.
+      </p>
+
+      {sync.offline ? (
+        <p className="sync-banner" role="status">
+          You’re offline. Local changes are saved on this device and will sync
+          when you reconnect.
+        </p>
+      ) : null}
+
+      {sync.error ? (
+        <div className="sync-banner sync-error" role="alert">
+          <span>{sync.error}</span>
+          {sync.signedIn ? (
+            <button
+              type="button"
+              className="btn btn-tonal btn-sm"
+              disabled={sync.syncing}
+              onClick={() => void syncNow()}
+            >
+              Retry sync
+            </button>
+          ) : sync.pendingEmail ? (
+            <button
+              type="button"
+              className="btn btn-tonal btn-sm"
+              disabled={sync.sendingCode}
+              onClick={() => void resendSyncCode()}
+            >
+              Resend code
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {sync.message ? (
+        <p className="sync-banner sync-message" role="status" aria-live="polite">
+          {sync.message}
+        </p>
+      ) : null}
+
+      {!sync.signedIn && sync.pendingChanges > 0 ? (
+        <p className="muted small">
+          {sync.pendingChanges} pending change{sync.pendingChanges === 1 ? '' : 's'}{' '}
+          saved on this device and will sync after you sign in.
+        </p>
+      ) : null}
+
+      {sync.loading ? (
+        <p className="muted small" role="status">
+          Checking account…
+        </p>
+      ) : sync.signedIn ? (
+        <section className="reader-panel-section" aria-labelledby="sync-account-title">
+          <h3 id="sync-account-title">Signed in</h3>
+          <div className="settings-row">
+            <div className="settings-row-label">
+              <strong>{sync.email}</strong>
+              <span>
+                {sync.offline ? 'Offline' : 'Online'} ·{' '}
+                {sync.pendingChanges === 0
+                  ? 'Up to date'
+                  : `${sync.pendingChanges} pending change${sync.pendingChanges === 1 ? '' : 's'}`}{' '}
+                · Last synced: {formatLastSynced(sync.lastSyncedAt)}
+              </span>
+            </div>
+          </div>
+          <p className="muted small">
+            This device is linked to {sync.boundEmail || sync.email}.
+          </p>
+          {conflictText ? (
+            <p className="small" role="status">
+              {conflictText}
+            </p>
+          ) : null}
+          <div className="settings-inline">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={() => void syncNow()}
+            >
+              {sync.syncing ? 'Syncing…' : 'Sync now'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-tonal btn-sm"
+              disabled={sync.syncing}
+              onClick={() => void signOutSync()}
+            >
+              Sign out
+            </button>
+          </div>
+          {sync.syncing ? (
+            <p className="muted small" role="status">
+              Syncing your reading room…
+            </p>
+          ) : null}
+        </section>
+      ) : !sync.codeSent ? (
+        <section className="reader-panel-section" aria-labelledby="sync-email-title">
+          <h3 id="sync-email-title">Sign in with email</h3>
+          <p className="muted small">
+            We’ll email you a one-time code to verify this device.
+          </p>
+          <form className="modal-form" onSubmit={submitEmail}>
+            <label className="field-label">
+              Email address
+              <span className="field">
+                <input
+                  data-autofocus
+                  type="email"
+                  name="sync-email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                />
+              </span>
+            </label>
+            <div className="settings-inline">
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={sync.sendingCode || sync.verifying}
+              >
+                {sync.sendingCode ? 'Sending…' : 'Send sign-in code'}
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : (
+        <section className="reader-panel-section" aria-labelledby="sync-code-title">
+          <h3 id="sync-code-title">Enter your sign-in code</h3>
+          <p className="muted small">Code sent to {sync.pendingEmail ?? ''}</p>
+          <form className="modal-form" onSubmit={submitCode}>
+            <label className="field-label">
+              Sign-in code
+              <span className="field">
+                <input
+                  data-autofocus
+                  type="text"
+                  name="sync-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="6-digit code"
+                />
+              </span>
+            </label>
+            <div className="settings-inline">
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={sync.verifying}
+              >
+                {sync.verifying ? 'Verifying…' : 'Verify code'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-tonal btn-sm"
+                disabled={sync.sendingCode}
+                onClick={() => void resendSyncCode()}
+              >
+                Resend code
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => {
+                  setCode('');
+                  resetSyncSignIn();
+                }}
+              >
+                Use a different email
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <p className="muted small">
+        Sign-in uses an email one-time code. This install stays linked to the
+        first account that signs in; signing out keeps your local books and
+        progress. Removing local app data is required to use a different
+        account.
+      </p>
+    </div>
+  );
+}

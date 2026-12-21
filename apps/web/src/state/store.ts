@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   DEFAULT_APP_SETTINGS,
+  DEFAULT_LIBRARY_PREFS,
   DEFAULT_READER_SETTINGS,
   DEFAULT_TEXT_FILTER,
   type AppSettings,
@@ -8,19 +9,30 @@ import {
   type BookDetails,
   type Bookmark,
   type ChromeTheme,
+  type Collection,
+  type CollectionBook,
   type Highlight,
   type ImportErrorInfo,
   type ImportProgress,
+  type LibraryPrefs,
   type NarrationState,
-  type NarrationUnit,
   type ReaderSettings,
   type ReadingPosition,
+  type ReadingQueueItem,
+  type StoredChapter,
   type TextFilterSettings,
   type Toast,
+  type TtsModel,
+  type TtsProviderId,
+  type TtsSettings,
+  type TtsVoice,
 } from '../types';
 import {
+  addBookToCollection,
+  addToReadingQueue,
   deleteBookCascade,
   deleteBookmark,
+  deleteCollection as storageDeleteCollection,
   deleteHighlight,
   getBook,
   getChapters,
@@ -29,12 +41,21 @@ import {
   getSetting,
   listBookmarks,
   listBooks,
+  listCollectionBooks,
+  listCollections,
   listHighlights,
+  listReadingQueue,
+  moveReadingQueueItem,
   putBook,
   putBookDetails,
   putBookmark,
+  putCollection,
   putHighlight,
   putPosition,
+  removeAllLocalData,
+  removeBookFromCollection,
+  removeFromReadingQueue,
+  replaceBookCollections,
   restoreBookSnapshot,
   setSetting,
   positionId,
@@ -42,9 +63,73 @@ import {
 } from '../lib/storage';
 import { newId } from '../lib/hash';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
+import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { normalizeTextFilter } from '../lib/textFilter';
 import { buildNarrationUnits } from '../lib/core';
-import { SpeechEngine } from '../lib/speech';
+import { NarrationEngine, type NarrationLocation } from '../lib/tts/engine';
+import {
+  clearNarrationCache,
+  narrationCacheTotalBytes,
+  narrationCacheUsage,
+  pruneNarrationCache,
+  removeBookNarrationCache,
+  synthesizeAndStore,
+  lookupNarration,
+} from '../lib/tts/audioCache';
+import {
+  getApiKey,
+  hasApiKey,
+  removeApiKey,
+  clearAllApiKeys,
+  saveApiKey,
+} from '../lib/tts/credentials';
+import { TtsError, loadModels, loadVoices } from '../lib/tts/providers';
+import {
+  effectivePitchFor,
+  normalizeTtsSettings,
+  normalizeTtsSettings as normalizeSpeechSettings,
+  snapSpeed,
+  ttsProviderLabel,
+  validatePronunciation,
+} from '../lib/tts/settings';
+import { pronounceText } from '../lib/tts/pronunciation';
+import { ttsCacheKey } from '../lib/tts/chunking';
+import {
+  loadSystemVoices,
+  speechSupported,
+} from '../lib/tts/systemSpeech';
+import {
+  estimateOfflineCharacters,
+  narrationSegmentsForBook,
+  offlineJobScopeLabel,
+  type OfflineDownloadJob,
+} from '../lib/tts/offlineDownloads';
+import {
+  decodeLibraryPrefs,
+  encodeLibraryPrefs,
+  validateCollectionName,
+} from '../lib/library';
+import {
+  backupFileName,
+  exportBackupJson,
+  restoreBackup,
+  type BackupFile,
+  type BackupRestoreResult,
+} from '../lib/backup';
+import { getSupabaseConfig } from '../lib/sync/config';
+import {
+  SupabaseAuthGateway,
+  SupabaseSyncGateway,
+  type SyncAuthGateway,
+} from '../lib/sync/gateway';
+import { SyncEngine } from '../lib/sync/engine';
+import {
+  SyncAccountMismatchException,
+  SyncAuthException,
+  type SyncResult,
+  type SyncUser,
+} from '../lib/sync/models';
+import { IndexedDbSyncRepository } from '../lib/sync/repository';
 
 export interface ImportUiState {
   active: boolean;
@@ -56,13 +141,59 @@ export interface ImportUiState {
   isSample: boolean;
 }
 
+export interface SyncUiState {
+  configured: boolean;
+  loading: boolean;
+  signedIn: boolean;
+  email: string | null;
+  boundEmail: string;
+  codeSent: boolean;
+  pendingEmail: string | null;
+  sendingCode: boolean;
+  verifying: boolean;
+  syncing: boolean;
+  lastSyncedAt: number | null;
+  error: string | null;
+  message: string | null;
+  offline: boolean;
+  pendingChanges: number;
+  lastConflictCount: number;
+}
+
+export interface SpeechUiState {
+  loading: boolean;
+  hasKey: boolean;
+  models: TtsModel[];
+  voices: TtsVoice[];
+  systemVoices: TtsVoice[];
+  testing: boolean;
+  loadingVoices: boolean;
+  error: string | null;
+  message: string | null;
+  cacheBytes: number;
+  cacheByBook: Array<{
+    bookId: string;
+    bookTitle: string;
+    clipCount: number;
+    bytes: number;
+  }>;
+  systemSpeechAvailable: boolean;
+}
+
 interface AppState {
   ready: boolean;
   books: Book[];
   details: BookDetails | null;
   detailsLoading: boolean;
   settings: AppSettings;
+  libraryPrefs: LibraryPrefs;
+  collections: Collection[];
+  collectionBooks: CollectionBook[];
+  queue: ReadingQueueItem[];
   narration: NarrationState;
+  speech: SpeechUiState;
+  syncUi: SyncUiState;
+  offlineJob: OfflineDownloadJob | null;
   toasts: Toast[];
   importUi: ImportUiState;
   selectedBookId: string | null;
@@ -74,12 +205,47 @@ interface AppState {
   updateReaderSettings: (patch: Partial<ReaderSettings>) => Promise<void>;
   updateTextFilter: (patch: Partial<TextFilterSettings>) => Promise<void>;
   resetTextFilter: () => Promise<void>;
+  updateNarrationSettings: (patch: Partial<TtsSettings>) => Promise<void>;
+  setNarrationProvider: (providerId: TtsProviderId) => Promise<void>;
+  saveSpeechKey: (key: string) => Promise<boolean>;
+  removeSpeechKey: () => Promise<void>;
+  testSpeechConnection: (typedKey?: string) => Promise<void>;
+  selectSpeechModel: (modelId: string) => Promise<void>;
+  selectSpeechVoice: (voiceId: string) => Promise<void>;
+  selectSpeechSecondaryVoice: (voiceId: string) => Promise<void>;
+  addPronunciation: (source: string, replacement: string) => Promise<string | null>;
+  updatePronunciation: (
+    id: string,
+    source: string,
+    replacement: string,
+  ) => Promise<string | null>;
+  deletePronunciation: (id: string) => Promise<void>;
+  togglePronunciation: (id: string, enabled: boolean) => Promise<void>;
+  refreshSpeechCache: (prune?: boolean) => Promise<void>;
+  clearNarrationCacheAction: () => Promise<void>;
+  removeBookNarrationCacheAction: (bookId: string) => Promise<void>;
+  pruneNarrationCacheAction: () => Promise<void>;
+  startOfflineDownload: (bookId: string, chapterId?: string | null) => Promise<void>;
+  cancelOfflineDownload: () => void;
+  retryOfflineDownload: () => Promise<void>;
+  dismissOfflineDownload: () => void;
   refreshBooks: () => Promise<Book[]>;
+  refreshLibraryData: () => Promise<void>;
+  setLibraryPrefs: (patch: Partial<LibraryPrefs>) => Promise<void>;
+  createCollection: (name: string) => Promise<string | null>;
+  renameCollection: (id: string, name: string) => Promise<string | null>;
+  deleteCollection: (id: string) => Promise<void>;
+  toggleCollectionBook: (collectionId: string, bookId: string) => Promise<void>;
+  setBookCollections: (bookId: string, collectionIds: string[]) => Promise<void>;
+  addQueueItem: (bookId: string) => Promise<void>;
+  removeQueueItem: (bookId: string) => Promise<void>;
+  moveQueueItem: (bookId: string, delta: number) => Promise<void>;
   setActiveBook: (bookId: string) => Promise<void>;
   loadBookDetails: (bookId: string) => Promise<BookDetails | null>;
   importFile: (file: File, options?: { sample?: boolean }) => Promise<string | null>;
   importSample: () => Promise<string | null>;
   retryImport: () => Promise<string | null>;
+  importFileWithOcr: () => Promise<string | null>;
   cancelImport: () => void;
   clearImportError: () => void;
   deleteBook: (bookId: string) => Promise<void>;
@@ -89,7 +255,7 @@ interface AppState {
     patch: Partial<Pick<Book, 'title' | 'author' | 'description' | 'tags' | 'collection'>>,
   ) => Promise<void>;
   saveReadingPosition: (position: ReadingPosition) => Promise<void>;
-  saveListeningPosition: (unit: NarrationUnit) => Promise<void>;
+  saveListeningPosition: (location: NarrationLocation) => Promise<void>;
   addBookmark: (input: {
     bookId: string;
     chapterId: string;
@@ -114,11 +280,35 @@ interface AppState {
   togglePlay: () => Promise<void>;
   nextSentence: () => void;
   prevSentence: () => void;
-  setRate: (rate: number) => void;
+  setRate: (rate: number) => Promise<void>;
+  seekTo: (positionMs: number) => void;
+  seekBy: (offsetMs: number) => void;
+  setSleepTimer: (mode: NarrationState['sleepTimer']) => void;
+  setRepeatMode: (mode: NarrationState['repeatMode']) => void;
+  retryNarration: () => void;
+  useDeviceVoice: () => Promise<void>;
   stopListening: () => void;
+  exportBackup: () => Promise<{ json: string; fileName: string }>;
+  applyBackup: (backup: BackupFile) => Promise<BackupRestoreResult>;
+  removeAllData: () => Promise<void>;
+  initSync: () => Promise<void>;
+  handleSyncUser: (user: SyncUser | null) => Promise<void>;
+  sendSyncCode: (email: string) => Promise<void>;
+  resendSyncCode: () => Promise<void>;
+  resetSyncSignIn: () => void;
+  verifySyncCode: (code: string) => Promise<void>;
+  signOutSync: () => Promise<void>;
+  syncNow: () => Promise<void>;
+  refreshPendingChanges: () => Promise<void>;
+  noteLocalMutation: () => void;
   toast: (
     message: string,
-    options?: { actionLabel?: string; onAction?: () => void; tone?: Toast['tone']; durationMs?: number },
+    options?: {
+      actionLabel?: string;
+      onAction?: () => void;
+      tone?: Toast['tone'];
+      durationMs?: number;
+    },
   ) => void;
   dismissToast: (id: string) => void;
 }
@@ -131,6 +321,7 @@ const UNCONFIGURED_NARRATION: NarrationState = {
   bookTitle: null,
   chapterId: null,
   chapterTitle: null,
+  paragraphId: null,
   unitIndex: 0,
   unitCount: 0,
   playing: false,
@@ -138,6 +329,30 @@ const UNCONFIGURED_NARRATION: NarrationState = {
   rate: 1,
   activeText: '',
   activeChapterTitle: '',
+  status: 'idle',
+  providerId: null,
+  modelId: null,
+  modelName: null,
+  voiceId: null,
+  voiceName: null,
+  voiceModelLabel: 'Narration',
+  speakingVoiceLabel: null,
+  segmentIndex: 0,
+  segmentCount: 0,
+  sentenceIndex: 0,
+  sentenceCount: 0,
+  sentenceText: '',
+  activeRange: null,
+  activeRanges: [],
+  activeWordRange: null,
+  durationMs: null,
+  positionMs: 0,
+  estimatedTotalMs: 0,
+  estimatedElapsedMs: 0,
+  sleepTimer: 'off',
+  repeatMode: 'off',
+  completed: false,
+  error: null,
 };
 
 const EMPTY_IMPORT_UI: ImportUiState = {
@@ -150,12 +365,67 @@ const EMPTY_IMPORT_UI: ImportUiState = {
   isSample: false,
 };
 
+const EMPTY_SPEECH: SpeechUiState = {
+  loading: true,
+  hasKey: false,
+  models: [],
+  voices: [],
+  systemVoices: [],
+  testing: false,
+  loadingVoices: false,
+  error: null,
+  message: null,
+  cacheBytes: 0,
+  cacheByBook: [],
+  systemSpeechAvailable: false,
+};
+
+const INITIAL_SYNC: SyncUiState = {
+  configured: getSupabaseConfig().configured,
+  loading: getSupabaseConfig().configured,
+  signedIn: false,
+  email: null,
+  boundEmail: '',
+  codeSent: false,
+  pendingEmail: null,
+  sendingCode: false,
+  verifying: false,
+  syncing: false,
+  lastSyncedAt: null,
+  error: null,
+  message: null,
+  offline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  pendingChanges: 0,
+  lastConflictCount: 0,
+};
+
 let initStarted = false;
 let currentAbort: AbortController | null = null;
 let lastAttemptedFile: File | null = null;
 let lastImportWasSample = false;
-let engineInstance: SpeechEngine | null = null;
-let lastListeningKey = '';
+let engineInstance: NarrationEngine | null = null;
+let lastDeletedSnapshot: DeletedBookSnapshot | null = null;
+
+let syncAuth: SupabaseAuthGateway | SyncAuthGateway | null = null;
+let syncRepository: IndexedDbSyncRepository | null = null;
+let syncEngine: SyncEngine | null = null;
+let syncAuthUnsubscribe: (() => void) | null = null;
+let syncDebounce: ReturnType<typeof setTimeout> | null = null;
+let syncListenersAttached = false;
+let verifyInProgress = false;
+let refusedUserId: string | null = null;
+
+let offlineToken = 0;
+let offlineCancelled = false;
+let offlineLastRequest: { bookId: string; chapterId?: string | null } | null = null;
+
+const speechCatalogs: Record<
+  'openrouter' | 'elevenlabs',
+  { models: TtsModel[]; voices: TtsVoice[] }
+> = {
+  openrouter: { models: [], voices: [] },
+  elevenlabs: { models: [], voices: [] },
+};
 
 function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
   const source = stored ?? {};
@@ -167,10 +437,16 @@ function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
       ...DEFAULT_TEXT_FILTER,
       ...(source.textFilter ?? {}),
     }),
+    tts: normalizeSpeechSettings(source.tts ?? DEFAULT_APP_SETTINGS.tts),
+    syncDirty: source.syncDirty === true,
   };
 }
 
-export function computePercent(details: BookDetails, chapterId: string, paragraphId: string): number {
+export function computePercent(
+  details: BookDetails,
+  chapterId: string,
+  paragraphId: string,
+): number {
   const total = details.chapters.reduce((sum, c) => sum + c.paragraphs.length, 0);
   if (total <= 0) return 0;
   let seen = 0;
@@ -185,44 +461,129 @@ export function computePercent(details: BookDetails, chapterId: string, paragrap
   return 0;
 }
 
-function getEngine(): SpeechEngine {
+function getEngine(): NarrationEngine {
   if (!engineInstance) {
-    engineInstance = new SpeechEngine((state) => {
-      useAppStore.setState({ narration: state });
-      if (state.bookId && state.unitCount > 0 && state.started) {
-        const unit = engineInstance?.currentUnit();
-        if (unit) {
-          const key = `${state.bookId}:${unit.index}`;
-          if (key !== lastListeningKey) {
-            lastListeningKey = key;
-            void useAppStore.getState().saveListeningPosition(unit);
-          }
-        }
-      }
+    engineInstance = new NarrationEngine({
+      onChange: (state) => {
+        useAppStore.setState({ narration: state });
+      },
+      onLocation: (location) => {
+        void useAppStore.getState().saveListeningPosition(location);
+      },
     });
   }
   return engineInstance;
 }
 
-function unitsForBook(
-  bookId: string,
-  chapters: BookDetails['chapters'],
+function loadEngineForBook(
+  book: Book,
+  details: BookDetails,
   settings: AppSettings,
-): NarrationUnit[] {
-  return buildNarrationUnits(bookId, chapters, settings.textFilter);
+  resume?: { chapterId?: string | null; paragraphId?: string | null } | null,
+): void {
+  const engine = getEngine();
+  engine.setSettings(settings.tts);
+  engine.load({
+    bookId: book.id,
+    bookTitle: book.title,
+    chapters: details.chapters,
+    textFilter: settings.textFilter,
+    settings: settings.tts,
+    resume: resume ?? null,
+  });
 }
 
-function findUnitIndex(
-  units: NarrationUnit[],
-  chapterId: string | null,
-  paragraphId: string | null,
-): number {
-  if (!chapterId) return -1;
-  const exact = units.findIndex(
-    (u) => u.chapterId === chapterId && u.paragraphId === paragraphId,
+async function refreshLibraryData(): Promise<void> {
+  const [collections, collectionBooks, queue] = await Promise.all([
+    listCollections(),
+    listCollectionBooks(),
+    listReadingQueue(),
+  ]);
+  useAppStore.setState({ collections, collectionBooks, queue });
+}
+
+async function computePendingChanges(): Promise<number> {
+  if (!syncRepository) return 0;
+  const [dirtyBooks, dirtyPositions, dirtyHighlights, settingsDirty] =
+    await Promise.all([
+      syncRepository.getDirtyBooks(),
+      syncRepository.getDirtyReadingPositions(),
+      syncRepository.getDirtyHighlights(),
+      syncRepository.isSettingsDirty(),
+    ]);
+  return (
+    dirtyBooks.length +
+    dirtyPositions.length +
+    dirtyHighlights.length +
+    (settingsDirty ? 1 : 0)
   );
-  if (exact >= 0) return exact;
-  return units.findIndex((u) => u.chapterId === chapterId);
+}
+
+function remapExtractedToExisting(
+  extracted: {
+    book: Book;
+    chapters: StoredChapter[];
+    figures: Array<{
+      id: string;
+      bookId: string;
+      chapterId: string;
+      orderIndex: number;
+      beforeParagraphId: string | null;
+      sourcePage: number;
+      caption: string;
+      dataUrl: string;
+      width: number;
+      height: number;
+    }>;
+  },
+  existing: Book,
+): typeof extracted {
+  if (extracted.book.id === existing.id) return extracted;
+  const chapterMap = new Map<string, string>();
+  const paragraphMap = new Map<string, string>();
+  for (const chapter of extracted.chapters) {
+    const newChapterId = `${existing.id}-${chapter.id}`;
+    chapterMap.set(chapter.id, newChapterId);
+    for (const paragraph of chapter.paragraphs) {
+      paragraphMap.set(paragraph.id, `${existing.id}-${paragraph.id}`);
+    }
+  }
+  const chapters = extracted.chapters.map((chapter) => ({
+    ...chapter,
+    id: chapterMap.get(chapter.id) ?? chapter.id,
+    bookId: existing.id,
+    paragraphs: chapter.paragraphs.map((paragraph) => ({
+      ...paragraph,
+      id: paragraphMap.get(paragraph.id) ?? paragraph.id,
+      bookId: existing.id,
+      chapterId: chapterMap.get(chapter.id) ?? paragraph.chapterId,
+    })),
+  }));
+  const figures = extracted.figures.map((figure) => ({
+    ...figure,
+    id: `${existing.id}-${figure.id}`,
+    bookId: existing.id,
+    chapterId: chapterMap.get(figure.chapterId) ?? figure.chapterId,
+    beforeParagraphId: figure.beforeParagraphId
+      ? paragraphMap.get(figure.beforeParagraphId) ?? figure.beforeParagraphId
+      : null,
+  }));
+  return {
+    book: {
+      ...extracted.book,
+      id: existing.id,
+      toc: extracted.book.toc.map((entry) => ({
+        ...entry,
+        id: `${existing.id}-${entry.id}`,
+        parentId: entry.parentId ? `${existing.id}-${entry.parentId}` : null,
+        targetChapterId: chapterMap.get(entry.targetChapterId) ?? entry.targetChapterId,
+        targetParagraphId:
+          paragraphMap.get(entry.targetParagraphId) ?? entry.targetParagraphId,
+      })),
+    },
+    chapters,
+    figures,
+  };
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -231,7 +592,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   details: null,
   detailsLoading: false,
   settings: DEFAULT_APP_SETTINGS,
+  libraryPrefs: DEFAULT_LIBRARY_PREFS,
+  collections: [],
+  collectionBooks: [],
+  queue: [],
   narration: UNCONFIGURED_NARRATION,
+  speech: EMPTY_SPEECH,
+  syncUi: INITIAL_SYNC,
+  offlineJob: null,
   toasts: [],
   importUi: EMPTY_IMPORT_UI,
   selectedBookId: null,
@@ -240,21 +608,75 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (initStarted) return;
     initStarted = true;
     try {
-      const stored = await getSetting<Partial<AppSettings> | undefined>(
-        'appSettings',
-        undefined,
-      );
-      const settings = mergeSettings(stored);
-      const books = await listBooks();
+      const [storedSettings, rawPrefs, books, collections, collectionBooks, queue] =
+        await Promise.all([
+          getSetting<Partial<AppSettings> | undefined>('appSettings', undefined),
+          getSetting<unknown>('libraryPrefs', undefined),
+          listBooks(),
+          listCollections(),
+          listCollectionBooks(),
+          listReadingQueue(),
+        ]);
+      const settings = mergeSettings(storedSettings);
+      const libraryPrefs = decodeLibraryPrefs(rawPrefs);
       const engine = getEngine();
+      engine.setSettings(settings.tts);
+      const [systemVoices, openRouterKey, elevenLabsKey] = await Promise.all([
+        loadSystemVoices(),
+        hasApiKey('openrouter'),
+        hasApiKey('elevenlabs'),
+      ]);
+      engine.setCredentialStatus({
+        system: speechSupported(),
+        openrouter: openRouterKey,
+        elevenlabs: elevenLabsKey,
+      });
+      engine.setCatalog('system', [], systemVoices);
+      const provider = settings.tts.providerId;
+      const cachedCatalog =
+        provider === 'system'
+          ? { models: [], voices: systemVoices }
+          : speechCatalogs[provider];
+      engine.setCatalog(provider, cachedCatalog.models, cachedCatalog.voices);
       set({
         ready: true,
         settings,
+        libraryPrefs,
         books,
+        collections,
+        collectionBooks,
+        queue,
         narration: engine.state(),
+        speech: {
+          ...EMPTY_SPEECH,
+          loading: false,
+          hasKey:
+            provider === 'system'
+              ? false
+              : provider === 'elevenlabs'
+                ? elevenLabsKey
+                : openRouterKey,
+          models: cachedCatalog.models,
+          voices: cachedCatalog.voices,
+          systemVoices,
+          systemSpeechAvailable: speechSupported(),
+        },
       });
-      if (!stored) {
+      if (!storedSettings) {
         await setSetting('appSettings', settings);
+      }
+      // Cache summary: prune orphaned clips, then summarize.
+      try {
+        await pruneNarrationCache();
+        const [usage, totalBytes] = await Promise.all([
+          narrationCacheUsage(),
+          narrationCacheTotalBytes(),
+        ]);
+        set({
+          speech: { ...get().speech, cacheBytes: totalBytes, cacheByBook: usage },
+        });
+      } catch {
+        // Cache is best effort.
       }
       const activeId =
         settings.activeBookId && books.some((b) => b.id === settings.activeBookId)
@@ -265,27 +687,29 @@ export const useAppStore = create<AppState>((set, get) => ({
         const details = get().details;
         const book = books.find((b) => b.id === activeId);
         if (details && book) {
-          const units = unitsForBook(book.id, details.chapters, settings);
-          let startIndex = findUnitIndex(
-            units,
-            details.listeningPosition?.chapterId ?? null,
-            details.listeningPosition?.paragraphId ?? null,
-          );
-          if (startIndex < 0) startIndex = 0;
-          engine.load(units, book.id, book.title, startIndex);
-          lastListeningKey = '';
+          loadEngineForBook(book, details, settings, {
+            chapterId:
+              details.listeningPosition?.chapterId ??
+              details.readingPosition?.chapterId ??
+              null,
+            paragraphId:
+              details.listeningPosition?.paragraphId ??
+              details.readingPosition?.paragraphId ??
+              null,
+          });
         }
       } else if (books.length > 0) {
         set({ selectedBookId: books[0].id });
         await get().loadBookDetails(books[0].id);
+        const details = get().details;
+        if (details) {
+          loadEngineForBook(books[0], details, settings, null);
+        }
       }
-      if (
-        books.length === 0 &&
-        !settings.sampleSeeded &&
-        !settings.sampleBypassed
-      ) {
+      if (books.length === 0 && !settings.sampleSeeded && !settings.sampleBypassed) {
         await get().importSample();
       }
+      void get().initSync();
     } catch (error) {
       console.error('Failed to initialise Goosh', error);
       set({ ready: true });
@@ -293,9 +717,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async applySettings(patch) {
-    const next = { ...get().settings, ...patch };
+    const current = get().settings;
+    const touchesSync =
+      'reader' in patch || 'textFilter' in patch || 'tts' in patch;
+    const next: AppSettings = {
+      ...current,
+      ...patch,
+      reader: patch.reader ? { ...current.reader, ...patch.reader } : current.reader,
+      textFilter: patch.textFilter
+        ? normalizeTextFilter({ ...current.textFilter, ...patch.textFilter })
+        : current.textFilter,
+      tts: patch.tts ? normalizeSpeechSettings(patch.tts) : current.tts,
+      syncDirty:
+        patch.syncDirty !== undefined
+          ? patch.syncDirty
+          : touchesSync
+            ? true
+            : current.syncDirty,
+    };
     set({ settings: next });
     await setSetting('appSettings', next);
+    if (touchesSync) get().noteLocalMutation();
     return next;
   },
 
@@ -320,22 +762,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async updateTextFilter(patch) {
-    const previousUnit = engineInstance?.currentUnit() ?? null;
-    const wasLoadedBook = get().narration.bookId;
-    const textFilter = normalizeTextFilter({ ...get().settings.textFilter, ...patch });
+    const engine = getEngine();
+    const previousLocation = engine.currentLocation();
+    const textFilter = normalizeTextFilter({
+      ...get().settings.textFilter,
+      ...patch,
+    });
     const settings = await get().applySettings({ textFilter });
-    if (wasLoadedBook) {
-      const details = get().details;
-      const book = get().books.find((b) => b.id === wasLoadedBook);
-      if (details && details.bookId === wasLoadedBook && book) {
-        const units = unitsForBook(book.id, details.chapters, settings);
-        const idx =
-          previousUnit !== null
-            ? findUnitIndex(units, previousUnit.chapterId, previousUnit.paragraphId)
-            : 0;
-        getEngine().load(units, book.id, book.title, idx < 0 ? 0 : idx);
-        lastListeningKey = '';
-      }
+    const bookId = get().settings.activeBookId;
+    const book = bookId ? get().books.find((b) => b.id === bookId) : null;
+    const details = get().details;
+    if (book && details && details.bookId === book.id) {
+      loadEngineForBook(book, details, settings, {
+        chapterId: previousLocation?.chapterId ?? details.readingPosition?.chapterId ?? null,
+        paragraphId:
+          previousLocation?.paragraphId ?? details.readingPosition?.paragraphId ?? null,
+      });
     }
   },
 
@@ -343,10 +785,700 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().updateTextFilter({ ...DEFAULT_TEXT_FILTER });
   },
 
+  async updateNarrationSettings(patch) {
+    const next = normalizeTtsSettings({ ...get().settings.tts, ...patch });
+    const settings = await get().applySettings({ tts: next });
+    getEngine().setSettings(next);
+    const provider = settings.tts.providerId;
+    if (provider !== 'system') {
+      const keyPresent = await hasApiKey(provider);
+      set({ speech: { ...get().speech, hasKey: keyPresent } });
+    } else {
+      const voices = await loadSystemVoices();
+      getEngine().setCatalog('system', [], voices);
+      set({ speech: { ...get().speech, hasKey: false, systemVoices: voices } });
+    }
+  },
+
+  async setNarrationProvider(providerId) {
+    const current = get().settings.tts;
+    if (current.providerId === providerId) return;
+    const next = normalizeTtsSettings({
+      ...current,
+      providerId,
+      modelId: '',
+      voiceId: '',
+      secondaryVoiceId: '',
+    });
+    await get().applySettings({ tts: next });
+    const engine = getEngine();
+    engine.setSettings(next);
+    if (providerId === 'system') {
+      const voices = await loadSystemVoices();
+      engine.setCatalog('system', [], voices);
+      set({
+        speech: {
+          ...get().speech,
+          hasKey: false,
+          models: [],
+          voices,
+          systemVoices: voices,
+          error: null,
+          message: null,
+          loadingVoices: false,
+          systemSpeechAvailable: speechSupported(),
+        },
+      });
+    } else {
+      const catalog = speechCatalogs[providerId];
+      engine.setCatalog(providerId, catalog.models, catalog.voices);
+      const keyPresent = await hasApiKey(providerId);
+      set({
+        speech: {
+          ...get().speech,
+          hasKey: keyPresent,
+          models: catalog.models,
+          voices: catalog.voices,
+          error: null,
+          message: null,
+          loadingVoices: false,
+        },
+      });
+    }
+  },
+
+  async saveSpeechKey(key) {
+    const provider = get().settings.tts.providerId;
+    if (provider === 'system') return false;
+    const trimmed = key.trim();
+    if (!trimmed) {
+      set({ speech: { ...get().speech, error: 'Enter an API key to save.', message: null } });
+      return false;
+    }
+    const ok = await saveApiKey(provider, trimmed);
+    if (!ok) {
+      set({
+        speech: {
+          ...get().speech,
+          error: 'Could not save the API key in secure storage.',
+          message: null,
+        },
+      });
+      return false;
+    }
+    getEngine().setCredentialStatus({
+      system: speechSupported(),
+      openrouter: await hasApiKey('openrouter'),
+      elevenlabs: await hasApiKey('elevenlabs'),
+    });
+    set({
+      speech: {
+        ...get().speech,
+        hasKey: true,
+        error: null,
+        message: `API key saved on this device for ${ttsProviderLabel(provider)}.`,
+      },
+    });
+    return true;
+  },
+
+  async removeSpeechKey() {
+    const provider = get().settings.tts.providerId;
+    if (provider === 'system') return;
+    removeApiKey(provider);
+    getEngine().setCredentialStatus({
+      system: speechSupported(),
+      openrouter: await hasApiKey('openrouter'),
+      elevenlabs: await hasApiKey('elevenlabs'),
+    });
+    set({
+      speech: {
+        ...get().speech,
+        hasKey: false,
+        error: null,
+        message: 'API key removed from this device.',
+      },
+    });
+  },
+
+  async testSpeechConnection(typedKey) {
+    const state = get();
+    const speech = state.speech;
+    const settings = state.settings.tts;
+    const provider = settings.providerId;
+    if (provider === 'system') return;
+    if (speech.testing || speech.loading) return;
+    const resolvedKey =
+      typedKey?.trim() || (await getApiKey(provider))?.trim() || '';
+    if (!resolvedKey) {
+      set({ speech: { ...speech, error: 'Enter an API key first.', message: null } });
+      return;
+    }
+    set({
+      speech: { ...speech, testing: true, error: null, message: 'Testing connection…' },
+    });
+    const label = ttsProviderLabel(provider);
+    try {
+      const models = await loadModels(provider, resolvedKey);
+      speechCatalogs[provider].models = models;
+      let next = get().settings.tts;
+      let voices: TtsVoice[] = [];
+      if (models.length > 0) {
+        const selected = models.find((model) => model.id === next.modelId) ?? models[0];
+        if (selected.id !== next.modelId) {
+          next = normalizeTtsSettings({
+            ...next,
+            modelId: selected.id,
+            voiceId: '',
+            secondaryVoiceId: '',
+          });
+        }
+        voices = await loadVoices(provider, resolvedKey, selected);
+        if (voices.length > 0) {
+          if (!voices.some((voice) => voice.id === next.voiceId)) {
+            next = normalizeTtsSettings({ ...next, voiceId: voices[0].id });
+          }
+          if (
+            next.secondaryVoiceId &&
+            (next.secondaryVoiceId === next.voiceId ||
+              !voices.some((voice) => voice.id === next.secondaryVoiceId))
+          ) {
+            next = normalizeTtsSettings({ ...next, secondaryVoiceId: '' });
+          }
+        }
+      }
+      speechCatalogs[provider].voices = voices;
+      getEngine().setCatalog(provider, models, voices);
+      getEngine().setSettings(next);
+      if (next !== get().settings.tts) {
+        await get().applySettings({ tts: next });
+      }
+      const storedKey = await hasApiKey(provider);
+      set({
+        speech: {
+          ...get().speech,
+          testing: false,
+          loadingVoices: false,
+          hasKey: storedKey,
+          models,
+          voices,
+          error: null,
+          message:
+            models.length === 0
+              ? 'Connected, but no speech models with MP3 support were returned.'
+              : `Connected to ${label}. ${models.length} model${models.length === 1 ? '' : 's'} available.`,
+        },
+      });
+    } catch (error) {
+      set({
+        speech: {
+          ...get().speech,
+          testing: false,
+          error:
+            error instanceof TtsError
+              ? error.message
+              : `Could not connect to ${label}. Check your connection and API key.`,
+          message: null,
+        },
+      });
+    }
+  },
+
+  async selectSpeechModel(modelId) {
+    const provider = get().settings.tts.providerId;
+    if (provider === 'system') return;
+    const model = get().speech.models.find((item) => item.id === modelId);
+    if (!model) return;
+    const next = normalizeTtsSettings({
+      ...get().settings.tts,
+      modelId,
+      voiceId: '',
+      secondaryVoiceId: '',
+    });
+    await get().applySettings({ tts: next });
+    getEngine().setSettings(next);
+    set({
+      speech: {
+        ...get().speech,
+        voices: [],
+        loadingVoices: true,
+        error: null,
+        message: null,
+      },
+    });
+    const providerId = provider;
+    try {
+      const key = (await getApiKey(providerId))?.trim() ?? '';
+      if (providerId === 'elevenlabs' && !key) {
+        set({
+          speech: {
+            ...get().speech,
+            loadingVoices: false,
+            voices: [],
+            error: 'Enter an API key and test the connection to load voices.',
+          },
+        });
+        return;
+      }
+      const voices = await loadVoices(providerId, key, model);
+      speechCatalogs[providerId].voices = voices;
+      let latest = get().settings.tts;
+      if (voices.length > 0 && !voices.some((voice) => voice.id === latest.voiceId)) {
+        latest = normalizeTtsSettings({ ...latest, voiceId: voices[0].id });
+        await get().applySettings({ tts: latest });
+        getEngine().setSettings(latest);
+      }
+      getEngine().setCatalog(providerId, get().speech.models, voices);
+      set({
+        speech: {
+          ...get().speech,
+          loadingVoices: false,
+          voices,
+          error: null,
+        },
+      });
+    } catch (error) {
+      set({
+        speech: {
+          ...get().speech,
+          loadingVoices: false,
+          voices: [],
+          error:
+            error instanceof TtsError
+              ? error.message
+              : `Could not load voices for ${ttsProviderLabel(providerId)}.`,
+        },
+      });
+    }
+  },
+
+  async selectSpeechVoice(voiceId) {
+    const current = get().settings.tts;
+    const next = normalizeTtsSettings({
+      ...current,
+      voiceId,
+      secondaryVoiceId:
+        current.secondaryVoiceId === voiceId ? '' : current.secondaryVoiceId,
+    });
+    await get().applySettings({ tts: next });
+    getEngine().setSettings(next);
+    set({ speech: { ...get().speech, error: null, message: null } });
+  },
+
+  async selectSpeechSecondaryVoice(voiceId) {
+    const current = get().settings.tts;
+    const next = normalizeTtsSettings({
+      ...current,
+      secondaryVoiceId: voiceId === current.voiceId ? '' : voiceId,
+    });
+    await get().applySettings({ tts: next });
+    getEngine().setSettings(next);
+  },
+
+  async addPronunciation(source, replacement) {
+    const current = get().settings.tts.pronunciations;
+    const result = validatePronunciation(current, source, replacement);
+    if (result.error) return result.error;
+    const entry = {
+      id: `pron-${Date.now()}-${current.length}`,
+      source: result.trimmedSource,
+      replacement: result.trimmedReplacement,
+      enabled: true,
+    };
+    await get().updateNarrationSettings({
+      pronunciations: [...current, entry],
+    });
+    return null;
+  },
+
+  async updatePronunciation(id, source, replacement) {
+    const current = get().settings.tts.pronunciations;
+    const result = validatePronunciation(current, source, replacement, id);
+    if (result.error) return result.error;
+    await get().updateNarrationSettings({
+      pronunciations: current.map((entry) =>
+        entry.id === id
+          ? {
+              ...entry,
+              source: result.trimmedSource,
+              replacement: result.trimmedReplacement,
+            }
+          : entry,
+      ),
+    });
+    return null;
+  },
+
+  async deletePronunciation(id) {
+    await get().updateNarrationSettings({
+      pronunciations: get().settings.tts.pronunciations.filter(
+        (entry) => entry.id !== id,
+      ),
+    });
+  },
+
+  async togglePronunciation(id, enabled) {
+    await get().updateNarrationSettings({
+      pronunciations: get().settings.tts.pronunciations.map((entry) =>
+        entry.id === id ? { ...entry, enabled } : entry,
+      ),
+    });
+  },
+
+  async refreshSpeechCache(prune = false) {
+    try {
+      if (prune) await pruneNarrationCache();
+      const [usage, total] = await Promise.all([
+        narrationCacheUsage(),
+        narrationCacheTotalBytes(),
+      ]);
+      set({
+        speech: { ...get().speech, cacheBytes: total, cacheByBook: usage },
+      });
+    } catch {
+      // Keep previous summary.
+    }
+  },
+
+  async clearNarrationCacheAction() {
+    try {
+      await clearNarrationCache();
+      await get().refreshSpeechCache();
+      get().toast('Narration cache cleared.', { tone: 'success' });
+    } catch {
+      get().toast('Could not clear the narration cache.', { tone: 'error' });
+    }
+  },
+
+  async removeBookNarrationCacheAction(bookId) {
+    try {
+      await removeBookNarrationCache(bookId);
+      await get().refreshSpeechCache(true);
+      get().toast('Removed downloaded narration audio for this book.', {
+        tone: 'success',
+      });
+    } catch {
+      get().toast('Could not remove downloaded narration audio for this book.', {
+        tone: 'error',
+      });
+    }
+  },
+
+  async pruneNarrationCacheAction() {
+    try {
+      const removed = await pruneNarrationCache();
+      await get().refreshSpeechCache();
+      get().toast(
+        removed === 0
+          ? 'Narration cache is already tidy.'
+          : `Cleaned up ${removed} orphaned narration ${removed === 1 ? 'item' : 'items'}.`,
+        { tone: 'success' },
+      );
+    } catch {
+      get().toast('Could not clean up the narration cache.', { tone: 'error' });
+    }
+  },
+
+  async startOfflineDownload(bookId, chapterId = null) {
+    if (get().offlineJob?.status === 'running') return;
+    const state = get();
+    const settings = state.settings.tts;
+    const provider = settings.providerId;
+    const label = ttsProviderLabel(provider);
+    const book = state.books.find((item) => item.id === bookId);
+    if (!book) return;
+    const chapters = await getChapters(bookId);
+    const segments = narrationSegmentsForBook(
+      bookId,
+      chapters,
+      state.settings.textFilter,
+      chapterId,
+    );
+    const totalCharacters = estimateOfflineCharacters(
+      segments,
+      settings.pronunciations,
+    );
+    const model =
+      state.speech.models.find((item) => item.id === settings.modelId) ??
+      (settings.modelId.trim()
+        ? {
+            id: settings.modelId,
+            name: settings.modelId,
+            supportedVoices: [],
+            supportedFormats: ['mp3'],
+          }
+        : null);
+    const baseJob: OfflineDownloadJob = {
+      bookId,
+      bookTitle: book.title,
+      scopeLabel: offlineJobScopeLabel(chapters, chapterId),
+      providerId: provider,
+      providerLabel: label,
+      status: 'running',
+      totalClips: segments.length,
+      totalCharacters,
+      processedClips: 0,
+      synthesizedClips: 0,
+      cachedClips: 0,
+      errorMessage: null,
+    };
+    const failJob = (message: string) => {
+      set({ offlineJob: { ...baseJob, status: 'failed', errorMessage: message } });
+    };
+    if (provider === 'system') {
+      failJob('Device and Chrome voices already work offline; offline downloads are for cloud voices.');
+      return;
+    }
+    if (segments.length === 0) {
+      failJob('No narratable text was found for this selection.');
+      return;
+    }
+    if (!model || !model.id.trim()) {
+      failJob('Choose a cloud model and voice in Speech settings before downloading audio.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      failJob('Connect to the internet to download cloud audio for offline listening.');
+      return;
+    }
+    const apiKey = (await getApiKey(provider))?.trim() ?? '';
+    if (!apiKey) {
+      failJob(`Add your ${label} API key in Settings → Speech before downloading audio.`);
+      return;
+    }
+    offlineLastRequest = { bookId, chapterId };
+    offlineCancelled = false;
+    const token = ++offlineToken;
+    set({ offlineJob: { ...baseJob, totalClips: segments.length, totalCharacters } });
+
+    // Voice cast plan matches narration playback.
+    const paragraphOrder = new Map<string, number>();
+    const chapterOrder = new Map<string, number>();
+    for (const segment of segments) {
+      if (!paragraphOrder.has(segment.paragraphId)) {
+        paragraphOrder.set(segment.paragraphId, paragraphOrder.size);
+      }
+      if (!chapterOrder.has(segment.chapterId)) {
+        chapterOrder.set(segment.chapterId, chapterOrder.size);
+      }
+    }
+    const voices = state.speech.voices;
+    const primaryVoice: TtsVoice | null = settings.voiceId
+      ? voices.find((voice) => voice.id === settings.voiceId) ?? {
+          id: settings.voiceId,
+          name: settings.voiceId,
+        }
+      : voices[0] ?? null;
+    const secondaryId = settings.secondaryVoiceId.trim();
+    const secondaryVoice: TtsVoice | null =
+      settings.voiceCastMode !== 'off' &&
+      secondaryId &&
+      secondaryId !== (primaryVoice?.id ?? '')
+        ? voices.find((voice) => voice.id === secondaryId) ?? {
+            id: secondaryId,
+            name: secondaryId,
+          }
+        : null;
+    const voiceFor = (segment: (typeof segments)[number]): TtsVoice | null => {
+      if (!secondaryVoice || settings.voiceCastMode === 'off') return primaryVoice;
+      const order =
+        settings.voiceCastMode === 'paragraph'
+          ? paragraphOrder.get(segment.paragraphId)
+          : chapterOrder.get(segment.chapterId);
+      return order !== undefined && order % 2 === 1 ? secondaryVoice : primaryVoice;
+    };
+    const enabledPronunciations = settings.pronunciations.filter(
+      (entry) => entry.enabled,
+    );
+    const pitch = effectivePitchFor(provider, settings.pitch);
+    let processed = 0;
+    let synthesized = 0;
+    let cached = 0;
+    try {
+      for (const segment of segments) {
+        if (offlineCancelled || token !== offlineToken) return;
+        const spoken = pronounceText(segment.text, enabledPronunciations).text;
+        const voice = voiceFor(segment);
+        const cacheKey = await ttsCacheKey({
+          providerId: provider,
+          modelId: model.id,
+          voiceId: voice?.id ?? '',
+          speed: settings.speed,
+          pitch,
+          text: spoken,
+        });
+        const hit = await lookupNarration(cacheKey);
+        if (hit) {
+          cached++;
+        } else {
+          await synthesizeAndStore({
+            bookId,
+            providerId: provider,
+            apiKey,
+            model,
+            voice,
+            segment,
+            cacheKey,
+            spokenText: spoken,
+            speed: settings.speed,
+            pitch,
+          });
+          synthesized++;
+        }
+        if (offlineCancelled || token !== offlineToken) return;
+        processed++;
+        set({
+          offlineJob: {
+            ...baseJob,
+            status: 'running',
+            totalClips: segments.length,
+            totalCharacters,
+            processedClips: processed,
+            synthesizedClips: synthesized,
+            cachedClips: cached,
+          },
+        });
+      }
+      set({
+        offlineJob: {
+          ...baseJob,
+          status: 'completed',
+          totalClips: segments.length,
+          totalCharacters,
+          processedClips: processed,
+          synthesizedClips: synthesized,
+          cachedClips: cached,
+        },
+      });
+      await get().refreshSpeechCache();
+    } catch (error) {
+      if (offlineCancelled || token !== offlineToken) return;
+      set({
+        offlineJob: {
+          ...baseJob,
+          status: 'failed',
+          totalClips: segments.length,
+          totalCharacters,
+          processedClips: processed,
+          synthesizedClips: synthesized,
+          cachedClips: cached,
+          errorMessage:
+            error instanceof TtsError
+              ? error.message
+              : 'Download failed. Check your connection and try again.',
+        },
+      });
+    }
+  },
+
+  cancelOfflineDownload() {
+    const job = get().offlineJob;
+    if (!job || job.status !== 'running') return;
+    offlineCancelled = true;
+    offlineToken++;
+    set({
+      offlineJob: {
+        ...job,
+        status: 'cancelled',
+      },
+    });
+  },
+
+  async retryOfflineDownload() {
+    const request = offlineLastRequest;
+    if (!request) return;
+    await get().startOfflineDownload(request.bookId, request.chapterId ?? null);
+  },
+
+  dismissOfflineDownload() {
+    if (get().offlineJob?.status === 'running') return;
+    offlineLastRequest = null;
+    set({ offlineJob: null });
+  },
+
   async refreshBooks() {
     const books = await listBooks();
     set({ books });
     return books;
+  },
+
+  async refreshLibraryData() {
+    await refreshLibraryData();
+  },
+
+  async setLibraryPrefs(patch) {
+    const next = { ...get().libraryPrefs, ...patch };
+    set({ libraryPrefs: next });
+    await setSetting('libraryPrefs', encodeLibraryPrefs(next));
+  },
+
+  async createCollection(name) {
+    const check = validateCollectionName(get().collections, name);
+    if (check.error) return check.error;
+    const now = Date.now();
+    const collection: Collection = {
+      id: newId('col'),
+      name: check.name,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await putCollection(collection);
+    await refreshLibraryData();
+    get().toast(`Created ${collection.name}.`, { tone: 'success' });
+    return null;
+  },
+
+  async renameCollection(id, name) {
+    const existing = get().collections.find((item) => item.id === id);
+    if (!existing) return 'Could not rename the collection.';
+    const check = validateCollectionName(get().collections, name, id);
+    if (check.error) return check.error;
+    await putCollection({
+      ...existing,
+      name: check.name,
+      updatedAt: Date.now(),
+    });
+    await refreshLibraryData();
+    get().toast('Renamed collection.', { tone: 'success' });
+    return null;
+  },
+
+  async deleteCollection(id) {
+    await storageDeleteCollection(id);
+    if (get().libraryPrefs.collectionId === id) {
+      await get().setLibraryPrefs({ collectionId: null });
+    }
+    await refreshLibraryData();
+    get().toast('Collection deleted.', { tone: 'success' });
+  },
+
+  async toggleCollectionBook(collectionId, bookId) {
+    const exists = get().collectionBooks.some(
+      (item) => item.collectionId === collectionId && item.bookId === bookId,
+    );
+    if (exists) await removeBookFromCollection(collectionId, bookId);
+    else await addBookToCollection(collectionId, bookId);
+    await refreshLibraryData();
+  },
+
+  async setBookCollections(bookId, collectionIds) {
+    await replaceBookCollections(bookId, collectionIds);
+    await refreshLibraryData();
+  },
+
+  async addQueueItem(bookId) {
+    await addToReadingQueue(bookId);
+    await refreshLibraryData();
+  },
+
+  async removeQueueItem(bookId) {
+    await removeFromReadingQueue(bookId);
+    await refreshLibraryData();
+  },
+
+  async moveQueueItem(bookId, delta) {
+    await moveReadingQueueItem(bookId, delta);
+    await refreshLibraryData();
   },
 
   async loadBookDetails(bookId) {
@@ -386,22 +1518,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().applySettings({ activeBookId: bookId });
     const details = await get().loadBookDetails(bookId);
     if (!details) return;
-    if (!sameBook || get().narration.bookId !== bookId) {
-      const units = unitsForBook(bookId, details.chapters, get().settings);
-      let startIndex = findUnitIndex(
-        units,
-        details.listeningPosition?.chapterId ?? null,
-        details.listeningPosition?.paragraphId ?? null,
-      );
-      if (startIndex < 0) {
-        startIndex = findUnitIndex(
-          units,
-          details.readingPosition?.chapterId ?? null,
-          details.readingPosition?.paragraphId ?? null,
-        );
-      }
-      getEngine().load(units, bookId, book.title, startIndex < 0 ? 0 : startIndex);
-      lastListeningKey = '';
+    const engine = getEngine();
+    if (!sameBook || engine.state().bookId !== bookId || engine.state().sentenceCount === 0) {
+      loadEngineForBook(book, details, get().settings, {
+        chapterId:
+          details.listeningPosition?.chapterId ??
+          details.readingPosition?.chapterId ??
+          null,
+        paragraphId:
+          details.listeningPosition?.paragraphId ??
+          details.readingPosition?.paragraphId ??
+          null,
+      });
     }
   },
 
@@ -436,15 +1564,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     };
     try {
-      const extracted = await extractPdfDocument(file, {
+      const extractedRaw = await extractPdfDocument(file, {
         sample: isSample,
         signal: controller.signal,
         onProgress,
       });
+      const extracted = {
+        ...extractedRaw,
+        book: { ...extractedRaw.book, dirty: true },
+      };
       const existing = get().books.find(
         (b) => b.contentHash === extracted.book.contentHash,
       );
-      if (existing) {
+      if (existing && existing.hasLocalPdf !== false) {
         const info: ImportErrorInfo = {
           code: 'duplicate',
           title: `${existing.title} is already in your library`,
@@ -456,15 +1588,43 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ importUi: { ...EMPTY_IMPORT_UI, error: info } });
         return null;
       }
-      await putBookDetails(extracted.book, extracted.chapters, extracted.figures);
+      if (existing && existing.hasLocalPdf === false) {
+        const remapped = remapExtractedToExisting(extracted, existing);
+        const attachedBook: Book = {
+          ...remapped.book,
+          id: existing.id,
+          title: existing.title,
+          author: existing.author,
+          description: existing.description || remapped.book.description,
+          tags: existing.tags,
+          collection: existing.collection,
+          createdAt: existing.createdAt,
+          lastOpenedAt: Date.now(),
+          listenedAt: existing.listenedAt,
+          progressPercent: existing.progressPercent,
+          progressChapterTitle: existing.progressChapterTitle,
+          finished: existing.finished,
+          hasLocalPdf: true,
+          sizeBytes: remapped.book.sizeBytes,
+          dirty: true,
+          deletedAt: null,
+        };
+        await putBookDetails(attachedBook, remapped.chapters, remapped.figures);
+      } else {
+        await putBookDetails(extracted.book, extracted.chapters, extracted.figures);
+      }
       if (isSample) {
         await get().applySettings({ sampleSeeded: true });
       }
       await get().refreshBooks();
-      await get().setActiveBook(extracted.book.id);
+      await get().setActiveBook(existing ? existing.id : extracted.book.id);
       set({ importUi: EMPTY_IMPORT_UI });
-      get().toast(`Imported “${extracted.book.title}”`, { tone: 'success' });
-      return extracted.book.id;
+      get().noteLocalMutation();
+      get().toast(
+        `Imported “${existing ? existing.title : extracted.book.title}”`,
+        { tone: 'success' },
+      );
+      return existing ? existing.id : extracted.book.id;
     } catch (error) {
       if (isAbortError(error)) {
         set({ importUi: EMPTY_IMPORT_UI });
@@ -517,17 +1677,136 @@ export const useAppStore = create<AppState>((set, get) => ({
     return get().importSample();
   },
 
+  async importFileWithOcr() {
+    const file = lastAttemptedFile;
+    if (!file) {
+      get().toast('Choose a scanned PDF first.', { tone: 'error' });
+      return null;
+    }
+    const isSample = lastImportWasSample;
+    currentAbort?.abort();
+    const controller = new AbortController();
+    currentAbort = controller;
+    set({
+      importUi: {
+        active: true,
+        fileName: file.name,
+        stage: 'Running on-device OCR',
+        current: 0,
+        total: 1,
+        error: null,
+        isSample,
+      },
+    });
+    try {
+      const extracted = await extractPdfWithOcr(file, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (currentAbort !== controller) return;
+          set({
+            importUi: {
+              ...get().importUi,
+              active: true,
+              stage: progress.stage,
+              current: progress.current,
+              total: progress.total,
+            },
+          });
+        },
+      });
+      if (controller.signal.aborted) {
+        set({ importUi: EMPTY_IMPORT_UI });
+        return null;
+      }
+      // OCR builds a book with a local PDF copy; keep the bytes so the reader
+      // can open original pages later.
+      extracted.book.pdfBytes = await file.arrayBuffer();
+      extracted.book.sizeBytes = file.size;
+      const existing = get().books.find(
+        (b) => b.contentHash === extracted.book.contentHash,
+      );
+      if (existing && existing.hasLocalPdf !== false) {
+        set({
+          importUi: {
+            ...EMPTY_IMPORT_UI,
+            error: {
+              code: 'duplicate',
+              title: `${existing.title} is already in your library`,
+              message:
+                'This PDF is already imported. Open it from your library, or choose a different file.',
+              actions: ['open', 'choose'],
+              existingBookId: existing.id,
+            },
+          },
+        });
+        return null;
+      }
+      const targetBook = existing
+        ? {
+            ...extracted.book,
+            id: existing.id,
+            title: existing.title,
+            author: existing.author,
+            tags: existing.tags,
+            collection: existing.collection,
+            dirty: true,
+          }
+        : { ...extracted.book, dirty: true };
+      const remapped = existing
+        ? remapExtractedToExisting(
+            { ...extracted, book: targetBook },
+            existing,
+          )
+        : { ...extracted, book: targetBook };
+      await putBookDetails(remapped.book, remapped.chapters, remapped.figures);
+      if (isSample) await get().applySettings({ sampleSeeded: true });
+      await get().refreshBooks();
+      await get().setActiveBook(remapped.book.id);
+      set({ importUi: EMPTY_IMPORT_UI });
+      get().noteLocalMutation();
+      get().toast(`Imported “${remapped.book.title}” with on-device OCR`, {
+        tone: 'success',
+      });
+      return remapped.book.id;
+    } catch (error) {
+      if (isAbortError(error)) {
+        await disposeOcrWorker();
+        set({ importUi: EMPTY_IMPORT_UI });
+        return null;
+      }
+      let info: ImportErrorInfo;
+      if (error instanceof ImportError) {
+        info = error.info;
+      } else {
+        console.error('OCR import failed', error);
+        info = {
+          code: 'ocr-failed',
+          title: "OCR couldn't read this PDF",
+          message: "On-device OCR couldn't read this PDF. Try a clearer scan, retry, or choose another file.",
+          actions: ['choose', 'retry'],
+        };
+      }
+      set({ importUi: { ...EMPTY_IMPORT_UI, fileName: file.name, error: info } });
+      return null;
+    } finally {
+      if (currentAbort === controller) currentAbort = null;
+    }
+  },
+
   cancelImport() {
     const ui = get().importUi;
     if (!ui.active) return;
     currentAbort?.abort();
     currentAbort = null;
     set({ importUi: EMPTY_IMPORT_UI });
+    void disposeOcrWorker();
     if (ui.isSample) {
       if (!get().settings.sampleSeeded) {
         void get().applySettings({ sampleBypassed: true, sampleSeeded: true });
       }
       get().toast('Sample import cancelled. You can try it anytime from Import.');
+    } else {
+      get().toast('Import cancelled.');
     }
   },
 
@@ -538,6 +1817,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   async deleteBook(bookId) {
     const snapshot = await deleteBookCascade(bookId);
     if (!snapshot) return;
+    // When linked to an account, keep a tombstone so the next sync deletes
+    // remote rows and covers (delete-everywhere).
+    if (syncRepository) {
+      const syncState = await syncRepository.getSyncState();
+      if (syncState.userId) {
+        await putBook({
+          ...snapshot.book,
+          deletedAt: Date.now(),
+          dirty: true,
+          pdfBytes: new ArrayBuffer(0),
+          coverDataUrl: null,
+          hasLocalPdf: false,
+        });
+      }
+    }
     const books = await get().refreshBooks();
     const settings = get().settings;
     let activeBookId = settings.activeBookId;
@@ -551,22 +1845,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (book) {
         const details = get().details;
         if (details) {
-          const units = unitsForBook(book.id, details.chapters, settings);
-          const idx = findUnitIndex(
-            units,
-            details.listeningPosition?.chapterId ?? null,
-            details.listeningPosition?.paragraphId ?? null,
-          );
-          getEngine().load(units, book.id, book.title, idx < 0 ? 0 : idx);
+          loadEngineForBook(book, details, settings, {
+            chapterId: details.listeningPosition?.chapterId ?? null,
+            paragraphId: details.listeningPosition?.paragraphId ?? null,
+          });
         }
       }
     } else {
-      getEngine().clear();
+      getEngine().stop();
       set({ details: null, selectedBookId: null });
     }
-    // Keep the snapshot in module scope so undo works even if the toast is
-    // re-rendered or multiple deletes happen quickly.
     lastDeletedSnapshot = snapshot;
+    get().noteLocalMutation();
     get().toast(`Deleted “${snapshot.book.title}”`, {
       actionLabel: 'Undo',
       onAction: () => {
@@ -583,6 +1873,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await restoreBookSnapshot(snapshot);
     await get().refreshBooks();
     await get().setActiveBook(snapshot.book.id);
+    get().noteLocalMutation();
     get().toast(`Restored “${snapshot.book.title}”`, { tone: 'success' });
   },
 
@@ -595,17 +1886,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       tags: patch.tags ? patch.tags.map((t) => t.trim()).filter(Boolean) : existing.tags,
       collection:
         patch.collection !== undefined
-          ? patch.collection?.trim() ? patch.collection.trim() : null
+          ? patch.collection?.trim()
+            ? patch.collection.trim()
+            : null
           : existing.collection,
       updatedAt: Date.now(),
+      dirty: true,
     };
     await putBook(updated);
     await get().refreshBooks();
+    get().noteLocalMutation();
     get().toast('Details saved', { tone: 'success' });
   },
 
   async saveReadingPosition(position) {
-    await putPosition(position);
+    const finished = position.finished === true || position.percent >= 100;
+    const stored: ReadingPosition = {
+      ...position,
+      percent: finished ? 100 : position.percent,
+      finished,
+      dirty: true,
+    };
+    await putPosition(stored);
     const book = get().books.find((b) => b.id === position.bookId);
     if (book) {
       const details = get().details?.bookId === position.bookId ? get().details : null;
@@ -613,9 +1915,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         details?.chapters.find((c) => c.id === position.chapterId)?.title ?? null;
       const updated: Book = {
         ...book,
-        progressPercent: position.percent,
+        progressPercent: stored.percent,
         progressChapterTitle: chapterTitle,
+        finished,
         lastOpenedAt: Date.now(),
+        dirty: true,
       };
       await putBook(updated);
       const currentDetails = get().details;
@@ -623,28 +1927,31 @@ export const useAppStore = create<AppState>((set, get) => ({
         books: get().books.map((b) => (b.id === book.id ? updated : b)),
         details:
           currentDetails && currentDetails.bookId === position.bookId
-            ? { ...currentDetails, readingPosition: position }
+            ? { ...currentDetails, readingPosition: stored }
             : currentDetails,
       });
     }
+    get().noteLocalMutation();
   },
 
-  async saveListeningPosition(unit) {
-    const book = get().books.find((b) => b.id === unit.bookId);
-    const details = get().details?.bookId === unit.bookId ? get().details : null;
+  async saveListeningPosition(location) {
+    const book = get().books.find((b) => b.id === location.bookId);
+    const details = get().details?.bookId === location.bookId ? get().details : null;
     const percent =
       details && details.chapters.length > 0
-        ? computePercent(details, unit.chapterId, unit.paragraphId)
+        ? computePercent(details, location.chapterId, location.paragraphId)
         : 0;
     const position: ReadingPosition = {
-      id: positionId(unit.bookId, 'listening'),
-      bookId: unit.bookId,
+      id: positionId(location.bookId, 'listening'),
+      bookId: location.bookId,
       kind: 'listening',
-      chapterId: unit.chapterId,
-      paragraphId: unit.paragraphId,
-      pageIndex: unit.index,
+      chapterId: location.chapterId,
+      paragraphId: location.paragraphId,
+      pageIndex: location.index,
       percent,
       updatedAt: Date.now(),
+      finished: false,
+      dirty: false,
     };
     await putPosition(position);
     if (book) {
@@ -654,7 +1961,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         books: get().books.map((b) => (b.id === book.id ? updated : b)),
         details:
-          currentDetails && currentDetails.bookId === unit.bookId
+          currentDetails && currentDetails.bookId === location.bookId
             ? { ...currentDetails, listeningPosition: position }
             : currentDetails,
       });
@@ -704,32 +2011,56 @@ export const useAppStore = create<AppState>((set, get) => ({
       color: input.color,
       note: input.note,
       createdAt: Date.now(),
+      updatedAt: Date.now(),
+      deletedAt: null,
+      dirty: true,
     };
     await putHighlight(highlight);
     const details = get().details;
     if (details && details.bookId === input.bookId) {
       set({ details: { ...details, highlights: [...details.highlights, highlight] } });
     }
+    get().noteLocalMutation();
   },
 
   async updateHighlight(highlight) {
-    await putHighlight(highlight);
+    const updated = {
+      ...highlight,
+      updatedAt: Date.now(),
+      dirty: true,
+    };
+    await putHighlight(updated);
     const details = get().details;
     if (details && details.bookId === highlight.bookId) {
       set({
         details: {
           ...details,
           highlights: details.highlights.map((h) =>
-            h.id === highlight.id ? highlight : h,
+            h.id === highlight.id ? updated : h,
           ),
         },
       });
     }
+    get().noteLocalMutation();
   },
 
   async removeHighlight(id) {
-    await deleteHighlight(id);
     const details = get().details;
+    const existing = details?.highlights.find((h) => h.id === id) ?? null;
+    let tombstoned = false;
+    if (existing && syncRepository) {
+      const syncState = await syncRepository.getSyncState();
+      if (syncState.userId) {
+        await putHighlight({
+          ...existing,
+          deletedAt: Date.now(),
+          updatedAt: Date.now(),
+          dirty: true,
+        });
+        tombstoned = true;
+      }
+    }
+    if (!tombstoned) await deleteHighlight(id);
     if (details) {
       set({
         details: {
@@ -738,37 +2069,40 @@ export const useAppStore = create<AppState>((set, get) => ({
         },
       });
     }
+    get().noteLocalMutation();
   },
 
   async startListening(bookId, chapterId) {
     const book = get().books.find((b) => b.id === bookId);
     if (!book) return;
+    if (book.hasLocalPdf === false) return;
     if (
       get().settings.activeBookId !== bookId ||
-      get().narration.bookId !== bookId ||
       get().details?.bookId !== bookId
     ) {
       await get().setActiveBook(bookId);
     }
+    const details = get().details;
+    if (!details) return;
     const engine = getEngine();
-    if (engine.state().unitCount === 0) {
-      const details = get().details;
-      if (!details) return;
-      const units = unitsForBook(bookId, details.chapters, get().settings);
-      const startIndex = findUnitIndex(units, chapterId ?? null, null);
-      engine.load(units, bookId, book.title, startIndex < 0 ? 0 : startIndex);
-    }
     if (chapterId) {
-      const units = unitsForBook(
-        bookId,
-        get().details?.chapters ?? [],
-        get().settings,
-      );
-      const idx = findUnitIndex(units, chapterId, null);
-      if (idx >= 0) engine.goTo(idx, true);
-    } else {
-      engine.play();
+      loadEngineForBook(book, details, get().settings, {
+        chapterId,
+        paragraphId: null,
+      });
+    } else if (engine.state().bookId !== bookId || engine.state().sentenceCount === 0) {
+      loadEngineForBook(book, details, get().settings, {
+        chapterId:
+          details.listeningPosition?.chapterId ??
+          details.readingPosition?.chapterId ??
+          null,
+        paragraphId:
+          details.listeningPosition?.paragraphId ??
+          details.readingPosition?.paragraphId ??
+          null,
+      });
     }
+    engine.play();
   },
 
   async togglePlay() {
@@ -777,7 +2111,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (
       state.narration.bookId &&
       state.narration.bookId === state.settings.activeBookId &&
-      engine.state().unitCount > 0
+      engine.state().sentenceCount > 0
     ) {
       engine.toggle();
       return;
@@ -787,19 +2121,580 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   nextSentence() {
-    getEngine().next();
+    getEngine().nextSentence();
   },
 
   prevSentence() {
-    getEngine().prev();
+    getEngine().previousSentence();
   },
 
-  setRate(rate) {
-    getEngine().setRate(rate);
+  async setRate(rate) {
+    const clamped = snapSpeed(get().settings.tts.providerId, rate);
+    getEngine().setSpeed(clamped);
+    const next = normalizeTtsSettings({ ...get().settings.tts, speed: clamped });
+    await get().applySettings({ tts: next });
+  },
+
+  seekTo(positionMs) {
+    getEngine().seekTo(positionMs);
+  },
+
+  seekBy(offsetMs) {
+    const state = get().narration;
+    getEngine().seekTo(Math.max(0, state.positionMs + offsetMs));
+  },
+
+  setSleepTimer(mode) {
+    getEngine().setSleepTimer(mode);
+  },
+
+  setRepeatMode(mode) {
+    getEngine().setRepeatMode(mode);
+  },
+
+  retryNarration() {
+    getEngine().retry();
+  },
+
+  async useDeviceVoice() {
+    await get().applySettings({
+      tts: normalizeTtsSettings({
+        ...get().settings.tts,
+        providerId: 'system',
+        modelId: '',
+        voiceId: '',
+      }),
+    });
+    const voices = await loadSystemVoices();
+    const engine = getEngine();
+    engine.setSettings(get().settings.tts);
+    engine.setCatalog('system', [], voices);
+    set({
+      speech: {
+        ...get().speech,
+        hasKey: false,
+        models: [],
+        voices,
+        systemVoices: voices,
+      },
+    });
+    engine.switchToSystemVoice();
   },
 
   stopListening() {
     getEngine().stop();
+  },
+
+  async exportBackup() {
+    const json = await exportBackupJson(get().settings, get().libraryPrefs);
+    return { json, fileName: backupFileName() };
+  },
+
+  async applyBackup(backup) {
+    const result = await restoreBackup(backup);
+    const state = get();
+    const nextSettings: AppSettings = {
+      ...state.settings,
+      ...(result.settings ?? {}),
+      syncDirty: true,
+    };
+    set({ settings: nextSettings });
+    await setSetting('appSettings', nextSettings);
+    if (result.libraryPrefs) {
+      set({ libraryPrefs: result.libraryPrefs });
+      await setSetting('libraryPrefs', encodeLibraryPrefs(result.libraryPrefs));
+    }
+    const books = await get().refreshBooks();
+    await refreshLibraryData();
+    const activeId = nextSettings.activeBookId;
+    if (activeId && books.some((b) => b.id === activeId)) {
+      await get().loadBookDetails(activeId);
+    } else if (books.length > 0) {
+      await get().setActiveBook(books[0].id);
+    }
+    const engine = getEngine();
+    engine.setSettings(nextSettings.tts);
+    get().noteLocalMutation();
+    return result;
+  },
+
+  async removeAllData() {
+    getEngine().stop();
+    if (get().syncUi.signedIn) {
+      await get().signOutSync();
+    }
+    clearAllApiKeys();
+    await removeAllLocalData();
+    const fresh: AppSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      sampleSeeded: true,
+      sampleBypassed: true,
+      syncDirty: false,
+    };
+    set({
+      books: [],
+      details: null,
+      selectedBookId: null,
+      settings: fresh,
+      libraryPrefs: DEFAULT_LIBRARY_PREFS,
+      collections: [],
+      collectionBooks: [],
+      queue: [],
+      speech: { ...EMPTY_SPEECH, loading: false },
+      syncUi: {
+        ...INITIAL_SYNC,
+        configured: INITIAL_SYNC.configured,
+        loading: false,
+        boundEmail: '',
+      },
+      offlineJob: null,
+      narration: { ...UNCONFIGURED_NARRATION },
+    });
+    await setSetting('appSettings', fresh);
+    await setSetting('libraryPrefs', encodeLibraryPrefs(DEFAULT_LIBRARY_PREFS));
+    get().toast('All local data removed from this device. Synced cloud data was not deleted.', {
+      tone: 'success',
+    });
+  },
+
+  /* ---------- Sync ---------- */
+
+  async initSync() {
+    if (syncAuth !== null) return;
+    const config = getSupabaseConfig();
+    if (!config.configured) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          configured: false,
+          loading: false,
+        },
+      });
+      return;
+    }
+    syncAuth = new SupabaseAuthGateway();
+    syncRepository = new IndexedDbSyncRepository();
+    const auth = syncAuth;
+    const repository = syncRepository;
+    syncEngine = new SyncEngine({
+      auth,
+      gateway: new SupabaseSyncGateway(async () => {
+        const user = await auth.currentUser();
+        return user?.id ?? null;
+      }),
+      repository,
+    });
+    if (!syncListenersAttached && typeof window !== 'undefined') {
+      syncListenersAttached = true;
+      window.addEventListener('online', () => {
+        set({ syncUi: { ...get().syncUi, offline: false } });
+        if (get().syncUi.signedIn) void get().syncNow();
+      });
+      window.addEventListener('offline', () => {
+        set({ syncUi: { ...get().syncUi, offline: true } });
+      });
+    }
+    syncAuthUnsubscribe = auth.authStateChanges((user) => {
+      if (verifyInProgress) return;
+      void get().handleSyncUser(user);
+    });
+    try {
+      const state = await repository.getSyncState();
+      const pending = await computePendingChanges();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          loading: true,
+          boundEmail: state.boundEmail,
+          lastSyncedAt: state.lastSyncedAt,
+          pendingChanges: pending,
+        },
+      });
+      const user = await auth.currentUser();
+      await get().handleSyncUser(user);
+    } catch (error) {
+      console.error('Failed to initialize sync', error);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          loading: false,
+          error: 'Sync failed. Check your connection and try again.',
+        },
+      });
+    }
+  },
+
+  async handleSyncUser(user) {
+    const repository = syncRepository;
+    const auth = syncAuth;
+    if (!repository || !auth) return;
+    if (!user) {
+      const state = await repository.getSyncState();
+      const pending = await computePendingChanges();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          loading: false,
+          signedIn: false,
+          email: null,
+          boundEmail: state.boundEmail,
+          lastSyncedAt: state.lastSyncedAt,
+          pendingEmail: null,
+          codeSent: false,
+          pendingChanges: pending,
+        },
+      });
+      return;
+    }
+    if (refusedUserId === user.id) return;
+    const state = await repository.getSyncState();
+    if (state.userId !== null && state.userId !== user.id) {
+      const linked = state.boundEmail || user.email;
+      refusedUserId = user.id;
+      try {
+        await auth.signOut();
+      } catch {
+        // Sign-out remains best effort.
+      }
+      set({
+        syncUi: {
+          ...get().syncUi,
+          loading: false,
+          signedIn: false,
+          email: null,
+          boundEmail: state.boundEmail,
+          pendingEmail: null,
+          codeSent: false,
+          error: `Goosh is linked to ${linked}. Remove local app data to use another account.`,
+          message: null,
+        },
+      });
+      return;
+    }
+    if (state.userId === null) {
+      try {
+        // First account on this device: push existing local library,
+        // progress, highlights, and settings before the initial sync.
+        await repository.markAllSyncableDirty();
+        await repository.bindSyncUser(user.id, user.email);
+      } catch {
+        set({
+          syncUi: {
+            ...get().syncUi,
+            loading: false,
+            error: 'Could not link this device to your account.',
+          },
+        });
+        return;
+      }
+    }
+    const pending = await computePendingChanges();
+    set({
+      syncUi: {
+        ...get().syncUi,
+        loading: false,
+        signedIn: true,
+        email: user.email,
+        boundEmail: state.boundEmail || user.email,
+        codeSent: false,
+        pendingEmail: null,
+        error: null,
+        message: `Signed in as ${user.email}.`,
+        pendingChanges: pending,
+        lastConflictCount: 0,
+      },
+    });
+    void get().syncNow();
+  },
+
+  async sendSyncCode(rawEmail) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || state.sendingCode || state.verifying) return;
+    const email = rawEmail.trim().toLowerCase();
+    const validEmail =
+      email.length > 0 &&
+      !/\s/.test(email) &&
+      email.indexOf('@') > 0 &&
+      email.indexOf('@') === email.lastIndexOf('@') &&
+      email.slice(email.indexOf('@') + 1).includes('.') &&
+      !email.startsWith('.', email.indexOf('@') + 1) &&
+      !email.endsWith('.');
+    if (!validEmail) {
+      set({
+        syncUi: { ...get().syncUi, error: 'Enter a valid email address.', message: null },
+      });
+      return;
+    }
+    set({
+      syncUi: { ...state, sendingCode: true, error: null, message: null },
+    });
+    try {
+      await auth.sendOtp(email);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          sendingCode: false,
+          codeSent: true,
+          pendingEmail: email,
+          error: null,
+          message: `We sent a sign-in code to ${email}.`,
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          sendingCode: false,
+          error:
+            error instanceof SyncAuthException
+              ? error.message
+              : 'Could not send a sign-in code. Check your connection and try again.',
+          message: null,
+        },
+      });
+    }
+  },
+
+  async resendSyncCode() {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.pendingEmail || state.sendingCode || state.verifying) return;
+    const email = state.pendingEmail;
+    set({ syncUi: { ...state, sendingCode: true, error: null, message: null } });
+    try {
+      await auth.sendOtp(email);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          sendingCode: false,
+          error: null,
+          message: `We sent a new sign-in code to ${email}.`,
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          sendingCode: false,
+          error:
+            error instanceof SyncAuthException
+              ? error.message
+              : 'Could not send a sign-in code. Check your connection and try again.',
+          message: null,
+        },
+      });
+    }
+  },
+
+  resetSyncSignIn() {
+    const state = get().syncUi;
+    if (state.sendingCode || state.verifying) return;
+    set({
+      syncUi: {
+        ...state,
+        codeSent: false,
+        pendingEmail: null,
+        error: null,
+        message: null,
+      },
+    });
+  },
+
+  async verifySyncCode(rawCode) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || state.verifying) return;
+    if (!state.pendingEmail) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          error: 'Request a sign-in code first.',
+          message: null,
+        },
+      });
+      return;
+    }
+    const code = rawCode.trim();
+    if (!code) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          error: 'Enter the sign-in code from your email.',
+          message: null,
+        },
+      });
+      return;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        verifying: true,
+        error: null,
+        message: null,
+      },
+    });
+    verifyInProgress = true;
+    try {
+      const user = await auth.verifyOtp(state.pendingEmail, code);
+      await get().handleSyncUser(user);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          verifying: false,
+          codeSent: false,
+          pendingEmail: null,
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          verifying: false,
+          error:
+            error instanceof SyncAuthException
+              ? error.message
+              : 'Could not verify that code. Check your connection and try again.',
+          message: null,
+        },
+      });
+    } finally {
+      verifyInProgress = false;
+    }
+  },
+
+  async signOutSync() {
+    if (syncDebounce) {
+      clearTimeout(syncDebounce);
+      syncDebounce = null;
+    }
+    try {
+      await syncAuth?.signOut();
+    } catch {
+      // Local state still signs out.
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        signedIn: false,
+        email: null,
+        codeSent: false,
+        pendingEmail: null,
+        error: null,
+        message: 'Signed out. Local books and progress stay on this device.',
+        syncing: false,
+      },
+    });
+    await get().refreshPendingChanges();
+  },
+
+  async syncNow() {
+    const state = get().syncUi;
+    if (!state.configured || !state.signedIn || !syncEngine) return;
+    if (state.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      const pending = await computePendingChanges();
+      set({
+        syncUi: { ...get().syncUi, offline: true, pendingChanges: pending },
+      });
+      return;
+    }
+    if (get().syncUi.syncing) return;
+    set({
+      syncUi: { ...get().syncUi, syncing: true, error: null, message: null },
+    });
+    try {
+      const result: SyncResult = await syncEngine.enqueue();
+      if (result.outcome === 'notSignedIn') {
+        set({
+          syncUi: {
+            ...get().syncUi,
+            syncing: false,
+            signedIn: false,
+            email: null,
+            error: 'Your sync session ended. Sign in again to sync.',
+          },
+        });
+        return;
+      }
+      const pending = await computePendingChanges();
+      const conflicts = result.conflicts;
+      set({
+        syncUi: {
+          ...get().syncUi,
+          syncing: false,
+          lastSyncedAt: result.lastSyncedAt,
+          pendingChanges: pending,
+          lastConflictCount: conflicts,
+          offline: false,
+          error: null,
+          message:
+            conflicts > 0
+              ? `Sync complete. ${conflicts} remote change${conflicts === 1 ? ' was' : 's were'} kept as local edits and will push on the next sync.`
+              : 'Sync complete.',
+        },
+      });
+      // Refresh local views because pull may have changed books/details/settings.
+      const books = await get().refreshBooks();
+      const stored = await getSetting<Partial<AppSettings> | undefined>(
+        'appSettings',
+        undefined,
+      );
+      const freshSettings = mergeSettings(stored);
+      set({ settings: freshSettings });
+      const engine = getEngine();
+      engine.setSettings(freshSettings.tts);
+      const activeId = freshSettings.activeBookId;
+      if (activeId && books.some((book) => book.id === activeId)) {
+        await get().loadBookDetails(activeId);
+      } else if (books.length > 0 && get().details === null) {
+        await get().setActiveBook(books[0].id);
+      }
+    } catch (error) {
+      if (error instanceof SyncAccountMismatchException) {
+        try {
+          await syncAuth?.signOut();
+        } catch {
+          // Ignore.
+        }
+        set({
+          syncUi: {
+            ...get().syncUi,
+            syncing: false,
+            signedIn: false,
+            email: null,
+            error: error.message,
+          },
+        });
+        return;
+      }
+      set({
+        syncUi: {
+          ...get().syncUi,
+          syncing: false,
+          offline: true,
+          error: 'Sync failed. Check your connection and try again.',
+        },
+      });
+    }
+  },
+
+  async refreshPendingChanges() {
+    try {
+      const pending = await computePendingChanges();
+      set({ syncUi: { ...get().syncUi, pendingChanges: pending } });
+    } catch {
+      // Ignore pending-count failures.
+    }
+  },
+
+  noteLocalMutation() {
+    void get().refreshPendingChanges();
+    if (!get().syncUi.configured || !get().syncUi.signedIn) return;
+    if (syncDebounce) clearTimeout(syncDebounce);
+    syncDebounce = setTimeout(() => {
+      syncDebounce = null;
+      void get().syncNow();
+    }, 3000);
   },
 
   toast(message, options = {}) {
@@ -819,7 +2714,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 }));
 
-let lastDeletedSnapshot: DeletedBookSnapshot | null = null;
+// Keep the old helper import referenced for tests and text-filter previews.
+export const buildUnitsForBook = buildNarrationUnits;
 
 // AbortController cleanup for tests / hot reload.
 if (typeof window !== 'undefined') {
@@ -828,5 +2724,6 @@ if (typeof window !== 'undefined') {
     if (engineInstance) {
       engineInstance.stop();
     }
+    if (syncAuthUnsubscribe) syncAuthUnsubscribe();
   });
 }

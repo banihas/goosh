@@ -1,0 +1,640 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAppStore } from '../state/store';
+import {
+  SHORTCUT_HELP_ENTRIES,
+  filterPaletteCommands,
+  type PaletteCommand,
+} from '../lib/commandPalette';
+import { getReaderCommandHandlers } from '../lib/readerCommands';
+import { downloadTextFile } from '../lib/annotations';
+import { LIBRARY_FILTER_LABELS, LIBRARY_SORT_LABELS } from '../lib/library';
+import type { LibraryFilterKey, LibrarySortKey, ReaderTheme, ReaderLayout } from '../types';
+import { Icon } from './Icons';
+import { Modal } from './ui';
+import { AnnotationExportDialog } from './AnnotationExportDialog';
+
+export function ShortcutsDialog({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const groups = ['Global', 'Reader', 'General'] as const;
+  return (
+    <Modal open={open} onClose={onClose} title="Keyboard shortcuts">
+      <div className="modal-form shortcuts-dialog" key="shortcuts-dialog">
+        <p className="muted small">
+          These shortcuts are active when focus is not inside a text field.
+          Touch users can open the command palette and the same actions from
+          buttons and menus.
+        </p>
+        {groups.map((group) => (
+          <section key={group} className="shortcut-group">
+            <h3>{group}</h3>
+            {SHORTCUT_HELP_ENTRIES.filter((entry) => entry.group === group).map(
+              (entry) => (
+                <div className="shortcut-row" key={`${group}-${entry.description}`}>
+                  <span>{entry.description}</span>
+                  <span className="keycap-group">
+                    {entry.keys.map((key) => (
+                      <kbd key={key} className="keycap">
+                        {key}
+                      </kbd>
+                    ))}
+                  </span>
+                </div>
+              ),
+            )}
+          </section>
+        ))}
+        <p className="muted small">
+          Keyboard shortcuts use Ctrl on Windows/Linux and Cmd on macOS.
+        </p>
+        <div className="modal-actions">
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+  onOpenShortcuts,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenShortcuts: () => void;
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const books = useAppStore((s) => s.books);
+  const settings = useAppStore((s) => s.settings);
+  const setChromeTheme = useAppStore((s) => s.setChromeTheme);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
+  const setLibraryPrefs = useAppStore((s) => s.setLibraryPrefs);
+  const exportBackup = useAppStore((s) => s.exportBackup);
+  const toast = useAppStore((s) => s.toast);
+
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(0);
+  const [exportOpen, setExportOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const commands = useMemo<PaletteCommand[]>(() => {
+    const items: PaletteCommand[] = [];
+    items.push(
+      {
+        id: 'go-home',
+        group: 'Go to',
+        label: 'Go to Home',
+        keywords: ['navigate', 'start'],
+        icon: 'home',
+        onRun: () => navigate('/'),
+      },
+      {
+        id: 'go-library',
+        group: 'Go to',
+        label: 'Go to Library',
+        keywords: ['books', 'shelf'],
+        icon: 'library',
+        onRun: () => navigate('/library'),
+      },
+      {
+        id: 'go-settings',
+        group: 'Go to',
+        label: 'Go to Settings',
+        keywords: ['preferences', 'account'],
+        icon: 'settings',
+        onRun: () => navigate('/settings'),
+      },
+      {
+        id: 'go-reading-settings',
+        group: 'Go to',
+        label: 'Reading appearance defaults',
+        keywords: ['font', 'theme', 'appearance', 'text size', 'spacing'],
+        onRun: () => navigate('/settings?section=appearance'),
+      },
+      {
+        id: 'go-speech',
+        group: 'Go to',
+        label: 'Speech settings',
+        keywords: ['voice', 'tts', 'narration', 'device speech', 'api key'],
+        onRun: () => navigate('/settings?section=narration'),
+      },
+      {
+        id: 'go-sync',
+        group: 'Go to',
+        label: 'Sync & Account',
+        keywords: ['sign in', 'cloud', 'account', 'supabase'],
+        onRun: () => navigate('/settings?section=sync'),
+      },
+      {
+        id: 'go-storage',
+        group: 'Go to',
+        label: 'Storage & data',
+        keywords: ['backup', 'restore', 'clear cache', 'remove all', 'delete'],
+        onRun: () => navigate('/settings?section=data'),
+      },
+      {
+        id: 'toggle-theme',
+        group: 'Go to',
+        label:
+          settings.chromeTheme === 'dark'
+            ? 'Switch to light chrome'
+            : 'Switch to dark chrome',
+        keywords: ['theme', 'appearance', 'ink', 'chalk'],
+        onRun: () => {
+          void setChromeTheme(settings.chromeTheme === 'dark' ? 'light' : 'dark');
+        },
+      },
+      {
+        id: 'toggle-sidebar',
+        group: 'Go to',
+        label: settings.sidebarCollapsed
+          ? 'Expand sidebar'
+          : 'Collapse sidebar',
+        keywords: ['panel', 'rail', 'layout'],
+        onRun: () => {
+          void toggleSidebar();
+        },
+      },
+    );
+
+    const reader = location.pathname.startsWith('/reader/');
+    const handlers = reader ? getReaderCommandHandlers() : null;
+    if (handlers) {
+      items.push(
+        {
+          id: 'reader-contents',
+          group: 'Reader',
+          label: 'Open Contents',
+          subtitle: 'Table of contents, highlights, bookmarks, notes',
+          keywords: ['toc', 'chapters'],
+          shortcut: 'T',
+          onRun: handlers.openContents,
+        },
+        {
+          id: 'reader-search',
+          group: 'Reader',
+          label: 'Search in this book',
+          keywords: ['find text'],
+          shortcut: '/',
+          onRun: handlers.openSearch,
+        },
+        {
+          id: 'reader-appearance',
+          group: 'Reader',
+          label: 'Open Appearance',
+          subtitle: 'Typeface, text size, theme, spacing, layout',
+          keywords: ['font', 'theme', 'size', 'layout'],
+          shortcut: 'A',
+          onRun: handlers.openAppearance,
+        },
+        {
+          id: 'reader-text-filter',
+          group: 'Reader',
+          label: 'Open Text Filter',
+          subtitle: 'Filter words for display and narration',
+          keywords: ['filter', 'skip words', 'clean text'],
+          onRun: handlers.openTextFilter,
+        },
+        {
+          id: 'reader-play-pause',
+          group: 'Reader',
+          label: 'Play or pause narration',
+          subtitle: 'Use device speech or your chosen provider',
+          keywords: ['listen', 'speak', 'tts', 'audio'],
+          shortcut: 'Space',
+          onRun: handlers.togglePlay,
+        },
+        {
+          id: 'reader-clear-desk',
+          group: 'Reader',
+          label: 'Toggle Clear desk',
+          subtitle: 'Hide chrome and focus on the page',
+          keywords: ['focus', 'zen', 'distraction'],
+          shortcut: 'F',
+          onRun: handlers.toggleClearDesk,
+        },
+        {
+          id: 'reader-bookmarks',
+          group: 'Reader',
+          label: 'Open Bookmarks',
+          subtitle: 'Jump to saved reading positions',
+          keywords: ['bookmark', 'saved place'],
+          onRun: handlers.openBookmarks,
+        },
+        {
+          id: 'reader-notes',
+          group: 'Reader',
+          label: 'Open Notes',
+          subtitle: 'See notes attached to this book',
+          keywords: ['annotations', 'memo'],
+          onRun: handlers.openNotes,
+        },
+        {
+          id: 'reader-export',
+          group: 'Reader',
+          label: 'Export annotations',
+          subtitle: 'Markdown, text, HTML, or JSON on this device',
+          keywords: ['download', 'highlights', 'share'],
+          onRun: handlers.openExport,
+        },
+        {
+          id: 'reader-next-page',
+          group: 'Reader',
+          label: 'Next page',
+          keywords: ['forward', 'turn', 'page down'],
+          shortcut: '→',
+          onRun: handlers.nextPage,
+        },
+        {
+          id: 'reader-previous-page',
+          group: 'Reader',
+          label: 'Previous page',
+          keywords: ['back', 'turn', 'page up'],
+          shortcut: '←',
+          onRun: handlers.previousPage,
+        },
+        {
+          id: 'reader-original-page',
+          group: 'Reader',
+          label: 'Toggle original page',
+          subtitle: 'Show the PDF page beside or instead of reflowed text',
+          keywords: ['pdf', 'scan', 'facsimile', 'thumbnail'],
+          onRun: handlers.toggleOriginalPage,
+        },
+        {
+          id: 'reader-add-bookmark',
+          group: 'Reader',
+          label: 'Add bookmark at current position',
+          keywords: ['save', 'mark place'],
+          onRun: handlers.addBookmark,
+        },
+      );
+    }
+    items.push(
+      {
+        id: 'reader-theme-paper',
+        group: 'Reader',
+        label: 'Reader theme: Paper',
+        keywords: ['appearance', 'warm', 'cream'],
+        onRun: () => void updateReaderSettings({ theme: 'paper' as ReaderTheme }),
+      },
+      {
+        id: 'reader-theme-sepia',
+        group: 'Reader',
+        label: 'Reader theme: Sepia',
+        keywords: ['appearance', 'warm'],
+        onRun: () => void updateReaderSettings({ theme: 'sepia' as ReaderTheme }),
+      },
+      {
+        id: 'reader-theme-night',
+        group: 'Reader',
+        label: 'Reader theme: Night',
+        keywords: ['appearance', 'dark'],
+        onRun: () => void updateReaderSettings({ theme: 'night' as ReaderTheme }),
+      },
+      {
+        id: 'reader-layout-single',
+        group: 'Reader',
+        label: 'Reader layout: Single page',
+        keywords: ['appearance', 'paged', 'spread'],
+        onRun: () => void updateReaderSettings({ layout: 'single' as ReaderLayout }),
+      },
+      {
+        id: 'reader-layout-continuous',
+        group: 'Reader',
+        label: 'Reader layout: Continuous',
+        keywords: ['appearance', 'scroll', 'long'],
+        onRun: () => void updateReaderSettings({ layout: 'continuous' as ReaderLayout }),
+      },
+      {
+        id: 'reader-layout-two-page',
+        group: 'Reader',
+        label: 'Reader layout: Two-page spread',
+        keywords: ['appearance', 'spread', 'wide'],
+        onRun: () => void updateReaderSettings({ layout: 'two-page' as ReaderLayout }),
+      },
+    );
+
+    [...books]
+      .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
+      .forEach((book) => {
+        items.push({
+          id: `book-${book.id}`,
+          group: 'Books',
+          label: `Open ${book.title}`,
+          subtitle: book.author?.trim() || 'Unknown author',
+          keywords: [book.title, book.author, book.fileName],
+          icon: 'book-open',
+          onRun: () => {
+            if (book.hasLocalPdf === false) {
+              toast(
+                'The PDF for this book isn’t on this device. Import it from Library.',
+                { tone: 'error' },
+              );
+              navigate('/import');
+              return;
+            }
+            navigate(`/reader/${book.id}`);
+          },
+        });
+      });
+
+    items.push(
+      {
+        id: 'library-import',
+        group: 'Library',
+        label: 'Import PDF',
+        subtitle:
+          'Text-based PDFs import directly. Scanned PDFs can use on-device OCR; password-protected PDFs aren’t supported.',
+        keywords: ['add book', 'open file', 'scanned', 'ocr'],
+        icon: 'upload',
+        onRun: () => navigate('/import'),
+      },
+      {
+        id: 'library-search',
+        group: 'Library',
+        label: 'Search library',
+        keywords: ['find book', 'filter', 'query'],
+        onRun: () => navigate('/library?focus=1'),
+      },
+      {
+        id: 'library-collections',
+        group: 'Library',
+        label: 'Manage collections',
+        subtitle: 'Create, rename, delete, and filter by collection',
+        keywords: ['tags', 'folders', 'organize', 'shelves'],
+        onRun: () => navigate('/library?collections=1'),
+      },
+      {
+        id: 'library-queue',
+        group: 'Library',
+        label: 'Open reading queue',
+        subtitle: 'Ordered up-next list and resume next',
+        keywords: ['up next', 'want to read', 'reorder', 'queue'],
+        icon: 'queue',
+        onRun: () => navigate('/library?queue=1'),
+      },
+      ...(Object.keys(LIBRARY_SORT_LABELS) as LibrarySortKey[]).map((sort) => ({
+        id: `sort-${sort}`,
+        group: 'Library',
+        label: `Sort library: ${LIBRARY_SORT_LABELS[sort]}`,
+        keywords: ['order', 'sort'],
+        onRun: () => {
+          void setLibraryPrefs({ sort });
+          navigate('/library');
+        },
+      })),
+      ...(Object.keys(LIBRARY_FILTER_LABELS) as LibraryFilterKey[]).map((filter) => ({
+        id: `filter-${filter}`,
+        group: 'Library',
+        label: `Filter library: ${LIBRARY_FILTER_LABELS[filter]}`,
+        keywords: ['status', 'filter', 'unfinished'],
+        onRun: () => {
+          void setLibraryPrefs({ filter });
+          navigate('/library');
+        },
+      })),
+      {
+        id: 'library-export',
+        group: 'Library',
+        label: 'Export annotations for a book',
+        subtitle: 'Choose a book and export locally',
+        keywords: ['download', 'markdown', 'json', 'highlights'],
+        onRun: () => setExportOpen(true),
+      },
+      {
+        id: 'library-backup-export',
+        group: 'Library',
+        label: 'Back up library data',
+        subtitle: 'Versioned JSON without PDFs or API keys',
+        keywords: ['backup', 'export', 'save', 'restore'],
+        onRun: () => {
+          void (async () => {
+            try {
+              const { json, fileName } = await exportBackup();
+              downloadTextFile(fileName, json, 'application/json');
+              toast(
+                `Backup saved as ${fileName}. It contains no PDFs or API keys.`,
+                { tone: 'success' },
+              );
+            } catch {
+              toast('Could not save the backup. Try again.', { tone: 'error' });
+            }
+          })();
+        },
+      },
+      {
+        id: 'library-backup-import',
+        group: 'Library',
+        label: 'Restore from backup',
+        subtitle: 'Validate a Goosh backup and confirm before applying',
+        keywords: ['backup', 'import', 'restore'],
+        onRun: () => navigate('/settings?section=data'),
+      },
+      {
+        id: 'help-shortcuts',
+        group: 'Help',
+        label: 'Keyboard shortcuts',
+        keywords: ['keys', 'shortcuts', 'help'],
+        shortcut: '?',
+        icon: 'info',
+        onRun: onOpenShortcuts,
+      },
+      {
+        id: 'help-about',
+        group: 'Help',
+        label: 'About Goosh & privacy',
+        keywords: ['version', 'licenses', 'local-first', 'privacy', 'ocr'],
+        icon: 'info',
+        onRun: () => navigate('/settings?section=about'),
+      },
+    );
+    return items;
+  }, [
+    books,
+    location.pathname,
+    navigate,
+    onOpenShortcuts,
+    settings.chromeTheme,
+    settings.sidebarCollapsed,
+    setChromeTheme,
+    setLibraryPrefs,
+    toggleSidebar,
+    toast,
+    updateReaderSettings,
+    exportBackup,
+  ]);
+
+  const filtered = useMemo(
+    () => filterPaletteCommands(commands, query),
+    [commands, query],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setSelected(0);
+  }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (selected >= filtered.length) {
+      setSelected(filtered.length === 0 ? 0 : filtered.length - 1);
+    }
+  }, [filtered.length, selected]);
+
+  const runCommand = (command: PaletteCommand | undefined) => {
+    if (!command) return;
+    onClose();
+    window.setTimeout(() => command.onRun(), 0);
+  };
+
+  if (!open) return null;
+
+  let lastGroup = '';
+  const total = filtered.length;
+
+  return (
+    <>
+      <dialog
+        ref={dialogRef}
+        className="palette-dialog"
+        aria-label="Command palette"
+        onCancel={(event) => {
+          event.preventDefault();
+          onClose();
+        }}
+        onClick={(event) => {
+          if (event.target === dialogRef.current) onClose();
+        }}
+      >
+        <div className="palette-card">
+          <div className="palette-head">
+            <Icon name="search" size={18} />
+            <input
+              ref={inputRef}
+              className="palette-input"
+              type="search"
+              value={query}
+              aria-label="Search commands"
+              placeholder="Go to, read, library, help…"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setSelected(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  setSelected((prev) =>
+                    Math.min(filtered.length - 1, prev + 1),
+                  );
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  setSelected((prev) => Math.max(0, prev - 1));
+                } else if (event.key === 'PageDown') {
+                  event.preventDefault();
+                  setSelected((prev) =>
+                    Math.min(filtered.length - 1, prev + 6),
+                  );
+                } else if (event.key === 'PageUp') {
+                  event.preventDefault();
+                  setSelected((prev) => Math.max(0, prev - 6));
+                } else if (event.key === 'Enter') {
+                  event.preventDefault();
+                  runCommand(filtered[selected]);
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  onClose();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Close command palette"
+              onClick={onClose}
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+          <div className="palette-list" ref={listRef}>
+            {filtered.length === 0 ? (
+              <div className="palette-empty">
+                <strong>No commands match “{query}”</strong>
+                <p className="muted small">
+                  Try a destination, book title, or an action such as export,
+                  queue, or shortcuts.
+                </p>
+              </div>
+            ) : (
+              filtered.map((command, index) => {
+                const showHeader = command.group !== lastGroup;
+                lastGroup = command.group;
+                return (
+                  <div key={command.id}>
+                    {showHeader ? (
+                      <div className="palette-group-label">{command.group}</div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`palette-row ${index === selected ? 'is-selected' : ''}`}
+                      aria-selected={index === selected}
+                      onMouseEnter={() => setSelected(index)}
+                      onClick={() => runCommand(command)}
+                    >
+                      <span className="palette-row-main">
+                        <strong>{command.label}</strong>
+                        {command.subtitle ? (
+                          <span className="muted small">{command.subtitle}</span>
+                        ) : null}
+                      </span>
+                      {command.shortcut ? (
+                        <kbd className="keycap">{command.shortcut}</kbd>
+                      ) : null}
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <div className="palette-footer">
+            <span>↑ ↓ to choose · Enter to run · Esc to close</span>
+            <span className="sr-only" aria-live="polite">
+              {filtered[selected]
+                ? `Selected ${filtered[selected].label}, ${selected + 1} of ${total}`
+                : 'No commands match'}
+            </span>
+          </div>
+        </div>
+      </dialog>
+      <AnnotationExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+      />
+    </>
+  );
+}
+

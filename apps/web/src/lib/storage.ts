@@ -2,14 +2,19 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type {
   Book,
   Bookmark,
+  CachedTtsAudio,
+  Collection,
+  CollectionBook,
   Figure,
   Highlight,
   ReadingPosition,
+  ReadingQueueItem,
   StoredChapter,
+  SyncState,
 } from '../types';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 interface GooshDbSchema extends DBSchema {
   books: { key: string; value: Book };
@@ -39,6 +44,18 @@ interface GooshDbSchema extends DBSchema {
     indexes: { byBook: string };
   };
   settings: { key: string; value: { key: string; value: unknown } };
+  audioCache: {
+    key: string;
+    value: CachedTtsAudio;
+    indexes: { byBook: string };
+  };
+  collections: { key: string; value: Collection };
+  collectionBooks: {
+    key: string;
+    value: CollectionBook;
+    indexes: { byBook: string; byCollection: string };
+  };
+  readingQueue: { key: string; value: ReadingQueueItem };
 }
 
 export type GooshDb = IDBPDatabase<GooshDbSchema>;
@@ -75,6 +92,21 @@ export function openGooshDb(): Promise<GooshDb> {
         if (!db.objectStoreNames.contains('settings')) {
           db.createObjectStore('settings', { keyPath: 'key' });
         }
+        if (!db.objectStoreNames.contains('audioCache')) {
+          const store = db.createObjectStore('audioCache', { keyPath: 'cacheKey' });
+          store.createIndex('byBook', 'bookId');
+        }
+        if (!db.objectStoreNames.contains('collections')) {
+          db.createObjectStore('collections', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('collectionBooks')) {
+          const store = db.createObjectStore('collectionBooks', { keyPath: 'id' });
+          store.createIndex('byBook', 'bookId');
+          store.createIndex('byCollection', 'collectionId');
+        }
+        if (!db.objectStoreNames.contains('readingQueue')) {
+          db.createObjectStore('readingQueue', { keyPath: 'bookId' });
+        }
       },
     });
   }
@@ -97,6 +129,15 @@ export async function resetGooshDb(): Promise<void> {
 }
 
 export async function listBooks(): Promise<Book[]> {
+  const db = await openGooshDb();
+  const books = await db.getAll('books');
+  return books
+    .filter((book) => (book.deletedAt ?? null) === null)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Includes tombstone rows waiting to be pushed to sync. */
+export async function listBooksIncludingDeleted(): Promise<Book[]> {
   const db = await openGooshDb();
   const books = await db.getAll('books');
   return books.sort((a, b) => b.createdAt - a.createdAt);
@@ -177,7 +218,9 @@ export async function deleteBookmark(id: string): Promise<void> {
 export async function listHighlights(bookId: string): Promise<Highlight[]> {
   const db = await openGooshDb();
   const rows = await db.getAllFromIndex('highlights', 'byBook', bookId);
-  return rows.sort((a, b) => a.createdAt - b.createdAt);
+  return rows
+    .filter((row) => (row.deletedAt ?? null) === null)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export async function putHighlight(highlight: Highlight): Promise<void> {
@@ -245,11 +288,316 @@ export async function restoreBookSnapshot(
     ['books', 'chapters', 'figures', 'positions', 'bookmarks', 'highlights'],
     'readwrite',
   );
-  await tx.objectStore('books').put(snapshot.book);
+  await tx.objectStore('books').put({
+    ...snapshot.book,
+    deletedAt: null,
+    dirty: true,
+  });
   for (const row of snapshot.chapters) await tx.objectStore('chapters').put(row);
   for (const row of snapshot.figures) await tx.objectStore('figures').put(row);
   for (const row of snapshot.positions) await tx.objectStore('positions').put(row);
   for (const row of snapshot.bookmarks) await tx.objectStore('bookmarks').put(row);
   for (const row of snapshot.highlights) await tx.objectStore('highlights').put(row);
+  await tx.done;
+}
+
+/* ---------- Narration audio cache ---------- */
+
+export async function getCachedAudio(
+  cacheKey: string,
+): Promise<CachedTtsAudio | undefined> {
+  const db = await openGooshDb();
+  return db.get('audioCache', cacheKey);
+}
+
+export async function putCachedAudio(row: CachedTtsAudio): Promise<void> {
+  const db = await openGooshDb();
+  await db.put('audioCache', row);
+  // Best-effort persistent storage so downloaded/offline audio survives.
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      await navigator.storage.persist();
+    }
+  } catch {
+    // Ignore storage persistence refusals.
+  }
+}
+
+export async function deleteCachedAudio(cacheKey: string): Promise<void> {
+  const db = await openGooshDb();
+  await db.delete('audioCache', cacheKey);
+}
+
+export async function listCachedAudioForBook(
+  bookId: string,
+): Promise<CachedTtsAudio[]> {
+  const db = await openGooshDb();
+  return db.getAllFromIndex('audioCache', 'byBook', bookId);
+}
+
+export async function clearAudioCache(): Promise<void> {
+  const db = await openGooshDb();
+  await db.clear('audioCache');
+}
+
+export async function deleteAudioCacheForBook(bookId: string): Promise<number> {
+  const db = await openGooshDb();
+  const tx = db.transaction('audioCache', 'readwrite');
+  const rows = await tx.store.index('byBook').getAll(bookId);
+  for (const row of rows) await tx.store.delete(row.cacheKey);
+  await tx.done;
+  return rows.length;
+}
+
+export async function audioCacheUsageRaw(): Promise<
+  Array<{ bookId: string; clipCount: number; bytes: number }>
+> {
+  const db = await openGooshDb();
+  const tx = db.transaction('audioCache', 'readonly');
+  const usage = new Map<string, { bookId: string; clipCount: number; bytes: number }>();
+  let cursor = await tx.store.openCursor();
+  while (cursor) {
+    const row = cursor.value;
+    const current = usage.get(row.bookId) ?? {
+      bookId: row.bookId,
+      clipCount: 0,
+      bytes: 0,
+    };
+    current.clipCount += 1;
+    current.bytes += row.bytes ?? row.audioBytes.byteLength;
+    usage.set(row.bookId, current);
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+  return [...usage.values()];
+}
+
+export async function pruneAudioCache(validBookIds: Set<string>): Promise<number> {
+  const db = await openGooshDb();
+  const tx = db.transaction('audioCache', 'readwrite');
+  let removed = 0;
+  let cursor = await tx.store.openCursor();
+  while (cursor) {
+    if (!validBookIds.has(cursor.value.bookId)) {
+      await cursor.delete();
+      removed++;
+    }
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+  return removed;
+}
+
+/* ---------- Collections ---------- */
+
+export async function listCollections(): Promise<Collection[]> {
+  const db = await openGooshDb();
+  const rows = await db.getAll('collections');
+  return rows.sort(
+    (a, b) => a.name.localeCompare(b.name) || a.createdAt - b.createdAt,
+  );
+}
+
+export async function getCollection(id: string): Promise<Collection | undefined> {
+  const db = await openGooshDb();
+  return db.get('collections', id);
+}
+
+export async function putCollection(collection: Collection): Promise<void> {
+  const db = await openGooshDb();
+  await db.put('collections', collection);
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  const db = await openGooshDb();
+  const tx = db.transaction(['collections', 'collectionBooks'], 'readwrite');
+  const members = await tx
+    .objectStore('collectionBooks')
+    .index('byCollection')
+    .getAll(id);
+  for (const member of members) {
+    await tx.objectStore('collectionBooks').delete(member.id);
+  }
+  await tx.objectStore('collections').delete(id);
+  await tx.done;
+}
+
+export function collectionBookId(collectionId: string, bookId: string): string {
+  return `${collectionId}:${bookId}`;
+}
+
+export async function listCollectionBooks(
+  collectionId?: string,
+): Promise<CollectionBook[]> {
+  const db = await openGooshDb();
+  const rows =
+    collectionId === undefined
+      ? await db.getAll('collectionBooks')
+      : await db.getAllFromIndex('collectionBooks', 'byCollection', collectionId);
+  return rows.sort((a, b) => a.addedAt - b.addedAt);
+}
+
+export async function addBookToCollection(
+  collectionId: string,
+  bookId: string,
+): Promise<void> {
+  const db = await openGooshDb();
+  if (!(await db.get('collections', collectionId))) return;
+  const book = await db.get('books', bookId);
+  if (!book || (book.deletedAt ?? null) !== null) return;
+  const row: CollectionBook = {
+    id: collectionBookId(collectionId, bookId),
+    collectionId,
+    bookId,
+    addedAt: Date.now(),
+  };
+  const tx = db.transaction('collectionBooks', 'readwrite');
+  const existing = await tx.store.get(row.id);
+  if (!existing) await tx.store.put(row);
+  await tx.done;
+}
+
+export async function removeBookFromCollection(
+  collectionId: string,
+  bookId: string,
+): Promise<void> {
+  const db = await openGooshDb();
+  await db.delete('collectionBooks', collectionBookId(collectionId, bookId));
+}
+
+export async function replaceBookCollections(
+  bookId: string,
+  collectionIds: string[],
+): Promise<void> {
+  const db = await openGooshDb();
+  const tx = db.transaction(['collectionBooks', 'collections'], 'readwrite');
+  const existing = await tx
+    .objectStore('collectionBooks')
+    .index('byBook')
+    .getAll(bookId);
+  const desired = new Set(collectionIds);
+  for (const row of existing) {
+    if (!desired.has(row.collectionId)) {
+      await tx.objectStore('collectionBooks').delete(row.id);
+    }
+  }
+  for (const cid of desired) {
+    const collection = await tx.objectStore('collections').get(cid);
+    if (!collection) continue;
+    const id = collectionBookId(cid, bookId);
+    if (!(await tx.objectStore('collectionBooks').get(id))) {
+      await tx.objectStore('collectionBooks').put({
+        id,
+        collectionId: cid,
+        bookId,
+        addedAt: Date.now(),
+      });
+    }
+  }
+  await tx.done;
+}
+
+/* ---------- Reading queue ---------- */
+
+export async function listReadingQueue(): Promise<ReadingQueueItem[]> {
+  const db = await openGooshDb();
+  const rows = await db.getAll('readingQueue');
+  return rows.sort((a, b) => a.position - b.position);
+}
+
+export async function saveReadingQueue(
+  items: ReadingQueueItem[],
+): Promise<void> {
+  const db = await openGooshDb();
+  const tx = db.transaction('readingQueue', 'readwrite');
+  await tx.store.clear();
+  for (let i = 0; i < items.length; i++) {
+    await tx.store.put({ ...items[i], position: i });
+  }
+  await tx.done;
+}
+
+export async function addToReadingQueue(bookId: string): Promise<void> {
+  const db = await openGooshDb();
+  const book = await db.get('books', bookId);
+  if (!book || (book.deletedAt ?? null) !== null) return;
+  const existing = await listReadingQueue();
+  if (existing.some((item) => item.bookId === bookId)) return;
+  await db.put('readingQueue', {
+    bookId,
+    position: existing.length,
+    addedAt: Date.now(),
+  });
+}
+
+export async function removeFromReadingQueue(bookId: string): Promise<void> {
+  const db = await openGooshDb();
+  await db.delete('readingQueue', bookId);
+  const remaining = (await listReadingQueue()).filter((i) => i.bookId !== bookId);
+  await saveReadingQueue(remaining);
+}
+
+export async function moveReadingQueueItem(
+  bookId: string,
+  delta: number,
+): Promise<void> {
+  const items = await listReadingQueue();
+  const index = items.findIndex((item) => item.bookId === bookId);
+  if (index < 0 || delta === 0) return;
+  const target = Math.min(items.length - 1, Math.max(0, index + delta));
+  if (target === index) return;
+  const next = [...items];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  await saveReadingQueue(next);
+}
+
+/* ---------- Sync state & full wipe ---------- */
+
+export async function getSyncState(): Promise<SyncState> {
+  return getSetting<SyncState>('syncState', {
+    userId: null,
+    boundEmail: '',
+    lastSyncedAt: null,
+  });
+}
+
+export async function setSyncState(state: SyncState): Promise<void> {
+  await setSetting('syncState', state);
+}
+
+export async function removeAllLocalData(): Promise<void> {
+  const db = await openGooshDb();
+  const tx = db.transaction(
+    [
+      'books',
+      'chapters',
+      'figures',
+      'positions',
+      'bookmarks',
+      'highlights',
+      'settings',
+      'audioCache',
+      'collections',
+      'collectionBooks',
+      'readingQueue',
+    ],
+    'readwrite',
+  );
+  for (const name of [
+    'books',
+    'chapters',
+    'figures',
+    'positions',
+    'bookmarks',
+    'highlights',
+    'settings',
+    'audioCache',
+    'collections',
+    'collectionBooks',
+    'readingQueue',
+  ] as const) {
+    await tx.objectStore(name).clear();
+  }
   await tx.done;
 }
