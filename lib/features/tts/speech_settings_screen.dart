@@ -999,11 +999,10 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                   Text(
                                     _pitchLabel(state.settings.pitch),
                                     key: const Key('speech-pitch-value'),
-                                    style: theme.textTheme.labelSmall
-                                        ?.copyWith(
-                                          color: theme.colorScheme.onSurface,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurface,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1020,8 +1019,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                         thumbColor: tokens.accentText,
                                         overlayColor: tokens.accentText
                                             .withValues(alpha: 0.14),
-                                        valueIndicatorColor:
-                                            tokens.accentText,
+                                        valueIndicatorColor: tokens.accentText,
                                         valueIndicatorTextStyle:
                                             PageVoiceType.ui(
                                               size: PageVoiceType.labelSmall,
@@ -1134,9 +1132,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                         '${state.settings.pronunciations.length == 1 ? 'entry' : 'entries'} '
                                         '· spoken audio only',
                                         style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: tokens.mutedText,
-                                            ),
+                                            ?.copyWith(color: tokens.mutedText),
                                       ),
                                     ],
                                   );
@@ -1225,9 +1221,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                   ),
                                   child: Text(
                                     'No entries match your search.',
-                                    key: const Key(
-                                      'pronunciation-no-results',
-                                    ),
+                                    key: const Key('pronunciation-no-results'),
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: tokens.mutedText,
                                       height: 1.4,
@@ -1277,6 +1271,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                               const SizedBox(height: 10),
                               FilledButton.tonalIcon(
                                 key: const Key('speech-offline-download'),
+                                style: PageVoiceTheme.tonalButtonStyle(context),
                                 onPressed: canDownloadOffline
                                     ? () => showOfflineDownloadDialog(context)
                                     : null,
@@ -1319,9 +1314,8 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                     PageVoiceSpace.md,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: theme
-                                        .colorScheme
-                                        .surfaceContainerHigh,
+                                    color:
+                                        theme.colorScheme.surfaceContainerHigh,
                                     borderRadius: BorderRadius.circular(
                                       PageVoiceRadii.md,
                                     ),
@@ -1426,7 +1420,8 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                               ),
                                             ),
                                           if (downloadJob.status ==
-                                                  OfflineDownloadStatus.failed ||
+                                                  OfflineDownloadStatus
+                                                      .failed ||
                                               downloadJob.status ==
                                                   OfflineDownloadStatus
                                                       .cancelled)
@@ -1500,9 +1495,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                         'cached on this device',
                                         key: const Key('speech-cache-size'),
                                         style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: tokens.mutedText,
-                                            ),
+                                            ?.copyWith(color: tokens.mutedText),
                                       ),
                                     ],
                                   );
@@ -1571,9 +1564,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                                                 '${usage.clipCount} '
                                                 '${usage.clipCount == 1 ? 'clip' : 'clips'} · '
                                                 '${formatCacheBytes(usage.bytes)}',
-                                                style: theme
-                                                    .textTheme
-                                                    .bodySmall
+                                                style: theme.textTheme.bodySmall
                                                     ?.copyWith(
                                                       color: tokens.mutedText,
                                                     ),
@@ -1632,9 +1623,7 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
     final theme = Theme.of(context);
     final tokens = PageVoiceTokens.of(context);
     final target = PageVoiceTargets.min(context);
-    final ink = entry.enabled
-        ? theme.colorScheme.onSurface
-        : tokens.mutedText;
+    final ink = entry.enabled ? theme.colorScheme.onSurface : tokens.mutedText;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: PageVoiceSpace.xs),
       child: Column(
@@ -1698,17 +1687,13 @@ class _SpeechSettingsScreenState extends ConsumerState<SpeechSettingsScreen> {
                   key: Key('pronunciation-edit-${entry.id}'),
                   onPressed: () =>
                       _openPronunciationDialog(controller, entry: entry),
-                  style: TextButton.styleFrom(
-                    minimumSize: Size(48, target),
-                  ),
+                  style: TextButton.styleFrom(minimumSize: Size(48, target)),
                   child: const Text('Edit'),
                 ),
                 TextButton(
                   key: Key('pronunciation-delete-${entry.id}'),
                   onPressed: () => controller.deletePronunciation(entry.id),
-                  style: TextButton.styleFrom(
-                    minimumSize: Size(48, target),
-                  ),
+                  style: TextButton.styleFrom(minimumSize: Size(48, target)),
                   child: const Text('Delete'),
                 ),
               ],
@@ -1731,8 +1716,7 @@ class _PronunciationEntryDialog extends StatefulWidget {
       _PronunciationEntryDialogState();
 }
 
-class _PronunciationEntryDialogState
-    extends State<_PronunciationEntryDialog> {
+class _PronunciationEntryDialogState extends State<_PronunciationEntryDialog> {
   late final TextEditingController _sourceController;
   late final TextEditingController _replacementController;
   bool _saving = false;

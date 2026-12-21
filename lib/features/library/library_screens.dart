@@ -535,9 +535,8 @@ class HomeScreen extends ConsumerWidget {
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
-        final selectedCollectionId = collections.any(
-          (collection) => collection.id == prefs.collectionId,
-        )
+        final selectedCollectionId =
+            collections.any((collection) => collection.id == prefs.collectionId)
             ? prefs.collectionId
             : null;
         final collectionBookIds = selectedCollectionId == null
@@ -634,8 +633,7 @@ class HomeScreen extends ConsumerWidget {
             SliverToBoxAdapter(
               child: LibraryControls(
                 resultCount: filtering ? recent.length : null,
-                onOpenBook: (entry) =>
-                    openLibraryBook(context, ref, entry),
+                onOpenBook: (entry) => openLibraryBook(context, ref, entry),
               ),
             ),
             SliverToBoxAdapter(
@@ -1227,9 +1225,8 @@ class LibraryScreen extends ConsumerWidget {
             onLoadSample: () => runSampleImportFlow(context, ref),
           );
         }
-        final selectedCollectionId = collections.any(
-          (collection) => collection.id == prefs.collectionId,
-        )
+        final selectedCollectionId =
+            collections.any((collection) => collection.id == prefs.collectionId)
             ? prefs.collectionId
             : null;
         final collectionBookIds = selectedCollectionId == null

@@ -119,10 +119,7 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
 
   String _fileName() {
     final data = _data;
-    return annotationExportFileName(
-      data?.bookTitle ?? 'Untitled',
-      _format,
-    );
+    return annotationExportFileName(data?.bookTitle ?? 'Untitled', _format);
   }
 
   Future<void> _copy() async {

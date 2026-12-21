@@ -68,9 +68,9 @@ class AppearanceSheet extends ConsumerWidget {
       if (readerId == null) {
         ref.read(readingDefaultsProvider.notifier).update(next);
       } else {
-        ref.read(readerControllerProvider(readerId).notifier).updateSettings(
-          next,
-        );
+        ref
+            .read(readerControllerProvider(readerId).notifier)
+            .updateSettings(next);
       }
     }
 

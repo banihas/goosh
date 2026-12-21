@@ -213,10 +213,7 @@ class _StorageSettingsScreenState extends ConsumerState<StorageSettingsScreen> {
                                   ref,
                                   onStatus: _setStatus,
                                 ),
-                                icon: const Icon(
-                                  Icons.share_rounded,
-                                  size: 18,
-                                ),
+                                icon: const Icon(Icons.share_rounded, size: 18),
                                 label: const Text('Share backup'),
                               ),
                             OutlinedButton.icon(
@@ -385,7 +382,9 @@ class _SummaryRow extends StatelessWidget {
               style: PageVoiceType.ui(
                 size: PageVoiceType.body,
                 weight: emphasize ? FontWeight.w600 : FontWeight.w400,
-                color: emphasize ? theme.colorScheme.onSurface : tokens.mutedText,
+                color: emphasize
+                    ? theme.colorScheme.onSurface
+                    : tokens.mutedText,
                 height: 1.35,
               ),
             ),

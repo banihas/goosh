@@ -455,6 +455,76 @@ class PageVoiceTheme {
     onSuccess: Color(0xFF10211F),
   );
 
+  /// Tonal action style (soft accent-tinted fill). Material's
+  /// `FilledButton.tonal` inherits [FilledButtonThemeData], which maps to the
+  /// solid primary fill; call sites pass this style so secondary actions read
+  /// as tonal instead of duplicating the primary CTA.
+  static ButtonStyle tonalButtonStyle(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens =
+        theme.extension<PageVoiceTokens>() ??
+        (theme.brightness == Brightness.dark
+            ? PageVoiceTokens.dark
+            : PageVoiceTokens.light);
+    final minTarget = isWebTarget ? 44.0 : 48.0;
+    final base = FilledButton.styleFrom(
+      backgroundColor: scheme.primaryContainer,
+      foregroundColor: scheme.onPrimaryContainer,
+      minimumSize: Size(64, minTarget),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      textStyle: PageVoiceType.ui(
+        size: PageVoiceType.body,
+        weight: FontWeight.w600,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PageVoiceRadii.md),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+    );
+    return base.copyWith(
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return scheme.onSurface.withValues(alpha: 0.08);
+        }
+        return scheme.primaryContainer;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return tokens.mutedText.withValues(alpha: 0.78);
+        }
+        return scheme.onPrimaryContainer;
+      }),
+      side: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.focused)) {
+          return BorderSide(color: tokens.accentText, width: 2);
+        }
+        return BorderSide.none;
+      }),
+    );
+  }
+
+  /// System bar style matching a reading palette so status/navigation icons
+  /// keep contrast when the reader theme differs from the app chrome theme
+  /// (for example Paper reading while Android is in dark mode).
+  static SystemUiOverlayStyle readerSystemOverlayStyle(ReaderPalette palette) {
+    final dark =
+        ThemeData.estimateBrightnessForColor(palette.background) ==
+        Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: palette.background,
+      systemNavigationBarIconBrightness: dark
+          ? Brightness.light
+          : Brightness.dark,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarContrastEnforced: false,
+    );
+  }
+
   static ReaderPalette readerPalette(ReaderThemeKind kind) {
     switch (kind) {
       case ReaderThemeKind.paper:

@@ -471,9 +471,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         !hardware.isMetaPressed &&
         !hardware.isAltPressed;
     if (key == LogicalKeyboardKey.space) {
-      if (event is KeyDownEvent &&
-          _isShortcutContextFree() &&
-          noModifiers) {
+      if (event is KeyDownEvent && _isShortcutContextFree() && noModifiers) {
         unawaited(_handlePlayPause(context, controller));
         return KeyEventResult.handled;
       }
@@ -606,9 +604,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (controller == null || !mounted) return;
     final figure = controller.figureById(figureId);
     if (figure == null) return;
-    final label = figure.label.trim().isEmpty
-        ? fallbackLabel
-        : figure.label;
+    final label = figure.label.trim().isEmpty ? fallbackLabel : figure.label;
     final note = await showFigureHighlightNoteDialog(
       context,
       figureLabel: label,
@@ -641,24 +637,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final controller = _controllerRef;
     if (controller == null) return;
     unawaited(
-      controller.removeImageHighlight(highlight.id).then((_) {
-        if (!mounted) return;
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        messenger?.clearSnackBars();
-        messenger?.showSnackBar(
-          SnackBar(
-            content: const Text('Image highlight removed'),
-            duration: const Duration(seconds: 6),
-            action: SnackBarAction(
-              key: const Key('image-highlight-undo-action'),
-              label: 'Undo',
-              onPressed: () {
-                unawaited(controller.restoreImageHighlight(highlight));
-              },
-            ),
-          ),
-        );
-      }).catchError((Object _) {}),
+      controller
+          .removeImageHighlight(highlight.id)
+          .then((_) {
+            if (!mounted) return;
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            messenger?.clearSnackBars();
+            messenger?.showSnackBar(
+              SnackBar(
+                content: const Text('Image highlight removed'),
+                duration: const Duration(seconds: 6),
+                action: SnackBarAction(
+                  key: const Key('image-highlight-undo-action'),
+                  label: 'Undo',
+                  onPressed: () {
+                    unawaited(controller.restoreImageHighlight(highlight));
+                  },
+                ),
+              ),
+            );
+          })
+          .catchError((Object _) {}),
     );
   }
 
@@ -673,22 +672,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       bookId: widget.bookId,
       pageNumber: pageNumber,
       palette: palette,
-      onSave: ({
-        required double left,
-        required double top,
-        required double width,
-        required double height,
-        String? note,
-      }) async {
-        await controller.addPageImageHighlight(
-          pageNumber: pageNumber,
-          left: left,
-          top: top,
-          width: width,
-          height: height,
-          note: note,
-        );
-      },
+      onSave:
+          ({
+            required double left,
+            required double top,
+            required double width,
+            required double height,
+            String? note,
+          }) async {
+            await controller.addPageImageHighlight(
+              pageNumber: pageNumber,
+              left: left,
+              top: top,
+              width: width,
+              height: height,
+              note: note,
+            );
+          },
     );
     if (saved && mounted) _showReaderSnack('Page highlight saved');
   }
@@ -1333,117 +1333,118 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: PageVoiceTheme.readerSystemOverlayStyle(palette),
       child: PopScope(
-      canPop: !modalOverlayOpen && !_clearDesk,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (modalFixedToc) {
-          _closeFixedContents();
-        } else if (modalContents) {
-          _closeDesktopContents();
-        } else if (_clearDesk) {
-          _exitClearDesk();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: palette.background,
-        body: Material(
-          color: palette.background,
-          child: SafeArea(
-            child: Focus(
-              autofocus: true,
-              onKeyEvent: _handleKeyEvent,
-              child: Stack(
-                children: [
-                  IgnorePointer(
-                    ignoring: modalOverlayOpen,
-                    child: ExcludeSemantics(
-                      excluding: modalOverlayOpen,
-                      child: Column(
-                        children: [
-                          if (!chromeHidden)
-                            _buildTopBar(context, state, palette, controller)
-                          else
-                            _buildFocusRunningHead(state, palette),
-                          Expanded(
-                            child: !chromeHidden && wideWeb && fixedTocVisible
-                                ? Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      SizedBox(
-                                        width: 320,
-                                        child: PageSettle(
-                                          child: Material(
-                                            key: const Key('fixed-toc-panel'),
-                                            color: palette.surface,
-                                            child: buildContents(
-                                              closeOnSelect: false,
-                                              onClose: () =>
-                                                  _closeFixedContents(),
+        canPop: !modalOverlayOpen && !_clearDesk,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (modalFixedToc) {
+            _closeFixedContents();
+          } else if (modalContents) {
+            _closeDesktopContents();
+          } else if (_clearDesk) {
+            _exitClearDesk();
+          }
+        },
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: Material(
+            color: palette.background,
+            child: SafeArea(
+              child: Focus(
+                autofocus: true,
+                onKeyEvent: _handleKeyEvent,
+                child: Stack(
+                  children: [
+                    IgnorePointer(
+                      ignoring: modalOverlayOpen,
+                      child: ExcludeSemantics(
+                        excluding: modalOverlayOpen,
+                        child: Column(
+                          children: [
+                            if (!chromeHidden)
+                              _buildTopBar(context, state, palette, controller)
+                            else
+                              _buildFocusRunningHead(state, palette),
+                            Expanded(
+                              child: !chromeHidden && wideWeb && fixedTocVisible
+                                  ? Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        SizedBox(
+                                          width: 320,
+                                          child: PageSettle(
+                                            child: Material(
+                                              key: const Key('fixed-toc-panel'),
+                                              color: palette.surface,
+                                              child: buildContents(
+                                                closeOnSelect: false,
+                                                onClose: () =>
+                                                    _closeFixedContents(),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                      Container(
-                                        width: 1,
-                                        color: palette.divider,
-                                      ),
-                                      Expanded(child: readingStack()),
-                                    ],
-                                  )
-                                : readingStack(),
-                          ),
-                          if (!chromeHidden &&
-                              settings.pageNavButtons &&
-                              !state.isContinuous)
-                            _buildPageNavBar(state, palette, controller),
-                          if (!chromeHidden)
-                            _buildFooter(state, palette, settings),
-                          if (!chromeHidden)
-                            NarrationMiniPlayer(palette: palette),
-                        ],
+                                        Container(
+                                          width: 1,
+                                          color: palette.divider,
+                                        ),
+                                        Expanded(child: readingStack()),
+                                      ],
+                                    )
+                                  : readingStack(),
+                            ),
+                            if (!chromeHidden &&
+                                settings.pageNavButtons &&
+                                !state.isContinuous)
+                              _buildPageNavBar(state, palette, controller),
+                            if (!chromeHidden)
+                              _buildFooter(state, palette, settings),
+                            if (!chromeHidden)
+                              NarrationMiniPlayer(palette: palette),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  if (modalFixedToc)
-                    _buildFixedTocOverlay(
-                      context,
-                      state,
-                      palette,
-                      controller,
-                      buildContents,
-                      windowWidth,
-                    ),
-                  if (modalContents)
-                    _buildDesktopContentsOverlay(
-                      context,
-                      state,
-                      palette,
-                      controller,
-                    ),
-                  if (chromeHidden) ...[
-                    PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      top: 0,
-                      height: 20,
-                      child: _EdgeRevealZone(
-                        key: const Key('clear-desk-top-edge'),
-                        onReveal: _revealChrome,
+                    if (modalFixedToc)
+                      _buildFixedTocOverlay(
+                        context,
+                        state,
+                        palette,
+                        controller,
+                        buildContents,
+                        windowWidth,
                       ),
-                    ),
-                    PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      bottom: 0,
-                      height: 20,
-                      child: _EdgeRevealZone(
-                        key: const Key('clear-desk-bottom-edge'),
-                        onReveal: _revealChrome,
+                    if (modalContents)
+                      _buildDesktopContentsOverlay(
+                        context,
+                        state,
+                        palette,
+                        controller,
                       ),
-                    ),
+                    if (chromeHidden) ...[
+                      PositionedDirectional(
+                        start: 0,
+                        end: 0,
+                        top: 0,
+                        height: 20,
+                        child: _EdgeRevealZone(
+                          key: const Key('clear-desk-top-edge'),
+                          onReveal: _revealChrome,
+                        ),
+                      ),
+                      PositionedDirectional(
+                        start: 0,
+                        end: 0,
+                        bottom: 0,
+                        height: 20,
+                        child: _EdgeRevealZone(
+                          key: const Key('clear-desk-bottom-edge'),
+                          onReveal: _revealChrome,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1516,63 +1517,64 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       value: PageVoiceTheme.readerSystemOverlayStyle(palette),
       child: Scaffold(
         backgroundColor: palette.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: PageVoiceIconButton(
-                label: 'Back',
-                focusRingColor: palette.accent,
-                onPressed: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go('/');
-                  }
-                },
-                icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: PageVoiceIconButton(
+                  label: 'Back',
+                  focusRingColor: palette.accent,
+                  onPressed: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/');
+                    }
+                  },
+                  icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
+                ),
               ),
-            ),
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const PageVoiceMark(size: 48),
-                      const SizedBox(height: PageVoiceSpace.lg),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          message,
-                          textAlign: TextAlign.center,
-                          style: PageVoiceType.ui(
-                            size: PageVoiceType.bodyLarge,
-                            color: palette.ink,
-                            height: 1.45,
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const PageVoiceMark(size: 48),
+                        const SizedBox(height: PageVoiceSpace.lg),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: PageVoiceType.ui(
+                              size: PageVoiceType.bodyLarge,
+                              color: palette.ink,
+                              height: 1.45,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: PageVoiceSpace.xl),
-                      PageVoiceFocusRing(
-                        color: palette.onAccent,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.accent,
-                            foregroundColor: palette.onAccent,
+                        const SizedBox(height: PageVoiceSpace.xl),
+                        PageVoiceFocusRing(
+                          color: palette.onAccent,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: palette.accent,
+                              foregroundColor: palette.onAccent,
+                            ),
+                            onPressed: () => context.go('/library'),
+                            child: const Text('Back to library'),
                           ),
-                          onPressed: () => context.go('/library'),
-                          child: const Text('Back to library'),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1768,8 +1770,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         label: 'Commands',
         tooltip: 'Commands (Ctrl/Cmd+K)',
         focusRingColor: palette.accent,
-        onPressed: () =>
-            CommandPaletteScope.maybeOf(context)?.openPalette(),
+        onPressed: () => CommandPaletteScope.maybeOf(context)?.openPalette(),
         icon: Icon(Icons.keyboard_command_key_rounded, color: palette.ink),
       ),
       PageVoiceFocusRing(
