@@ -38,6 +38,7 @@ No secrets or keys are committed or bundled.
 | `VITE_SUPABASE_URL` | Supabase project URL for optional sync/auth | unset |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon/publishable key | unset |
 | `VITE_GOOSH_HOSTED` | `true` only for the paid Goosh hosted cloud build (shows Account & Billing plans; self-hosted builds leave it false/unset) | unset |
+| `VITE_GOOSH_ASK_ENABLED` | `true` only on a self-hosted backend running the Goosh Ask RAG edge functions (`GOOSH_RAG_ALLOW_SELF_HOSTED=true`); hosted builds follow the account's Ask entitlement | unset |
 | `VITE_OPENROUTER_BASE_URL` | OpenRouter API base override | `https://openrouter.ai/api/v1` |
 | `VITE_ELEVENLABS_BASE_URL` | ElevenLabs API base override | `https://api.elevenlabs.io` |
 
@@ -56,6 +57,8 @@ The migration and RLS tests live in the repository root `supabase/`:
 supabase start                      # applies supabase/migrations
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 supabase status                     # shows API URL + anon/publishable key
 ```
 
@@ -73,15 +76,26 @@ removed. Remote books without a local PDF appear as metadata-only tiles and
 attach when the same PDF is imported.
 
 Settings → Sync & Account handles email OTP sign-in and sync status. Settings →
-Account & Billing shows the current plan/status, Goosh Sync monthly/annual
-upgrade buttons, a disabled Goosh Ask “Coming soon” plan, the Paddle customer
-portal link, sign out, Delete account (hosted only), and Export data. Plans and
-upgrade prompts render only when `VITE_GOOSH_HOSTED=true`; local use and
-self-hosted sync remain free and no billing UI appears otherwise. Hosted
-entitlements are enforced server-side by Supabase RLS (`has_sync_access()`) and
-the client pauses hosted sync when the plan is inactive. Mock billing tests live
-in `src/test/billing.test.ts` and run without production keys. Operator setup
-is documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
+Account & Billing shows the current plan/status, Goosh Sync and Goosh Ask
+monthly/annual upgrade buttons, the Paddle customer portal link, sign out,
+Delete account (hosted only), and Export data. Plans and upgrade prompts render
+only when `VITE_GOOSH_HOSTED=true`; local use and self-hosted sync remain free
+and no billing UI appears otherwise. Hosted entitlements are enforced
+server-side by Supabase RLS (`has_sync_access()`, `has_ask_access()`) and the
+client pauses hosted sync when the plan is inactive. Mock billing tests live in
+`src/test/billing.test.ts` and run without production keys. Operator setup is
+documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
+
+**Ask page (`/ask`):** on hosted Ask entitlement or a self-hosted backend with
+`VITE_GOOSH_ASK_ENABLED=true`, the sidebar and command palette show **Ask**.
+It provides library-wide search and grounded cited answers over books the
+reader explicitly opts in to indexing (consent dialog, per-book status not
+indexed/queued/indexing/indexed/error, remove and re-index), quota usage
+display, privacy disclosure, and clickable citations/deep links into the
+reader (`/reader/<bookId>?chapter=…&paragraph=…`). Accounts without Ask see a
+graceful upgrade prompt. Pure local builds make no Ask network calls. Mock
+provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
+[`docs/rag-ask.md`](../../docs/rag-ask.md).
 
 ## What is inside
 
@@ -91,7 +105,8 @@ is documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
 - `src/lib/` — IndexedDB v2 persistence (`storage.ts`, migrating v1 stores),
   pdf.js extraction and structural analysis, code detection, Text Filter,
   narration units, device/browser speech and cloud TTS (`tts/`), Supabase sync
-  (`sync/`), versioned backup/restore (`backup.ts`), annotation export
+  (`sync/`), Goosh Ask client/chunking/citations/gateway (`rag/`), versioned
+  backup/restore (`backup.ts`), annotation export
   (`annotations.ts`), in-book search (`bookSearch.ts`), OCR (`ocr.ts`,
   `ocrExtract.ts`), command palette (`commandPalette.ts`), library/queue
   helpers (`library.ts`), and contrast audit.
@@ -111,7 +126,7 @@ is documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
   context panel, persistent bottom narration transport) plus Settings IA,
   speech/narration settings, sync/account, data/backup, annotation export,
   collections/queue dialogs, in-book search, command palette and shortcut sheet.
-- `src/pages/` — Home, Library, Import (with on-device OCR), Reader, Settings.
+- `src/pages/` — Home, Library, Import (with on-device OCR), Reader, Ask, Settings.
 - `public/` — bundled fonts and icons, `sample.pdf`, and bundled OCR assets in
   `public/ocr/` (`tesseract.min.js`, `worker.min.js`,
   `tesseract-core-lstm.wasm.js` + wasm, `eng.traineddata.gz`).

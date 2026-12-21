@@ -6,6 +6,7 @@ import { BookCover } from './BookCover';
 import { Icon, type IconName } from './Icons';
 import { ActionMenu, type MenuAction } from './ui';
 import { BookMetadataDialog } from './BookMetadataDialog';
+import { askNavigationVisible } from '../lib/rag/citations';
 
 type FilterKey = 'all' | 'reading' | 'listening' | 'collections';
 type SortKey = 'recent' | 'title' | 'author' | 'progress';
@@ -48,6 +49,7 @@ export function Sidebar({
   const startListening = useAppStore((s) => s.startListening);
   const togglePlay = useAppStore((s) => s.togglePlay);
   const deleteBook = useAppStore((s) => s.deleteBook);
+  const syncUi = useAppStore((s) => s.syncUi);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -65,6 +67,12 @@ export function Sidebar({
   const homeActive = location.pathname === '/' && location.hash !== '#queue';
   const queueActive = location.pathname === '/' && location.hash === '#queue';
   const libraryActive = location.pathname === '/library' && !collectionsRoute;
+  const askActive = location.pathname === '/ask';
+  const showAsk = askNavigationVisible({
+    configured: syncUi.configured,
+    hostedCloud: syncUi.hostedCloud,
+    askSelfHosted: syncUi.askSelfHosted,
+  });
 
   const navItems: NavItem[] = [
     { to: '/', label: 'Home', icon: 'home', active: homeActive },
@@ -86,6 +94,16 @@ export function Sidebar({
       icon: 'collections',
       active: collectionsRoute,
     },
+    ...(showAsk
+      ? [
+          {
+            to: '/ask',
+            label: 'Ask',
+            icon: 'search' as const,
+            active: askActive,
+          },
+        ]
+      : []),
   ];
 
   const visibleBooks = useMemo(() => {

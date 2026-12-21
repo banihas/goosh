@@ -15,6 +15,16 @@ support on Android per release.
 - PDFs, extracted chapters, figures, covers, highlights, reading progress, and
   the narration cache live on the device. The optional sync path matches PDFs
   by content hash and never uploads the PDF files themselves.
+- Goosh Ask (RAG) is opt-in per book and only exists on the hosted Ask tier or
+  an operator-enabled self-hosted backend. Indexing a book sends only that
+  book's extracted chunk text (never the PDF, highlights, notes, positions,
+  caches, or keys) to the configured OpenAI-compatible AI provider and RAG
+  tables; the reader confirms an explicit consent dialog and can remove a book
+  from the index, which deletes its chunks. Answers use only retrieved excerpts
+  with inline citations that jump back to the book, page, and section; when no
+  context is retrieved or the model does not cite it, Goosh refuses rather than
+  answering from general knowledge. Unindexed/local-only builds never call Ask
+  endpoints.
 - Web stores data in IndexedDB (`goosh-web`); the Tauri desktop app stores it in
   SQLite (`goosh.sqlite3`) with original PDFs in app data; Android uses its
   local SQLite/IndexedDB store. Existing storage keys and schemas remain
@@ -100,16 +110,19 @@ support on Android per release.
   free; there is no free hosted-sync tier. The separate paid Goosh hosted cloud
   service funds development: Goosh Sync ($3.99/month or $39/year) adds hosted
   Supabase sync of metadata, annotations, positions, and settings with email
-  one-time-code sign-in; Goosh Ask ($9.99/month or $99/year, planned with
-  `goosh-rag`) will include Sync plus library-wide search/ask with cited
-  answers and a monthly question quota. Paddle is merchant of record. The
-  entitlement tier, RLS enforcement, edge functions, mock tests, and operator
-  docs ship in this repository; the open-source client and self-host path stay
-  fully usable and AGPL-3.0-only.
+  one-time-code sign-in; Goosh Ask ($9.99/month or $99/year) includes Sync plus
+  library-wide search and grounded, cited answers over opted-in books with a
+  monthly question quota (default 500 grounded questions). Paddle is merchant
+  of record. The pgvector schema, RAG edge functions, web Ask UI, entitlement
+  and RLS enforcement, mock provider tests, self-host API boundary, and
+  operator docs ship in this repository; production accounts/AI keys are
+  supplied by the operator. The open-source client and self-host path stay
+  fully usable and AGPL-3.0-only, and self-hosters can run the same RAG
+  functions with their own provider key.
 - **Not in scope for the open-source release:** hosted narration voices,
-  production Paddle/Supabase/email accounts and keys, the future hosted RAG
-  service implementation (`goosh-rag`; the `ask` entitlement tier exists now),
-  full localization, and Linux desktop packaging.
+  production Paddle/Supabase/email/AI-provider accounts and keys, native Ask UI
+  on Flutter Android (the web/desktop Ask surface is wired; the JSON API is
+  client-agnostic), full localization, and Linux desktop packaging.
 
 ## Terminology
 
@@ -142,6 +155,11 @@ support on Android per release.
   playback-time sentence/paragraph pauses (off, 250 ms, 500 ms, 1 s).
 - **Offline audio download:** confirmed pre-synthesis of cloud-voice clips into
   the local narration cache for offline playback, with per-book cache controls.
+- **Goosh Ask / index:** optional library-wide semantic search and cited Q&A
+  over books the reader explicitly opts in to indexing on the hosted Ask tier
+  or a self-hosted RAG backend; includes per-book consent and removal, monthly
+  question quota, privacy disclosure, and reader deep links from citations.
+  The web/desktop client is wired; Flutter Android remains a documented gap.
 
 ## Product commitments
 

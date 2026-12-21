@@ -14,15 +14,18 @@ This guide covers **free self-hosting**:
 4. Required build-time env vars for web, desktop, and Android
 5. Bring-your-own-key TTS providers
 6. Privacy and security notes
+7. Optional Goosh Ask (RAG) backend
 
 Self-hosted Supabase sync is free and never requires billing. The separate paid
-Goosh hosted cloud service (Goosh Sync and the future Goosh Ask tier, billed
-through Paddle) runs the same schema with entitlements enabled; its operator
-guide is [`docs/hosted-cloud.md`](hosted-cloud.md). The open-source default in
+Goosh hosted cloud service (Goosh Sync and Goosh Ask, billed through Paddle)
+runs the same schema with entitlements enabled; its operator guide is
+[`docs/hosted-cloud.md`](hosted-cloud.md). The open-source default in
 `supabase/` keeps hosted billing disabled (`billing_settings.hosted_mode =
-false`), so applying both migrations to your own Supabase project does not
+false`), so applying all three migrations to your own Supabase project does not
 require Paddle or a paid plan. Keep `VITE_GOOSH_HOSTED` unset/false for
 self-hosted builds so the hosted Account & Billing plans stay hidden.
+Self-hosters can optionally run the same Goosh Ask RAG functions with their own
+AI provider key (section 7).
 
 The repository is licensed under `AGPL-3.0-only`; see the
 [License section](../README.md#license). Running your own unmodified copy is
@@ -81,8 +84,10 @@ and Windows prerequisites.
 
 The schema, row-level security (RLS) policies, and private cover bucket live in
 [`supabase/migrations/20261219000001_pagevoice_sync.sql`](../supabase/migrations/20261219000001_pagevoice_sync.sql),
-and the hosted-cloud entitlement tables/helpers live in
-[`supabase/migrations/20261221000001_hosted_cloud_entitlements.sql`](../supabase/migrations/20261221000001_hosted_cloud_entitlements.sql).
+the hosted-cloud entitlement tables/helpers live in
+[`supabase/migrations/20261221000001_hosted_cloud_entitlements.sql`](../supabase/migrations/20261221000001_hosted_cloud_entitlements.sql),
+and the optional Goosh Ask RAG schema (pgvector) lives in
+[`supabase/migrations/20261222000001_rag_ask.sql`](../supabase/migrations/20261222000001_rag_ask.sql).
 In self-hosted mode (`hosted_mode = false`, the default) sync works for every
 authenticated user with no billing rows. Syncable tables are:
 
@@ -104,6 +109,8 @@ migration-history stability.
 supabase start                         # applies supabase/migrations to local stack
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 supabase status                        # prints API URL and anon/publishable key
 ```
 
@@ -127,13 +134,16 @@ The local template in `supabase/config.jsonc` sends the 6-digit code
    supabase login
    supabase link --project-ref YOUR_PROJECT_REF
    ```
-3. Apply the migrations in order:
+3. Apply the migrations in order (`pagevoice_sync`, `hosted_cloud_entitlements`,
+   `rag_ask`):
    ```sh
    supabase db push
    ```
-   Alternatively paste both migration files into the dashboard SQL editor (or
-   run them with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ...`). Leave
+   Alternatively paste all three migration files into the dashboard SQL editor
+   (or run them with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ...`). Leave
    `public.billing_settings.hosted_mode = false` for self-hosted free sync.
+   pgvector is enabled by the `rag_ask` migration; runtime AI provider keys are
+   edge-function secrets only (section 7).
 4. Confirm the migration created the tables, RLS policies, and private
    `book-covers` bucket. Run the RLS verification against the project only if
    you have direct database access:
@@ -200,6 +210,7 @@ cp apps/web/.env.example apps/web/.env.local
 | `VITE_SUPABASE_URL` | For sync only | Supabase project API URL |
 | `VITE_SUPABASE_ANON_KEY` | For sync only | Supabase anon/publishable key (safe for clients; must be protected by RLS) |
 | `VITE_GOOSH_HOSTED` | No | Leave `false`/unset for self-hosted sync; `true` only for the paid Goosh hosted cloud build |
+| `VITE_GOOSH_ASK_ENABLED` | No | Set `true` on a self-hosted build that runs the Goosh Ask RAG edge functions (section 7); leave `false`/unset otherwise |
 | `VITE_OPENROUTER_BASE_URL` | No | Override OpenRouter endpoint default `https://openrouter.ai/api/v1` (dev/mock/proxy) |
 | `VITE_ELEVENLABS_BASE_URL` | No | Override ElevenLabs endpoint default `https://api.elevenlabs.io` (dev/mock/proxy) |
 
@@ -267,9 +278,12 @@ repository).
 - **What leaves the device:** only when the user opts in — metadata, reading
   progress, text highlights, synced preferences, and cover thumbnails to the
   configured Supabase project; the active passage to the user's chosen cloud
-  TTS provider. PDFs, extracted text, notes, bookmarks, image highlights,
-  collections, reading queue, listening position, OCR text, and caches never
-  leave the device through sync.
+  TTS provider; and, only if you enable self-hosted Ask and the reader
+  explicitly indexes a book, that book's extracted chunk text to your
+  configured AI provider and the RAG tables in your Supabase project (section
+  7). PDFs, notes, bookmarks, image highlights, collections, reading queue,
+  listening position, OCR text, and caches never leave the device through sync
+  or Ask.
 - **No telemetry:** Goosh includes no analytics or telemetry SDK and no external
   font/CDN requests.
 - **Client key safety:** use the Supabase anon/publishable key; RLS isolates
@@ -293,3 +307,65 @@ repository).
   checks tracked files before you push.
 - **AGPL:** if you host a modified Goosh for others, provide the corresponding
   source and preserve the license notice.
+
+## 7. Self-hosting Goosh Ask (RAG)
+
+Goosh Ask is optional and off by default on self-hosted deployments. When
+enabled, readers can opt individual books in to indexing and search/ask across
+them with cited answers. Only opted-in chunk text leaves the device; PDFs are
+never uploaded. The full endpoint contract, provider variables, quota/limit
+defaults, and privacy details are in [`docs/rag-ask.md`](rag-ask.md).
+
+1. Apply the `20261222000001_rag_ask.sql` migration (included in step 2 above).
+   It enables pgvector and creates `rag_documents`, `rag_chunks`, `rag_usage`,
+   and `rag_rate_limits` with RLS.
+2. Set edge-function secrets in `supabase/functions/.env` (copy from
+   `.env.example`; never commit it):
+   ```dotenv
+   # OpenAI-compatible provider (OpenAI, gateway, or local server)
+   GOOSH_AI_BASE_URL=https://api.openai.com/v1
+   GOOSH_AI_API_KEY=replace-with-your-provider-key
+   GOOSH_EMBEDDING_MODEL=text-embedding-3-small
+   GOOSH_CHAT_MODEL=gpt-4o-mini
+   GOOSH_EMBEDDING_DIM=1536
+   # Self-host Ask is opt-in and bypasses the hosted Ask entitlement check for
+   # authenticated users (RLS still keeps hosted_mode=false direct reads closed)
+   GOOSH_RAG_ALLOW_SELF_HOSTED=true
+   # Optional: monthly grounded-question quota per user (default 500)
+   GOOSH_ASK_MONTHLY_QUOTA=500
+   ```
+   If your embedding model has a different dimension, change the
+   `rag_chunks.embedding` column/casts in a new migration to match and update
+   `GOOSH_EMBEDDING_DIM`.
+3. Deploy the RAG edge functions (keep JWT verification on; the functions
+   authenticate the Supabase user token themselves):
+   ```sh
+   supabase functions deploy rag-ingest rag-query rag-ask
+   ```
+   Locally, `supabase functions serve rag-ingest rag-query rag-ask --env-file
+   supabase/functions/.env` runs them against your local stack.
+4. Keep `public.billing_settings.hosted_mode = false` for free self-hosted sync.
+   `VITE_GOOSH_HOSTED` stays false/unset so Paddle/plan UI stays hidden;
+   `GOOSH_RAG_ALLOW_SELF_HOSTED=true` is what lets signed-in readers use Ask
+   through the edge functions while RLS keeps `has_ask_access()` hosted-only.
+5. Build the web client with the Ask UI enabled:
+   ```sh
+   VITE_SUPABASE_URL=https://<project-ref>.supabase.co \
+   VITE_SUPABASE_ANON_KEY=<anon/publishable-key> \
+   VITE_GOOSH_ASK_ENABLED=true \
+   pnpm -C apps/web build
+   ```
+   Settings → Sync & Account signs readers in; the sidebar/command palette
+   **Ask** entry opens per-book opt-in indexing, search/ask with clickable
+   citations, and quota display.
+6. Provider costs are yours: the embedded key is a server secret and is never
+   sent to clients. Set `GOOSH_ASK_MONTHLY_QUOTA`, `GOOSH_RAG_*` limits, and
+   `GOOSH_AI_TIMEOUT_MS` to control spend. If you later enable billing, run
+   `select public.purge_expired_sync_data();` periodically (it also purges RAG
+   rows for lapsed accounts); during `hosted_mode=false` it is a no-op.
+
+Security boundary: only `rag-ingest`, `rag-query`, and `rag-ask` use the
+service-role key inside the edge-function runtime; clients only hold the
+Supabase anon/publishable key and their JWT. Client table reads remain blocked
+in self-hosted mode because the RAG RLS policies require `has_ask_access()`, so
+self-hosted Ask runs through the authenticated edge functions.

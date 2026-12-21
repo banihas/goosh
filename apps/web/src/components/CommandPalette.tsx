@@ -7,6 +7,7 @@ import {
   type PaletteCommand,
 } from '../lib/commandPalette';
 import { getReaderCommandHandlers } from '../lib/readerCommands';
+import { askNavigationVisible } from '../lib/rag/citations';
 import { downloadTextFile } from '../lib/annotations';
 import { LIBRARY_FILTER_LABELS, LIBRARY_SORT_LABELS } from '../lib/library';
 import type { LibraryFilterKey, LibrarySortKey, ReaderTheme, ReaderLayout } from '../types';
@@ -81,6 +82,7 @@ export function CommandPalette({
   const setLibraryPrefs = useAppStore((s) => s.setLibraryPrefs);
   const exportBackup = useAppStore((s) => s.exportBackup);
   const toast = useAppStore((s) => s.toast);
+  const syncUi = useAppStore((s) => s.syncUi);
 
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -116,6 +118,22 @@ export function CommandPalette({
         icon: 'settings',
         onRun: () => navigate('/settings'),
       },
+      ...(askNavigationVisible({
+        configured: syncUi.configured,
+        hostedCloud: syncUi.hostedCloud,
+        askSelfHosted: syncUi.askSelfHosted,
+      })
+        ? [
+            {
+              id: 'go-ask',
+              group: 'Go to',
+              label: 'Ask your library',
+              keywords: ['ask', 'rag', 'search library', 'citations', 'index'],
+              icon: 'search',
+              onRun: () => navigate('/ask'),
+            },
+          ]
+        : []),
       {
         id: 'go-reading-settings',
         group: 'Go to',

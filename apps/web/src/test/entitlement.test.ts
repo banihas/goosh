@@ -146,7 +146,15 @@ describe('hosted cloud client config', () => {
       anonKey: 'anon-key',
       configured: true,
       hostedCloud: true,
+      askSelfHosted: false,
     });
+    expect(
+      resolveSupabaseConfig({
+        VITE_SUPABASE_URL: 'https://project.supabase.co',
+        VITE_SUPABASE_ANON_KEY: 'anon-key',
+        VITE_GOOSH_ASK_ENABLED: 'true',
+      }),
+    ).toMatchObject({ askSelfHosted: true, hostedCloud: false });
     expect(
       resolveSupabaseConfig({
         VITE_SUPABASE_URL: 'https://project.supabase.co',
@@ -165,5 +173,6 @@ describe('hosted cloud client config', () => {
 
   it('documents the hosted flag in the generated env example', () => {
     expect(supabaseEnvExample()).toContain('VITE_GOOSH_HOSTED=false');
+    expect(supabaseEnvExample()).toContain('VITE_GOOSH_ASK_ENABLED=false');
   });
 });

@@ -27,7 +27,7 @@ production credentials are needed to run it.
 | --- | --- | --- | --- |
 | Free / self-host | $0 | `free` (self-hosted bypasses billing) | Full app, unlimited books, BYO TTS keys or device voice, local storage. Sync is free only when you self-host Supabase (community support). There is no free hosted-sync tier. |
 | Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, and syncable preferences across devices; email one-time-code sign-in; cancel anytime. |
-| Goosh Ask | $9.99/month or $99/year | `ask` | Planned with `goosh-rag`: everything in Sync plus library-wide search/ask with cited answers and an included monthly question quota. The tier, price slots, and `has_ask_access()` helper already exist so RAG can attach later. Checkout stays disabled until then. |
+| Goosh Ask | $9.99/month or $99/year | `ask` | Everything in Sync plus library-wide semantic search and grounded, cited answers over books the reader explicitly indexes (opt-in per book), with an included monthly question quota (default 500 grounded questions/month; see [`rag-ask.md`](rag-ask.md)). |
 
 Hosted and self-hosted deployments use the same migrations. The difference is
 one operator setting:
@@ -62,6 +62,10 @@ documented in [`self-hosting.md`](self-hosting.md).
    - `20261221000001_hosted_cloud_entitlements.sql` — `billing_settings`,
      `user_entitlements`, effective-entitlement helpers, gated policies, and
      the retention purge function.
+   - `20261222000001_rag_ask.sql` — enables pgvector; adds RAG tables
+     (`rag_documents`, `rag_chunks`, `rag_usage`, `rag_rate_limits`), RLS,
+     hybrid search/quota/rate RPCs, deletion hooks, and extends the retention
+     purge to RAG rows. See [`rag-ask.md`](rag-ask.md).
    ```sh
    supabase db push
    ```
@@ -73,11 +77,17 @@ documented in [`self-hosting.md`](self-hosting.md).
    supabase db reset --no-seed
    psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
    ```
-   The script proves self-hosted free sync, hosted free/cancelled/expired/
+   `rls.sql` proves self-hosted free sync, hosted free/cancelled/expired/
    grace-expired denial, past-due grace access, paid Sync and trialing Ask
    access, cross-user isolation, storage gating, entitlement-table write
-   blocking, and the retention purge.
+   blocking, and the retention purge. `rag.sql` proves RAG table RLS, Ask
+   entitlement gating, disabled-book hiding, cross-user isolation for direct
+   reads and `rag_search_chunks`, hybrid vector/keyword ranking, service-role
+   quota/rate RPCs, book-deletion/tombstone hooks, account cascade, and the RAG
+   retention purge.
 5. Turn on hosted mode **only** on the Goosh Cloud project, after functions
    and webhooks are deployed:
    ```sql
@@ -116,42 +126,52 @@ Effective access rules (shared by RLS, the client, and webhook mapping):
 - `past_due` + `grace_until > now()` → sync allowed until grace ends.
 - `past_due` with expired/null grace, `cancelled`, `expired`, or tier `free`
   → sync rows and covers are hidden and writes are refused.
-- `has_ask_access()` additionally requires tier `ask` and hosted mode.
+- `has_ask_access()` additionally requires tier `ask` and hosted mode; it gates
+  every RAG table's RLS policy and is re-checked by the RAG edge functions.
 - Self-hosted (`hosted_mode = false`): `has_sync_access()` is true for
-  authenticated users; `has_ask_access()` is false (hosted tier only).
+  authenticated users; `has_ask_access()` is false (hosted tier only). Self-host
+  Ask runs through the edge functions when the operator sets
+  `GOOSH_RAG_ALLOW_SELF_HOSTED=true` (see [`rag-ask.md`](rag-ask.md)).
 
 Helpers (all `security definer`, `set search_path = public, pg_temp`):
 
 - `public.has_sync_access()` — boolean for the calling user; used in RLS
   policies on `books`, `reading_progress`, `highlights`, `user_settings`, and
   `storage.objects` for `book-covers`.
-- `public.has_ask_access()` — boolean for future hosted RAG checks.
+- `public.has_ask_access()` — boolean used by the RAG RLS policies and edge
+  functions to gate Ask access.
 - `public.get_my_entitlement()` — JSON summary of the caller's own entitlement
   (`hosted`, `tier`, `status`, `sync_enabled`, `ask_enabled`,
   `current_period_end`, `grace_until`, `canceled_at`, `has_billing_account`).
   It never accepts a user id, so callers cannot probe others.
 - `public.purge_expired_sync_data(p_retention interval default '30 days')` —
-  service-role-only retention job (section 6).
+  service-role-only retention job (section 6); it removes sync rows, cover
+  objects, and RAG documents/chunks/usage/rate limits for lapsed accounts.
 
 RLS on `user_entitlements` lets authenticated users `select` only their own row
 and blocks client writes; `billing_settings` is not client-readable. The
 service role (edge functions) writes entitlement rows.
 
-### Future goosh-rag integration
+### Goosh Ask (RAG) integration
 
-`ask` is a first-class tier now so RAG can attach without another migration or
-price model change:
+Goosh Ask is implemented in `20261222000001_rag_ask.sql`, the
+`rag-ingest`/`rag-query`/`rag-ask` edge functions, and the web Ask page. The
+full API, privacy/data flow, quota, retention, provider setup, and self-host
+boundary live in [`rag-ask.md`](rag-ask.md). Operator checklist:
 
-- The hosted RAG service should authenticate the user's Supabase JWT and check
-  `select public.has_ask_access();` (or call `get_my_entitlement()` and inspect
-  `ask_enabled`) before serving cited answers. Do not trust client claims.
-- Keep question quota accounting in service-owned tables keyed by `auth.users`;
-  entitlement gating answers "may this account use Ask", quota tables answer
-  "how many questions remain". Never expose service-role keys to the client.
-- When Goosh Ask launches, set `PADDLE_ASK_CHECKOUT_ENABLED=true`, create the
-  Ask price IDs in Paddle, and enable the Ask buttons in
-  `apps/web/src/components/AccountBilling.tsx` (they are intentionally
-  disabled/"Coming soon" before RAG exists).
+- Authenticate the user's Supabase JWT in every function and re-check the Ask
+  entitlement server-side (`user_entitlements` + `has_ask_access()` rules); never
+  trust client claims or accept a user id from the body.
+- Keep question quota (`rag_usage`, atomic `rag_consume_question`) and rate
+  limits (`rag_rate_limits`, `rag_check_rate`) in service-owned tables;
+  defaults are 500 grounded questions/month and 20/60/20 per-minute
+  ingest/query/ask.
+- Create the Ask price IDs in Paddle, set `PADDLE_ASK_CHECKOUT_ENABLED=true`,
+  deploy the RAG functions, and set `GOOSH_AI_API_KEY` plus the provider/model
+  env vars (see [`rag-ask.md`](rag-ask.md#5-provider-configuration)). Never
+  expose provider or service-role keys to the client.
+- The client asks for explicit per-book consent before indexing and never sends
+  PDFs; only opted-in chunk text is stored server-side.
 
 ## 3. Paddle Billing setup
 
@@ -237,16 +257,23 @@ Server code lives in `supabase/functions/`:
 | `create-checkout` | Ensures a Paddle customer and returns a hosted checkout URL for `sync` (or `ask` when enabled) | Supabase user JWT; service role writes customer id |
 | `customer-portal` | Returns a Paddle portal session URL for the signed-in user's customer | Supabase user JWT |
 | `delete-account` | Cancels active subscription, removes cover objects, deletes auth user (sync rows and entitlement cascade) | Supabase user JWT |
+| `rag-ingest` | Indexes/deletes one opted-in book's chunk text with server-side embeddings and idempotency | Supabase user JWT; Ask entitlement (or self-host flag) |
+| `rag-query` | Hybrid pgvector + full-text search returning ranked snippets, anchors, and usage | Supabase user JWT; Ask entitlement (or self-host flag) |
+| `rag-ask` | Grounded cited answer over retrieved chunks with monthly quota check/increment | Supabase user JWT; Ask entitlement (or self-host flag) |
 
 Shared logic lives in `supabase/functions/_shared/` (`paddle.ts`,
-`supabase_rest.ts`, `handlers.ts`) and is covered by the Vitest mock suite in
-`apps/web/src/test/billing.test.ts` (mock Paddle API, signed webhook payloads,
-checkout/portal/delete flows, no production keys).
+`supabase_rest.ts`, `handlers.ts`, `rag.ts`, `rag_handlers.ts`) and is covered
+by the Vitest mock suites in `apps/web/src/test/billing.test.ts` (mock Paddle
+API, signed webhook payloads, checkout/portal/delete flows) and
+`apps/web/src/test/rag.test.ts` (mock embeddings/chat provider, chunking,
+ranking, citations, quota, entitlement gating, provider errors; no production
+keys).
 
 Deploy:
 ```sh
 supabase functions deploy paddle-webhook --no-verify-jwt
 supabase functions deploy create-checkout customer-portal delete-account
+supabase functions deploy rag-ingest rag-query rag-ask
 ```
 
 Set secrets from [`supabase/functions/.env.example`](../supabase/functions/.env.example):
@@ -270,7 +297,14 @@ tooling.
 | `PADDLE_PRICE_ASK_ANNUAL` | For Ask | Ask annual price id |
 | `PADDLE_GRACE_PERIOD_DAYS` | No | Past-due grace days (default `7`) |
 | `PADDLE_CHECKOUT_SUCCESS_URL` | Yes in prod | Where Paddle returns after checkout (for example `https://app.example.com/settings?section=account`) |
-| `PADDLE_ASK_CHECKOUT_ENABLED` | No | `false` (default) until Goosh Ask/RAG ships |
+| `PADDLE_ASK_CHECKOUT_ENABLED` | For Ask | Set `true` now that Goosh Ask/RAG is deployed (default `false`) |
+| `GOOSH_AI_BASE_URL` (or `OPENAI_BASE_URL`) | For Ask | OpenAI-compatible AI base URL (default `https://api.openai.com/v1`) |
+| `GOOSH_AI_API_KEY` (or `OPENAI_API_KEY`) | For Ask | Server-only provider API key |
+| `GOOSH_EMBEDDING_MODEL` / `GOOSH_CHAT_MODEL` | No | Provider model ids (defaults `text-embedding-3-small` / `gpt-4o-mini`) |
+| `GOOSH_EMBEDDING_DIM` | No | pgvector dimension (default `1536`; must match `rag_chunks.embedding`) |
+| `GOOSH_ASK_MONTHLY_QUOTA` | No | Grounded questions per user per UTC month (default `500`) |
+| `GOOSH_RAG_ALLOW_SELF_HOSTED` | No | `false` on hosted cloud; `true` only for self-hosted Ask deployments |
+| `GOOSH_RAG_*` limits/rate env | No | Size, batch, context, rate, and timeout controls listed in [`rag-ask.md`](rag-ask.md#5-provider-configuration) |
 
 ### Client build env (`apps/web`)
 
@@ -279,6 +313,7 @@ tooling.
 | `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` | Public Supabase URL |
 | `VITE_SUPABASE_ANON_KEY` | project anon/publishable key | Protected by RLS; safe for clients |
 | `VITE_GOOSH_HOSTED` | `true` | Enables Account & Billing plans/upgrade UI. Leave false/unset for self-hosted builds. |
+| `VITE_GOOSH_ASK_ENABLED` | `false` (unset) | Self-hosted Ask UI opt-in only; hosted Ask follows the account's Ask entitlement. |
 
 Never put `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`,
 `SUPABASE_SERVICE_ROLE_KEY`, or SMTP credentials in `VITE_*` variables —
@@ -318,15 +353,18 @@ is restricted.
 
 **Data retention window:** sync rows and cover objects for lapsed accounts are
 retained for **30 days** after grace end / cancellation / expiry, so accidental
-lapse or resubscribe does not lose data. After that, run the retention purge
+lapse or resubscribe does not lose data. RAG documents/chunks/usage/rate limits
+for lapsed Ask accounts are immediately unreadable (RLS + edge gates) and use
+the same 30-day retention window. After that, run the retention purge
 (e.g. daily with `pg_cron`, or a scheduled operator job):
 ```sql
 select public.purge_expired_sync_data();          -- default 30 days
 -- or: select public.purge_expired_sync_data(interval '14 days');
 ```
-It deletes sync rows and cover objects for lapsed accounts past the window,
-keeps entitlement/billing history for accounting, and leaves auth users intact.
-It is a no-op in self-hosted mode and executable only by `service_role`/owner.
+It deletes sync rows, cover objects, and RAG rows for lapsed accounts past the
+window, keeps entitlement/billing history for accounting, and leaves auth users
+intact. It is a no-op in self-hosted mode and executable only by
+`service_role`/owner.
 
 **Voluntary cancellation:** the reader uses `Manage subscription` in Settings
 → Account & Billing (Paddle customer portal). Subscription state is driven by
@@ -342,7 +380,8 @@ Account & Billing reuses the stored Paddle customer and reactivates on the
    is never left billed).
 2. Lists and deletes the user's `book-covers` storage objects.
 3. Deletes the auth user; `ON DELETE CASCADE` removes `books`,
-   `reading_progress`, `highlights`, `user_settings`, and the entitlement row.
+   `reading_progress`, `highlights`, `user_settings`, `rag_documents`,
+   `rag_chunks`, `rag_usage`, `rag_rate_limits`, and the entitlement row.
 
 Local device data is not deleted by account deletion; the reader can remove it
 from Settings → Data. Operator fallback if the function is unavailable:
@@ -353,7 +392,8 @@ from Settings → Data. Operator fallback if the function is unavailable:
 3. Remove storage objects under `<user_id>/` in the `book-covers` bucket via
    the dashboard/Storage API or SQL.
 4. Confirm no rows remain in `books`, `reading_progress`, `highlights`,
-   `user_settings`, `user_entitlements`, and `storage.objects`.
+   `user_settings`, `user_entitlements`, `rag_documents`, `rag_chunks`,
+   `rag_usage`, `rag_rate_limits`, and `storage.objects`.
 
 **Data export:** Settings → Account & Billing → Export data (and Settings →
 Data → Back up library) downloads the existing versioned JSON backup (library
@@ -374,10 +414,12 @@ pnpm -C apps/web build
 ```
 
 Settings now shows **Sync & Account** (OTP sign-in, sync status) and **Account &
-Billing** (current plan/status, Goosh Sync monthly/annual upgrade buttons,
-Goosh Ask “Coming soon”, Manage subscription portal, Export data, Sign out,
-Delete account, and the free local/self-host statement). Upgrade UI appears
-only when both Supabase is configured and `VITE_GOOSH_HOSTED=true`.
+Billing** (current plan/status, Goosh Sync and Goosh Ask monthly/annual upgrade
+buttons, Manage subscription portal, Export data, Sign out, Delete account, and
+the free local/self-host statement). A sidebar/command-palette **Ask** entry
+opens library search, cited answers with reader deep links, quota usage, and
+per-book opt-in indexing; accounts without Ask see an upgrade prompt. Upgrade
+UI appears only when both Supabase is configured and `VITE_GOOSH_HOSTED=true`.
 
 The Flutter Android client continues to work against self-hosted/free mode; it
 does not yet expose hosted checkout and relies on server RLS for enforcement if
@@ -385,10 +427,11 @@ pointed at a hosted project.
 
 ## 8. Security review notes
 
-- **Secrets location:** Paddle API key, webhook secret, and Supabase
-  service-role key exist only in edge function secrets/auth settings. Client
-  builds contain only the Supabase URL, anon/publishable key, and the hosted
-  flag. `supabase/functions/.env` and `apps/web/.env.local` are git-ignored.
+- **Secrets location:** Paddle API key, webhook secret, Supabase service-role
+  key, and the AI provider key exist only in edge function secrets/auth
+  settings. Client builds contain only the Supabase URL, anon/publishable key,
+  hosted flag, and self-host Ask flag. `supabase/functions/.env` and
+  `apps/web/.env.local` are git-ignored.
 - **Webhook verification:** every webhook verifies HMAC-SHA256
   `ts:rawBody` against `PADDLE_WEBHOOK_SECRET` with a 300-second timestamp
   tolerance and constant-time compare; raw body is used before JSON parsing.
@@ -406,6 +449,15 @@ pointed at a hosted project.
   `purge_expired_sync_data` is revoked from authenticated clients. Paddle
   customer/transaction writes happen only through edge functions using the
   service role; webhook upserts are idempotent on `user_id`.
+- **RAG isolation:** every RAG table has RLS; clients have select-only grants on
+  `rag_documents`/`rag_chunks`/`rag_usage` (own rows + `has_ask_access()` +
+  enabled document) and no grants on `rag_rate_limits`. Writes happen only via
+  service-role edge functions after JWT verification and Ask entitlement
+  checks. `rag-ingest` validates chunk count/size/body limits, requires
+  `consent: true`, and embeds before mutating existing chunks. Provider and
+  service-role keys never reach the client; `rag.sql` and `rag.test.ts` cover
+  cross-user isolation, entitlement loss, quota/rate limits, provider errors,
+  and deletion/retention.
 - **No secret leakage in errors/logs:** handlers return generic error codes
   (`billing_provider_error`, `storage_error`, etc.) without echoing keys or
   raw payloads. Authorization headers and tokens are never logged.
@@ -425,8 +477,10 @@ supabase start
 supabase db reset --no-seed
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 
-# Mock Paddle / webhook / checkout / portal / delete tests (no production keys)
+# Mock Paddle billing + RAG provider tests (no production keys)
 pnpm install --frozen-lockfile
 pnpm -C apps/web test
 

@@ -4,6 +4,12 @@
 
 import type { BillingConfig, EntitlementPatch, EntitlementRow } from './paddle.ts';
 
+export interface SupabaseRestConfig {
+  supabaseUrl: string;
+  supabaseServiceRoleKey: string;
+  supabaseAnonKey?: string;
+}
+
 export interface AuthenticatedUser {
   id: string;
   email: string;
@@ -15,8 +21,8 @@ export interface RestResult<T> {
   data: T | null;
 }
 
-function serviceHeaders(
-  config: BillingConfig,
+export function serviceHeaders(
+  config: SupabaseRestConfig,
   extra: Record<string, string> = {},
 ): Record<string, string> {
   return {
@@ -28,7 +34,7 @@ function serviceHeaders(
   };
 }
 
-async function readJson<T>(response: Response): Promise<T | null> {
+export async function readJson<T>(response: Response): Promise<T | null> {
   try {
     return (await response.json()) as T;
   } catch {
@@ -38,7 +44,7 @@ async function readJson<T>(response: Response): Promise<T | null> {
 
 export async function authenticateRequest(
   authorizationHeader: string | null,
-  config: BillingConfig,
+  config: SupabaseRestConfig,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AuthenticatedUser | null> {
   if (!authorizationHeader) return null;
@@ -66,7 +72,7 @@ export async function authenticateRequest(
 }
 
 export async function fetchEntitlementByUserId(
-  config: BillingConfig,
+  config: SupabaseRestConfig,
   userId: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<EntitlementRow | null> {

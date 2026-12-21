@@ -138,6 +138,20 @@ import {
   type SyncUser,
 } from '../lib/sync/models';
 import { IndexedDbSyncRepository } from '../lib/sync/repository';
+import { askAvailable } from '../lib/rag/citations';
+import { buildBookChunks } from '../lib/rag/chunk';
+import {
+  createRagGateway,
+  ragErrorMessage,
+  RagException,
+  type RagGateway,
+} from '../lib/rag/gateway';
+import type {
+  RagAskAnswer,
+  RagBookIndexState,
+  RagSearchResult,
+  RagUsage,
+} from '../lib/rag/types';
 
 export interface ImportUiState {
   active: boolean;
@@ -149,9 +163,24 @@ export interface ImportUiState {
   isSample: boolean;
 }
 
+export interface RagUiState {
+  books: Record<string, RagBookIndexState>;
+  usage: RagUsage | null;
+  usageLoading: boolean;
+  searchQuery: string;
+  searching: boolean;
+  results: RagSearchResult[];
+  searchError: string | null;
+  question: string;
+  asking: boolean;
+  answer: RagAskAnswer | null;
+  askError: string | null;
+}
+
 export interface SyncUiState {
   configured: boolean;
   hostedCloud: boolean;
+  askSelfHosted: boolean;
   loading: boolean;
   signedIn: boolean;
   email: string | null;
@@ -206,6 +235,7 @@ interface AppState {
   narration: NarrationState;
   speech: SpeechUiState;
   syncUi: SyncUiState;
+  ragUi: RagUiState;
   offlineJob: OfflineDownloadJob | null;
   toasts: Toast[];
   importUi: ImportUiState;
@@ -319,6 +349,16 @@ interface AppState {
   ) => Promise<void>;
   openBillingPortal: () => Promise<void>;
   deleteAccount: () => Promise<void>;
+  refreshRagUsage: () => Promise<void>;
+  indexBookForAsk: (bookId: string) => Promise<void>;
+  removeBookFromAsk: (
+    bookId: string,
+    options?: { silent?: boolean },
+  ) => Promise<void>;
+  setRagSearchQuery: (query: string) => void;
+  searchLibraryRag: (rawQuery?: string) => Promise<void>;
+  setRagQuestion: (question: string) => void;
+  askLibraryRag: (rawQuestion?: string) => Promise<void>;
   refreshPendingChanges: () => Promise<void>;
   noteLocalMutation: () => void;
   toast: (
@@ -404,6 +444,7 @@ const INITIAL_SUPABASE_CONFIG = getSupabaseConfig();
 const INITIAL_SYNC: SyncUiState = {
   configured: INITIAL_SUPABASE_CONFIG.configured,
   hostedCloud: INITIAL_SUPABASE_CONFIG.hostedCloud,
+  askSelfHosted: INITIAL_SUPABASE_CONFIG.configured && INITIAL_SUPABASE_CONFIG.askSelfHosted,
   loading: INITIAL_SUPABASE_CONFIG.configured,
   signedIn: false,
   email: null,
@@ -427,6 +468,81 @@ const INITIAL_SYNC: SyncUiState = {
   billingBusy: null,
   billingError: null,
 };
+
+const INITIAL_RAG: RagUiState = {
+  books: {},
+  usage: null,
+  usageLoading: false,
+  searchQuery: '',
+  searching: false,
+  results: [],
+  searchError: null,
+  question: '',
+  asking: false,
+  answer: null,
+  askError: null,
+};
+
+function isRagBookStatus(value: unknown): value is RagBookIndexState['status'] {
+  return (
+    value === 'queued' ||
+    value === 'indexing' ||
+    value === 'indexed' ||
+    value === 'error'
+  );
+}
+
+function decodeRagBooks(raw: unknown): Record<string, RagBookIndexState> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const books: Record<string, RagBookIndexState> = {};
+  for (const [bookId, value] of Object.entries(raw)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const record = value as Record<string, unknown>;
+    if (!isRagBookStatus(record.status)) continue;
+    const indexedAt =
+      typeof record.indexedAt === 'number' || record.indexedAt === null
+        ? record.indexedAt
+        : undefined;
+    const error =
+      typeof record.error === 'string' || record.error === null
+        ? record.error
+        : undefined;
+    books[bookId] = {
+      status: record.status,
+      ...(typeof record.chunkCount === 'number' ? { chunkCount: record.chunkCount } : {}),
+      ...(indexedAt !== undefined ? { indexedAt } : {}),
+      ...(error !== undefined ? { error } : {}),
+    };
+  }
+  return books;
+}
+
+function canUseAsk(state: { syncUi: SyncUiState }): boolean {
+  return askAvailable({
+    configured: state.syncUi.configured,
+    hostedCloud: state.syncUi.hostedCloud,
+    askSelfHosted: state.syncUi.askSelfHosted,
+    signedIn: state.syncUi.signedIn,
+    entitlement: state.syncUi.entitlement,
+  });
+}
+
+let ragGateway: RagGateway | null = null;
+
+function getRagGateway(): RagGateway {
+  if (!ragGateway) ragGateway = createRagGateway();
+  return ragGateway;
+}
+
+async function persistRagBooks(
+  books: Record<string, RagBookIndexState>,
+): Promise<void> {
+  try {
+    await setSetting('ragBooks', books);
+  } catch {
+    // Local index status is a convenience; server state is authoritative.
+  }
+}
 
 let initStarted = false;
 let currentAbort: AbortController | null = null;
@@ -628,6 +744,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   narration: UNCONFIGURED_NARRATION,
   speech: EMPTY_SPEECH,
   syncUi: INITIAL_SYNC,
+  ragUi: INITIAL_RAG,
   offlineJob: null,
   toasts: [],
   importUi: EMPTY_IMPORT_UI,
@@ -637,15 +754,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (initStarted) return;
     initStarted = true;
     try {
-      const [storedSettings, rawPrefs, books, collections, collectionBooks, queue] =
-        await Promise.all([
-          getSetting<Partial<AppSettings> | undefined>('appSettings', undefined),
-          getSetting<unknown>('libraryPrefs', undefined),
-          listBooks(),
-          listCollections(),
-          listCollectionBooks(),
-          listReadingQueue(),
-        ]);
+      const [
+        storedSettings,
+        rawPrefs,
+        books,
+        collections,
+        collectionBooks,
+        queue,
+        storedRagBooks,
+      ] = await Promise.all([
+        getSetting<Partial<AppSettings> | undefined>('appSettings', undefined),
+        getSetting<unknown>('libraryPrefs', undefined),
+        listBooks(),
+        listCollections(),
+        listCollectionBooks(),
+        listReadingQueue(),
+        getSetting<unknown>('ragBooks', {}),
+      ]);
       const settings = mergeSettings(storedSettings);
       const libraryPrefs = decodeLibraryPrefs(rawPrefs);
       const engine = getEngine();
@@ -675,6 +800,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         collections,
         collectionBooks,
         queue,
+        ragUi: { ...INITIAL_RAG, books: decodeRagBooks(storedRagBooks) },
         narration: engine.state(),
         speech: {
           ...EMPTY_SPEECH,
@@ -1858,6 +1984,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   async deleteBook(bookId) {
     const snapshot = await deleteBookCascade(bookId);
     if (!snapshot) return;
+    if (get().ragUi.books[bookId]) {
+      void get().removeBookFromAsk(bookId, { silent: true });
+    }
     // When linked to an account, keep a tombstone so the next sync deletes
     // remote rows and covers (delete-everywhere).
     if (syncRepository) {
@@ -2289,11 +2418,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         loading: false,
         boundEmail: '',
       },
+      ragUi: INITIAL_RAG,
       offlineJob: null,
       narration: { ...UNCONFIGURED_NARRATION },
     });
     await setSetting('appSettings', fresh);
     await setSetting('libraryPrefs', encodeLibraryPrefs(DEFAULT_LIBRARY_PREFS));
+    await setSetting('ragBooks', {});
     get().toast('All local data removed from this device. Synced cloud data was not deleted.', {
       tone: 'success',
     });
@@ -2310,6 +2441,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...get().syncUi,
           configured: false,
           hostedCloud: false,
+          askSelfHosted: false,
           entitlement: null,
           entitlementLoading: false,
           loading: false,
@@ -2359,6 +2491,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         syncUi: {
           ...get().syncUi,
           hostedCloud: config.hostedCloud,
+          askSelfHosted: config.askSelfHosted,
           entitlement: config.hostedCloud ? null : selfHostedEntitlement(),
           loading: true,
           boundEmail: state.boundEmail,
@@ -2650,6 +2783,17 @@ export const useAppStore = create<AppState>((set, get) => ({
         billingBusy: null,
         billingError: null,
       },
+      ragUi: {
+        ...get().ragUi,
+        usage: null,
+        usageLoading: false,
+        results: [],
+        searchError: null,
+        answer: null,
+        askError: null,
+        searching: false,
+        asking: false,
+      },
     });
     await get().refreshPendingChanges();
   },
@@ -2928,7 +3072,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           message:
             'Your Goosh account and synced cloud data were deleted. Local books on this device stay until you remove them under Settings → Data.',
         },
+        ragUi: INITIAL_RAG,
       });
+      try {
+        await setSetting('ragBooks', {});
+      } catch {
+        // Local index status is best effort after account deletion.
+      }
     } catch (error) {
       set({
         syncUi: {
@@ -2938,6 +3088,229 @@ export const useAppStore = create<AppState>((set, get) => ({
             error instanceof SyncException
               ? error.message
               : 'Could not delete your account. Try again.',
+        },
+      });
+    }
+  },
+
+  async refreshRagUsage() {
+    if (!canUseAsk(get()) || get().ragUi.usageLoading) return;
+    set({ ragUi: { ...get().ragUi, usageLoading: true } });
+    try {
+      const usage = await getRagGateway().getUsage();
+      set({
+        ragUi: {
+          ...get().ragUi,
+          usageLoading: false,
+          usage: usage ?? get().ragUi.usage,
+        },
+      });
+    } catch (error) {
+      if (error instanceof RagException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      set({ ragUi: { ...get().ragUi, usageLoading: false } });
+    }
+  },
+
+  async indexBookForAsk(bookId) {
+    if (!canUseAsk(get())) {
+      get().toast('Goosh Ask is not active for this account.', { tone: 'error' });
+      return;
+    }
+    const book = get().books.find((item) => item.id === bookId) ?? (await getBook(bookId));
+    if (!book) return;
+    const setBookState = async (state: RagBookIndexState) => {
+      const books = { ...get().ragUi.books, [bookId]: state };
+      set({ ragUi: { ...get().ragUi, books } });
+      await persistRagBooks(books);
+    };
+    await setBookState({ status: 'queued', error: null });
+    try {
+      const chapters = await getChapters(bookId);
+      const plan = await buildBookChunks(book, chapters);
+      if (plan.chunks.length === 0) {
+        await setBookState({
+          status: 'error',
+          error: 'This book has no extracted text on this device to index.',
+        });
+        get().toast('There is no extracted text to index for this book.', {
+          tone: 'error',
+        });
+        return;
+      }
+      const gateway = getRagGateway();
+      const total = plan.chunks.length;
+      const batchSize = 100;
+      let indexedAt: number | null = null;
+      let skipped = false;
+      for (let start = 0; start < total; start += batchSize) {
+        await setBookState({ status: 'indexing', chunkCount: total });
+        const batch = plan.chunks.slice(start, start + batchSize);
+        const result = await gateway.ingestBook({
+          bookId: book.id,
+          bookHash: book.contentHash || book.id,
+          title: book.title,
+          contentHash: plan.contentHash,
+          chunks: batch,
+          totalChunks: total,
+          reset: start === 0,
+          final: start + batch.length >= total,
+        });
+        indexedAt = result.indexedAt ?? indexedAt;
+        if (result.skipped) {
+          skipped = true;
+          break;
+        }
+      }
+      await setBookState({
+        status: 'indexed',
+        chunkCount: total,
+        indexedAt,
+        error: null,
+      });
+      get().toast(
+        skipped
+          ? `“${book.title}” is already indexed for Ask.`
+          : `Indexed “${book.title}” for Ask (${total} chunk${total === 1 ? '' : 's'}).`,
+        { tone: 'success' },
+      );
+    } catch (error) {
+      if (error instanceof RagException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      const message = ragErrorMessage(error);
+      await setBookState({ status: 'error', error: message });
+      get().toast(message, { tone: 'error' });
+    }
+  },
+
+  async removeBookFromAsk(bookId, options) {
+    const existing = get().ragUi.books[bookId];
+    if (!existing) return;
+    try {
+      await getRagGateway().deleteBookIndex(bookId);
+      const books = { ...get().ragUi.books };
+      delete books[bookId];
+      set({ ragUi: { ...get().ragUi, books } });
+      await persistRagBooks(books);
+      if (!options?.silent) {
+        get().toast('Removed the book from the Ask index.', { tone: 'success' });
+      }
+    } catch (error) {
+      const message = ragErrorMessage(error);
+      const books = {
+        ...get().ragUi.books,
+        [bookId]: { ...existing, status: 'error' as const, error: message },
+      };
+      set({ ragUi: { ...get().ragUi, books } });
+      await persistRagBooks(books);
+      get().toast(
+        options?.silent
+          ? 'Could not remove this book from the Ask index. Try again from Ask.'
+          : message,
+        { tone: 'error' },
+      );
+    }
+  },
+
+  setRagSearchQuery(query) {
+    set({ ragUi: { ...get().ragUi, searchQuery: query, searchError: null } });
+  },
+
+  async searchLibraryRag(rawQuery) {
+    if (!canUseAsk(get())) return;
+    const query = (rawQuery ?? get().ragUi.searchQuery).trim();
+    if (!query) {
+      set({
+        ragUi: {
+          ...get().ragUi,
+          searchError: 'Enter a word or phrase to search your indexed books.',
+        },
+      });
+      return;
+    }
+    set({
+      ragUi: {
+        ...get().ragUi,
+        searchQuery: query,
+        searching: true,
+        searchError: null,
+      },
+    });
+    try {
+      const response = await getRagGateway().search({ query });
+      set({
+        ragUi: {
+          ...get().ragUi,
+          searching: false,
+          results: response.results,
+          usage: response.usage ?? get().ragUi.usage,
+        },
+      });
+    } catch (error) {
+      if (error instanceof RagException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      set({
+        ragUi: {
+          ...get().ragUi,
+          searching: false,
+          searchError: ragErrorMessage(error),
+          usage:
+            (error instanceof RagException ? error.usage : null) ??
+            get().ragUi.usage,
+        },
+      });
+    }
+  },
+
+  setRagQuestion(question) {
+    set({ ragUi: { ...get().ragUi, question, askError: null } });
+  },
+
+  async askLibraryRag(rawQuestion) {
+    if (!canUseAsk(get())) return;
+    const question = (rawQuestion ?? get().ragUi.question).trim();
+    if (!question) {
+      set({
+        ragUi: {
+          ...get().ragUi,
+          askError: 'Enter a question about your indexed books.',
+        },
+      });
+      return;
+    }
+    set({
+      ragUi: {
+        ...get().ragUi,
+        question,
+        asking: true,
+        askError: null,
+      },
+    });
+    try {
+      const answer = await getRagGateway().ask({ question });
+      set({
+        ragUi: {
+          ...get().ragUi,
+          asking: false,
+          answer,
+          usage: answer.usage ?? get().ragUi.usage,
+        },
+      });
+    } catch (error) {
+      if (error instanceof RagException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      set({
+        ragUi: {
+          ...get().ragUi,
+          asking: false,
+          askError: ragErrorMessage(error),
+          usage:
+            (error instanceof RagException ? error.usage : null) ??
+            get().ragUi.usage,
         },
       });
     }

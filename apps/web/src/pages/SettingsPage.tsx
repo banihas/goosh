@@ -195,6 +195,12 @@ export function SettingsPage() {
                   queue, listening positions, and API keys stay local.
                 </li>
                 <li>
+                  Goosh Ask is opt-in per book: only books you explicitly index
+                  have their extracted chapter text sent to the configured AI
+                  provider for embeddings and cited answers. PDFs stay on this
+                  device, and removing a book from Ask deletes its index chunks.
+                </li>
+                <li>
                   On-device OCR runs locally with bundled Tesseract.js assets and
                   never uploads page images.
                 </li>

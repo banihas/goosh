@@ -25,6 +25,7 @@ export function AccountBilling() {
   const entitlement = sync.entitlement;
   const plan = planLabel(entitlement);
   const busy = sync.billingBusy !== null;
+  const askActive = entitlement?.askEnabled === true;
 
   const doExport = async () => {
     if (exporting) return;
@@ -68,8 +69,9 @@ export function AccountBilling() {
         ) : null}
         {hosted ? (
           <p className="muted small">
-            Goosh Ask (library-wide search with cited answers) will be added
-            later and includes Goosh Sync; no date is announced yet.
+            Goosh Ask (library-wide search with cited answers) is available on
+            the Ask plan and includes Goosh Sync. You choose which books to
+            index from Ask; only opted-in book text is sent to the AI provider.
           </p>
         ) : null}
       </section>
@@ -237,22 +239,37 @@ export function AccountBilling() {
             <article className="plan-card" aria-labelledby="plan-ask-title">
               <div className="plan-card-head">
                 <h3 id="plan-ask-title">Goosh Ask</h3>
-                <span className="tag">Coming soon</span>
+                <span className="tag tag-accent">
+                  {askActive ? 'Current plan' : '$9.99 / month'}
+                </span>
               </div>
-              <p className="plan-price">$9.99 / month or $99 / year</p>
+              <p className="plan-price">or $99 / year</p>
               <ul className="about-list">
                 <li>Includes everything in Goosh Sync</li>
                 <li>Library-wide search and cited answers</li>
+                <li>Opt-in indexing across books you choose</li>
                 <li>Includes a monthly question quota</li>
               </ul>
               <div className="settings-inline plan-actions">
                 <button
                   type="button"
-                  className="btn btn-tonal btn-sm"
-                  disabled
-                  title="Goosh Ask is coming soon"
+                  className="btn btn-primary btn-sm"
+                  disabled={!sync.signedIn || busy || askActive}
+                  onClick={() => void createCheckout('ask', 'month')}
                 >
-                  Available later
+                  {askActive
+                    ? 'Ask active'
+                    : sync.billingBusy === 'checkout'
+                      ? 'Starting checkout…'
+                      : 'Upgrade — $9.99/mo'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-tonal btn-sm"
+                  disabled={!sync.signedIn || busy || askActive}
+                  onClick={() => void createCheckout('ask', 'year')}
+                >
+                  $99/yr
                 </button>
               </div>
             </article>
@@ -312,8 +329,9 @@ export function AccountBilling() {
             <h3>Delete account</h3>
             <p className="muted small">
               Permanently deletes your hosted Goosh account and synced cloud
-              data (metadata, progress, highlights, covers, preferences, and
-              billing link). An active subscription is cancelled immediately.
+              data (metadata, progress, highlights, covers, preferences, Ask
+              index chunks, quota usage, and billing link). An active
+              subscription is cancelled immediately.
               Local books and data on this device are not deleted.
             </p>
             <button
@@ -339,8 +357,8 @@ export function AccountBilling() {
           <p>
             This permanently deletes <strong>{sync.email}</strong> and all data
             synced to Goosh Cloud: book metadata, reading progress, highlights,
-            cover thumbnails, and preferences. Any active subscription is
-            cancelled immediately.
+            cover thumbnails, preferences, Ask index chunks, and quota usage.
+            Any active subscription is cancelled immediately.
           </p>
           <p>
             Books, PDFs, annotations, and settings stored on this device stay

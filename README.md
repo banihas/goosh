@@ -51,6 +51,13 @@ uploaded.
   syncable reader/TTS preferences. Notes, bookmarks, image highlights,
   collections, reading queue, listening positions, OCR text, caches, and API
   keys stay device-local.
+- **Goosh Ask (optional RAG search and cited answers)** on the hosted Goosh Ask
+  tier or a self-hosted backend: opt individual books in to indexing, then
+  search and ask questions across them with grounded answers and clickable
+  citations that jump back to the book, page, and section. Only opted-in chunk
+  text goes to the configured OpenAI-compatible AI provider; PDFs are never
+  uploaded by Ask. Includes a monthly question quota (default 500 grounded
+  questions) and explicit per-book consent/removal.
 - **Desktop integration** (Tauri): native file dialogs and drag-drop, SQLite
   storage, OS keychain for API keys/sessions, native macOS/Windows text-to-speech,
   and native save dialogs for backups/exports.
@@ -167,6 +174,12 @@ python3 -m http.server -d site 8000
   PDF files are matched by content hash and never uploaded. The Supabase anon
   key is a public client key; never put a `service_role` key in the web,
   desktop, or Android app.
+- **Optional Ask (RAG):** nothing leaves the device for Ask unless you opt a
+  book in. Indexing sends only that book's extracted chunk text (never the PDF,
+  highlights, notes, positions, or keys) to the configured AI provider and the
+  RAG tables; removing a book deletes its chunks. Hosted Ask requires an active
+  Ask entitlement; self-hosters configure their own provider key server-side
+  and enable the client with `VITE_GOOSH_ASK_ENABLED=true`.
 
 See [`docs/self-hosting.md`](docs/self-hosting.md) for the full self-hosting
 guide (Supabase project setup, migrations, email OTP, env vars, hosting, and
@@ -184,15 +197,17 @@ speech keys or device voice, local storage; sync by self-hosting Supabase with
 community support only — there is no free hosted-sync tier); **Goosh Sync** at
 $3.99/month or $39/year (hosted Supabase sync of library metadata, annotations,
 positions, and settings across devices with email one-time-code sign-in; cancel
-anytime); and **Goosh Ask** at $9.99/month or $99/year (planned with
-`goosh-rag`: Sync plus library-wide search/ask with cited answers and a monthly
-question quota; the entitlement tier already exists). Billing is handled by
-Paddle as merchant of record. The repository ships operator configuration,
-migrations, edge functions, and local mock tests; production accounts and keys
-are supplied by the operator.
+anytime); and **Goosh Ask** at $9.99/month or $99/year (everything in Sync plus
+library-wide search and grounded, cited answers over books you opt in to
+indexing, with a monthly question quota — default 500 grounded questions).
+Billing is handled by Paddle as merchant of record. The repository ships the
+pgvector schema, RAG edge functions, web Ask UI, operator configuration, and
+local mock provider tests; self-hosters can run the same backend with their own
+AI provider key, and production accounts/keys are supplied by the operator.
 
 See [`docs/self-hosting.md`](docs/self-hosting.md),
-[`docs/hosted-cloud.md`](docs/hosted-cloud.md), and
+[`docs/hosted-cloud.md`](docs/hosted-cloud.md),
+[`docs/rag-ask.md`](docs/rag-ask.md), and
 [`supabase/README.md`](supabase/README.md).
 
 ## Repository layout
@@ -204,8 +219,8 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 | `crates/goosh-core/` | Shared pure Rust core (WASM + native) with parity fixtures |
 | `lib/`, `android/`, `test/`, `integration_test/`, `pubspec.yaml` | Flutter Android app and existing Flutter web preview (`web/`) |
 | `site/` | Static Goosh docs/marketing site |
-| `supabase/` | Optional sync migrations, RLS/entitlement tests, billing edge functions, local config, email template |
-| `docs/` | Self-hosting guide, hosted-cloud operator guide, and README screenshots |
+| `supabase/` | Optional sync + RAG migrations, RLS/entitlement/RAG tests, billing + RAG edge functions, local config, email template |
+| `docs/` | Self-hosting guide, hosted-cloud and Goosh Ask (RAG) operator/API guides, and README screenshots |
 | `scripts/` | Desktop build helper and secret scan |
 | `.github/workflows/` | CI for web, Rust, Android, and desktop bundles |
 
@@ -226,6 +241,9 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 - [`docs/hosted-cloud.md`](docs/hosted-cloud.md) — operator guide for the paid
   Goosh hosted cloud: Supabase Pro, entitlements, Paddle products/webhooks/env,
   edge functions, email OTP, grace/cancellation/deletion policy, and security.
+- [`docs/rag-ask.md`](docs/rag-ask.md) — Goosh Ask (RAG) plans/quota, privacy
+  and data flow, ingestion lifecycle, deletion/retention, provider setup, edge
+  function API boundary, self-hosting, and testing commands.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, branch/commit/PR flow, and
   required checks per surface.
 - [`SECURITY.md`](SECURITY.md) — private vulnerability reporting and
