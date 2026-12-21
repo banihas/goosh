@@ -22,6 +22,41 @@ uploaded.
 
 ![Goosh Home on desktop](docs/images/home-wide.png)
 
+## Download and install
+
+Prebuilt installers are attached to the
+[latest GitHub Release](https://github.com/banihas/goosh/releases/latest). Asset
+names are stable and versionless, so these links always point at the current
+release:
+
+| Platform | Direct download | Notes |
+| --- | --- | --- |
+| macOS (Apple Silicon, macOS 13+) | [`Goosh-macOS-arm64.dmg`](https://github.com/banihas/goosh/releases/latest/download/Goosh-macOS-arm64.dmg) · [`Goosh-macOS-arm64.app.zip`](https://github.com/banihas/goosh/releases/latest/download/Goosh-macOS-arm64.app.zip) | Open the `.dmg` and drag Goosh to Applications. |
+| Windows (x64) | [`Goosh-Windows-x64-setup.exe`](https://github.com/banihas/goosh/releases/latest/download/Goosh-Windows-x64-setup.exe) · [`Goosh-Windows-x64.msi`](https://github.com/banihas/goosh/releases/latest/download/Goosh-Windows-x64.msi) | Use the NSIS setup or the MSI installer. |
+| Android | [`Goosh-Android.apk`](https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk) | Allow install from your browser/files app when prompted. |
+| Web / self-host | [`Goosh-web.zip`](https://github.com/banihas/goosh/releases/latest/download/Goosh-web.zip) | Static `apps/web/dist` build to serve over HTTPS; see [self-hosting](docs/self-hosting.md). |
+
+Verify every download against
+[`SHA256SUMS.txt`](https://github.com/banihas/goosh/releases/latest/download/SHA256SUMS.txt),
+and browse older releases on the
+[releases page](https://github.com/banihas/goosh/releases).
+
+**Installable web app (PWA):** you can also use Goosh in a modern browser without
+installing an installer — open the web app and choose **Install app** in the top
+bar (or your browser's Install app / Add to Home Screen menu). Self-hosters can
+serve `Goosh-web.zip` or a local `pnpm -C apps/web build` output as described in
+[`docs/self-hosting.md`](docs/self-hosting.md).
+
+**Unsigned build warnings:** until repository signing secrets are configured,
+desktop and Android artifacts are unsigned previews. On **macOS**, control-click
+`Goosh.app` (or the app in Applications) and choose **Open**, or allow it under
+**System Settings → Privacy & Security → Open Anyway**. On **Windows**, if
+SmartScreen appears choose **More info → Run anyway**. The Android APK is signed
+with Flutter's debug key and is labeled a preview/unsigned build in the release
+notes; install it for testing only if you accept that warning. Release notes
+report the signing status of each build, and signed-release setup is documented
+in [`docs/releasing.md`](docs/releasing.md).
+
 ## Features
 
 - **In-browser reading** with reflowed chapters, figures, paginated or
@@ -244,6 +279,11 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 - [`docs/rag-ask.md`](docs/rag-ask.md) — Goosh Ask (RAG) plans/quota, privacy
   and data flow, ingestion lifecycle, deletion/retention, provider setup, edge
   function API boundary, self-hosting, and testing commands.
+- [`docs/releasing.md`](docs/releasing.md) — operator release procedure:
+  version bumps, changelog, tagging, the release workflow, checksum
+  verification, and optional Apple/Windows/Android signing secrets.
+- [`CHANGELOG.md`](CHANGELOG.md) — release notes and notable changes
+  (Keep a Changelog format).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, branch/commit/PR flow, and
   required checks per surface.
 - [`SECURITY.md`](SECURITY.md) — private vulnerability reporting and
@@ -262,6 +302,11 @@ Workflows run on pull requests and pushes without any secrets or env files:
 - [`.github/workflows/desktop-build.yml`](.github/workflows/desktop-build.yml) —
   Tauri bundles for macOS (arm64) and Windows (x64), uploading `.app`/`.dmg` and
   `.msi`/`.exe` artifacts.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml) — tag-driven
+  release pipeline (`v*`) that builds macOS, Windows, Android, and web artifacts,
+  publishes stable versionless download names with `SHA256SUMS.txt`, and creates
+  or updates the GitHub Release. See
+  [`docs/releasing.md`](docs/releasing.md) for the operator procedure.
 
 ## Technical identity
 

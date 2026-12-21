@@ -34,7 +34,9 @@ must offer those users the corresponding modified source under the AGPL.
 
 ## 1. Host the web app (static)
 
-The web app builds to static files:
+Prebuilt static bundles are attached to each GitHub Release as
+`Goosh-web.zip` (`https://github.com/banihas/goosh/releases/latest/download/Goosh-web.zip`);
+extract it and serve the files over HTTPS. To build from source instead:
 
 ```sh
 pnpm install --frozen-lockfile

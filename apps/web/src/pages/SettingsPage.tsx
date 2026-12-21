@@ -167,11 +167,42 @@ export function SettingsPage() {
                 Flutter app remains the Android client.
               </p>
               <div className="settings-inline">
-                <span className="tag">Version 0.2.0</span>
+                <span className="tag">Version 0.1.0</span>
                 <span className="tag">Literata</span>
                 <span className="tag">Atkinson Hyperlegible</span>
                 <span className="tag">Roboto Mono</span>
               </div>
+            </section>
+
+            <section className="settings-section" aria-labelledby="downloads-title">
+              <h2 id="downloads-title">Downloads</h2>
+              <p>
+                Get the desktop and Android apps, or install this web app as a
+                PWA for offline use.
+              </p>
+              <ul className="about-list">
+                <li>
+                  <a
+                    href="https://github.com/banihas/goosh/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Download Goosh for macOS, Windows, and Android
+                  </a>{' '}
+                  — installers, the Android APK, the self-hosted web zip, and
+                  SHA256SUMS.txt are published on GitHub Releases.
+                </li>
+                <li>
+                  Web app: choose <strong>Install app</strong> in the top bar
+                  (or your browser&apos;s Install app / Add to Home Screen
+                  menu) to install Goosh as a PWA.
+                </li>
+                <li>
+                  Self-host: serve the release web zip or build{' '}
+                  <code>apps/web/dist</code> over HTTPS; see{' '}
+                  <code>docs/self-hosting.md</code> in the repository.
+                </li>
+              </ul>
             </section>
 
             <section className="settings-section" aria-labelledby="privacy-title">

@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to Goosh are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Release notes for a tag `vX.Y.Z` are taken from the matching section below.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-21
+
+First public release of Goosh.
+
+### Added
+
+- **Web app / PWA** (`apps/web`): React + TypeScript + Vite reading room with
+  reflowed chapters, paginated and continuous layouts, original-page view, page
+  thumbnails, Paper/Sepia/Night themes, in-book search, and installable PWA
+  support.
+- **Desktop app** (`apps/desktop`): Tauri 2 shell for macOS (Apple Silicon) and
+  Windows with embedded web build, local SQLite storage, OS keychain for API
+  keys and sessions, native file dialogs and drag-drop, and native system speech.
+- **Android app** (Flutter): Material UI client with device `TextToSpeech`,
+  background media controls, ML Kit on-device OCR, local SQLite storage, and
+  large-text / 48 dp accessibility support.
+- **Shared Rust core** (`crates/goosh-core`): deterministic text filtering,
+  extraction, narration chunking, search, hashing, sync diffing, and export
+  formatting, compiled to WASM for web/desktop and native for desktop.
+- **Reading and listening tools:** highlights, notes, bookmarks, image
+  highlights, collections, reading queue, Text Filter and margins, device and
+  bring-your-own-key cloud narration (ElevenLabs / OpenRouter), pronunciation
+  dictionary, voice cast, offline audio downloads, on-device OCR for scanned
+  PDFs, and versioned backup/restore.
+- **Optional sync and Goosh Ask:** self-hosted Supabase sync with email OTP
+  sign-in (PDFs are matched by content hash and never uploaded), plus opt-in
+  per-book RAG search and cited answers on a self-hosted backend.
+- **Downloads and releases:** `v*` tag release workflow publishing stable,
+  versionless installers for macOS (`.dmg` and `.app.zip`), Windows (`.msi` and
+  NSIS `.exe`), Android (`.apk`), and self-hosted web (`Goosh-web.zip`), with
+  `SHA256SUMS.txt` and optional signing/notarization secrets.
+- **Documentation:** README download/install section, docs site Download
+  section, and [`docs/releasing.md`](docs/releasing.md) operator release guide.
+
+### Security
+
+- No telemetry; local-first storage by default. Provider API keys stay in
+  platform secure storage and are excluded from sync, backups, exports, and
+  logs. Cloud narration and Goosh Ask are opt-in, and PDFs are never uploaded.
