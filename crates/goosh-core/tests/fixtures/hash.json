@@ -1,0 +1,89 @@
+{
+  "hashCases": [
+    {
+      "input": "",
+      "fnv1a32": 2166136261,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "input": "hello",
+      "fnv1a32": 1335831723,
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    },
+    {
+      "input": "Goosh — PDF",
+      "fnv1a32": 2398298937,
+      "sha256": "4c034e3fcd5e450d71b84d1d5d24fd69785cfdccd8a1427bc942154ef1f02247"
+    },
+    {
+      "input": "😀 café 日本語",
+      "fnv1a32": 2968826284,
+      "sha256": "582ba1f82c2b620bb348e7e63bf8e5f67b6a0a8eca0785589052a46d3d31d394"
+    },
+    {
+      "input": "v1\ntext\n",
+      "fnv1a32": 1674450957,
+      "sha256": "cf1dd89fb4bf4bc09c8cc1b4a55c078e64e59ef79540bd9d7ea7b68d6dce71ec"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "fnv1a32": 500786573,
+      "sha256": "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+    }
+  ],
+  "ttsKeyCases": [
+    {
+      "providerId": "elevenlabs",
+      "modelId": "eleven_multilingual_v2",
+      "voiceId": "voice_1",
+      "text": "Hello world.",
+      "key": "cc66d51cf511aa8bc57b623c62d5458eb2305100919bf17f9373561354866795"
+    },
+    {
+      "providerId": "openrouter",
+      "modelId": "openai/gpt-4o-mini-tts",
+      "voiceId": null,
+      "text": "Line one\nLine two 😀",
+      "key": "8f1c2ab5a5a3f0d8588bef0cef0bb197b33dd931ed270c0218d0e248fd91c2d7"
+    },
+    {
+      "providerId": "",
+      "modelId": "",
+      "voiceId": "",
+      "text": "",
+      "key": "9c7ae0ebbdeec9575609eef9c0672158eb9f4d9804f06d35b18ff7252e49a369"
+    }
+  ],
+  "contentHashes": [
+    {
+      "bytesUtf8": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "fnvFallback": "fnv-811c9dc5"
+    },
+    {
+      "bytesUtf8": "hello",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "fnvFallback": "fnv-4f9f2cab"
+    },
+    {
+      "bytesUtf8": "Goosh — PDF",
+      "sha256": "4c034e3fcd5e450d71b84d1d5d24fd69785cfdccd8a1427bc942154ef1f02247",
+      "fnvFallback": "fnv-45a7ca5b"
+    },
+    {
+      "bytesUtf8": "😀 café 日本語",
+      "sha256": "582ba1f82c2b620bb348e7e63bf8e5f67b6a0a8eca0785589052a46d3d31d394",
+      "fnvFallback": "fnv-2b8318ea"
+    },
+    {
+      "bytesUtf8": "v1\ntext\n",
+      "sha256": "cf1dd89fb4bf4bc09c8cc1b4a55c078e64e59ef79540bd9d7ea7b68d6dce71ec",
+      "fnvFallback": "fnv-63ce180d"
+    },
+    {
+      "bytesUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sha256": "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3",
+      "fnvFallback": "fnv-1dd9658d"
+    }
+  ]
+}

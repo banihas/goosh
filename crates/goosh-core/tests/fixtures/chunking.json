@@ -1,0 +1,281 @@
+{
+  "sentenceCases": [
+    {
+      "text": "One. Two! Three?\nFour",
+      "spans": [
+        "One.",
+        "Two!",
+        "Three?",
+        "Four"
+      ]
+    }
+  ],
+  "paginationCases": [
+    {
+      "config": {
+        "fontSize": 19,
+        "lineHeight": 1.65,
+        "measure": 66
+      },
+      "linesPerPage": 30,
+      "estimate": [
+        3.2,
+        18.9,
+        4.5,
+        11,
+        1.9,
+        1.9
+      ],
+      "entries": [
+        {
+          "id": "h",
+          "isFigure": false,
+          "kind": "heading",
+          "text": "Chapter One"
+        },
+        {
+          "id": "p1",
+          "isFigure": false,
+          "kind": "body",
+          "text": "A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. "
+        },
+        {
+          "id": "code",
+          "isFigure": false,
+          "kind": "code",
+          "text": "def add(a, b):\n    return a + b\nprint(add(1, 2))"
+        },
+        {
+          "id": "fig",
+          "isFigure": true,
+          "kind": "body",
+          "text": ""
+        },
+        {
+          "id": "p2",
+          "isFigure": false,
+          "kind": "body",
+          "text": "Short end."
+        },
+        {
+          "id": "q",
+          "isFigure": false,
+          "kind": "quote",
+          "text": "“Quoted body text.”"
+        }
+      ],
+      "pages": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "config": {
+        "fontSize": 14,
+        "lineHeight": 1.3,
+        "measure": 40
+      },
+      "linesPerPage": 52,
+      "estimate": [
+        3.2,
+        29.9,
+        4.5,
+        11,
+        1.9,
+        1.9
+      ],
+      "entries": [
+        {
+          "id": "h",
+          "isFigure": false,
+          "kind": "heading",
+          "text": "Chapter One"
+        },
+        {
+          "id": "p1",
+          "isFigure": false,
+          "kind": "body",
+          "text": "A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. "
+        },
+        {
+          "id": "code",
+          "isFigure": false,
+          "kind": "code",
+          "text": "def add(a, b):\n    return a + b\nprint(add(1, 2))"
+        },
+        {
+          "id": "fig",
+          "isFigure": true,
+          "kind": "body",
+          "text": ""
+        },
+        {
+          "id": "p2",
+          "isFigure": false,
+          "kind": "body",
+          "text": "Short end."
+        },
+        {
+          "id": "q",
+          "isFigure": false,
+          "kind": "quote",
+          "text": "“Quoted body text.”"
+        }
+      ],
+      "pages": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "config": {
+        "fontSize": 24,
+        "lineHeight": 1.8,
+        "measure": 90
+      },
+      "linesPerPage": 22,
+      "estimate": [
+        3.2,
+        13.9,
+        4.5,
+        11,
+        1.9,
+        1.9
+      ],
+      "entries": [
+        {
+          "id": "h",
+          "isFigure": false,
+          "kind": "heading",
+          "text": "Chapter One"
+        },
+        {
+          "id": "p1",
+          "isFigure": false,
+          "kind": "body",
+          "text": "A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. "
+        },
+        {
+          "id": "code",
+          "isFigure": false,
+          "kind": "code",
+          "text": "def add(a, b):\n    return a + b\nprint(add(1, 2))"
+        },
+        {
+          "id": "fig",
+          "isFigure": true,
+          "kind": "body",
+          "text": ""
+        },
+        {
+          "id": "p2",
+          "isFigure": false,
+          "kind": "body",
+          "text": "Short end."
+        },
+        {
+          "id": "q",
+          "isFigure": false,
+          "kind": "quote",
+          "text": "“Quoted body text.”"
+        }
+      ],
+      "pages": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "config": {
+        "fontSize": 19,
+        "lineHeight": 1.65,
+        "measure": 30
+      },
+      "linesPerPage": 30,
+      "estimate": [
+        3.2,
+        39.9,
+        4.5,
+        11,
+        1.9,
+        1.9
+      ],
+      "entries": [
+        {
+          "id": "h",
+          "isFigure": false,
+          "kind": "heading",
+          "text": "Chapter One"
+        },
+        {
+          "id": "p1",
+          "isFigure": false,
+          "kind": "body",
+          "text": "A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. A paragraph of body text. "
+        },
+        {
+          "id": "code",
+          "isFigure": false,
+          "kind": "code",
+          "text": "def add(a, b):\n    return a + b\nprint(add(1, 2))"
+        },
+        {
+          "id": "fig",
+          "isFigure": true,
+          "kind": "body",
+          "text": ""
+        },
+        {
+          "id": "p2",
+          "isFigure": false,
+          "kind": "body",
+          "text": "Short end."
+        },
+        {
+          "id": "q",
+          "isFigure": false,
+          "kind": "quote",
+          "text": "“Quoted body text.”"
+        }
+      ],
+      "pages": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2,
+          3,
+          4,
+          5
+        ]
+      ]
+    }
+  ]
+}

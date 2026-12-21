@@ -1,0 +1,34 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const buildNarrationUnits: (a: number, b: number, c: any, d: any) => [number, number, number];
+export const buildNarrationUnitsJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const buildStructure: (a: any, b: any, c: number, d: number) => [number, number, number];
+export const buildStructureJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const classifyStructural: (a: any, b: number) => [number, number, number];
+export const classifyStructuralJson: (a: number, b: number, c: number) => [number, number];
+export const contentHashHex: (a: number, b: number) => [number, number];
+export const filterParagraphText: (a: number, b: number, c: any, d: any) => [number, number, number];
+export const filterParagraphTextJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const filterParagraphTextOnly: (a: number, b: number, c: any, d: any) => [number, number, number, number];
+export const filterParagraphsBatchJson: (a: number, b: number, c: number, d: number) => [number, number];
+export const filterParagraphsTextBatch: (a: any, b: any) => [number, number, number];
+export const filterParagraphsTextBatchJson: (a: number, b: number, c: number, d: number) => [number, number];
+export const findInlineCodeRunsJson: (a: number, b: number) => [number, number];
+export const fnv1a32: (a: number, b: number) => number;
+export const layoutPageBlocks: (a: any, b: number, c: number, d: number, e: any) => [number, number, number];
+export const layoutPageBlocksJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+export const paginateEntriesJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+export const searchNormalizedJson: (a: number, b: number, c: number, d: number) => [number, number];
+export const searchParagraphs: (a: any, b: number, c: number, d: any, e: number) => [number, number, number];
+export const searchParagraphsJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+export const syncChangeSetJson: (a: number, b: number, c: number, d: number) => [number, number];
+export const ttsCacheKey: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_exn_store: (a: number) => void;
+export const __externref_table_alloc: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_start: () => void;

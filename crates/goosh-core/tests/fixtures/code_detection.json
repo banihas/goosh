@@ -1,0 +1,701 @@
+{
+  "lineCases": [
+    {
+      "text": "def greet(name):",
+      "indented": false,
+      "score": 4.4,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "    return f\"Hello {name}\"",
+      "indented": true,
+      "score": 3.6,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "git status --short",
+      "indented": false,
+      "score": 3,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "$ pnpm install",
+      "indented": false,
+      "score": 3.5,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "const total = items.length;",
+      "indented": false,
+      "score": 3.5999999999999996,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "total_count = 0",
+      "indented": false,
+      "score": 2.4,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "This is an ordinary sentence that should read as prose rather than code.",
+      "indented": false,
+      "score": -4.4,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "https://example.com/docs",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "# explain the next step",
+      "indented": false,
+      "score": 1.6,
+      "likely": false,
+      "comment": true
+    },
+    {
+      "text": "// note",
+      "indented": false,
+      "score": 2.5,
+      "likely": true,
+      "comment": true
+    },
+    {
+      "text": "#include <stdio.h>",
+      "indented": false,
+      "score": 3.5,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "if (value > threshold) {",
+      "indented": false,
+      "score": 5.1000000000000005,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "for i in range(10):",
+      "indented": true,
+      "score": 0.09999999999999987,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "while (x) {",
+      "indented": false,
+      "score": 5.1000000000000005,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "class Foo:",
+      "indented": false,
+      "score": 3.5,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "from os.path import join as j",
+      "indented": false,
+      "score": 3.5,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "@decorator",
+      "indented": false,
+      "score": 3.5,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "else:",
+      "indented": false,
+      "score": 3.5,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "value = 1,",
+      "indented": false,
+      "score": 2.4,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "{\"key\": \"value\"}",
+      "indented": false,
+      "score": 3.3,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "name: value",
+      "indented": false,
+      "score": 2.4,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "x = a + b * c",
+      "indented": false,
+      "score": 3.3,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "print(\"hello\")",
+      "indented": false,
+      "score": 1.9,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "unknown_thing()",
+      "indented": false,
+      "score": 1.9,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "macOS menu",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "hello world",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "   ",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "日本語の説明です。",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "مرحبا بالعالم",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "😀 def not: really",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "echo \"hi\"",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "ls -la /tmp",
+      "indented": false,
+      "score": 3.9,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "docker compose up -d",
+      "indented": false,
+      "score": 3,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "return value",
+      "indented": false,
+      "score": 2.6,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "return",
+      "indented": false,
+      "score": 2.6,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "pass",
+      "indented": false,
+      "score": 2.2,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "}",
+      "indented": false,
+      "score": 1.2,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "});",
+      "indented": false,
+      "score": 1.2,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "foo.bar(1, 2);",
+      "indented": false,
+      "score": 3.9999999999999996,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "if x > 5:",
+      "indented": false,
+      "score": 3.9,
+      "likely": true,
+      "comment": false
+    },
+    {
+      "text": "if x is None:",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "This line is long enough to be prose and ends with a period.",
+      "indented": false,
+      "score": -4.4,
+      "likely": false,
+      "comment": false
+    },
+    {
+      "text": "/* block comment */",
+      "indented": false,
+      "score": 2.5,
+      "likely": true,
+      "comment": true
+    },
+    {
+      "text": "foo-bar_command --flag",
+      "indented": false,
+      "score": 0,
+      "likely": false,
+      "comment": false
+    }
+  ],
+  "blockCases": [
+    {
+      "lines": [
+        {
+          "text": "def greet(name):"
+        },
+        {
+          "text": "    return f\"Hello {name}\"",
+          "indented": true
+        }
+      ],
+      "likely": true
+    },
+    {
+      "lines": [
+        {
+          "text": "This is an ordinary sentence that should read as prose rather than code."
+        }
+      ],
+      "likely": false
+    },
+    {
+      "lines": [
+        {
+          "text": "The quick brown fox jumps over the lazy dog."
+        },
+        {
+          "text": "It was a bright cold day in April, and the clocks were striking."
+        }
+      ],
+      "likely": false
+    },
+    {
+      "lines": [
+        {
+          "text": "# just a comment"
+        }
+      ],
+      "likely": false
+    },
+    {
+      "lines": [
+        {
+          "text": "def run():"
+        }
+      ],
+      "likely": true
+    },
+    {
+      "lines": [
+        {
+          "text": "x = 1"
+        },
+        {
+          "text": "y = 2"
+        }
+      ],
+      "likely": true
+    },
+    {
+      "lines": [
+        {
+          "text": "x = 1"
+        },
+        {
+          "text": "The quick brown fox jumps over the lazy dog."
+        }
+      ],
+      "likely": false
+    },
+    {
+      "lines": [
+        {
+          "text": "print(\"a\")"
+        },
+        {
+          "text": "print(\"b\")"
+        }
+      ],
+      "likely": false
+    },
+    {
+      "lines": [],
+      "likely": false
+    }
+  ],
+  "continueCases": [
+    {
+      "prev": "def run():\n    value = 1",
+      "next": "    return value",
+      "aligned": true,
+      "continues": true
+    },
+    {
+      "prev": "value = 1",
+      "next": "    return value",
+      "aligned": true,
+      "continues": true
+    },
+    {
+      "prev": "value = 1",
+      "next": "return value",
+      "aligned": true,
+      "continues": false
+    },
+    {
+      "prev": "value = 1,",
+      "next": "next_value = 2",
+      "aligned": true,
+      "continues": true
+    },
+    {
+      "prev": "value = 1,",
+      "next": "next_value = 2",
+      "aligned": false,
+      "continues": false
+    },
+    {
+      "prev": "if x:",
+      "next": "    pass",
+      "aligned": true,
+      "continues": true
+    },
+    {
+      "prev": "foo(",
+      "next": "bar)",
+      "aligned": true,
+      "continues": true
+    },
+    {
+      "prev": "a\n",
+      "next": "b",
+      "aligned": true,
+      "continues": false
+    }
+  ],
+  "inlineCases": [
+    {
+      "text": "Run `go test ./...`, then call os.path.join(base, \"x\") or sys.argv and check https://example.com/a.",
+      "runs": [
+        {
+          "start": 5,
+          "end": 18
+        },
+        {
+          "start": 31,
+          "end": 54
+        },
+        {
+          "start": 58,
+          "end": 66
+        },
+        {
+          "start": 77,
+          "end": 98
+        }
+      ],
+      "slices": [
+        "go test ./...",
+        "os.path.join(base, \"x\")",
+        "sys.argv",
+        "https://example.com/a"
+      ]
+    },
+    {
+      "text": "The total_count value is fine here.",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "Email reader@example.com for details.",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "Simple prose with no code at all.",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "Edit src/main.ts and read config.yaml before running.",
+      "runs": [
+        {
+          "start": 5,
+          "end": 16
+        },
+        {
+          "start": 26,
+          "end": 37
+        }
+      ],
+      "slices": [
+        "src/main.ts",
+        "config.yaml"
+      ]
+    },
+    {
+      "text": "Call pandas.read_csv(path) at https://pandas.pydata.org/docs.",
+      "runs": [
+        {
+          "start": 5,
+          "end": 26
+        },
+        {
+          "start": 30,
+          "end": 60
+        }
+      ],
+      "slices": [
+        "pandas.read_csv(path)",
+        "https://pandas.pydata.org/docs"
+      ]
+    },
+    {
+      "text": "Use std::vector<int> and foo::bar() in C++.",
+      "runs": [
+        {
+          "start": 4,
+          "end": 19
+        },
+        {
+          "start": 25,
+          "end": 35
+        }
+      ],
+      "slices": [
+        "std::vector<int",
+        "foo::bar()"
+      ]
+    },
+    {
+      "text": "Range a.b.c and x.y and i.e. e.g. U.S.A.",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "Run `npm install`, then `pnpm build`.",
+      "runs": [
+        {
+          "start": 5,
+          "end": 16
+        },
+        {
+          "start": 25,
+          "end": 35
+        }
+      ],
+      "slices": [
+        "npm install",
+        "pnpm build"
+      ]
+    },
+    {
+      "text": "git status --short and npm run build && ls -la /tmp",
+      "runs": [
+        {
+          "start": 0,
+          "end": 18
+        },
+        {
+          "start": 23,
+          "end": 36
+        },
+        {
+          "start": 40,
+          "end": 46
+        }
+      ],
+      "slices": [
+        "git status --short",
+        "npm run build",
+        "ls -la"
+      ]
+    },
+    {
+      "text": "Set x = 1 and check a == b or a >= b.",
+      "runs": [
+        {
+          "start": 4,
+          "end": 9
+        },
+        {
+          "start": 20,
+          "end": 26
+        }
+      ],
+      "slices": [
+        "x = 1",
+        "a == b"
+      ]
+    },
+    {
+      "text": "Email a@b.co or path ./src/lib/core.ts or /usr/local/bin/go.",
+      "runs": [
+        {
+          "start": 21,
+          "end": 38
+        },
+        {
+          "start": 42,
+          "end": 60
+        }
+      ],
+      "slices": [
+        "./src/lib/core.ts",
+        "/usr/local/bin/go."
+      ]
+    },
+    {
+      "text": "日本語 `code` の説明と os.path.join(a, b)。",
+      "runs": [
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 16,
+          "end": 34
+        }
+      ],
+      "slices": [
+        "code",
+        "os.path.join(a, b)"
+      ]
+    },
+    {
+      "text": "😀 `emoji` path/file.py okay",
+      "runs": [
+        {
+          "start": 4,
+          "end": 9
+        },
+        {
+          "start": 11,
+          "end": 23
+        }
+      ],
+      "slices": [
+        "emoji",
+        "path/file.py"
+      ]
+    },
+    {
+      "text": "",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "   ",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "A standalone single_underscore word.",
+      "runs": [],
+      "slices": []
+    },
+    {
+      "text": "URL https://example.com/a). trailing",
+      "runs": [
+        {
+          "start": 4,
+          "end": 25
+        }
+      ],
+      "slices": [
+        "https://example.com/a"
+      ]
+    },
+    {
+      "text": "foo(bar) and unknown() and print(a, b)",
+      "runs": [
+        {
+          "start": 27,
+          "end": 38
+        }
+      ],
+      "slices": [
+        "print(a, b)"
+      ]
+    }
+  ]
+}

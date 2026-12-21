@@ -1,0 +1,28 @@
+[package]
+name = "goosh-core"
+description = "Pure, deterministic performance-critical plumbing for Goosh: text filtering, code detection, layout extraction, narration chunking, search, sync diffing, hashing and export formatting."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "goosh_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+wasm = ["dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
+
+[dependencies]
+fancy-regex = "0.16"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
+wasm-bindgen = { version = "0.2", optional = true }
+serde-wasm-bindgen = { version = "0.6", optional = true }
+
+[dev-dependencies]
+serde_json = "1"

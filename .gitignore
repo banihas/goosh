@@ -56,3 +56,7 @@ supabase/.temp/
 
 # Node / pnpm workspace
 node_modules/
+
+# Rust workspace build output
+/target/
+crates/goosh-core/pkg/

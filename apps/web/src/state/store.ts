@@ -43,7 +43,7 @@ import {
 import { newId } from '../lib/hash';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { normalizeTextFilter } from '../lib/textFilter';
-import { buildNarrationUnits } from '../lib/narration';
+import { buildNarrationUnits } from '../lib/core';
 import { SpeechEngine } from '../lib/speech';
 
 export interface ImportUiState {

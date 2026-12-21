@@ -1,0 +1,1126 @@
+{
+  "cases": [
+    {
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "chapters": [
+        {
+          "id": "c1",
+          "bookId": "book1",
+          "title": "One",
+          "orderIndex": 0,
+          "startPage": 1,
+          "paragraphs": [
+            {
+              "id": "p1",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "First sentence (aside skip) here. Second sentence.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p2",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "heading",
+              "text": "Figure 1: A caption.",
+              "sourcePage": 1,
+              "layout": {
+                "structural": [
+                  "figureCaption"
+                ]
+              }
+            },
+            {
+              "id": "p3",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Visit https://example.com/demo for more. Done.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p4",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "pagePlaceholder",
+              "text": "Page 1",
+              "sourcePage": 1
+            },
+            {
+              "id": "p5",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Hello... world?! \"Quoted.\"\nNext line without punctuation",
+              "sourcePage": 1
+            },
+            {
+              "id": "p6",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "",
+              "sourcePage": 1
+            },
+            {
+              "id": "p7",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Emoji 😀 (skip) café. 日本語の文。 Arabic: مرحبا.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p8",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "   \n\t ",
+              "sourcePage": 1
+            },
+            {
+              "id": "p9",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Trailing words without punctuation",
+              "sourcePage": 1
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "bookId": "book1",
+          "title": "Two",
+          "orderIndex": 1,
+          "startPage": 2,
+          "paragraphs": [
+            {
+              "id": "q1",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Chapter two begins. It ends.",
+              "sourcePage": 1
+            },
+            {
+              "id": "q2",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "A (kept) line with [square].",
+              "sourcePage": 1
+            }
+          ]
+        }
+      ],
+      "units": [
+        {
+          "index": 0,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p1",
+          "speakText": "First sentence (aside skip) here.",
+          "displayText": "First sentence (aside skip) here.",
+          "originalStart": 0,
+          "originalEnd": 33
+        },
+        {
+          "index": 1,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p1",
+          "speakText": "Second sentence.",
+          "displayText": "Second sentence.",
+          "originalStart": 34,
+          "originalEnd": 50
+        },
+        {
+          "index": 2,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p2",
+          "speakText": "Figure 1: A caption.",
+          "displayText": "Figure 1: A caption.",
+          "originalStart": 0,
+          "originalEnd": 20
+        },
+        {
+          "index": 3,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "Visit https://example.",
+          "displayText": "Visit https://example.",
+          "originalStart": 0,
+          "originalEnd": 22
+        },
+        {
+          "index": 4,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "com/demo for more.",
+          "displayText": "com/demo for more.",
+          "originalStart": 22,
+          "originalEnd": 40
+        },
+        {
+          "index": 5,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "Done.",
+          "displayText": "Done.",
+          "originalStart": 41,
+          "originalEnd": 46
+        },
+        {
+          "index": 6,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "Hello...",
+          "displayText": "Hello...",
+          "originalStart": 0,
+          "originalEnd": 8
+        },
+        {
+          "index": 7,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "world?!",
+          "displayText": "world?!",
+          "originalStart": 9,
+          "originalEnd": 16
+        },
+        {
+          "index": 8,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "\"Quoted.\"",
+          "displayText": "\"Quoted.\"",
+          "originalStart": 17,
+          "originalEnd": 26
+        },
+        {
+          "index": 9,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "Next line without punctuation",
+          "displayText": "Next line without punctuation",
+          "originalStart": 27,
+          "originalEnd": 56
+        },
+        {
+          "index": 10,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p7",
+          "speakText": "Emoji 😀 (skip) café.",
+          "displayText": "Emoji 😀 (skip) café.",
+          "originalStart": 0,
+          "originalEnd": 21
+        },
+        {
+          "index": 11,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p7",
+          "speakText": "日本語の文。 Arabic: مرحبا.",
+          "displayText": "日本語の文。 Arabic: مرحبا.",
+          "originalStart": 22,
+          "originalEnd": 43
+        },
+        {
+          "index": 12,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p9",
+          "speakText": "Trailing words without punctuation",
+          "displayText": "Trailing words without punctuation",
+          "originalStart": 0,
+          "originalEnd": 34
+        },
+        {
+          "index": 13,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q1",
+          "speakText": "Chapter two begins.",
+          "displayText": "Chapter two begins.",
+          "originalStart": 0,
+          "originalEnd": 19
+        },
+        {
+          "index": 14,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q1",
+          "speakText": "It ends.",
+          "displayText": "It ends.",
+          "originalStart": 20,
+          "originalEnd": 28
+        },
+        {
+          "index": 15,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q2",
+          "speakText": "A (kept) line with [square].",
+          "displayText": "A (kept) line with [square].",
+          "originalStart": 0,
+          "originalEnd": 28
+        }
+      ]
+    },
+    {
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": true,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "chapters": [
+        {
+          "id": "c1",
+          "bookId": "book1",
+          "title": "One",
+          "orderIndex": 0,
+          "startPage": 1,
+          "paragraphs": [
+            {
+              "id": "p1",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "First sentence (aside skip) here. Second sentence.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p2",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "heading",
+              "text": "Figure 1: A caption.",
+              "sourcePage": 1,
+              "layout": {
+                "structural": [
+                  "figureCaption"
+                ]
+              }
+            },
+            {
+              "id": "p3",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Visit https://example.com/demo for more. Done.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p4",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "pagePlaceholder",
+              "text": "Page 1",
+              "sourcePage": 1
+            },
+            {
+              "id": "p5",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Hello... world?! \"Quoted.\"\nNext line without punctuation",
+              "sourcePage": 1
+            },
+            {
+              "id": "p6",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "",
+              "sourcePage": 1
+            },
+            {
+              "id": "p7",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Emoji 😀 (skip) café. 日本語の文。 Arabic: مرحبا.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p8",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "   \n\t ",
+              "sourcePage": 1
+            },
+            {
+              "id": "p9",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Trailing words without punctuation",
+              "sourcePage": 1
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "bookId": "book1",
+          "title": "Two",
+          "orderIndex": 1,
+          "startPage": 2,
+          "paragraphs": [
+            {
+              "id": "q1",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Chapter two begins. It ends.",
+              "sourcePage": 1
+            },
+            {
+              "id": "q2",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "A (kept) line with [square].",
+              "sourcePage": 1
+            }
+          ]
+        }
+      ],
+      "units": [
+        {
+          "index": 0,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p1",
+          "speakText": "First sentence here.",
+          "displayText": "First sentence here.",
+          "originalStart": 0,
+          "originalEnd": 33
+        },
+        {
+          "index": 1,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p1",
+          "speakText": "Second sentence.",
+          "displayText": "Second sentence.",
+          "originalStart": 34,
+          "originalEnd": 50
+        },
+        {
+          "index": 2,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "Visit for more.",
+          "displayText": "Visit for more.",
+          "originalStart": 0,
+          "originalEnd": 40
+        },
+        {
+          "index": 3,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "Done.",
+          "displayText": "Done.",
+          "originalStart": 41,
+          "originalEnd": 46
+        },
+        {
+          "index": 4,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "Hello...",
+          "displayText": "Hello...",
+          "originalStart": 0,
+          "originalEnd": 8
+        },
+        {
+          "index": 5,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "world?!",
+          "displayText": "world?!",
+          "originalStart": 9,
+          "originalEnd": 16
+        },
+        {
+          "index": 6,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "\"Quoted.\"",
+          "displayText": "\"Quoted.\"",
+          "originalStart": 17,
+          "originalEnd": 26
+        },
+        {
+          "index": 7,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "Next line without punctuation",
+          "displayText": "Next line without punctuation",
+          "originalStart": 27,
+          "originalEnd": 56
+        },
+        {
+          "index": 8,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p7",
+          "speakText": "Emoji 😀 café.",
+          "displayText": "Emoji 😀 café.",
+          "originalStart": 0,
+          "originalEnd": 21
+        },
+        {
+          "index": 9,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p7",
+          "speakText": "日本語の文。 Arabic: مرحبا.",
+          "displayText": "日本語の文。 Arabic: مرحبا.",
+          "originalStart": 22,
+          "originalEnd": 43
+        },
+        {
+          "index": 10,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p9",
+          "speakText": "Trailing words without punctuation",
+          "displayText": "Trailing words without punctuation",
+          "originalStart": 0,
+          "originalEnd": 34
+        },
+        {
+          "index": 11,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q1",
+          "speakText": "Chapter two begins.",
+          "displayText": "Chapter two begins.",
+          "originalStart": 0,
+          "originalEnd": 19
+        },
+        {
+          "index": 12,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q1",
+          "speakText": "It ends.",
+          "displayText": "It ends.",
+          "originalStart": 20,
+          "originalEnd": 28
+        },
+        {
+          "index": 13,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q2",
+          "speakText": "A line with [square].",
+          "displayText": "A line with [square].",
+          "originalStart": 0,
+          "originalEnd": 28
+        }
+      ]
+    },
+    {
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": true,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": true,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "chapters": [
+        {
+          "id": "c1",
+          "bookId": "book1",
+          "title": "One",
+          "orderIndex": 0,
+          "startPage": 1,
+          "paragraphs": [
+            {
+              "id": "p1",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "First sentence (aside skip) here. Second sentence.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p2",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "heading",
+              "text": "Figure 1: A caption.",
+              "sourcePage": 1,
+              "layout": {
+                "structural": [
+                  "figureCaption"
+                ]
+              }
+            },
+            {
+              "id": "p3",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Visit https://example.com/demo for more. Done.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p4",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "pagePlaceholder",
+              "text": "Page 1",
+              "sourcePage": 1
+            },
+            {
+              "id": "p5",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Hello... world?! \"Quoted.\"\nNext line without punctuation",
+              "sourcePage": 1
+            },
+            {
+              "id": "p6",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "",
+              "sourcePage": 1
+            },
+            {
+              "id": "p7",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Emoji 😀 (skip) café. 日本語の文。 Arabic: مرحبا.",
+              "sourcePage": 1
+            },
+            {
+              "id": "p8",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "   \n\t ",
+              "sourcePage": 1
+            },
+            {
+              "id": "p9",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Trailing words without punctuation",
+              "sourcePage": 1
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "bookId": "book1",
+          "title": "Two",
+          "orderIndex": 1,
+          "startPage": 2,
+          "paragraphs": [
+            {
+              "id": "q1",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "Chapter two begins. It ends.",
+              "sourcePage": 1
+            },
+            {
+              "id": "q2",
+              "bookId": "book1",
+              "chapterId": "c1",
+              "orderIndex": 0,
+              "kind": "body",
+              "text": "A (kept) line with [square].",
+              "sourcePage": 1
+            }
+          ]
+        }
+      ],
+      "units": [
+        {
+          "index": 0,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p1",
+          "speakText": "First sentence here.",
+          "displayText": "First sentence here.",
+          "originalStart": 0,
+          "originalEnd": 33
+        },
+        {
+          "index": 1,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p1",
+          "speakText": "Second sentence.",
+          "displayText": "Second sentence.",
+          "originalStart": 34,
+          "originalEnd": 50
+        },
+        {
+          "index": 2,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "Visit for more.",
+          "displayText": "Visit for more.",
+          "originalStart": 0,
+          "originalEnd": 40
+        },
+        {
+          "index": 3,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p3",
+          "speakText": "Done.",
+          "displayText": "Done.",
+          "originalStart": 41,
+          "originalEnd": 46
+        },
+        {
+          "index": 4,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "Hello...",
+          "displayText": "Hello...",
+          "originalStart": 0,
+          "originalEnd": 8
+        },
+        {
+          "index": 5,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "world?!",
+          "displayText": "world?!",
+          "originalStart": 9,
+          "originalEnd": 16
+        },
+        {
+          "index": 6,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "\"Quoted.\"",
+          "displayText": "\"Quoted.\"",
+          "originalStart": 17,
+          "originalEnd": 26
+        },
+        {
+          "index": 7,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p5",
+          "speakText": "Next line without punctuation",
+          "displayText": "Next line without punctuation",
+          "originalStart": 27,
+          "originalEnd": 56
+        },
+        {
+          "index": 8,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p7",
+          "speakText": "Emoji 😀 café.",
+          "displayText": "Emoji 😀 café.",
+          "originalStart": 0,
+          "originalEnd": 21
+        },
+        {
+          "index": 9,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p7",
+          "speakText": "日本語の文。 Arabic: مرحبا.",
+          "displayText": "日本語の文。 Arabic: مرحبا.",
+          "originalStart": 22,
+          "originalEnd": 43
+        },
+        {
+          "index": 10,
+          "bookId": "book1",
+          "chapterId": "c1",
+          "chapterTitle": "One",
+          "paragraphId": "p9",
+          "speakText": "Trailing words without punctuation",
+          "displayText": "Trailing words without punctuation",
+          "originalStart": 0,
+          "originalEnd": 34
+        },
+        {
+          "index": 11,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q1",
+          "speakText": "Chapter two begins.",
+          "displayText": "Chapter two begins.",
+          "originalStart": 0,
+          "originalEnd": 19
+        },
+        {
+          "index": 12,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q1",
+          "speakText": "It ends.",
+          "displayText": "It ends.",
+          "originalStart": 20,
+          "originalEnd": 28
+        },
+        {
+          "index": 13,
+          "bookId": "book1",
+          "chapterId": "c2",
+          "chapterTitle": "Two",
+          "paragraphId": "q2",
+          "speakText": "A line with.",
+          "displayText": "A line with.",
+          "originalStart": 0,
+          "originalEnd": 28
+        }
+      ]
+    }
+  ],
+  "sentenceCases": [
+    {
+      "name": "plain",
+      "text": "First. Second! Third?",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "ranges": [
+        {
+          "start": 0,
+          "end": 6,
+          "filtered": "First."
+        },
+        {
+          "start": 6,
+          "end": 14,
+          "filtered": "Second!"
+        },
+        {
+          "start": 14,
+          "end": 21,
+          "filtered": "Third?"
+        }
+      ]
+    },
+    {
+      "name": "filtered",
+      "text": "Alpha (skip) one. Beta two.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "ranges": [
+        {
+          "start": 0,
+          "end": 17,
+          "filtered": "Alpha one."
+        },
+        {
+          "start": 18,
+          "end": 27,
+          "filtered": "Beta two."
+        }
+      ]
+    },
+    {
+      "name": "quotes",
+      "text": "He said \"Hi.\" She left. Next",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "ranges": [
+        {
+          "start": 0,
+          "end": 13,
+          "filtered": "He said \"Hi.\""
+        },
+        {
+          "start": 13,
+          "end": 23,
+          "filtered": "She left."
+        },
+        {
+          "start": 23,
+          "end": 28,
+          "filtered": "Next"
+        }
+      ]
+    },
+    {
+      "name": "astral",
+      "text": "Hi 😀. Café (skip) 日本語.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "ranges": [
+        {
+          "start": 0,
+          "end": 6,
+          "filtered": "Hi 😀."
+        },
+        {
+          "start": 7,
+          "end": 23,
+          "filtered": "Café 日本語."
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "ranges": []
+    },
+    {
+      "name": "whitespace",
+      "text": "   ",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "ranges": []
+    }
+  ]
+}

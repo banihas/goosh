@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
+import { initCore } from './lib/core';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
@@ -17,3 +18,7 @@ createRoot(container).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Lazy WASM warm-up: never blocks first render; adapter falls back to TS until
+// resolved (or permanently if the wasm asset is unavailable).
+void initCore();

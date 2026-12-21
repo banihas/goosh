@@ -1,0 +1,2886 @@
+{
+  "filterCases": [
+    {
+      "name": "default",
+      "text": "Hello world. Second sentence!",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Hello world. Second sentence!",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 29,
+            "originalStart": 0,
+            "originalEnd": 29
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 29,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 29
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 29
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 9,
+          "filteredEnd": 19,
+          "ranges": [
+            {
+              "start": 9,
+              "end": 19
+            }
+          ],
+          "range": {
+            "start": 9,
+            "end": 19
+          }
+        },
+        {
+          "filteredStart": 27,
+          "filteredEnd": 29,
+          "ranges": [
+            {
+              "start": 27,
+              "end": 29
+            }
+          ],
+          "range": {
+            "start": 27,
+            "end": 29
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 14,
+          "filteredOffset": 14
+        },
+        {
+          "originalOffset": 28,
+          "filteredOffset": 28
+        }
+      ]
+    },
+    {
+      "name": "nested-round",
+      "text": "Alpha (outer (inner) still) omega [keep] unmatched ( open.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Alpha omega [keep] unmatched ( open.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 5,
+            "originalStart": 0,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 6,
+            "originalStart": 5,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 11,
+            "originalStart": 28,
+            "originalEnd": 33
+          },
+          {
+            "filteredStart": 11,
+            "filteredEnd": 12,
+            "originalStart": 33,
+            "originalEnd": 33
+          },
+          {
+            "filteredStart": 12,
+            "filteredEnd": 18,
+            "originalStart": 34,
+            "originalEnd": 40
+          },
+          {
+            "filteredStart": 18,
+            "filteredEnd": 19,
+            "originalStart": 40,
+            "originalEnd": 40
+          },
+          {
+            "filteredStart": 19,
+            "filteredEnd": 28,
+            "originalStart": 41,
+            "originalEnd": 50
+          },
+          {
+            "filteredStart": 28,
+            "filteredEnd": 29,
+            "originalStart": 50,
+            "originalEnd": 50
+          },
+          {
+            "filteredStart": 29,
+            "filteredEnd": 30,
+            "originalStart": 51,
+            "originalEnd": 52
+          },
+          {
+            "filteredStart": 30,
+            "filteredEnd": 31,
+            "originalStart": 52,
+            "originalEnd": 52
+          },
+          {
+            "filteredStart": 31,
+            "filteredEnd": 36,
+            "originalStart": 53,
+            "originalEnd": 58
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 36,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 5
+            },
+            {
+              "start": 28,
+              "end": 33
+            },
+            {
+              "start": 34,
+              "end": 40
+            },
+            {
+              "start": 41,
+              "end": 50
+            },
+            {
+              "start": 51,
+              "end": 52
+            },
+            {
+              "start": 53,
+              "end": 58
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 58
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 12,
+          "filteredEnd": 24,
+          "ranges": [
+            {
+              "start": 34,
+              "end": 40
+            },
+            {
+              "start": 41,
+              "end": 46
+            }
+          ],
+          "range": {
+            "start": 34,
+            "end": 46
+          }
+        },
+        {
+          "filteredStart": 34,
+          "filteredEnd": 36,
+          "ranges": [
+            {
+              "start": 56,
+              "end": 58
+            }
+          ],
+          "range": {
+            "start": 56,
+            "end": 58
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 29,
+          "filteredOffset": 7
+        },
+        {
+          "originalOffset": 57,
+          "filteredOffset": 35
+        }
+      ]
+    },
+    {
+      "name": "all-brackets",
+      "text": "Before (across\nlines. And sentence) after [square {nested} ok] done.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": true,
+        "skipCurlyBrackets": true,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Before after done.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 6,
+            "originalStart": 0,
+            "originalEnd": 6
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 7,
+            "originalStart": 6,
+            "originalEnd": 6
+          },
+          {
+            "filteredStart": 7,
+            "filteredEnd": 12,
+            "originalStart": 36,
+            "originalEnd": 41
+          },
+          {
+            "filteredStart": 12,
+            "filteredEnd": 13,
+            "originalStart": 41,
+            "originalEnd": 41
+          },
+          {
+            "filteredStart": 13,
+            "filteredEnd": 18,
+            "originalStart": 63,
+            "originalEnd": 68
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 18,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            },
+            {
+              "start": 36,
+              "end": 41
+            },
+            {
+              "start": 63,
+              "end": 68
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 68
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 6,
+          "filteredEnd": 12,
+          "ranges": [
+            {
+              "start": 36,
+              "end": 41
+            }
+          ],
+          "range": {
+            "start": 36,
+            "end": 41
+          }
+        },
+        {
+          "filteredStart": 16,
+          "filteredEnd": 18,
+          "ranges": [
+            {
+              "start": 66,
+              "end": 68
+            }
+          ],
+          "range": {
+            "start": 66,
+            "end": 68
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 34,
+          "filteredOffset": 7
+        },
+        {
+          "originalOffset": 67,
+          "filteredOffset": 17
+        }
+      ]
+    },
+    {
+      "name": "urls",
+      "text": "Read https://example.com/a/b?x=1, or visit www.example.org/test. Then continue. Bare http:// and www.x",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Read, or visit. Then continue. Bare http:// and",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 4,
+            "originalStart": 0,
+            "originalEnd": 4
+          },
+          {
+            "filteredStart": 4,
+            "filteredEnd": 5,
+            "originalStart": 32,
+            "originalEnd": 33
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 6,
+            "originalStart": 33,
+            "originalEnd": 33
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 8,
+            "originalStart": 34,
+            "originalEnd": 36
+          },
+          {
+            "filteredStart": 8,
+            "filteredEnd": 9,
+            "originalStart": 36,
+            "originalEnd": 36
+          },
+          {
+            "filteredStart": 9,
+            "filteredEnd": 14,
+            "originalStart": 37,
+            "originalEnd": 42
+          },
+          {
+            "filteredStart": 14,
+            "filteredEnd": 15,
+            "originalStart": 63,
+            "originalEnd": 64
+          },
+          {
+            "filteredStart": 15,
+            "filteredEnd": 16,
+            "originalStart": 64,
+            "originalEnd": 64
+          },
+          {
+            "filteredStart": 16,
+            "filteredEnd": 20,
+            "originalStart": 65,
+            "originalEnd": 69
+          },
+          {
+            "filteredStart": 20,
+            "filteredEnd": 21,
+            "originalStart": 69,
+            "originalEnd": 69
+          },
+          {
+            "filteredStart": 21,
+            "filteredEnd": 30,
+            "originalStart": 70,
+            "originalEnd": 79
+          },
+          {
+            "filteredStart": 30,
+            "filteredEnd": 31,
+            "originalStart": 79,
+            "originalEnd": 79
+          },
+          {
+            "filteredStart": 31,
+            "filteredEnd": 35,
+            "originalStart": 80,
+            "originalEnd": 84
+          },
+          {
+            "filteredStart": 35,
+            "filteredEnd": 36,
+            "originalStart": 84,
+            "originalEnd": 84
+          },
+          {
+            "filteredStart": 36,
+            "filteredEnd": 43,
+            "originalStart": 85,
+            "originalEnd": 92
+          },
+          {
+            "filteredStart": 43,
+            "filteredEnd": 44,
+            "originalStart": 92,
+            "originalEnd": 92
+          },
+          {
+            "filteredStart": 44,
+            "filteredEnd": 47,
+            "originalStart": 93,
+            "originalEnd": 96
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 47,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 4
+            },
+            {
+              "start": 32,
+              "end": 33
+            },
+            {
+              "start": 34,
+              "end": 36
+            },
+            {
+              "start": 37,
+              "end": 42
+            },
+            {
+              "start": 63,
+              "end": 64
+            },
+            {
+              "start": 65,
+              "end": 69
+            },
+            {
+              "start": 70,
+              "end": 79
+            },
+            {
+              "start": 80,
+              "end": 84
+            },
+            {
+              "start": 85,
+              "end": 92
+            },
+            {
+              "start": 93,
+              "end": 96
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 96
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 15,
+          "filteredEnd": 31,
+          "ranges": [
+            {
+              "start": 65,
+              "end": 69
+            },
+            {
+              "start": 70,
+              "end": 79
+            }
+          ],
+          "range": {
+            "start": 65,
+            "end": 79
+          }
+        },
+        {
+          "filteredStart": 45,
+          "filteredEnd": 47,
+          "ranges": [
+            {
+              "start": 94,
+              "end": 96
+            }
+          ],
+          "range": {
+            "start": 94,
+            "end": 96
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 51,
+          "filteredOffset": 14
+        },
+        {
+          "originalOffset": 101,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "super-sub",
+      "text": "Water H₂O and x2 end. y³+z¹",
+      "layout": {
+        "superSubRuns": [
+          {
+            "start": 15,
+            "end": 16,
+            "kind": 1
+          }
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": true,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Water HO and x end. y+z",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 5,
+            "originalStart": 0,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 6,
+            "originalStart": 5,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 7,
+            "originalStart": 6,
+            "originalEnd": 7
+          },
+          {
+            "filteredStart": 7,
+            "filteredEnd": 8,
+            "originalStart": 8,
+            "originalEnd": 9
+          },
+          {
+            "filteredStart": 8,
+            "filteredEnd": 9,
+            "originalStart": 9,
+            "originalEnd": 9
+          },
+          {
+            "filteredStart": 9,
+            "filteredEnd": 12,
+            "originalStart": 10,
+            "originalEnd": 13
+          },
+          {
+            "filteredStart": 12,
+            "filteredEnd": 13,
+            "originalStart": 13,
+            "originalEnd": 13
+          },
+          {
+            "filteredStart": 13,
+            "filteredEnd": 14,
+            "originalStart": 14,
+            "originalEnd": 15
+          },
+          {
+            "filteredStart": 14,
+            "filteredEnd": 15,
+            "originalStart": 16,
+            "originalEnd": 16
+          },
+          {
+            "filteredStart": 15,
+            "filteredEnd": 19,
+            "originalStart": 17,
+            "originalEnd": 21
+          },
+          {
+            "filteredStart": 19,
+            "filteredEnd": 20,
+            "originalStart": 21,
+            "originalEnd": 21
+          },
+          {
+            "filteredStart": 20,
+            "filteredEnd": 21,
+            "originalStart": 22,
+            "originalEnd": 23
+          },
+          {
+            "filteredStart": 21,
+            "filteredEnd": 23,
+            "originalStart": 24,
+            "originalEnd": 26
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 23,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 5
+            },
+            {
+              "start": 6,
+              "end": 7
+            },
+            {
+              "start": 8,
+              "end": 9
+            },
+            {
+              "start": 10,
+              "end": 13
+            },
+            {
+              "start": 14,
+              "end": 15
+            },
+            {
+              "start": 17,
+              "end": 21
+            },
+            {
+              "start": 22,
+              "end": 23
+            },
+            {
+              "start": 24,
+              "end": 26
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 26
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 7,
+          "filteredEnd": 15,
+          "ranges": [
+            {
+              "start": 8,
+              "end": 9
+            },
+            {
+              "start": 10,
+              "end": 13
+            },
+            {
+              "start": 14,
+              "end": 15
+            }
+          ],
+          "range": {
+            "start": 8,
+            "end": 15
+          }
+        },
+        {
+          "filteredStart": 21,
+          "filteredEnd": 23,
+          "ranges": [
+            {
+              "start": 24,
+              "end": 26
+            }
+          ],
+          "range": {
+            "start": 24,
+            "end": 26
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 13,
+          "filteredOffset": 13
+        },
+        {
+          "originalOffset": 26,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "vertical",
+      "text": "Normal text vertical part end.",
+      "layout": {
+        "verticalRuns": [
+          {
+            "start": 12,
+            "end": 20,
+            "kind": 1
+          }
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": true,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Normal text part end.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 6,
+            "originalStart": 0,
+            "originalEnd": 6
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 7,
+            "originalStart": 6,
+            "originalEnd": 6
+          },
+          {
+            "filteredStart": 7,
+            "filteredEnd": 11,
+            "originalStart": 7,
+            "originalEnd": 11
+          },
+          {
+            "filteredStart": 11,
+            "filteredEnd": 12,
+            "originalStart": 11,
+            "originalEnd": 11
+          },
+          {
+            "filteredStart": 12,
+            "filteredEnd": 16,
+            "originalStart": 21,
+            "originalEnd": 25
+          },
+          {
+            "filteredStart": 16,
+            "filteredEnd": 17,
+            "originalStart": 25,
+            "originalEnd": 25
+          },
+          {
+            "filteredStart": 17,
+            "filteredEnd": 21,
+            "originalStart": 26,
+            "originalEnd": 30
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 21,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            },
+            {
+              "start": 7,
+              "end": 11
+            },
+            {
+              "start": 21,
+              "end": 25
+            },
+            {
+              "start": 26,
+              "end": 30
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 30
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 7,
+          "filteredEnd": 14,
+          "ranges": [
+            {
+              "start": 7,
+              "end": 11
+            },
+            {
+              "start": 21,
+              "end": 23
+            }
+          ],
+          "range": {
+            "start": 7,
+            "end": 23
+          }
+        },
+        {
+          "filteredStart": 19,
+          "filteredEnd": 21,
+          "ranges": [
+            {
+              "start": 28,
+              "end": 30
+            }
+          ],
+          "range": {
+            "start": 28,
+            "end": 30
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 15,
+          "filteredOffset": 12
+        },
+        {
+          "originalOffset": 29,
+          "filteredOffset": 20
+        }
+      ]
+    },
+    {
+      "name": "vertical-block",
+      "text": "Normal text vertical part end.",
+      "layout": {
+        "vertical": true
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": true,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "",
+        "runs": []
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 15,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 29,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "cleanup",
+      "text": "Keep (remove) this . And [x], done!",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": true,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Keep this. And, done!",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 4,
+            "originalStart": 0,
+            "originalEnd": 4
+          },
+          {
+            "filteredStart": 4,
+            "filteredEnd": 5,
+            "originalStart": 4,
+            "originalEnd": 4
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 9,
+            "originalStart": 14,
+            "originalEnd": 18
+          },
+          {
+            "filteredStart": 9,
+            "filteredEnd": 10,
+            "originalStart": 19,
+            "originalEnd": 20
+          },
+          {
+            "filteredStart": 10,
+            "filteredEnd": 11,
+            "originalStart": 20,
+            "originalEnd": 20
+          },
+          {
+            "filteredStart": 11,
+            "filteredEnd": 14,
+            "originalStart": 21,
+            "originalEnd": 24
+          },
+          {
+            "filteredStart": 14,
+            "filteredEnd": 15,
+            "originalStart": 28,
+            "originalEnd": 29
+          },
+          {
+            "filteredStart": 15,
+            "filteredEnd": 16,
+            "originalStart": 29,
+            "originalEnd": 29
+          },
+          {
+            "filteredStart": 16,
+            "filteredEnd": 21,
+            "originalStart": 30,
+            "originalEnd": 35
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 21,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 4
+            },
+            {
+              "start": 14,
+              "end": 18
+            },
+            {
+              "start": 19,
+              "end": 20
+            },
+            {
+              "start": 21,
+              "end": 24
+            },
+            {
+              "start": 28,
+              "end": 29
+            },
+            {
+              "start": 30,
+              "end": 35
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 35
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 7,
+          "filteredEnd": 14,
+          "ranges": [
+            {
+              "start": 16,
+              "end": 18
+            },
+            {
+              "start": 19,
+              "end": 20
+            },
+            {
+              "start": 21,
+              "end": 24
+            }
+          ],
+          "range": {
+            "start": 16,
+            "end": 24
+          }
+        },
+        {
+          "filteredStart": 19,
+          "filteredEnd": 21,
+          "ranges": [
+            {
+              "start": 33,
+              "end": 35
+            }
+          ],
+          "range": {
+            "start": 33,
+            "end": 35
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 17,
+          "filteredOffset": 8
+        },
+        {
+          "originalOffset": 34,
+          "filteredOffset": 20
+        }
+      ]
+    },
+    {
+      "name": "empty-after-brackets",
+      "text": " (only brackets) ",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "",
+        "runs": []
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 8,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 16,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "structural-caption",
+      "text": "Figure 1: Harbor map.",
+      "layout": {
+        "structural": [
+          "figureCaption"
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": true,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "",
+        "runs": []
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 10,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 20,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "structural-math",
+      "text": "x^2 + y^2 = z^2",
+      "layout": {
+        "structural": [
+          "mathFormula"
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": true,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "",
+        "runs": []
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 7,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 14,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "structural-independent",
+      "text": "Figure 1: Harbor map.",
+      "layout": {
+        "structural": [
+          "figureCaption"
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": true,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Figure 1: Harbor map.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 21,
+            "originalStart": 0,
+            "originalEnd": 21
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 21,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 21
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 21
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 7,
+          "filteredEnd": 14,
+          "ranges": [
+            {
+              "start": 7,
+              "end": 14
+            }
+          ],
+          "range": {
+            "start": 7,
+            "end": 14
+          }
+        },
+        {
+          "filteredStart": 19,
+          "filteredEnd": 21,
+          "ranges": [
+            {
+              "start": 19,
+              "end": 21
+            }
+          ],
+          "range": {
+            "start": 19,
+            "end": 21
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 10,
+          "filteredOffset": 10
+        },
+        {
+          "originalOffset": 20,
+          "filteredOffset": 20
+        }
+      ]
+    },
+    {
+      "name": "margins-spans",
+      "text": "Header line Body line Footer line",
+      "layout": {
+        "spans": [
+          {
+            "start": 0,
+            "end": 11,
+            "left": 0.1,
+            "top": 0.02,
+            "right": 0.9,
+            "bottom": 0.06
+          },
+          {
+            "start": 12,
+            "end": 22,
+            "left": 0.1,
+            "top": 0.4,
+            "right": 0.9,
+            "bottom": 0.45
+          },
+          {
+            "start": 22,
+            "end": 34,
+            "left": 0.1,
+            "top": 0.95,
+            "right": 0.9,
+            "bottom": 0.99
+          }
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 10,
+        "marginBottom": 10,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Body line",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 4,
+            "originalStart": 12,
+            "originalEnd": 16
+          },
+          {
+            "filteredStart": 4,
+            "filteredEnd": 5,
+            "originalStart": 16,
+            "originalEnd": 16
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 9,
+            "originalStart": 17,
+            "originalEnd": 21
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 9,
+          "ranges": [
+            {
+              "start": 12,
+              "end": 16
+            },
+            {
+              "start": 17,
+              "end": 21
+            }
+          ],
+          "range": {
+            "start": 12,
+            "end": 21
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 12,
+              "end": 15
+            }
+          ],
+          "range": {
+            "start": 12,
+            "end": 15
+          }
+        },
+        {
+          "filteredStart": 3,
+          "filteredEnd": 6,
+          "ranges": [
+            {
+              "start": 15,
+              "end": 16
+            },
+            {
+              "start": 17,
+              "end": 18
+            }
+          ],
+          "range": {
+            "start": 15,
+            "end": 18
+          }
+        },
+        {
+          "filteredStart": 7,
+          "filteredEnd": 9,
+          "ranges": [
+            {
+              "start": 19,
+              "end": 21
+            }
+          ],
+          "range": {
+            "start": 19,
+            "end": 21
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 16,
+          "filteredOffset": 5
+        },
+        {
+          "originalOffset": 32,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "margins-bounds",
+      "text": "Whole paragraph",
+      "layout": {
+        "bounds": [
+          0.1,
+          0.01,
+          0.9,
+          0.05
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 10,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "",
+        "runs": []
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 7,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 14,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "astral-brackets",
+      "text": "Hi 😀 (skip) there. 日本語 [x] 完了.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": true,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "Hi 😀 there. 日本語 完了.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 2,
+            "originalStart": 0,
+            "originalEnd": 2
+          },
+          {
+            "filteredStart": 2,
+            "filteredEnd": 3,
+            "originalStart": 2,
+            "originalEnd": 2
+          },
+          {
+            "filteredStart": 3,
+            "filteredEnd": 5,
+            "originalStart": 3,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 6,
+            "originalStart": 5,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 12,
+            "originalStart": 13,
+            "originalEnd": 19
+          },
+          {
+            "filteredStart": 12,
+            "filteredEnd": 13,
+            "originalStart": 19,
+            "originalEnd": 19
+          },
+          {
+            "filteredStart": 13,
+            "filteredEnd": 16,
+            "originalStart": 20,
+            "originalEnd": 23
+          },
+          {
+            "filteredStart": 16,
+            "filteredEnd": 17,
+            "originalStart": 23,
+            "originalEnd": 23
+          },
+          {
+            "filteredStart": 17,
+            "filteredEnd": 20,
+            "originalStart": 28,
+            "originalEnd": 31
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 20,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 2
+            },
+            {
+              "start": 3,
+              "end": 5
+            },
+            {
+              "start": 13,
+              "end": 19
+            },
+            {
+              "start": 20,
+              "end": 23
+            },
+            {
+              "start": 28,
+              "end": 31
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 31
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 2
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 2
+          }
+        },
+        {
+          "filteredStart": 6,
+          "filteredEnd": 13,
+          "ranges": [
+            {
+              "start": 13,
+              "end": 19
+            }
+          ],
+          "range": {
+            "start": 13,
+            "end": 19
+          }
+        },
+        {
+          "filteredStart": 18,
+          "filteredEnd": 20,
+          "ranges": [
+            {
+              "start": 29,
+              "end": 31
+            }
+          ],
+          "range": {
+            "start": 29,
+            "end": 31
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 3
+        },
+        {
+          "originalOffset": 15,
+          "filteredOffset": 8
+        },
+        {
+          "originalOffset": 30,
+          "filteredOffset": 19
+        }
+      ]
+    },
+    {
+      "name": "rtl",
+      "text": "مرحبا (skip) بالعالم.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "مرحبا بالعالم.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 5,
+            "originalStart": 0,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 5,
+            "filteredEnd": 6,
+            "originalStart": 5,
+            "originalEnd": 5
+          },
+          {
+            "filteredStart": 6,
+            "filteredEnd": 14,
+            "originalStart": 13,
+            "originalEnd": 21
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 14,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 5
+            },
+            {
+              "start": 13,
+              "end": 21
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 21
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 4,
+          "filteredEnd": 9,
+          "ranges": [
+            {
+              "start": 4,
+              "end": 5
+            },
+            {
+              "start": 13,
+              "end": 16
+            }
+          ],
+          "range": {
+            "start": 4,
+            "end": 16
+          }
+        },
+        {
+          "filteredStart": 12,
+          "filteredEnd": 14,
+          "ranges": [
+            {
+              "start": 19,
+              "end": 21
+            }
+          ],
+          "range": {
+            "start": 19,
+            "end": 21
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 10,
+          "filteredOffset": 6
+        },
+        {
+          "originalOffset": 20,
+          "filteredOffset": 13
+        }
+      ]
+    },
+    {
+      "name": "out-of-range-runs",
+      "text": "Short text",
+      "layout": {
+        "superSubRuns": [
+          {
+            "start": -5,
+            "end": 2,
+            "kind": 1
+          },
+          {
+            "start": 4,
+            "end": 100,
+            "kind": 1
+          }
+        ]
+      },
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": true,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "or",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 2,
+            "originalStart": 2,
+            "originalEnd": 4
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 2,
+          "ranges": [
+            {
+              "start": 2,
+              "end": 4
+            }
+          ],
+          "range": {
+            "start": 2,
+            "end": 4
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 2,
+          "ranges": [
+            {
+              "start": 2,
+              "end": 4
+            }
+          ],
+          "range": {
+            "start": 2,
+            "end": 4
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 1,
+          "ranges": [
+            {
+              "start": 2,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 2,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 2,
+          "ranges": [
+            {
+              "start": 2,
+              "end": 4
+            }
+          ],
+          "range": {
+            "start": 2,
+            "end": 4
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 5,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 9,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "",
+        "runs": []
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 0,
+          "ranges": [],
+          "range": null
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        },
+        {
+          "originalOffset": 0,
+          "filteredOffset": null
+        }
+      ]
+    },
+    {
+      "name": "whitespace",
+      "text": "  \n\t ",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "  \n\t ",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 5,
+            "originalStart": 0,
+            "originalEnd": 5
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 5,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 5
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 5
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 1,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 1,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 1,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 3,
+          "filteredEnd": 5,
+          "ranges": [
+            {
+              "start": 3,
+              "end": 5
+            }
+          ],
+          "range": {
+            "start": 3,
+            "end": 5
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 4,
+          "filteredOffset": 4
+        }
+      ]
+    },
+    {
+      "name": "unmatched-closers",
+      "text": "A ) B ] C } D ( E [ F { G.",
+      "layout": {},
+      "settings": {
+        "skipRoundBrackets": true,
+        "skipSquareBrackets": true,
+        "skipCurlyBrackets": true,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "filtered": {
+        "text": "A ) B ] C } D ( E [ F { G.",
+        "runs": [
+          {
+            "filteredStart": 0,
+            "filteredEnd": 26,
+            "originalStart": 0,
+            "originalEnd": 26
+          }
+        ]
+      },
+      "queries": [
+        {
+          "filteredStart": 0,
+          "filteredEnd": 26,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 26
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 26
+          }
+        },
+        {
+          "filteredStart": 0,
+          "filteredEnd": 3,
+          "ranges": [
+            {
+              "start": 0,
+              "end": 3
+            }
+          ],
+          "range": {
+            "start": 0,
+            "end": 3
+          }
+        },
+        {
+          "filteredStart": 8,
+          "filteredEnd": 17,
+          "ranges": [
+            {
+              "start": 8,
+              "end": 17
+            }
+          ],
+          "range": {
+            "start": 8,
+            "end": 17
+          }
+        },
+        {
+          "filteredStart": 24,
+          "filteredEnd": 26,
+          "ranges": [
+            {
+              "start": 24,
+              "end": 26
+            }
+          ],
+          "range": {
+            "start": 24,
+            "end": 26
+          }
+        }
+      ],
+      "offsetQueries": [
+        {
+          "originalOffset": 0,
+          "filteredOffset": 0
+        },
+        {
+          "originalOffset": 2,
+          "filteredOffset": 2
+        },
+        {
+          "originalOffset": 13,
+          "filteredOffset": 13
+        },
+        {
+          "originalOffset": 25,
+          "filteredOffset": 25
+        }
+      ]
+    }
+  ],
+  "decodeCases": [
+    {
+      "raw": "nonsense",
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    },
+    {
+      "raw": null,
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    },
+    {
+      "raw": 42,
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    },
+    {
+      "raw": [],
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    },
+    {
+      "raw": {
+        "marginTop": 90,
+        "skipUrls": true,
+        "skipRoundBrackets": "yes",
+        "marginLeft": -4
+      },
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 45,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    },
+    {
+      "raw": {
+        "marginTop": 200,
+        "skipUrls": true
+      },
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 45,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    },
+    {
+      "raw": {},
+      "decoded": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      }
+    }
+  ],
+  "normalizeCases": [
+    {
+      "input": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 90,
+        "marginBottom": -3,
+        "marginLeft": 12.5,
+        "marginRight": 0
+      },
+      "normalized": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": true,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 45,
+        "marginBottom": 0,
+        "marginLeft": 12.5,
+        "marginRight": 0
+      },
+      "summary": {
+        "hasSkipTextFilters": true,
+        "hasAiFilters": false,
+        "hasMargins": true,
+        "isDefault": false
+      }
+    },
+    {
+      "input": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "normalized": {
+        "skipRoundBrackets": false,
+        "skipSquareBrackets": false,
+        "skipCurlyBrackets": false,
+        "skipUrls": false,
+        "skipSuperscriptsSubscripts": false,
+        "skipVerticalText": false,
+        "skipHeadersFootersFootnotes": false,
+        "skipFiguresImages": false,
+        "skipFigureCaptions": false,
+        "skipTablesChartsGraphs": false,
+        "skipTableChartGraphCaptions": false,
+        "skipMathFormulas": false,
+        "marginTop": 0,
+        "marginBottom": 0,
+        "marginLeft": 0,
+        "marginRight": 0
+      },
+      "summary": {
+        "hasSkipTextFilters": false,
+        "hasAiFilters": false,
+        "hasMargins": false,
+        "isDefault": true
+      }
+    }
+  ]
+}

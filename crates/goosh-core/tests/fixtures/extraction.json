@@ -1,0 +1,5897 @@
+{
+  "fragmentCases": [
+    {
+      "name": "simple-line",
+      "fragments": [
+        {
+          "text": "Hello",
+          "left": 20,
+          "top": 20,
+          "right": 45,
+          "bottom": 30,
+          "fontSize": 10
+        },
+        {
+          "text": "world",
+          "left": 50,
+          "top": 20,
+          "right": 75,
+          "bottom": 30,
+          "fontSize": 10
+        },
+        {
+          "text": "Second",
+          "left": 20,
+          "top": 40,
+          "right": 50,
+          "bottom": 50,
+          "fontSize": 10
+        },
+        {
+          "text": "line",
+          "left": 55,
+          "top": 40,
+          "right": 75,
+          "bottom": 50,
+          "fontSize": 10
+        }
+      ],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": [
+        {
+          "text": "Hello world",
+          "left": 20,
+          "right": 75,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Second line",
+          "left": 20,
+          "right": 75,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "scripts-styles",
+      "fragments": [
+        {
+          "text": "Water",
+          "left": 20,
+          "top": 20,
+          "right": 50,
+          "bottom": 30,
+          "fontSize": 10,
+          "bold": true
+        },
+        {
+          "text": "2",
+          "left": 52,
+          "top": 16,
+          "right": 57,
+          "bottom": 23,
+          "fontSize": 7,
+          "script": "sup"
+        },
+        {
+          "text": "mono",
+          "left": 70,
+          "top": 20,
+          "right": 90,
+          "bottom": 30,
+          "fontSize": 10,
+          "mono": true
+        }
+      ],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": [
+        {
+          "text": "2",
+          "left": 52,
+          "right": 57,
+          "top": 16,
+          "bottom": 23,
+          "height": 7,
+          "fontSize": 7,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [
+            {
+              "start": 0,
+              "end": 1,
+              "kind": 1
+            }
+          ],
+          "verticalRuns": []
+        },
+        {
+          "text": "Water mono",
+          "left": 20,
+          "right": 90,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": true,
+          "bold": true,
+          "wideGaps": 1,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "wide-gap",
+      "fragments": [
+        {
+          "text": "ColA",
+          "left": 20,
+          "top": 20,
+          "right": 40,
+          "bottom": 30,
+          "fontSize": 10
+        },
+        {
+          "text": "ColB",
+          "left": 200,
+          "top": 20,
+          "right": 220,
+          "bottom": 30,
+          "fontSize": 10
+        }
+      ],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": [
+        {
+          "text": "ColA ColB",
+          "left": 20,
+          "right": 220,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 1,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "vertical-frag",
+      "fragments": [
+        {
+          "text": "Vertical text",
+          "left": 300,
+          "top": 40,
+          "right": 320,
+          "bottom": 50,
+          "fontSize": 10,
+          "vertical": true
+        }
+      ],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": [
+        {
+          "text": "Vertical text",
+          "left": 300,
+          "right": 320,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": true,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": [
+            {
+              "start": 0,
+              "end": 13,
+              "kind": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blank-fragments",
+      "fragments": [
+        {
+          "text": "   ",
+          "left": 0,
+          "top": 0,
+          "right": 5,
+          "bottom": 10,
+          "fontSize": 10
+        },
+        {
+          "text": "Real",
+          "left": 20,
+          "top": 20,
+          "right": 40,
+          "bottom": 30,
+          "fontSize": 10
+        }
+      ],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": [
+        {
+          "text": "Real",
+          "left": 20,
+          "right": 40,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "unicode",
+      "fragments": [
+        {
+          "text": "Hi 😀",
+          "left": 20,
+          "top": 20,
+          "right": 50,
+          "bottom": 30,
+          "fontSize": 10
+        },
+        {
+          "text": "café",
+          "left": 60,
+          "top": 20,
+          "right": 85,
+          "bottom": 30,
+          "fontSize": 10
+        },
+        {
+          "text": "日本語",
+          "left": 20,
+          "top": 40,
+          "right": 50,
+          "bottom": 50,
+          "fontSize": 10
+        }
+      ],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": [
+        {
+          "text": "Hi 😀 café",
+          "left": 20,
+          "right": 85,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "日本語",
+          "left": 20,
+          "right": 50,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "fragments": [],
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "lines": []
+    }
+  ],
+  "orderCases": [
+    {
+      "name": "two-column",
+      "pageWidth": 600,
+      "lines": [
+        {
+          "text": "Big Page Title Across Both Columns",
+          "left": 60,
+          "right": 540,
+          "top": 20,
+          "bottom": 36,
+          "height": 16,
+          "fontSize": 16,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Left column first line",
+          "left": 40,
+          "right": 260,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Left column second",
+          "left": 40,
+          "right": 250,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Right column first",
+          "left": 330,
+          "right": 550,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Right column second",
+          "left": 330,
+          "right": 550,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "ordered": [
+        {
+          "text": "Big Page Title Across Both Columns",
+          "left": 60,
+          "right": 540,
+          "top": 20,
+          "bottom": 36,
+          "height": 16,
+          "fontSize": 16,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Left column first line",
+          "left": 40,
+          "right": 260,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Left column second",
+          "left": 40,
+          "right": 250,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Right column first",
+          "left": 330,
+          "right": 550,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 1,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Right column second",
+          "left": 330,
+          "right": 550,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 1,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "single-column",
+      "pageWidth": 600,
+      "lines": [
+        {
+          "text": "First",
+          "left": 60,
+          "right": 460,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Second",
+          "left": 60,
+          "right": 460,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Third",
+          "left": 60,
+          "right": 460,
+          "top": 60,
+          "bottom": 70,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Fourth",
+          "left": 60,
+          "right": 460,
+          "top": 80,
+          "bottom": 90,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "ordered": [
+        {
+          "text": "First",
+          "left": 60,
+          "right": 460,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Second",
+          "left": 60,
+          "right": 460,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Third",
+          "left": 60,
+          "right": 460,
+          "top": 60,
+          "bottom": 70,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Fourth",
+          "left": 60,
+          "right": 460,
+          "top": 80,
+          "bottom": 90,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "vertical-mixed",
+      "pageWidth": 600,
+      "lines": [
+        {
+          "text": "Vertical",
+          "left": 500,
+          "right": 520,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": true,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "First",
+          "left": 60,
+          "right": 460,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Second",
+          "left": 60,
+          "right": 460,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Third",
+          "left": 60,
+          "right": 460,
+          "top": 60,
+          "bottom": 70,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "ordered": [
+        {
+          "text": "First",
+          "left": 60,
+          "right": 460,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Second",
+          "left": 60,
+          "right": 460,
+          "top": 40,
+          "bottom": 50,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Third",
+          "left": 60,
+          "right": 460,
+          "top": 60,
+          "bottom": 70,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Vertical",
+          "left": 500,
+          "right": 520,
+          "top": 20,
+          "bottom": 30,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": true,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    },
+    {
+      "name": "narrow",
+      "pageWidth": 0,
+      "lines": [
+        {
+          "text": "A",
+          "left": 10,
+          "right": 30,
+          "top": 30,
+          "bottom": 40,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "B",
+          "left": 10,
+          "right": 30,
+          "top": 10,
+          "bottom": 20,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "C",
+          "left": 5,
+          "right": 25,
+          "top": 10,
+          "bottom": 20,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "ordered": [
+        {
+          "text": "C",
+          "left": 5,
+          "right": 25,
+          "top": 10,
+          "bottom": 20,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "B",
+          "left": 10,
+          "right": 30,
+          "top": 10,
+          "bottom": 20,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "A",
+          "left": 10,
+          "right": 30,
+          "top": 30,
+          "bottom": 40,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ]
+    }
+  ],
+  "runningHeaderCases": [
+    {
+      "name": "six-pages",
+      "pages": [
+        {
+          "pageNumber": 1,
+          "lines": [
+            {
+              "text": "The Goosh Reader",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 18,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text for page 1",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "1",
+              "left": 290,
+              "right": 302,
+              "top": 770,
+              "bottom": 778,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 2,
+          "lines": [
+            {
+              "text": "The Goosh Reader",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 18,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text for page 2",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "2",
+              "left": 290,
+              "right": 302,
+              "top": 770,
+              "bottom": 778,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 3,
+          "lines": [
+            {
+              "text": "The Goosh Reader",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 18,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text for page 3",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "3",
+              "left": 290,
+              "right": 302,
+              "top": 770,
+              "bottom": 778,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 4,
+          "lines": [
+            {
+              "text": "The Goosh Reader",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 18,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text for page 4",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "4",
+              "left": 290,
+              "right": 302,
+              "top": 770,
+              "bottom": 778,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 5,
+          "lines": [
+            {
+              "text": "The Goosh Reader",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 18,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text for page 5",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "5",
+              "left": 290,
+              "right": 302,
+              "top": 770,
+              "bottom": 778,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 6,
+          "lines": [
+            {
+              "text": "The Goosh Reader",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 18,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text for page 6",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "6",
+              "left": 290,
+              "right": 302,
+              "top": 770,
+              "bottom": 778,
+              "height": 8,
+              "fontSize": 8,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        }
+      ],
+      "heights": [
+        {
+          "pageNumber": 1,
+          "height": 800
+        },
+        {
+          "pageNumber": 2,
+          "height": 800
+        },
+        {
+          "pageNumber": 3,
+          "height": 800
+        },
+        {
+          "pageNumber": 4,
+          "height": 800
+        },
+        {
+          "pageNumber": 5,
+          "height": 800
+        },
+        {
+          "pageNumber": 6,
+          "height": 800
+        }
+      ],
+      "pageCount": 6,
+      "cleaned": [
+        {
+          "pageNumber": 1,
+          "lines": [
+            {
+              "text": "Body text for page 1",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 2,
+          "lines": [
+            {
+              "text": "Body text for page 2",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 3,
+          "lines": [
+            {
+              "text": "Body text for page 3",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 4,
+          "lines": [
+            {
+              "text": "Body text for page 4",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 5,
+          "lines": [
+            {
+              "text": "Body text for page 5",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 6,
+          "lines": [
+            {
+              "text": "Body text for page 6",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three-pages",
+      "pages": [
+        {
+          "pageNumber": 1,
+          "lines": [
+            {
+              "text": "Chapter Heading",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 19,
+              "height": 9,
+              "fontSize": 9,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text 1",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 2,
+          "lines": [
+            {
+              "text": "Chapter Heading",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 19,
+              "height": 9,
+              "fontSize": 9,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text 2",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 3,
+          "lines": [
+            {
+              "text": "Chapter Heading",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 19,
+              "height": 9,
+              "fontSize": 9,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text 3",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        }
+      ],
+      "heights": [
+        {
+          "pageNumber": 1,
+          "height": 800
+        },
+        {
+          "pageNumber": 2,
+          "height": 800
+        },
+        {
+          "pageNumber": 3,
+          "height": 800
+        }
+      ],
+      "pageCount": 3,
+      "cleaned": [
+        {
+          "pageNumber": 1,
+          "lines": [
+            {
+              "text": "Chapter Heading",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 19,
+              "height": 9,
+              "fontSize": 9,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text 1",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 2,
+          "lines": [
+            {
+              "text": "Chapter Heading",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 19,
+              "height": 9,
+              "fontSize": 9,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text 2",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 3,
+          "lines": [
+            {
+              "text": "Chapter Heading",
+              "left": 40,
+              "right": 190,
+              "top": 10,
+              "bottom": 19,
+              "height": 9,
+              "fontSize": 9,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body text 3",
+              "left": 40,
+              "right": 440,
+              "top": 200,
+              "bottom": 210,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty-pages",
+      "pages": [],
+      "heights": [],
+      "pageCount": 0,
+      "cleaned": []
+    }
+  ],
+  "statsCases": [
+    {
+      "name": "mixed",
+      "pages": [
+        {
+          "pageNumber": 1,
+          "lines": [
+            {
+              "text": "Normal prose line one",
+              "left": 60,
+              "right": 360,
+              "top": 100,
+              "bottom": 110,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Normal prose line two",
+              "left": 60,
+              "right": 360,
+              "top": 112,
+              "bottom": 122,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Normal prose line three",
+              "left": 60,
+              "right": 360,
+              "top": 124,
+              "bottom": 134,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        },
+        {
+          "pageNumber": 2,
+          "lines": [
+            {
+              "text": "Heading Two",
+              "left": 60,
+              "right": 260,
+              "top": 50,
+              "bottom": 70,
+              "height": 20,
+              "fontSize": 20,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body",
+              "left": 60,
+              "right": 360,
+              "top": 100,
+              "bottom": 110,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            },
+            {
+              "text": "Body two",
+              "left": 60,
+              "right": 360,
+              "top": 118,
+              "bottom": 128,
+              "height": 10,
+              "fontSize": 10,
+              "column": 0,
+              "vertical": false,
+              "mono": false,
+              "bold": false,
+              "wideGaps": 0,
+              "superSubRuns": [],
+              "verticalRuns": []
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "medianFontSize": 10,
+        "medianSpacing": 15
+      }
+    }
+  ],
+  "layoutPageCases": [
+    {
+      "name": "heading-paragraphs",
+      "pageNumber": 1,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 12
+      },
+      "lines": [
+        {
+          "text": "Chapter One",
+          "left": 60,
+          "right": 240,
+          "top": 40,
+          "bottom": 62,
+          "height": 22,
+          "fontSize": 22,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "First paragraph starts here and continues",
+          "left": 60,
+          "right": 480,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "onto a second line with more words.",
+          "left": 60,
+          "right": 390,
+          "top": 132,
+          "bottom": 142,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "A new paragraph after a larger gap appears",
+          "left": 60,
+          "right": 480,
+          "top": 180,
+          "bottom": 190,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "and finishes here.",
+          "left": 60,
+          "right": 220,
+          "top": 192,
+          "bottom": 202,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "Chapter One",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 11,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "First paragraph starts here and continues onto a second line with more words.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 41,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              },
+              {
+                "start": 42,
+                "end": 77,
+                "left": 0.1,
+                "top": 0.165,
+                "right": 0.65,
+                "bottom": 0.1775
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 2,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 2,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "A new paragraph after a larger gap appears and finishes here.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.225,
+              0.8,
+              0.2525
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 42,
+                "left": 0.1,
+                "top": 0.225,
+                "right": 0.8,
+                "bottom": 0.2375
+              },
+              {
+                "start": 43,
+                "end": 61,
+                "left": 0.1,
+                "top": 0.24,
+                "right": 0.36666666666666664,
+                "bottom": 0.2525
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 2,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 2,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.225,
+            0.8,
+            0.2525
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bullets",
+      "pageNumber": 1,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 12
+      },
+      "lines": [
+        {
+          "text": "• First item",
+          "left": 60,
+          "right": 180,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "• Second item",
+          "left": 60,
+          "right": 190,
+          "top": 132,
+          "bottom": 142,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "listItem",
+          "text": "• First item",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.3,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 12,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.3,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.3,
+            0.1625
+          ]
+        },
+        {
+          "kind": "listItem",
+          "text": "• Second item",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.165,
+              0.31666666666666665,
+              0.1775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 13,
+                "left": 0.1,
+                "top": 0.165,
+                "right": 0.31666666666666665,
+                "bottom": 0.1775
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.165,
+            0.31666666666666665,
+            0.1775
+          ]
+        }
+      ]
+    },
+    {
+      "name": "code-block",
+      "pageNumber": 1,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 12
+      },
+      "lines": [
+        {
+          "text": "def add(a, b):",
+          "left": 60,
+          "right": 170,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "return a + b",
+          "left": 92,
+          "right": 202,
+          "top": 132,
+          "bottom": 142,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "print(add(1, 2))",
+          "left": 60,
+          "right": 190,
+          "top": 144,
+          "bottom": 154,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "code",
+          "text": "def add(a, b):\n    return a + b\nprint(add(1, 2))",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.33666666666666667,
+              0.1925
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 14,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.2833333333333333,
+                "bottom": 0.1625
+              },
+              {
+                "start": 15,
+                "end": 31,
+                "left": 0.15333333333333332,
+                "top": 0.165,
+                "right": 0.33666666666666667,
+                "bottom": 0.1775
+              },
+              {
+                "start": 32,
+                "end": 48,
+                "left": 0.1,
+                "top": 0.18,
+                "right": 0.31666666666666665,
+                "bottom": 0.1925
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 3,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 3,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.33666666666666667,
+            0.1925
+          ]
+        }
+      ]
+    },
+    {
+      "name": "inline-code",
+      "pageNumber": 1,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 12
+      },
+      "lines": [
+        {
+          "text": "Call os.path.join(base, name) to build the path.",
+          "left": 60,
+          "right": 420,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Call os.path.join(base, name) to build the path.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.7,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 48,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.7,
+                "bottom": 0.1625
+              }
+            ],
+            "inlineCodeRuns": [
+              {
+                "start": 5,
+                "end": 29,
+                "kind": 1
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.7,
+            0.1625
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quotes-lists-unicode",
+      "pageNumber": 2,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 12
+      },
+      "lines": [
+        {
+          "text": "\"A quoted line here.\"",
+          "left": 60,
+          "right": 260,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "日本語のテキストです。",
+          "left": 60,
+          "right": 260,
+          "top": 120,
+          "bottom": 130,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "مرحبا بالعالم",
+          "left": 60,
+          "right": 260,
+          "top": 140,
+          "bottom": 150,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "1. Ordered item",
+          "left": 60,
+          "right": 260,
+          "top": 160,
+          "bottom": 170,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "quote",
+          "text": "\"A quoted line here.\"",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.125,
+              0.43333333333333335,
+              0.1375
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 21,
+                "left": 0.1,
+                "top": 0.125,
+                "right": 0.43333333333333335,
+                "bottom": 0.1375
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.125,
+            0.43333333333333335,
+            0.1375
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "日本語のテキストです。",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.43333333333333335,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 11,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.43333333333333335,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.43333333333333335,
+            0.1625
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "مرحبا بالعالم",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.175,
+              0.43333333333333335,
+              0.1875
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 13,
+                "left": 0.1,
+                "top": 0.175,
+                "right": 0.43333333333333335,
+                "bottom": 0.1875
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.175,
+            0.43333333333333335,
+            0.1875
+          ]
+        },
+        {
+          "kind": "listItem",
+          "text": "1. Ordered item",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.2,
+              0.43333333333333335,
+              0.2125
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 15,
+                "left": 0.1,
+                "top": 0.2,
+                "right": 0.43333333333333335,
+                "bottom": 0.2125
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.2,
+            0.43333333333333335,
+            0.2125
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty-lines",
+      "pageNumber": 3,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 0
+      },
+      "lines": [],
+      "blocks": []
+    },
+    {
+      "name": "two-column-layout",
+      "pageNumber": 1,
+      "pageWidth": 600,
+      "pageHeight": 800,
+      "stats": {
+        "medianFontSize": 10,
+        "medianSpacing": 12
+      },
+      "lines": [
+        {
+          "text": "Full Width Title Across Columns",
+          "left": 40,
+          "right": 540,
+          "top": 20,
+          "bottom": 36,
+          "height": 16,
+          "fontSize": 16,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Left one",
+          "left": 40,
+          "right": 240,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Left two",
+          "left": 40,
+          "right": 240,
+          "top": 112,
+          "bottom": 122,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Right one",
+          "left": 340,
+          "right": 540,
+          "top": 100,
+          "bottom": 110,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        },
+        {
+          "text": "Right two",
+          "left": 340,
+          "right": 540,
+          "top": 112,
+          "bottom": 122,
+          "height": 10,
+          "fontSize": 10,
+          "column": 0,
+          "vertical": false,
+          "mono": false,
+          "bold": false,
+          "wideGaps": 0,
+          "superSubRuns": [],
+          "verticalRuns": []
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "Full Width Title Across Columns",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.06666666666666667,
+              0.025,
+              0.9,
+              0.045
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 31,
+                "left": 0.06666666666666667,
+                "top": 0.025,
+                "right": 0.9,
+                "bottom": 0.045
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 16,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 16,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.06666666666666667,
+            0.025,
+            0.9,
+            0.045
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Left one Left two Right one Right two",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.06666666666666667,
+              0.125,
+              0.9,
+              0.1525
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 8,
+                "left": 0.06666666666666667,
+                "top": 0.125,
+                "right": 0.4,
+                "bottom": 0.1375
+              },
+              {
+                "start": 9,
+                "end": 17,
+                "left": 0.06666666666666667,
+                "top": 0.14,
+                "right": 0.4,
+                "bottom": 0.1525
+              },
+              {
+                "start": 18,
+                "end": 27,
+                "left": 0.5666666666666667,
+                "top": 0.125,
+                "right": 0.9,
+                "bottom": 0.1375
+              },
+              {
+                "start": 28,
+                "end": 37,
+                "left": 0.5666666666666667,
+                "top": 0.14,
+                "right": 0.9,
+                "bottom": 0.1525
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 4,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 4,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.06666666666666667,
+            0.125,
+            0.9,
+            0.1525
+          ]
+        }
+      ]
+    }
+  ],
+  "classifyCases": [
+    {
+      "name": "assorted",
+      "pageCount": 2,
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Repeated Header",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.03,
+              0.9,
+              0.06
+            ]
+          },
+          "fontSize": 8,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.03,
+            0.9,
+            0.06
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Repeated Header",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.03,
+              0.9,
+              0.06
+            ]
+          },
+          "fontSize": 8,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.03,
+            0.9,
+            0.06
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body text one",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.3,
+              0.9,
+              0.4
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.3,
+            0.9,
+            0.4
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body text two",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.3,
+              0.9,
+              0.4
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.3,
+            0.9,
+            0.4
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Figure 1: Harbor map.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.6,
+              0.9,
+              0.64
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.6,
+            0.9,
+            0.64
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Table 2: Results summary",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.7,
+              0.9,
+              0.73
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.7,
+            0.9,
+            0.73
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "x^2 + y^2 = z^2",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.2,
+              0.5,
+              0.8,
+              0.55
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.2,
+            0.5,
+            0.8,
+            0.55
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Col A    Col B    123\nCol C    Col D    456",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.3,
+              0.9,
+              0.45
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 2,
+          "lineCount": 2,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.3,
+            0.9,
+            0.45
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "1 Footnote text here",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.8,
+              0.9,
+              0.83
+            ]
+          },
+          "fontSize": 7,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.8,
+            0.9,
+            0.83
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "12",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.4,
+              0.95,
+              0.6,
+              0.98
+            ]
+          },
+          "fontSize": 8,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.4,
+            0.95,
+            0.6,
+            0.98
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.1,
+              0.9,
+              0.2
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.1,
+            0.9,
+            0.2
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Fig. 3 Diagram caption",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.5,
+              0.9,
+              0.53
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.5,
+            0.9,
+            0.53
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Chart 4: Trend",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.6,
+              0.9,
+              0.63
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.6,
+            0.9,
+            0.63
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "A body line under table caption",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.8,
+              0.9,
+              0.85
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.8,
+            0.9,
+            0.85
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Another line with numbers 12 34",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.85,
+              0.9,
+              0.9
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 1,
+          "lineCount": 2,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.85,
+            0.9,
+            0.9
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Heading caption",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.01,
+              0.9,
+              0.05
+            ]
+          },
+          "fontSize": 8,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.01,
+            0.9,
+            0.05
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body with plus and equals sign in long prose text",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.3,
+              0.9,
+              0.4
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.3,
+            0.9,
+            0.4
+          ]
+        }
+      ],
+      "categories": [
+        [
+          "headerFooterFootnote"
+        ],
+        [
+          "headerFooterFootnote"
+        ],
+        [],
+        [],
+        [
+          "figureCaption"
+        ],
+        [
+          "tableChartGraphCaption"
+        ],
+        [
+          "mathFormula"
+        ],
+        [
+          "tableChartGraph"
+        ],
+        [
+          "headerFooterFootnote"
+        ],
+        [
+          "headerFooterFootnote"
+        ],
+        [],
+        [
+          "figureCaption"
+        ],
+        [
+          "tableChartGraphCaption"
+        ],
+        [],
+        [],
+        [
+          "headerFooterFootnote"
+        ],
+        []
+      ]
+    },
+    {
+      "name": "table-single",
+      "pageCount": 1,
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Col A    Col B    123\nCol C    Col D    456",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.3,
+              0.9,
+              0.45
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 2,
+          "lineCount": 2,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.3,
+            0.9,
+            0.45
+          ]
+        }
+      ],
+      "categories": [
+        [
+          "tableChartGraph"
+        ]
+      ]
+    },
+    {
+      "name": "empty",
+      "pageCount": 0,
+      "blocks": [],
+      "categories": []
+    }
+  ],
+  "structureCases": [
+    {
+      "name": "outline",
+      "bookId": "book1",
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Preface text",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.125,
+              0.8,
+              0.1375
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 12,
+                "left": 0.1,
+                "top": 0.125,
+                "right": 0.8,
+                "bottom": 0.1375
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.125,
+            0.8,
+            0.1375
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "First Chapter",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 13,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of first chapter continues here.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 37,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Section A",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4,
+              0.0725
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 9,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4,
+                "bottom": 0.0725
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 18,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 18,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4,
+            0.0725
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Section body text on page two.",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 30,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Second Chapter",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 14,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of second chapter.",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 23,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        }
+      ],
+      "outline": [
+        {
+          "title": "First Chapter",
+          "depth": 0,
+          "page": 2
+        },
+        {
+          "title": "Section A",
+          "depth": 1,
+          "page": 2
+        },
+        {
+          "title": "Second Chapter",
+          "depth": 0,
+          "page": 4
+        }
+      ],
+      "expected": {
+        "chapters": [
+          {
+            "id": "book1-c0",
+            "bookId": "book1",
+            "title": "Front matter",
+            "orderIndex": 0,
+            "startPage": 1,
+            "paragraphs": [
+              {
+                "id": "book1-p0",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 0,
+                "kind": "body",
+                "text": "Preface text",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.125,
+                    0.8,
+                    0.1375
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 12,
+                      "left": 0.1,
+                      "top": 0.125,
+                      "right": 0.8,
+                      "bottom": 0.1375
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p1",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 1,
+                "kind": "heading",
+                "text": "First Chapter",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 13,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p2",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 2,
+                "kind": "body",
+                "text": "Body of first chapter continues here.",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 37,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book1-c1",
+            "bookId": "book1",
+            "title": "First Chapter",
+            "orderIndex": 1,
+            "startPage": 2,
+            "paragraphs": [
+              {
+                "id": "book1-p3",
+                "bookId": "book1",
+                "chapterId": "book1-c1",
+                "orderIndex": 3,
+                "kind": "heading",
+                "text": "Section A",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4,
+                    0.0725
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 9,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4,
+                      "bottom": 0.0725
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 18,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p4",
+                "bookId": "book1",
+                "chapterId": "book1-c1",
+                "orderIndex": 4,
+                "kind": "body",
+                "text": "Section body text on page two.",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 30,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book1-c2",
+            "bookId": "book1",
+            "title": "Second Chapter",
+            "orderIndex": 2,
+            "startPage": 4,
+            "paragraphs": [
+              {
+                "id": "book1-p5",
+                "bookId": "book1",
+                "chapterId": "book1-c2",
+                "orderIndex": 5,
+                "kind": "heading",
+                "text": "Second Chapter",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 14,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p6",
+                "bookId": "book1",
+                "chapterId": "book1-c2",
+                "orderIndex": 6,
+                "kind": "body",
+                "text": "Body of second chapter.",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 23,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          }
+        ],
+        "toc": [
+          {
+            "id": "book1-t0",
+            "parentId": null,
+            "title": "First Chapter",
+            "depth": 0,
+            "orderIndex": 0,
+            "targetChapterId": "book1-c1",
+            "targetParagraphId": "book1-p3"
+          },
+          {
+            "id": "book1-t1",
+            "parentId": "book1-t0",
+            "title": "Section A",
+            "depth": 1,
+            "orderIndex": 1,
+            "targetChapterId": "book1-c1",
+            "targetParagraphId": "book1-p3"
+          },
+          {
+            "id": "book1-t2",
+            "parentId": null,
+            "title": "Second Chapter",
+            "depth": 0,
+            "orderIndex": 2,
+            "targetChapterId": "book1-c2",
+            "targetParagraphId": "book1-p5"
+          }
+        ]
+      }
+    },
+    {
+      "name": "headings",
+      "bookId": "book1",
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Preface text",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.125,
+              0.8,
+              0.1375
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 12,
+                "left": 0.1,
+                "top": 0.125,
+                "right": 0.8,
+                "bottom": 0.1375
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.125,
+            0.8,
+            0.1375
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "First Chapter",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 13,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of first chapter continues here.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 37,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Section A",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4,
+              0.0725
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 9,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4,
+                "bottom": 0.0725
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 18,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 18,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4,
+            0.0725
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Section body text on page two.",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 30,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Second Chapter",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 14,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of second chapter.",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 23,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        }
+      ],
+      "outline": [],
+      "expected": {
+        "chapters": [
+          {
+            "id": "book1-c0",
+            "bookId": "book1",
+            "title": "Front matter",
+            "orderIndex": 0,
+            "startPage": 1,
+            "paragraphs": [
+              {
+                "id": "book1-p0",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 0,
+                "kind": "body",
+                "text": "Preface text",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.125,
+                    0.8,
+                    0.1375
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 12,
+                      "left": 0.1,
+                      "top": 0.125,
+                      "right": 0.8,
+                      "bottom": 0.1375
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book1-c1",
+            "bookId": "book1",
+            "title": "First Chapter",
+            "orderIndex": 1,
+            "startPage": 1,
+            "paragraphs": [
+              {
+                "id": "book1-p1",
+                "bookId": "book1",
+                "chapterId": "book1-c1",
+                "orderIndex": 1,
+                "kind": "heading",
+                "text": "First Chapter",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 13,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p2",
+                "bookId": "book1",
+                "chapterId": "book1-c1",
+                "orderIndex": 2,
+                "kind": "body",
+                "text": "Body of first chapter continues here.",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 37,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book1-c2",
+            "bookId": "book1",
+            "title": "Section A",
+            "orderIndex": 2,
+            "startPage": 2,
+            "paragraphs": [
+              {
+                "id": "book1-p3",
+                "bookId": "book1",
+                "chapterId": "book1-c2",
+                "orderIndex": 3,
+                "kind": "heading",
+                "text": "Section A",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4,
+                    0.0725
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 9,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4,
+                      "bottom": 0.0725
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 18,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p4",
+                "bookId": "book1",
+                "chapterId": "book1-c2",
+                "orderIndex": 4,
+                "kind": "body",
+                "text": "Section body text on page two.",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 30,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book1-c3",
+            "bookId": "book1",
+            "title": "Second Chapter",
+            "orderIndex": 3,
+            "startPage": 4,
+            "paragraphs": [
+              {
+                "id": "book1-p5",
+                "bookId": "book1",
+                "chapterId": "book1-c3",
+                "orderIndex": 5,
+                "kind": "heading",
+                "text": "Second Chapter",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 14,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p6",
+                "bookId": "book1",
+                "chapterId": "book1-c3",
+                "orderIndex": 6,
+                "kind": "body",
+                "text": "Body of second chapter.",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 23,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          }
+        ],
+        "toc": [
+          {
+            "id": "book1-t0",
+            "parentId": null,
+            "title": "Front matter",
+            "depth": 0,
+            "orderIndex": 0,
+            "targetChapterId": "book1-c0",
+            "targetParagraphId": "book1-p0"
+          },
+          {
+            "id": "book1-t1",
+            "parentId": null,
+            "title": "First Chapter",
+            "depth": 0,
+            "orderIndex": 1,
+            "targetChapterId": "book1-c1",
+            "targetParagraphId": "book1-p1"
+          },
+          {
+            "id": "book1-t2",
+            "parentId": null,
+            "title": "Section A",
+            "depth": 0,
+            "orderIndex": 2,
+            "targetChapterId": "book1-c2",
+            "targetParagraphId": "book1-p3"
+          },
+          {
+            "id": "book1-t3",
+            "parentId": null,
+            "title": "Second Chapter",
+            "depth": 0,
+            "orderIndex": 3,
+            "targetChapterId": "book1-c3",
+            "targetParagraphId": "book1-p5"
+          }
+        ]
+      }
+    },
+    {
+      "name": "plain",
+      "bookId": "book1",
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Preface text",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.125,
+              0.8,
+              0.1375
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 12,
+                "left": 0.1,
+                "top": 0.125,
+                "right": 0.8,
+                "bottom": 0.1375
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.125,
+            0.8,
+            0.1375
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "First Chapter",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 13,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of first chapter continues here.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 37,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Section A",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4,
+              0.0725
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 9,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4,
+                "bottom": 0.0725
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 18,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 18,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4,
+            0.0725
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Section body text on page two.",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 30,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Second Chapter",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 14,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of second chapter.",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 23,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        }
+      ],
+      "outline": [],
+      "expected": {
+        "chapters": [
+          {
+            "id": "book1-c0",
+            "bookId": "book1",
+            "title": "Document",
+            "orderIndex": 0,
+            "startPage": 1,
+            "paragraphs": [
+              {
+                "id": "book1-p0",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 0,
+                "kind": "body",
+                "text": "Preface text",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.125,
+                    0.8,
+                    0.1375
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 12,
+                      "left": 0.1,
+                      "top": 0.125,
+                      "right": 0.8,
+                      "bottom": 0.1375
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p1",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 1,
+                "kind": "body",
+                "text": "First Chapter",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 13,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p2",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 2,
+                "kind": "body",
+                "text": "Body of first chapter continues here.",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 37,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p3",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 3,
+                "kind": "body",
+                "text": "Section A",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4,
+                    0.0725
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 9,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4,
+                      "bottom": 0.0725
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 18,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p4",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 4,
+                "kind": "body",
+                "text": "Section body text on page two.",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 30,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p5",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 5,
+                "kind": "body",
+                "text": "Second Chapter",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 14,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book1-p6",
+                "bookId": "book1",
+                "chapterId": "book1-c0",
+                "orderIndex": 6,
+                "kind": "body",
+                "text": "Body of second chapter.",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 23,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          }
+        ],
+        "toc": [
+          {
+            "id": "book1-t0",
+            "parentId": null,
+            "title": "Page 1",
+            "depth": 0,
+            "orderIndex": 0,
+            "targetChapterId": "book1-c0",
+            "targetParagraphId": "book1-p0"
+          },
+          {
+            "id": "book1-t1",
+            "parentId": null,
+            "title": "Page 2",
+            "depth": 0,
+            "orderIndex": 1,
+            "targetChapterId": "book1-c0",
+            "targetParagraphId": "book1-p3"
+          },
+          {
+            "id": "book1-t2",
+            "parentId": null,
+            "title": "Page 4",
+            "depth": 0,
+            "orderIndex": 2,
+            "targetChapterId": "book1-c0",
+            "targetParagraphId": "book1-p5"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty",
+      "bookId": "book1",
+      "blocks": [],
+      "outline": [],
+      "expected": {
+        "chapters": [
+          {
+            "id": "book1-c0",
+            "bookId": "book1",
+            "title": "Document",
+            "orderIndex": 0,
+            "startPage": 1,
+            "paragraphs": []
+          }
+        ],
+        "toc": [
+          {
+            "id": "book1-t0",
+            "parentId": null,
+            "title": "Document",
+            "depth": 0,
+            "orderIndex": 0,
+            "targetChapterId": "book1-c0",
+            "targetParagraphId": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "outline-promote",
+      "bookId": "book2",
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "Preface text",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.125,
+              0.8,
+              0.1375
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 12,
+                "left": 0.1,
+                "top": 0.125,
+                "right": 0.8,
+                "bottom": 0.1375
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.125,
+            0.8,
+            0.1375
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "First Chapter",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 13,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of first chapter continues here.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 37,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Section A",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4,
+              0.0725
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 9,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4,
+                "bottom": 0.0725
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 18,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 18,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4,
+            0.0725
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Section body text on page two.",
+          "sourcePage": 2,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 30,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Second Chapter",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.05,
+              0.4666666666666667,
+              0.0775
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 14,
+                "left": 0.1,
+                "top": 0.05,
+                "right": 0.4666666666666667,
+                "bottom": 0.0775
+              }
+            ],
+            "superSubRuns": [],
+            "verticalRuns": [],
+            "fontSize": 22,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 22,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.05,
+            0.4666666666666667,
+            0.0775
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Body of second chapter.",
+          "sourcePage": 4,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.15,
+              0.8,
+              0.1625
+            ],
+            "spans": [
+              {
+                "start": 0,
+                "end": 23,
+                "left": 0.1,
+                "top": 0.15,
+                "right": 0.8,
+                "bottom": 0.1625
+              }
+            ],
+            "fontSize": 10,
+            "wideGapLines": 0,
+            "lineCount": 1,
+            "vertical": false
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.15,
+            0.8,
+            0.1625
+          ]
+        }
+      ],
+      "outline": [
+        {
+          "title": "Part",
+          "depth": 0,
+          "page": 1
+        },
+        {
+          "title": "Chapter A",
+          "depth": 1,
+          "page": 2
+        },
+        {
+          "title": "Chapter B",
+          "depth": 1,
+          "page": 4
+        }
+      ],
+      "expected": {
+        "chapters": [
+          {
+            "id": "book2-c0",
+            "bookId": "book2",
+            "title": "Front matter",
+            "orderIndex": 0,
+            "startPage": 1,
+            "paragraphs": [
+              {
+                "id": "book2-p0",
+                "bookId": "book2",
+                "chapterId": "book2-c0",
+                "orderIndex": 0,
+                "kind": "body",
+                "text": "Preface text",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.125,
+                    0.8,
+                    0.1375
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 12,
+                      "left": 0.1,
+                      "top": 0.125,
+                      "right": 0.8,
+                      "bottom": 0.1375
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book2-p1",
+                "bookId": "book2",
+                "chapterId": "book2-c0",
+                "orderIndex": 1,
+                "kind": "heading",
+                "text": "First Chapter",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 13,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book2-p2",
+                "bookId": "book2",
+                "chapterId": "book2-c0",
+                "orderIndex": 2,
+                "kind": "body",
+                "text": "Body of first chapter continues here.",
+                "sourcePage": 1,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 37,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book2-c1",
+            "bookId": "book2",
+            "title": "Chapter A",
+            "orderIndex": 1,
+            "startPage": 2,
+            "paragraphs": [
+              {
+                "id": "book2-p3",
+                "bookId": "book2",
+                "chapterId": "book2-c1",
+                "orderIndex": 3,
+                "kind": "heading",
+                "text": "Section A",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4,
+                    0.0725
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 9,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4,
+                      "bottom": 0.0725
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 18,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book2-p4",
+                "bookId": "book2",
+                "chapterId": "book2-c1",
+                "orderIndex": 4,
+                "kind": "body",
+                "text": "Section body text on page two.",
+                "sourcePage": 2,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 30,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "book2-c2",
+            "bookId": "book2",
+            "title": "Chapter B",
+            "orderIndex": 2,
+            "startPage": 4,
+            "paragraphs": [
+              {
+                "id": "book2-p5",
+                "bookId": "book2",
+                "chapterId": "book2-c2",
+                "orderIndex": 5,
+                "kind": "heading",
+                "text": "Second Chapter",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.05,
+                    0.4666666666666667,
+                    0.0775
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 14,
+                      "left": 0.1,
+                      "top": 0.05,
+                      "right": 0.4666666666666667,
+                      "bottom": 0.0775
+                    }
+                  ],
+                  "superSubRuns": [],
+                  "verticalRuns": [],
+                  "fontSize": 22,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              },
+              {
+                "id": "book2-p6",
+                "bookId": "book2",
+                "chapterId": "book2-c2",
+                "orderIndex": 6,
+                "kind": "body",
+                "text": "Body of second chapter.",
+                "sourcePage": 4,
+                "layout": {
+                  "bounds": [
+                    0.1,
+                    0.15,
+                    0.8,
+                    0.1625
+                  ],
+                  "spans": [
+                    {
+                      "start": 0,
+                      "end": 23,
+                      "left": 0.1,
+                      "top": 0.15,
+                      "right": 0.8,
+                      "bottom": 0.1625
+                    }
+                  ],
+                  "fontSize": 10,
+                  "wideGapLines": 0,
+                  "lineCount": 1,
+                  "vertical": false
+                }
+              }
+            ]
+          }
+        ],
+        "toc": [
+          {
+            "id": "book2-t0",
+            "parentId": null,
+            "title": "Part",
+            "depth": 0,
+            "orderIndex": 0,
+            "targetChapterId": "book2-c0",
+            "targetParagraphId": "book2-p0"
+          },
+          {
+            "id": "book2-t1",
+            "parentId": null,
+            "title": "Chapter A",
+            "depth": 0,
+            "orderIndex": 1,
+            "targetChapterId": "book2-c1",
+            "targetParagraphId": "book2-p3"
+          },
+          {
+            "id": "book2-t2",
+            "parentId": null,
+            "title": "Chapter B",
+            "depth": 0,
+            "orderIndex": 2,
+            "targetChapterId": "book2-c2",
+            "targetParagraphId": "book2-p5"
+          }
+        ]
+      }
+    }
+  ],
+  "outlineTreeCases": [
+    {
+      "tree": [
+        {
+          "title": "Part One",
+          "dest": "p1",
+          "items": [
+            {
+              "title": "Chapter 1",
+              "dest": "p2"
+            },
+            {
+              "title": "Chapter 2",
+              "dest": "p3",
+              "items": [
+                {
+                  "title": "Deep",
+                  "dest": "p4"
+                }
+              ]
+            },
+            {
+              "title": "No page",
+              "dest": "missing"
+            }
+          ]
+        },
+        {
+          "title": "Bad page",
+          "dest": "p0"
+        }
+      ],
+      "pages": {
+        "p0": 0,
+        "p1": 1,
+        "p2": 2,
+        "p3": 5,
+        "p4": 6
+      },
+      "expected": [
+        {
+          "title": "Part One",
+          "depth": 0,
+          "page": 1
+        },
+        {
+          "title": "Chapter 1",
+          "depth": 1,
+          "page": 2
+        },
+        {
+          "title": "Chapter 2",
+          "depth": 1,
+          "page": 5
+        },
+        {
+          "title": "Deep",
+          "depth": 2,
+          "page": 6
+        }
+      ]
+    }
+  ],
+  "descriptionCases": [
+    {
+      "name": "normal",
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "  First body sentence.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.2,
+              0.9,
+              0.3
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.2,
+            0.9,
+            0.3
+          ]
+        },
+        {
+          "kind": "heading",
+          "text": "Heading ignored",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.1,
+              0.9,
+              0.15
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.1,
+            0.9,
+            0.15
+          ]
+        },
+        {
+          "kind": "body",
+          "text": "Second   body\nwith   spaces.",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.3,
+              0.9,
+              0.4
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.3,
+            0.9,
+            0.4
+          ]
+        }
+      ],
+      "fallback": "Fallback",
+      "description": "First body sentence. Second body with spaces."
+    },
+    {
+      "name": "truncate",
+      "blocks": [
+        {
+          "kind": "body",
+          "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.2,
+              0.9,
+              0.3
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.2,
+            0.9,
+            0.3
+          ]
+        }
+      ],
+      "fallback": "Fallback",
+      "description": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wo…"
+    },
+    {
+      "name": "fallback",
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "Only heading",
+          "sourcePage": 1,
+          "layout": {
+            "bounds": [
+              0.1,
+              0.1,
+              0.9,
+              0.2
+            ]
+          },
+          "fontSize": 10,
+          "wideGapLines": 0,
+          "lineCount": 1,
+          "column": 0,
+          "vertical": false,
+          "leadingSuperSub": false,
+          "bounds": [
+            0.1,
+            0.1,
+            0.9,
+            0.2
+          ]
+        }
+      ],
+      "fallback": "Fallback text",
+      "description": "Fallback text"
+    }
+  ],
+  "miscCases": {
+    "normalizeRunning": [
+      {
+        "input": "The Goosh Reader",
+        "output": "the goosh reader"
+      },
+      {
+        "input": "Page 12 of 34",
+        "output": "page # of #"
+      },
+      {
+        "input": "  Mixed\tCase  ",
+        "output": "mixed case"
+      },
+      {
+        "input": "",
+        "output": ""
+      },
+      {
+        "input": "日本語 123",
+        "output": "日本語 #"
+      }
+    ],
+    "fontSize": [
+      {
+        "text": "Hello",
+        "height": 10,
+        "fontSize": 0,
+        "expected": 13.157894736842104
+      },
+      {
+        "text": "hello",
+        "height": 10,
+        "fontSize": 0,
+        "expected": 13.157894736842104
+      },
+      {
+        "text": "a,b",
+        "height": 10,
+        "fontSize": 0,
+        "expected": 10.75268817204301
+      },
+      {
+        "text": "abc",
+        "height": 10,
+        "fontSize": 12,
+        "expected": 12
+      },
+      {
+        "text": "abc",
+        "height": 0,
+        "fontSize": 0,
+        "expected": 0
+      },
+      {
+        "text": "",
+        "height": 10,
+        "fontSize": 0,
+        "expected": 18.51851851851852
+      }
+    ],
+    "captions": [
+      {
+        "text": "Figure 1: Map",
+        "caption": true
+      },
+      {
+        "text": "fig. 2",
+        "caption": true
+      },
+      {
+        "text": "Table 3: Results",
+        "caption": true
+      },
+      {
+        "text": "Chart IV",
+        "caption": true
+      },
+      {
+        "text": "Graph 2.1a",
+        "caption": true
+      },
+      {
+        "text": "A figure caption",
+        "caption": false
+      },
+      {
+        "text": "",
+        "caption": false
+      },
+      {
+        "text": "Figure",
+        "caption": false
+      },
+      {
+        "text": "fig. 12b extra",
+        "caption": true
+      }
+    ]
+  }
+}
