@@ -1,7 +1,13 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import { Icon } from '../components/Icons';
+import {
+  consumePendingPdfDrop,
+  isTauriRuntime,
+  onNativePdfDrop,
+  pickPdfFiles,
+} from '../lib/platform';
 
 export function ImportPage() {
   const importUi = useAppStore((s) => s.importUi);
@@ -15,9 +21,22 @@ export function ImportPage() {
   const [dragOver, setDragOver] = useState(false);
   const navigate = useNavigate();
 
-  const openPicker = () => inputRef.current?.click();
+  const openPicker = async () => {
+    if (!isTauriRuntime()) {
+      inputRef.current?.click();
+      return;
+    }
+    try {
+      const files = await pickPdfFiles();
+      await handleFiles(files);
+    } catch {
+      useAppStore.getState().toast('Could not open that PDF. Try another file.', {
+        tone: 'error',
+      });
+    }
+  };
 
-  const handleFiles = async (files: FileList | null) => {
+  const handleFiles = async (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
       const bookId = await importFile(file, {});
@@ -27,6 +46,16 @@ export function ImportPage() {
       }
     }
   };
+
+  useEffect(() => {
+    const pending = consumePendingPdfDrop();
+    if (pending && pending.length > 0) void handleFiles(pending);
+    return onNativePdfDrop((files) => {
+      void handleFiles(files);
+    });
+    // Store actions and navigate are stable for the page lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const importSampleAndOpen = async () => {
     const bookId = await importSample();
@@ -147,7 +176,7 @@ export function ImportPage() {
             figures, code blocks, captions and a contents tree locally.
           </p>
           <div className="import-options">
-            <button type="button" className="btn btn-primary" onClick={openPicker}>
+            <button type="button" className="btn btn-primary" onClick={() => void openPicker()}>
               <Icon name="file-text" size={18} />
               Choose a PDF
             </button>
@@ -195,7 +224,7 @@ export function ImportPage() {
                     ? 'btn btn-tonal btn-sm'
                     : 'btn btn-primary btn-sm'
                 }
-                onClick={openPicker}
+                onClick={() => void openPicker()}
               >
                 Choose another file
               </button>

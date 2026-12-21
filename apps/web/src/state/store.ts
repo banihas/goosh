@@ -62,6 +62,7 @@ import {
   type DeletedBookSnapshot,
 } from '../lib/storage';
 import { newId } from '../lib/hash';
+import { storeImportedPdf } from '../lib/platform';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { normalizeTextFilter } from '../lib/textFilter';
@@ -885,7 +886,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async removeSpeechKey() {
     const provider = get().settings.tts.providerId;
     if (provider === 'system') return;
-    removeApiKey(provider);
+    await removeApiKey(provider);
     getEngine().setCredentialStatus({
       system: speechSupported(),
       openrouter: await hasApiKey('openrouter'),
@@ -1616,15 +1617,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (isSample) {
         await get().applySettings({ sampleSeeded: true });
       }
+      const importedBookId = existing ? existing.id : extracted.book.id;
+      try {
+        await storeImportedPdf(importedBookId, file);
+      } catch (error) {
+        // The extracted text is already saved; PDF byte storage is best effort.
+        console.warn('Could not store the imported PDF file', error);
+      }
       await get().refreshBooks();
-      await get().setActiveBook(existing ? existing.id : extracted.book.id);
+      await get().setActiveBook(importedBookId);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
       get().toast(
         `Imported “${existing ? existing.title : extracted.book.title}”`,
         { tone: 'success' },
       );
-      return existing ? existing.id : extracted.book.id;
+      return importedBookId;
     } catch (error) {
       if (isAbortError(error)) {
         set({ importUi: EMPTY_IMPORT_UI });
@@ -1760,6 +1768,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         : { ...extracted, book: targetBook };
       await putBookDetails(remapped.book, remapped.chapters, remapped.figures);
       if (isSample) await get().applySettings({ sampleSeeded: true });
+      try {
+        await storeImportedPdf(remapped.book.id, file);
+      } catch (error) {
+        console.warn('Could not store the OCR-imported PDF file', error);
+      }
       await get().refreshBooks();
       await get().setActiveBook(remapped.book.id);
       set({ importUi: EMPTY_IMPORT_UI });
@@ -2223,7 +2236,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().syncUi.signedIn) {
       await get().signOutSync();
     }
-    clearAllApiKeys();
+    await clearAllApiKeys();
     refusedUserId = null;
     await removeAllLocalData();
     const fresh: AppSettings = {

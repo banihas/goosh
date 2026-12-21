@@ -1,0 +1,76 @@
+name: Desktop build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/web/**'
+      - 'crates/goosh-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/desktop-build.yml'
+
+jobs:
+  build:
+    name: Goosh desktop (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            os: macos-latest
+            artifact: goosh-desktop-macos
+          - platform: windows-x64
+            os: windows-latest
+            artifact: goosh-desktop-windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck web
+        run: pnpm -C apps/web typecheck
+      - name: Test web
+        run: pnpm -C apps/web test
+      - name: Test Rust workspace
+        run: cargo test --workspace
+      - name: Build Tauri bundle
+        run: pnpm -C apps/desktop tauri build
+        env:
+          CI: true
+      - name: Upload macOS bundles (.app/.dmg)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            target/release/bundle/macos/**
+            target/release/bundle/dmg/**
+            apps/desktop/src-tauri/target/release/bundle/macos/**
+            apps/desktop/src-tauri/target/release/bundle/dmg/**
+          if-no-files-found: error
+      - name: Upload Windows bundles (.msi/.exe)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            target/release/bundle/msi/**
+            target/release/bundle/nsis/**
+            apps/desktop/src-tauri/target/release/bundle/msi/**
+            apps/desktop/src-tauri/target/release/bundle/nsis/**
+          if-no-files-found: error

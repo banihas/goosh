@@ -1,5 +1,6 @@
 import type { Book, BookDetails, Highlight, StoredChapter } from '../types';
 import { searchSnippet } from './bookSearch';
+import { saveTextFileNative } from './platform';
 
 export type AnnotationExportFormat = 'markdown' | 'plainText' | 'html' | 'json';
 
@@ -495,11 +496,19 @@ export function serializeAnnotations(
   }
 }
 
-export function downloadTextFile(
+/**
+ * Saves text to a file. On desktop this opens the native save dialog and
+ * writes through Rust; in the browser it keeps the anchor-download path.
+ * Resolves false only when the user cancels the native dialog.
+ */
+export async function downloadTextFile(
   fileName: string,
   content: string,
   mimeType: string,
-): void {
+): Promise<boolean> {
+  const outcome = await saveTextFileNative(fileName, content, mimeType);
+  if (outcome === 'saved') return true;
+  if (outcome === 'cancelled') return false;
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -510,6 +519,7 @@ export function downloadTextFile(
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }
 
 export function highlightsForExport(highlights: Highlight[]): ExportHighlight[] {

@@ -60,3 +60,6 @@ node_modules/
 # Rust workspace build output
 /target/
 crates/goosh-core/pkg/
+
+# Tauri generated capability schemas
+apps/desktop/src-tauri/gen/

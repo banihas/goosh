@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from './state/store';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
@@ -14,6 +14,11 @@ import { ReaderPage } from './pages/ReaderPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
+import {
+  isTauriRuntime,
+  onNativePdfDrop,
+  stashPendingPdfDrop,
+} from './lib/platform';
 
 export default function App() {
   const ready = useAppStore((s) => s.ready);
@@ -21,6 +26,7 @@ export default function App() {
   const sidebarCollapsed = useAppStore((s) => s.settings.sidebarCollapsed);
   const init = useAppStore((s) => s.init);
   const location = useLocation();
+  const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -43,6 +49,17 @@ export default function App() {
     mainRef.current?.scrollTo({ top: 0 });
     setDrawerOpen(false);
   }, [location.pathname]);
+
+  // OS file drops outside the Import page route open Import so the pending
+  // PDF can be imported by ImportPage's drop consumer.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    return onNativePdfDrop((files) => {
+      if (files.length === 0) return;
+      stashPendingPdfDrop(files);
+      if (location.pathname !== '/import') navigate('/import');
+    });
+  }, [location.pathname, navigate]);
 
   useEffect(() => {
     const dialog = drawerRef.current;

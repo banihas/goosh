@@ -1,0 +1,173 @@
+# Goosh Desktop (Tauri 2)
+
+Desktop shell for Goosh: a Tauri 2 window that embeds the production
+`apps/web` build (`apps/web/dist`) and adds a Rust backend for local SQLite
+storage, OS keychain secrets, native file dialogs/drag-drop and native
+text-to-speech. The web/PWA build and the browser IndexedDB/Web Speech paths
+stay unchanged when `window.__TAURI_INTERNALS__` is absent.
+
+## Layout
+
+- `apps/desktop/package.json` — `@tauri-apps/cli` and `tauri build`/`dev` scripts.
+- `apps/desktop/src-tauri/Cargo.toml` — `goosh-desktop` crate (`goosh_desktop_lib` + binary).
+- `apps/desktop/src-tauri/tauri.conf.json` — identifier `com.goosh.app`, product `Goosh`, bundle targets `all` (macOS `.app` + `.dmg`; Windows `.msi` + NSIS `.exe`), asset protocol scope for cached TTS clips, window/bundle metadata.
+- `apps/desktop/src-tauri/capabilities/default.json` — `core:default` for the main window.
+- `apps/desktop/src-tauri/icons/` — `.icns`, `.ico` and PNG icons generated from the Goosh app icon.
+- `apps/desktop/src-tauri/src/`:
+  - `db.rs` — SQLite schema (versioned in `schema_migrations`), CRUD commands and a transactional JSON op layer (`db_apply_ops`). Unit tests cover every store.
+  - `state.rs` — app data/cache paths and the shared `Arc`-managed `Db` mutex.
+  - `keychain.rs` — `keyring` wrapper (`com.goosh.app` service) with account validation; `#[ignore]` real keychain roundtrip test.
+  - `files.rs` — native open/save dialogs via `tauri-plugin-dialog`, file reads/writes, PDF app-data store (`pdf_store_from_path`, `pdf_store_bytes`, `pdf_load`, `pdf_delete`) and drag-drop path helpers.
+  - `tts.rs` — native TTS bridge: macOS `say` WAVE clips, Windows `System.Speech` SAPI WAVE clips, identical `tts_list_voices` / `tts_synthesize` command surface.
+  - `core_bridge.rs` — calls into the shared `crates/goosh-core` crate for text filtering, speech chunking, narration cache keys, SHA-256 content hashes, search, annotation export and backup validation.
+  - `lib.rs` — Tauri command registration and state setup.
+
+## Frontend integration (`apps/web`)
+
+One new adapter plus small call-site edits:
+
+- `src/lib/platform.ts` — Tauri detection (`__TAURI_INTERNALS__` / `isTauri`), file pickers, file-path reads, native save dialogs, OS drag-drop listener, keychain calls and native speech clip playback over the Tauri asset protocol (`convertFileSrc`).
+- `src/lib/storageTauri.ts` + dispatch lines in `src/lib/storage.ts` — every storage function (`books`, `chapters`, `figures`, `positions`, `bookmarks`, `highlights`, `settings`, `audioCache`, `collections`, `collectionBooks`, `readingQueue`, sync state, wipe) uses SQLite `db_*` commands inside Tauri and the existing IndexedDB path in browsers. `openGooshDb()` returns a small transactional shim in Tauri so `restoreBackup` (which uses one IndexedDB transaction) commits through `db_apply_ops` atomically. The sync repository was refactored onto storage helpers so cloud sync also reads/writes SQLite on desktop.
+- `src/lib/tts/credentials.ts` — TTS provider API keys go to the OS keychain (`tts.openrouter.apiKey`, `tts.elevenlabs.apiKey`) in Tauri; the browser keeps the AES-GCM/IndexedDB-localStorage path.
+- `src/lib/sync/gateway.ts` — Supabase session storage uses the OS keychain in Tauri (`goosh.supabase.auth`).
+- `src/lib/tts/systemSpeech.ts` + `src/lib/tts/engine.ts` — device narration uses the native TTS bridge in Tauri (cached WAV clips played through an `HTMLAudioElement`; sentence boundaries come from the engine's sentence/chunk loop and word progress from playback-time boundary callbacks). If `tts_list_voices` fails, the app falls back to Web Speech when the webview provides it.
+- `src/pages/ImportPage.tsx` + `src/App.tsx` — "Choose a PDF" and OS drag-drop (anywhere in the window) read the file through Rust and feed the existing pdf.js import path; imported PDF bytes are copied into app data `pdfs/<bookId>.pdf` with a SHA-256 index row.
+- `src/components/DataSettings.tsx`, `src/components/AnnotationExportDialog.tsx`, `src/components/CommandPalette.tsx`, `src/lib/annotations.ts` — backup restore uses the native open dialog; backup and annotation exports use the native save dialog + `fs_write_text_file` (browser keeps anchor downloads).
+
+## Storage decision
+
+SQLite (`goosh.sqlite3`, WAL, bundled SQLite via `rusqlite`) mirrors the web
+IndexedDB stores as small indexed columns plus the original JSON row in a
+`data` column. Schema version 1 is recorded in `schema_migrations`; future
+schema changes append migrations to `SCHEMA_MIGRATIONS`. Narration audio cache
+rows store audio bytes in a SQLite BLOB (`audio_cache`) and travel over IPC as
+base64; PDF bytes live in the app-data file store (`pdfs/<bookId>.pdf`) with an
+index row in `pdfs` (size + `goosh-core` SHA-256) and are loaded back through
+`pdf_load` for original-page rendering. Book rows never embed `pdfBytes` in
+SQLite JSON (`put_book` strips it; the frontend strips it before IPC), so a
+PDF is not duplicated as a large byte array. Nothing secret is stored in SQLite.
+
+App data paths (macOS: `~/Library/Application Support/com.goosh.app/`, cache:
+`~/Library/Caches/com.goosh.app/`; Windows: `%APPDATA%\com.goosh.app\`).
+
+## PDF extraction tradeoff
+
+PDF text extraction and OCR remain in the webview (`pdfjs-dist` /
+Tesseract.js). Native `pdfium-render` needs a platform `libpdfium` dynamic
+library that is not available in this Command-Line-Tools-only macOS environment
+and would add a vendored binary dependency for Windows builds. Keeping pdf.js
+preserves the existing extraction/OCR parity, offline assets and tests; the
+desktop backend stores the original PDF bytes and applies `goosh-core` hashing.
+The tradeoff is that native extraction is not faster than the webview path.
+
+## Native TTS command contract
+
+Both macOS and Windows expose the same commands:
+
+- `tts_list_voices() -> [{ id, name, lang }]`
+- `tts_synthesize({ request: { text, voiceId?, rate?, pitch? } }) -> { cacheKey, path, mimeType, format, cached }`
+
+macOS runs `say -v <voice> -r <wpm> -o <file.wav> --file-format=WAVE --data-format=LEI16@22050 -- <text>`
+(`rate` maps to words per minute, 180 × speed, clamped 80–400). Windows runs
+PowerShell `System.Speech.Synthesis.SpeechSynthesizer.SetOutputToWaveFile`
+(`rate` mapped to SAPI `-10..10`). Pitch is ignored by both system engines.
+Clips are cached by the `goosh-core` v2 narration cache key under the app cache
+`tts/` directory and played in the webview through the Tauri asset protocol
+(`assetProtocol` enabled with scope `$APPCACHE/**`/`$APPDATA/**`). On unsupported
+platforms the command returns a clear "Native speech is not available on this
+platform." error and the UI reports device speech unavailable.
+
+## Media keys / now playing
+
+Media Session metadata/action handling stays in the web layer
+(`apps/web/src/lib/tts/mediaSession.ts`), which drives the webview audio element
+for cloud playback and native clip playback. OS-global macOS now-playing /
+hardware media key registration is not implemented natively in this ship; the
+webview's Media Session integration is used where WebKit exposes it. Documented
+as a limitation.
+
+## Prerequisites
+
+- Node 22+ and pnpm 12+
+- Rust 1.92+ (`cargo`)
+- macOS: Xcode Command Line Tools (`xcode-select --install`). Full Xcode is
+  not required for the arm64 build (Tauri uses `objc2` crates + CLT SDK;
+  bundling uses `codesign`, `hdiutil`).
+- Windows: MSVC Build Tools (Desktop development with C++), Rust
+  `x86_64-pc-windows-msvc` toolchain, WebView2 runtime (the bundle uses the
+  download bootstrapper mode). Tauri downloads WiX/NSIS during bundling.
+
+## Build & run
+
+From the repo root:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm -C apps/web build
+pnpm -C apps/desktop tauri build
+# or if cargo-tauri is installed globally: (cd apps/desktop && cargo tauri build)
+# helper: scripts/build-desktop.sh
+```
+
+The Tauri CLI runs `pnpm -C ../web build` automatically before building.
+
+Artifacts:
+
+- macOS: `target/release/bundle/macos/Goosh.app` and
+  `target/release/bundle/dmg/Goosh_0.1.0_*.dmg` (workspace target directory at
+  the repo root when built from this workspace).
+- Windows: `target\release\bundle\msi\Goosh_0.1.0_x64_en-US.msi` and
+  `target\release\bundle\nsis\Goosh_0.1.0_x64-setup.exe`.
+
+Run the production binary:
+
+```bash
+open target/release/bundle/macos/Goosh.app
+```
+
+The app loads the bundled `apps/web/dist` with no dev server. The service
+worker/PWA registration still runs inside the webview but all assets are local.
+
+### Windows host steps
+
+1. Install Visual Studio Build Tools 2022 with the "Desktop development with
+   C++" workload, Rust stable (`rustup default stable-msvc`), Node 22+, pnpm,
+   and WebView2 Runtime (preinstalled on Windows 11, or install Evergreen).
+2. `pnpm install --frozen-lockfile`
+3. `pnpm -C apps/desktop tauri build`
+4. Collect `target\release\bundle\msi\*.msi` and
+   `target\release\bundle\nsis\*-setup.exe`.
+5. Rust unit tests on Windows: `cargo test --workspace` (the Windows SAPI
+   voice parser/rate tests run cross-platform; `say` synthesis test is macOS-only).
+
+On a Windows host without MSVC tooling the build fails at the `link.exe` step;
+CI (`.github/workflows/desktop-build.yml`) runs `macos-latest` and
+`windows-latest` builds.
+
+## Verification
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+pnpm -C apps/web typecheck
+pnpm -C apps/web test
+pnpm -C apps/web build
+# Optional real OS keychain roundtrip (macOS Keychain / Windows Credential Manager):
+cargo test -p goosh-desktop keychain_roundtrip -- --ignored
+```
+
+## Limitations
+
+- Windows bundles are configured and covered by the CI workflow but were not
+  built or run on a Windows host in this environment.
+- Native TTS uses the OS system voices only; cloud TTS (OpenRouter/ElevenLabs)
+  continues to use the existing web HTTP + IndexedDB cache path (API keys stored
+  in the OS keychain on desktop).
+- Native PDF extraction is not enabled (see tradeoff above); pdf.js + bundled
+  OCR run in the webview.
+- Global hardware media keys are not registered natively; Media Session handling
+  remains in the web layer.
+- The webview CSP is left at Tauri's default (`null`) to keep bundled WASM/OCR
+  workers and optional Supabase networking working; tighten before public
+  distribution if required.

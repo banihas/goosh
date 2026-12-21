@@ -1,4 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  isTauriRuntime,
+  keychainDelete,
+  keychainGet,
+  keychainSet,
+} from '../platform';
 import { getSupabaseConfig } from './config';
 import {
   SyncAuthException,
@@ -37,6 +43,30 @@ export interface SyncGateway {
 let clientInstance: SupabaseClient | null = null;
 let clientConfigKey = '';
 
+/**
+ * Desktop session storage backed by the OS keychain. Supabase accepts async
+ * storage methods, so session tokens never touch localStorage or SQLite.
+ */
+const keychainSessionStorage = {
+  async getItem(key: string): Promise<string | null> {
+    try {
+      return await keychainGet(key);
+    } catch {
+      return null;
+    }
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    await keychainSet(key, value);
+  },
+  async removeItem(key: string): Promise<void> {
+    try {
+      await keychainDelete(key);
+    } catch {
+      // Removing a missing keychain entry is harmless on sign-out.
+    }
+  },
+};
+
 export function getSupabaseClient(): SupabaseClient | null {
   const config = getSupabaseConfig();
   if (!config.configured) return null;
@@ -48,6 +78,7 @@ export function getSupabaseClient(): SupabaseClient | null {
         autoRefreshToken: true,
         detectSessionInUrl: false,
         storageKey: 'goosh.supabase.auth',
+        ...(isTauriRuntime() ? { storage: keychainSessionStorage } : {}),
       },
     });
     clientConfigKey = key;

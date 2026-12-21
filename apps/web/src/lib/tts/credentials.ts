@@ -1,4 +1,10 @@
 import type { TtsProviderId } from '../../types';
+import {
+  isTauriRuntime,
+  keychainDelete,
+  keychainGet,
+  keychainSet,
+} from '../platform';
 
 /**
  * Per-device API key storage. Keys never enter IndexedDB, settings/sync
@@ -25,6 +31,10 @@ function untag(providerId: TtsProviderId): string {
 
 function keyName(providerId: TtsProviderId): string {
   return `${PREFIX}${untag(providerId)}.apiKey`;
+}
+
+function keychainAccount(providerId: TtsProviderId): string {
+  return `tts.${untag(providerId)}.apiKey`;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -68,10 +78,18 @@ async function deviceKey(create: boolean): Promise<CryptoKey | null> {
 
 export async function saveApiKey(providerId: TtsProviderId, apiKey: string): Promise<boolean> {
   if (providerId === 'system') return false;
-  const store = storage();
-  if (!store) return false;
   const trimmed = apiKey.trim();
   if (!trimmed) return false;
+  if (isTauriRuntime()) {
+    try {
+      await keychainSet(keychainAccount(providerId), trimmed);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const store = storage();
+  if (!store) return false;
   const key = await deviceKey(true);
   if (key) {
     try {
@@ -101,6 +119,15 @@ export async function saveApiKey(providerId: TtsProviderId, apiKey: string): Pro
 
 export async function getApiKey(providerId: TtsProviderId): Promise<string | null> {
   if (providerId === 'system') return null;
+  if (isTauriRuntime()) {
+    try {
+      const value = await keychainGet(keychainAccount(providerId));
+      const trimmed = value?.trim() ?? '';
+      return trimmed || null;
+    } catch {
+      return null;
+    }
+  }
   const store = storage();
   if (!store) return null;
   const value = store.getItem(keyName(providerId));
@@ -138,12 +165,20 @@ export async function hasApiKey(providerId: TtsProviderId): Promise<boolean> {
   return Boolean(key && key.trim().length > 0);
 }
 
-export function removeApiKey(providerId: TtsProviderId): void {
+export async function removeApiKey(providerId: TtsProviderId): Promise<void> {
   if (providerId === 'system') return;
+  if (isTauriRuntime()) {
+    try {
+      await keychainDelete(keychainAccount(providerId));
+    } catch {
+      // Deleting a missing keychain entry is not an error for callers.
+    }
+    return;
+  }
   storage()?.removeItem(keyName(providerId));
 }
 
-export function clearAllApiKeys(): void {
-  removeApiKey('openrouter');
-  removeApiKey('elevenlabs');
+export async function clearAllApiKeys(): Promise<void> {
+  await removeApiKey('openrouter');
+  await removeApiKey('elevenlabs');
 }

@@ -1,0 +1,595 @@
+//! Goosh desktop Tauri backend.
+//!
+//! Commands are grouped by capability: SQLite storage (`db_*`), PDF file store
+//! (`pdf_*`), native dialogs and filesystem (`dialog_*`/`fs_*`), OS keychain
+//! (`keychain_*`), native text-to-speech (`tts_*`) and shared `goosh-core`
+//! transforms (`core_*`).
+
+mod core_bridge;
+mod db;
+mod files;
+mod keychain;
+mod state;
+mod tts;
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+use tauri::{Manager, State};
+
+use db::{AudioCacheUsage, AudioRowInput, AudioRowOutput, StorageOp};
+use state::AppState;
+use tts::{TtsClip, TtsSynthesizeRequest, TtsVoiceInfo};
+
+fn with_db<T>(
+    state: &AppState,
+    op: impl FnOnce(&db::Db) -> Result<T, String>,
+) -> Result<T, String> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned.".to_string())?;
+    op(&db)
+}
+
+/* ---------- SQLite storage commands ---------- */
+
+#[tauri::command]
+fn db_list_books(state: State<'_, AppState>, include_deleted: bool) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_books(include_deleted))
+}
+
+#[tauri::command]
+fn db_get_book(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_book(&id))
+}
+
+#[tauri::command]
+fn db_put_book(state: State<'_, AppState>, book: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_book(&book))
+}
+
+#[tauri::command]
+fn db_put_book_details(
+    state: State<'_, AppState>,
+    book: Value,
+    chapters: Vec<Value>,
+    figures: Vec<Value>,
+) -> Result<(), String> {
+    with_db(&state, |db| db.put_book_details(&book, &chapters, &figures))
+}
+
+#[tauri::command]
+fn db_get_chapters(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.get_chapters(&book_id))
+}
+
+#[tauri::command]
+fn db_get_figures(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.get_figures(&book_id))
+}
+
+#[tauri::command]
+fn db_list_positions(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_positions())
+}
+
+#[tauri::command]
+fn db_get_position(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_position(&id))
+}
+
+#[tauri::command]
+fn db_put_position(state: State<'_, AppState>, position: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_position(&position))
+}
+
+#[tauri::command]
+fn db_list_bookmarks(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_bookmarks(&book_id))
+}
+
+#[tauri::command]
+fn db_put_bookmark(state: State<'_, AppState>, bookmark: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_bookmark(&bookmark))
+}
+
+#[tauri::command]
+fn db_delete_bookmark(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    with_db(&state, |db| db.delete_bookmark(&id))
+}
+
+#[tauri::command]
+fn db_list_highlights(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_highlights(&book_id))
+}
+
+#[tauri::command]
+fn db_list_all_highlights(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_all_highlights())
+}
+
+#[tauri::command]
+fn db_get_highlight(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_highlight(&id))
+}
+
+#[tauri::command]
+fn db_put_highlight(state: State<'_, AppState>, highlight: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_highlight(&highlight))
+}
+
+#[tauri::command]
+fn db_delete_highlight(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    with_db(&state, |db| db.delete_highlight(&id))
+}
+
+#[tauri::command]
+fn db_get_setting(state: State<'_, AppState>, key: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_setting(&key))
+}
+
+#[tauri::command]
+fn db_set_setting(state: State<'_, AppState>, key: String, value: Value) -> Result<(), String> {
+    with_db(&state, |db| db.set_setting(&key, &value))
+}
+
+#[tauri::command]
+fn db_delete_book_cascade(
+    state: State<'_, AppState>,
+    book_id: String,
+) -> Result<Option<Value>, String> {
+    let snapshot = with_db(&state, |db| db.delete_book_cascade(&book_id))?;
+    if let Ok(safe_id) = files::sanitize_book_id(&book_id) {
+        let path = state.paths.pdfs_dir.join(format!("{safe_id}.pdf"));
+        if let Err(err) = std::fs::remove_file(path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("Goosh: could not remove stored PDF for {safe_id}: {err}");
+            }
+        }
+    }
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn db_restore_book_snapshot(state: State<'_, AppState>, snapshot: Value) -> Result<(), String> {
+    with_db(&state, |db| db.restore_book_snapshot(&snapshot))
+}
+
+#[tauri::command]
+fn db_get_audio(
+    state: State<'_, AppState>,
+    cache_key: String,
+) -> Result<Option<AudioRowOutput>, String> {
+    with_db(&state, |db| db.get_audio(&cache_key))
+}
+
+#[tauri::command]
+fn db_put_audio(state: State<'_, AppState>, row: AudioRowInput) -> Result<(), String> {
+    with_db(&state, |db| db.put_audio(&row))
+}
+
+#[tauri::command]
+fn db_delete_audio(state: State<'_, AppState>, cache_key: String) -> Result<(), String> {
+    with_db(&state, |db| db.delete_audio(&cache_key))
+}
+
+#[tauri::command]
+fn db_list_audio_for_book(
+    state: State<'_, AppState>,
+    book_id: String,
+) -> Result<Vec<AudioRowOutput>, String> {
+    with_db(&state, |db| db.list_audio_for_book(&book_id))
+}
+
+#[tauri::command]
+fn db_clear_audio_cache(state: State<'_, AppState>) -> Result<(), String> {
+    with_db(&state, |db| db.clear_audio_cache())
+}
+
+#[tauri::command]
+fn db_delete_audio_for_book(state: State<'_, AppState>, book_id: String) -> Result<usize, String> {
+    with_db(&state, |db| db.delete_audio_for_book(&book_id))
+}
+
+#[tauri::command]
+fn db_audio_cache_usage(state: State<'_, AppState>) -> Result<Vec<AudioCacheUsage>, String> {
+    with_db(&state, |db| db.audio_cache_usage())
+}
+
+#[tauri::command]
+fn db_prune_audio_cache(
+    state: State<'_, AppState>,
+    valid_book_ids: Vec<String>,
+) -> Result<usize, String> {
+    with_db(&state, |db| db.prune_audio_cache(&valid_book_ids))
+}
+
+#[tauri::command]
+fn db_list_collections(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_collections())
+}
+
+#[tauri::command]
+fn db_get_collection(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_collection(&id))
+}
+
+#[tauri::command]
+fn db_put_collection(state: State<'_, AppState>, collection: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_collection(&collection))
+}
+
+#[tauri::command]
+fn db_delete_collection(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    with_db(&state, |db| db.delete_collection(&id))
+}
+
+#[tauri::command]
+fn db_list_collection_books(
+    state: State<'_, AppState>,
+    collection_id: Option<String>,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| {
+        db.list_collection_books(collection_id.as_deref())
+    })
+}
+
+#[tauri::command]
+fn db_add_book_to_collection(
+    state: State<'_, AppState>,
+    collection_id: String,
+    book_id: String,
+) -> Result<(), String> {
+    with_db(&state, |db| {
+        db.add_book_to_collection(&collection_id, &book_id)
+    })
+}
+
+#[tauri::command]
+fn db_remove_book_from_collection(
+    state: State<'_, AppState>,
+    collection_id: String,
+    book_id: String,
+) -> Result<(), String> {
+    with_db(&state, |db| {
+        db.remove_book_from_collection(&collection_id, &book_id)
+    })
+}
+
+#[tauri::command]
+fn db_replace_book_collections(
+    state: State<'_, AppState>,
+    book_id: String,
+    collection_ids: Vec<String>,
+) -> Result<(), String> {
+    with_db(&state, |db| {
+        db.replace_book_collections(&book_id, &collection_ids)
+    })
+}
+
+#[tauri::command]
+fn db_list_reading_queue(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_reading_queue())
+}
+
+#[tauri::command]
+fn db_save_reading_queue(state: State<'_, AppState>, items: Vec<Value>) -> Result<(), String> {
+    with_db(&state, |db| db.save_reading_queue(&items))
+}
+
+#[tauri::command]
+fn db_delete_reading_queue(state: State<'_, AppState>, book_id: String) -> Result<(), String> {
+    with_db(&state, |db| {
+        let mut items = db.list_reading_queue()?;
+        items.retain(|item| item.get("bookId").and_then(Value::as_str) != Some(book_id.as_str()));
+        db.save_reading_queue(&items)
+    })
+}
+
+#[tauri::command]
+fn db_remove_all_local_data(state: State<'_, AppState>) -> Result<(), String> {
+    with_db(&state, |db| db.remove_all())?;
+    if let Ok(entries) = std::fs::read_dir(&state.paths.pdfs_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("pdf") {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn db_schema_version(state: State<'_, AppState>) -> Result<i64, String> {
+    with_db(&state, |db| db.schema_version())
+}
+
+#[tauri::command]
+fn app_data_paths(state: State<'_, AppState>) -> Value {
+    serde_json::json!({
+        "dataDir": state.paths.data_dir.to_string_lossy(),
+        "pdfsDir": state.paths.pdfs_dir.to_string_lossy(),
+        "dbPath": state.paths.db_path.to_string_lossy(),
+        "ttsCacheDir": state.paths.tts_cache_dir.to_string_lossy(),
+    })
+}
+
+#[tauri::command]
+fn db_get_store_rows(state: State<'_, AppState>, store: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.load_store_rows(&store))
+}
+
+#[tauri::command]
+fn db_apply_ops(state: State<'_, AppState>, ops: Vec<StorageOp>) -> Result<(), String> {
+    with_db(&state, |db| db.apply_ops(&ops))
+}
+
+/* ---------- PDF file store ---------- */
+
+#[tauri::command]
+fn pdf_store_from_path(
+    state: State<'_, AppState>,
+    book_id: String,
+    source_path: String,
+) -> Result<files::StoredPdfInfo, String> {
+    files::store_pdf_from_path(&state, &book_id, &source_path)
+}
+
+#[tauri::command]
+fn pdf_store_bytes(
+    state: State<'_, AppState>,
+    book_id: String,
+    file_name: String,
+    bytes_base64: String,
+) -> Result<files::StoredPdfInfo, String> {
+    let bytes = core_bridge::decode_base64(&bytes_base64)?;
+    files::store_pdf_bytes(&state, &book_id, &file_name, &bytes)
+}
+
+#[tauri::command]
+fn pdf_load(state: State<'_, AppState>, book_id: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = files::load_stored_pdf(&state, &book_id)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn pdf_delete(state: State<'_, AppState>, book_id: String) -> Result<(), String> {
+    files::delete_stored_pdf(&state, &book_id)
+}
+
+/* ---------- Native dialogs & filesystem ---------- */
+
+#[tauri::command]
+async fn dialog_pick_pdf(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    files::pick_pdf_path(app).await
+}
+
+#[tauri::command]
+async fn dialog_pick_backup(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    files::pick_backup_path(app).await
+}
+
+#[tauri::command]
+async fn dialog_save_file(
+    app: tauri::AppHandle,
+    kind: String,
+    default_name: String,
+) -> Result<Option<String>, String> {
+    let _ = kind;
+    files::pick_save_path(app, default_name).await
+}
+
+#[tauri::command]
+fn fs_read_file(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = files::read_file_bytes(&path)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn fs_read_text_file(path: String) -> Result<String, String> {
+    files::read_text_file(&path)
+}
+
+#[tauri::command]
+fn fs_write_text_file(path: String, content: String) -> Result<(), String> {
+    files::write_text_file(&path, &content)
+}
+
+#[tauri::command]
+fn fs_file_name(path: String) -> String {
+    files::file_name_from_path(&path)
+}
+
+/* ---------- OS keychain ---------- */
+
+#[tauri::command]
+fn keychain_set(account: String, secret: String) -> Result<(), String> {
+    keychain::set_secret(&account, &secret)
+}
+
+#[tauri::command]
+fn keychain_get(account: String) -> Result<Option<String>, String> {
+    keychain::get_secret(&account)
+}
+
+#[tauri::command]
+fn keychain_delete(account: String) -> Result<(), String> {
+    keychain::delete_secret(&account)
+}
+
+/* ---------- Native text-to-speech ---------- */
+
+#[tauri::command]
+async fn tts_list_voices() -> Result<Vec<TtsVoiceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(tts::list_voices)
+        .await
+        .map_err(|e| format!("Native speech voice lookup failed: {e}"))?
+}
+
+#[tauri::command]
+async fn tts_synthesize(
+    state: State<'_, AppState>,
+    request: TtsSynthesizeRequest,
+) -> Result<TtsClip, String> {
+    let cache_dir = state.paths.tts_cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        tts::synthesize_to_file(
+            &request.text,
+            request.voice_id.as_deref(),
+            request.rate.unwrap_or(1.0),
+            request.pitch.unwrap_or(0.0),
+            &cache_dir,
+        )
+    })
+    .await
+    .map_err(|e| format!("Speech synthesis task failed: {e}"))?
+}
+
+/* ---------- Shared goosh-core bridge ---------- */
+
+#[tauri::command]
+fn core_filter_text(
+    text: String,
+    layout: Option<Value>,
+    settings: Value,
+) -> Result<String, String> {
+    core_bridge::filter_text(&text, layout, settings)
+}
+
+#[tauri::command]
+fn core_chunk_speech(text: String, max_chars: usize) -> Vec<core_bridge::ChunkRange> {
+    core_bridge::chunk_speech(&text, max_chars)
+}
+
+#[tauri::command]
+fn core_narration_cache_key(
+    provider_id: String,
+    model_id: String,
+    voice_id: Option<String>,
+    speed: f64,
+    pitch: f64,
+    text: String,
+) -> String {
+    goosh_core::hash::narration_cache_key(
+        &provider_id,
+        &model_id,
+        voice_id.as_deref(),
+        speed,
+        pitch,
+        &text,
+    )
+}
+
+#[tauri::command]
+fn core_content_hash_base64(base64: String) -> Result<String, String> {
+    let bytes = core_bridge::decode_base64(&base64)?;
+    Ok(core_bridge::content_sha256(&bytes))
+}
+
+#[tauri::command]
+fn core_search_paragraphs(
+    paragraphs: Value,
+    chapter_titles: HashMap<String, String>,
+    query: String,
+    limit: usize,
+) -> Result<goosh_core::search::BookSearchResult, String> {
+    core_bridge::search_paragraphs(paragraphs, chapter_titles, &query, limit)
+}
+
+#[tauri::command]
+fn core_export_annotations(
+    data: goosh_core::export::AnnotationExportData,
+    format: String,
+    options: goosh_core::export::AnnotationExportOptions,
+) -> Result<String, String> {
+    core_bridge::export_annotations(&data, &format, options)
+}
+
+#[tauri::command]
+fn core_validate_backup(raw: String) -> Value {
+    core_bridge::validate_backup(&raw)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let state = AppState::from_app(app.handle()).map_err(std::io::Error::other)?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            db_list_books,
+            db_get_book,
+            db_put_book,
+            db_put_book_details,
+            db_get_chapters,
+            db_get_figures,
+            db_list_positions,
+            db_get_position,
+            db_put_position,
+            db_list_bookmarks,
+            db_put_bookmark,
+            db_delete_bookmark,
+            db_list_highlights,
+            db_list_all_highlights,
+            db_get_highlight,
+            db_put_highlight,
+            db_delete_highlight,
+            db_get_setting,
+            db_set_setting,
+            db_delete_book_cascade,
+            db_restore_book_snapshot,
+            db_get_audio,
+            db_put_audio,
+            db_delete_audio,
+            db_list_audio_for_book,
+            db_clear_audio_cache,
+            db_delete_audio_for_book,
+            db_audio_cache_usage,
+            db_prune_audio_cache,
+            db_list_collections,
+            db_get_collection,
+            db_put_collection,
+            db_delete_collection,
+            db_list_collection_books,
+            db_add_book_to_collection,
+            db_remove_book_from_collection,
+            db_replace_book_collections,
+            db_list_reading_queue,
+            db_save_reading_queue,
+            db_delete_reading_queue,
+            db_remove_all_local_data,
+            db_schema_version,
+            app_data_paths,
+            db_get_store_rows,
+            db_apply_ops,
+            pdf_store_from_path,
+            pdf_store_bytes,
+            pdf_load,
+            pdf_delete,
+            dialog_pick_pdf,
+            dialog_pick_backup,
+            dialog_save_file,
+            fs_read_file,
+            fs_read_text_file,
+            fs_write_text_file,
+            fs_file_name,
+            keychain_set,
+            keychain_get,
+            keychain_delete,
+            tts_list_voices,
+            tts_synthesize,
+            core_filter_text,
+            core_chunk_speech,
+            core_narration_cache_key,
+            core_content_hash_base64,
+            core_search_paragraphs,
+            core_export_annotations,
+            core_validate_backup,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Goosh desktop");
+}

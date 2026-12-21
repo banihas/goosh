@@ -1,0 +1,13 @@
+{
+  "name": "@goosh/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "pnpm -C ../web build && tauri build",
+    "dev": "pnpm -C ../web build && tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.8.4"
+  }
+}

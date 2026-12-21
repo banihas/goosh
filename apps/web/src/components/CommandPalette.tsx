@@ -424,7 +424,8 @@ export function CommandPalette({
           void (async () => {
             try {
               const { json, fileName } = await exportBackup();
-              downloadTextFile(fileName, json, 'application/json');
+              const saved = await downloadTextFile(fileName, json, 'application/json');
+              if (!saved) return;
               toast(
                 `Backup saved as ${fileName}. It contains no PDFs or API keys.`,
                 { tone: 'success' },

@@ -7,6 +7,7 @@ import {
   type BackupRestoreResult,
 } from '../lib/backup';
 import { downloadTextFile } from '../lib/annotations';
+import { isTauriRuntime, pickBackupFile } from '../lib/platform';
 import { Modal } from './ui';
 import { Icon } from './Icons';
 import { AnnotationExportDialog } from './AnnotationExportDialog';
@@ -76,13 +77,27 @@ export function DataSettings() {
   const doExport = async () => {
     try {
       const { json, fileName } = await exportBackup();
-      downloadTextFile(fileName, json, 'application/json');
+      const saved = await downloadTextFile(fileName, json, 'application/json');
+      if (!saved) return;
       toast(
         `Backup saved as ${fileName}. It contains no PDFs or API keys.`,
         { tone: 'success' },
       );
     } catch {
       toast('Could not save the backup. Try again.', { tone: 'error' });
+    }
+  };
+
+  const chooseBackupFile = async () => {
+    if (!isTauriRuntime()) {
+      fileInputRef.current?.click();
+      return;
+    }
+    try {
+      const file = await pickBackupFile();
+      await handleBackupFile(file);
+    } catch {
+      setImportErrors(['Could not open that file. Choose a Goosh backup JSON file.']);
     }
   };
 
@@ -235,7 +250,7 @@ export function DataSettings() {
           <button
             type="button"
             className="btn btn-tonal btn-sm"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => void chooseBackupFile()}
           >
             Restore from backup
           </button>

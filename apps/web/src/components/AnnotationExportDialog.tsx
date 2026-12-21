@@ -81,13 +81,17 @@ export function AnnotationExportDialog({
     }
   };
 
-  const save = () => {
+  const save = async () => {
     if (!exportData || !selectedBook || !hasSelection) return;
     setWorking(true);
     try {
       const fileName = annotationExportFileName(exportData.bookTitle, format);
-      downloadTextFile(fileName, serialized, ANNOTATION_FORMATS[format].mimeType);
-      toast(`Saved ${fileName}.`, { tone: 'success' });
+      const saved = await downloadTextFile(
+        fileName,
+        serialized,
+        ANNOTATION_FORMATS[format].mimeType,
+      );
+      if (saved) toast(`Saved ${fileName}.`, { tone: 'success' });
     } catch {
       toast('Could not save the file. Try Copy to clipboard instead.', {
         tone: 'error',

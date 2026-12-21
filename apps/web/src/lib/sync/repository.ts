@@ -14,10 +14,13 @@ import {
 import {
   deleteBookCascade,
   getChapters,
+  getHighlight,
+  getPosition,
   getSetting,
   getSyncState,
+  listAllHighlights,
   listBooksIncludingDeleted,
-  openGooshDb,
+  listPositions,
   putBook,
   putHighlight,
   putPosition,
@@ -146,30 +149,24 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async markAllSyncableDirty(): Promise<void> {
-    const db = await openGooshDb();
-    const tx = db.transaction(
-      ['books', 'positions', 'highlights'],
-      'readwrite',
-    );
-    const books = await tx.objectStore('books').getAll();
+    const books = await listBooksIncludingDeleted();
     for (const book of books) {
       if ((book.deletedAt ?? null) === null && book.dirty !== true) {
-        await tx.objectStore('books').put({ ...book, dirty: true });
+        await putBook({ ...book, dirty: true });
       }
     }
-    const positions = await tx.objectStore('positions').getAll();
+    const positions = await listPositions();
     for (const position of positions) {
       if (position.kind === 'reading' && position.dirty !== true) {
-        await tx.objectStore('positions').put({ ...position, dirty: true });
+        await putPosition({ ...position, dirty: true });
       }
     }
-    const highlights = await tx.objectStore('highlights').getAll();
+    const highlights = await listAllHighlights();
     for (const highlight of highlights) {
       if ((highlight.deletedAt ?? null) === null && highlight.dirty !== true) {
-        await tx.objectStore('highlights').put({ ...highlight, dirty: true });
+        await putHighlight({ ...highlight, dirty: true });
       }
     }
-    await tx.done;
     const stored = await getSetting<Partial<AppSettings> | undefined>(
       'appSettings',
       undefined,
@@ -203,13 +200,12 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async clearBooksDirty(ids: string[]): Promise<void> {
-    const db = await openGooshDb();
-    const tx = db.transaction('books', 'readwrite');
+    const books = await listBooksIncludingDeleted();
+    const byId = new Map(books.map((book) => [book.id, book]));
     for (const id of ids) {
-      const book = await tx.store.get(id);
-      if (book) await tx.store.put({ ...book, dirty: false });
+      const book = byId.get(id);
+      if (book) await putBook({ ...book, dirty: false });
     }
-    await tx.done;
   }
 
   async applyRemoteBook(remote: RemoteBook): Promise<ApplyRemoteBookStatus> {
@@ -299,8 +295,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
   async getDirtyReadingPositions(): Promise<
     Array<{ position: ReadingPosition; book: Book }>
   > {
-    const db = await openGooshDb();
-    const rows = await db.getAll('positions');
+    const rows = await listPositions();
     const books = await listBooksIncludingDeleted();
     const byId = new Map(books.map((book) => [book.id, book]));
     const out: Array<{ position: ReadingPosition; book: Book }> = [];
@@ -316,21 +311,18 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async clearReadingPositionsDirty(ids: string[]): Promise<void> {
-    const db = await openGooshDb();
-    const tx = db.transaction('positions', 'readwrite');
+    const rows = await listPositions();
+    const byId = new Map(rows.map((row) => [row.id, row]));
     for (const id of ids) {
-      const row = await tx.store.get(id);
-      if (row) await tx.store.put({ ...row, dirty: false });
+      const row = byId.get(id);
+      if (row) await putPosition({ ...row, dirty: false });
     }
-    await tx.done;
   }
 
   async applyRemoteReadingPosition(remote: RemoteReadingPosition): Promise<boolean> {
     const book = await this.findBookByHash(remote.bookHash);
     if (!book || (book.deletedAt ?? null) !== null) return false;
-    const existing = await openGooshDb().then((db) =>
-      db.get('positions', `${book.id}:reading`),
-    );
+    const existing = await getPosition(book.id, 'reading');
     if (existing?.dirty === true) return false;
     const position: ReadingPosition = {
       id: `${book.id}:reading`,
@@ -361,16 +353,14 @@ export class IndexedDbSyncRepository implements SyncRepository {
   async isReadingPositionDirty(bookHash: string): Promise<boolean> {
     const book = await this.findBookByHash(bookHash);
     if (!book) return false;
-    const db = await openGooshDb();
-    const position = await db.get('positions', `${book.id}:reading`);
+    const position = await getPosition(book.id, 'reading');
     return position?.dirty === true;
   }
 
   async getDirtyHighlights(): Promise<
     Array<{ highlight: Highlight; book: Book }>
   > {
-    const db = await openGooshDb();
-    const rows = await db.getAll('highlights');
+    const rows = await listAllHighlights();
     const books = await listBooksIncludingDeleted();
     const byId = new Map(books.map((book) => [book.id, book]));
     const out: Array<{ highlight: Highlight; book: Book }> = [];
@@ -383,20 +373,18 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async clearHighlightsDirty(ids: string[]): Promise<void> {
-    const db = await openGooshDb();
-    const tx = db.transaction('highlights', 'readwrite');
+    const rows = await listAllHighlights();
+    const byId = new Map(rows.map((row) => [row.id, row]));
     for (const id of ids) {
-      const row = await tx.store.get(id);
-      if (row) await tx.store.put({ ...row, dirty: false });
+      const row = byId.get(id);
+      if (row) await putHighlight({ ...row, dirty: false });
     }
-    await tx.done;
   }
 
   async applyRemoteHighlight(remote: RemoteHighlight): Promise<boolean> {
     const book = await this.findBookByHash(remote.bookHash);
     if (!book || (book.deletedAt ?? null) !== null) return false;
-    const db = await openGooshDb();
-    const existing = await db.get('highlights', remote.id);
+    const existing = await getHighlight(remote.id);
     if (existing?.dirty === true) return false;
     const start = remote.startOffset;
     const end = Math.max(remote.startOffset + 1, remote.endOffset);
@@ -420,8 +408,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async isHighlightDirty(id: string): Promise<boolean> {
-    const db = await openGooshDb();
-    const row = await db.get('highlights', id);
+    const row = await getHighlight(id);
     return row?.dirty === true;
   }
 

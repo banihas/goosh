@@ -1,10 +1,48 @@
 import type { TtsVoice } from '../../types';
+import {
+  isTauriRuntime,
+  nativeListVoices,
+  nativeSpeakText,
+  type NativeSpeechHandle,
+} from '../platform';
 
-export function speechSupported(): boolean {
+type NativeSpeechState = 'unknown' | 'available' | 'unavailable';
+
+let nativeSpeechState: NativeSpeechState = isTauriRuntime() ? 'unknown' : 'unavailable';
+let nativeVoicesPromise: Promise<TtsVoice[]> | null = null;
+
+function webSpeechSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
     'speechSynthesis' in window &&
     typeof SpeechSynthesisUtterance !== 'undefined'
+  );
+}
+
+export function speechSupported(): boolean {
+  if (isTauriRuntime() && nativeSpeechState !== 'unavailable') return true;
+  return webSpeechSupported();
+}
+
+/** True when the desktop Rust TTS bridge should be used instead of Web Speech. */
+export function isNativeSpeechActive(): boolean {
+  return isTauriRuntime() && nativeSpeechState !== 'unavailable';
+}
+
+export async function speakNativeSystemChunk(
+  text: string,
+  voiceId: string,
+  speed: number,
+  pitch: number,
+  onStart: () => void,
+  onBoundary: (charIndex: number) => void,
+  onEnd: () => void,
+  onError: (message: string) => void,
+): Promise<NativeSpeechHandle> {
+  return nativeSpeakText(
+    text,
+    { voiceId, rate: speed, pitch },
+    { onStart, onBoundary, onEnd, onError },
   );
 }
 
@@ -47,6 +85,26 @@ function readVoices(): CachedVoices {
 }
 
 export async function loadSystemVoices(): Promise<TtsVoice[]> {
+  if (isTauriRuntime() && nativeSpeechState !== 'unavailable') {
+    if (!nativeVoicesPromise) {
+      nativeVoicesPromise = nativeListVoices()
+        .then((voices) => {
+          nativeSpeechState = 'available';
+          return voices;
+        })
+        .catch(() => {
+          // Backend TTS unavailable: fall back to Web Speech if the webview has it.
+          nativeSpeechState = 'unavailable';
+          nativeVoicesPromise = null;
+          return [];
+        });
+    }
+    const nativeVoices = await nativeVoicesPromise;
+    if (nativeVoices.length > 0 || nativeSpeechState === 'available') {
+      return nativeVoices;
+    }
+    if (!webSpeechSupported()) return [];
+  }
   if (!speechSupported()) return [];
   if (voicesPromise) return (await voicesPromise).voices;
   voicesPromise = new Promise<CachedVoices>((resolve) => {
@@ -76,7 +134,7 @@ export async function loadSystemVoices(): Promise<TtsVoice[]> {
 }
 
 export function resolveSystemVoice(voiceId: string): SpeechSynthesisVoice | null {
-  if (!speechSupported()) return null;
+  if (!webSpeechSupported()) return null;
   if (!cachedVoices) cachedVoices = readVoices();
   if (voiceId) {
     const found = cachedVoices.raw.get(voiceId);

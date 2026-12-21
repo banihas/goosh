@@ -47,7 +47,9 @@ import {
 } from './sentence';
 import {
   describeSpeechError,
+  isNativeSpeechActive,
   resolveSystemVoice,
+  speakNativeSystemChunk,
   speechSupported,
 } from './systemSpeech';
 
@@ -105,6 +107,8 @@ interface SystemToken {
   chunks: Array<{ start: number; end: number }>;
   chunkIndex: number;
   voice: SpeechSynthesisVoice | null;
+  voiceId: string;
+  nativeCancel: (() => void) | null;
   startedAt: number;
   rawLength: number;
 }
@@ -780,9 +784,17 @@ export class NarrationEngine {
   }
 
   private cancelSystemSpeech(): void {
+    const active = this.systemToken?.nativeCancel;
     this.systemToken = null;
     this.systemTokenId++;
-    if (speechSupported()) {
+    if (active) {
+      try {
+        active();
+      } catch {
+        // Ignore.
+      }
+    }
+    if (this.webSpeechAvailable()) {
       try {
         window.speechSynthesis.cancel();
       } catch {
@@ -1813,6 +1825,8 @@ export class NarrationEngine {
       chunks,
       chunkIndex: 0,
       voice: resolvedVoice,
+      voiceId: voice?.id ?? '',
+      nativeCancel: null,
       startedAt: Date.now(),
       rawLength: sentence.text.length,
     };
@@ -1857,9 +1871,66 @@ export class NarrationEngine {
     }
     token.chunkIndex = chunkIndex;
     const text = token.spoken.text.slice(chunk.start, chunk.end);
+    const rate = clamp(this.settings.speed, 0.75, 3);
+    const pitch = snapPitch(this.settings.pitch);
+    const finishChunk = () => {
+      if (this.systemToken?.tokenId !== token.tokenId) return;
+      if (token.generation !== this.generation) return;
+      if (chunkIndex + 1 < token.chunks.length) {
+        this.speakSystemChunk(token, chunkIndex + 1);
+      } else {
+        this.handleSystemEnded(token.sentenceIndex, token.generation);
+      }
+    };
+    if (isNativeSpeechActive()) {
+      void speakNativeSystemChunk(
+        text,
+        token.voiceId,
+        rate,
+        pitch,
+        () => {
+          if (this.systemToken?.tokenId !== token.tokenId) return;
+          if (token.generation !== this.generation) return;
+          this.status = 'playing';
+          this.emit();
+        },
+        (charIndex) => {
+          if (this.systemToken?.tokenId !== token.tokenId) return;
+          if (token.generation !== this.generation) return;
+          this.applySystemBoundary(token, chunk.start + Math.max(0, charIndex));
+        },
+        finishChunk,
+        (message) => {
+          if (this.systemToken?.tokenId !== token.tokenId) return;
+          if (token.generation !== this.generation) return;
+          this.fail(message, token.generation);
+        },
+      )
+        .then((handle) => {
+          if (
+            this.systemToken?.tokenId === token.tokenId &&
+            token.generation === this.generation &&
+            (this.status === 'playing' || this.status === 'buffering')
+          ) {
+            token.nativeCancel = handle.cancel;
+          } else {
+            handle.cancel();
+          }
+        })
+        .catch((error: unknown) => {
+          if (this.systemToken?.tokenId !== token.tokenId) return;
+          if (token.generation !== this.generation) return;
+          const message =
+            error instanceof Error && error.message
+              ? error.message
+              : 'Native speech synthesis failed.';
+          this.fail(message, token.generation);
+        });
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = clamp(this.settings.speed, 0.75, 3);
-    utterance.pitch = snapPitch(this.settings.pitch);
+    utterance.rate = rate;
+    utterance.pitch = pitch;
     utterance.volume = 1;
     if (token.voice) {
       utterance.voice = token.voice;
@@ -1878,56 +1949,9 @@ export class NarrationEngine {
         typeof event.charIndex === 'number' && Number.isFinite(event.charIndex)
           ? event.charIndex
           : 0;
-      const spokenIndex = chunk.start + Math.max(0, charIndex);
-      const originalLocal = originalStartForSpoken(token.spoken, spokenIndex);
-      const sentence = token.sentence;
-      const segment = this.segments[sentence.segmentIndex];
-      if (!segment) return;
-      const canonical = clamp(
-        sentence.localStart + originalLocal,
-        sentence.localStart,
-        Math.max(sentence.localStart, sentence.localEnd - 1),
-      );
-      const bounds = sentenceBoundsAt(segment.text, canonical);
-      const clampedBounds = {
-        start: Math.max(sentence.localStart, bounds.start),
-        end: Math.min(sentence.localEnd, Math.max(bounds.start + 1, bounds.end)),
-      };
-      const ranges = this.rangesForSegmentLocal(
-        segment,
-        clampedBounds.start,
-        clampedBounds.end,
-      );
-      if (ranges.length > 0) {
-        this.activeRanges = ranges;
-        this.activeRange = ranges[0];
-      }
-      const word = wordBoundsAt(segment.text, canonical);
-      if (word) {
-        const wordRanges = this.rangesForSegmentLocal(
-          segment,
-          Math.max(sentence.localStart, word.start),
-          Math.min(sentence.localEnd, Math.max(word.start + 1, word.end)),
-        );
-        this.activeWordRange = wordRanges[0] ?? null;
-      } else {
-        this.activeWordRange = null;
-      }
-      this.positionMs = estimateCharsMs(
-        canonical - sentence.localStart,
-        this.settings.speed,
-      );
-      this.emit();
+      this.applySystemBoundary(token, chunk.start + Math.max(0, charIndex));
     };
-    utterance.onend = () => {
-      if (this.systemToken?.tokenId !== token.tokenId) return;
-      if (token.generation !== this.generation) return;
-      if (chunkIndex + 1 < token.chunks.length) {
-        this.speakSystemChunk(token, chunkIndex + 1);
-      } else {
-        this.handleSystemEnded(token.sentenceIndex, token.generation);
-      }
-    };
+    utterance.onend = finishChunk;
     utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
       if (this.systemToken?.tokenId !== token.tokenId) return;
       if (token.generation !== this.generation) return;
@@ -1940,6 +1964,52 @@ export class NarrationEngine {
     } catch {
       this.fail('Device speech could not start.', token.generation);
     }
+  }
+
+  private applySystemBoundary(token: SystemToken, spokenIndex: number): void {
+    const originalLocal = originalStartForSpoken(token.spoken, spokenIndex);
+    const sentence = token.sentence;
+    const segment = this.segments[sentence.segmentIndex];
+    if (!segment) return;
+    const canonical = clamp(
+      sentence.localStart + originalLocal,
+      sentence.localStart,
+      Math.max(sentence.localStart, sentence.localEnd - 1),
+    );
+    const bounds = sentenceBoundsAt(segment.text, canonical);
+    const clampedBounds = {
+      start: Math.max(sentence.localStart, bounds.start),
+      end: Math.min(sentence.localEnd, Math.max(bounds.start + 1, bounds.end)),
+    };
+    const ranges = this.rangesForSegmentLocal(
+      segment,
+      clampedBounds.start,
+      clampedBounds.end,
+    );
+    if (ranges.length > 0) {
+      this.activeRanges = ranges;
+      this.activeRange = ranges[0];
+    }
+    const word = wordBoundsAt(segment.text, canonical);
+    if (word) {
+      const wordRanges = this.rangesForSegmentLocal(
+        segment,
+        Math.max(sentence.localStart, word.start),
+        Math.min(sentence.localEnd, Math.max(word.start + 1, word.end)),
+      );
+      this.activeWordRange = wordRanges[0] ?? null;
+    } else {
+      this.activeWordRange = null;
+    }
+    this.positionMs = estimateCharsMs(
+      canonical - sentence.localStart,
+      this.settings.speed,
+    );
+    this.emit();
+  }
+
+  private webSpeechAvailable(): boolean {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window;
   }
 
   private handleSystemEnded(sentenceIndex: number, generation: number): void {

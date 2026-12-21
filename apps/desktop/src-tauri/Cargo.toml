@@ -1,0 +1,24 @@
+[package]
+name = "goosh-desktop"
+description = "Goosh desktop shell: Tauri 2 wrapper around the Goosh web app with native storage, keychain, dialogs and speech."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.92"
+
+[lib]
+name = "goosh_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+goosh-core = { path = "../../../crates/goosh-core" }
+base64 = "0.22"

@@ -10,7 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import {
   HIGHLIGHT_COLORS,
   type Figure,
@@ -31,6 +31,7 @@ import {
 } from '../lib/readerLayout';
 import { pdfjsLib } from '../lib/pdf';
 import { positionId } from '../lib/storage';
+import { isTauriRuntime, loadStoredPdf } from '../lib/platform';
 import { ReaderParagraph } from '../components/ReaderParagraph';
 import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
@@ -665,31 +666,51 @@ export function ReaderPage() {
   useEffect(() => {
     if (!book) return;
     let cancelled = false;
+    let loadingTask: PDFDocumentLoadingTask | null = null;
     setPdfDoc(null);
     setPdfError(null);
-    const loadingTask = pdfjsLib.getDocument({
-      data: new Uint8Array(book.pdfBytes.slice(0)),
-      isEvalSupported: false,
-      verbosity: 0,
-    });
-    loadingTask.promise
-      .then((doc) => {
-        if (cancelled) {
-          void doc.destroy();
+    const fail = () => {
+      if (cancelled) return;
+      setPdfError(
+        "Couldn't render the original PDF page. The extracted text is still available.",
+      );
+    };
+    const openDocument = async () => {
+      let data: Uint8Array;
+      const hasLocalBytes =
+        book.pdfBytes instanceof ArrayBuffer && book.pdfBytes.byteLength > 0;
+      if (isTauriRuntime() && !hasLocalBytes && book.hasLocalPdf !== false) {
+        try {
+          data = new Uint8Array(await loadStoredPdf(book.id));
+        } catch {
+          fail();
           return;
         }
-        setPdfDoc(doc);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPdfError(
-            "Couldn't render the original PDF page. The extracted text is still available.",
-          );
-        }
+      } else if (hasLocalBytes) {
+        data = new Uint8Array(book.pdfBytes.slice(0));
+      } else {
+        data = new Uint8Array(0);
+      }
+      if (cancelled) return;
+      loadingTask = pdfjsLib.getDocument({
+        data,
+        isEvalSupported: false,
+        verbosity: 0,
       });
+      loadingTask.promise
+        .then((doc) => {
+          if (cancelled) {
+            void doc.destroy();
+            return;
+          }
+          setPdfDoc(doc);
+        })
+        .catch(fail);
+    };
+    void openDocument();
     return () => {
       cancelled = true;
-      void loadingTask.destroy();
+      void loadingTask?.destroy();
     };
   }, [book?.id]);
 
