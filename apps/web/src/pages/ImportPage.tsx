@@ -1,0 +1,230 @@
+import { useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAppStore } from '../state/store';
+import { Icon } from '../components/Icons';
+
+export function ImportPage() {
+  const importUi = useAppStore((s) => s.importUi);
+  const importFile = useAppStore((s) => s.importFile);
+  const importSample = useAppStore((s) => s.importSample);
+  const retryImport = useAppStore((s) => s.retryImport);
+  const cancelImport = useAppStore((s) => s.cancelImport);
+  const clearImportError = useAppStore((s) => s.clearImportError);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const navigate = useNavigate();
+
+  const openPicker = () => inputRef.current?.click();
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    for (const file of Array.from(files)) {
+      await importFile(file, {});
+    }
+  };
+
+  const error = importUi.error;
+  const percent =
+    importUi.total > 1
+      ? Math.round((importUi.current / importUi.total) * 100)
+      : importUi.stage === 'Ready'
+        ? 100
+        : 20;
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Import a PDF</h1>
+          <p className="page-subtitle">
+            Add a text-based PDF to your local reading room. Extraction runs
+            entirely on this device.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-tonal btn-sm"
+          onClick={() => void importSample()}
+          disabled={importUi.active}
+        >
+          <Icon name="book-open" size={16} />
+          Try sample PDF
+        </button>
+      </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        multiple
+        className="sr-only"
+        aria-label="Choose a PDF file"
+        onChange={(event) => {
+          void handleFiles(event.target.files);
+          event.target.value = '';
+        }}
+      />
+
+      {importUi.active ? (
+        <div className="card" role="status" aria-live="polite">
+          <div className="import-banner-text">
+            <strong>
+              Importing {importUi.fileName || 'PDF'}
+              {importUi.stage ? ` — ${importUi.stage}` : ''}
+            </strong>
+            <span className="muted small">
+              {importUi.total > 1
+                ? `Step ${Math.min(importUi.current, importUi.total)} of ${importUi.total}`
+                : 'Reading the file on this device'}
+            </span>
+            <div
+              className="import-progress"
+              role="progressbar"
+              aria-label="Import progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+            >
+              <div
+                className="import-progress-fill"
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+          </div>
+          <div className="import-cancel-row">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={cancelImport}
+            >
+              Cancel import
+            </button>
+            <span>Nothing partial is kept if you cancel.</span>
+          </div>
+        </div>
+      ) : (
+        <section
+          className="dropzone"
+          data-dragover={dragOver ? 'true' : 'false'}
+          aria-label="Drop a PDF here or choose a file"
+          onDragOver={(event) => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+            setDragOver(true);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setDragOver(false);
+            }
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragOver(false);
+            void handleFiles(event.dataTransfer.files);
+          }}
+        >
+          <Icon name="upload" size={36} />
+          <h2>Drop a PDF here</h2>
+          <p>
+            Or choose a file from your computer. Goosh extracts chapters,
+            figures, code blocks, captions and a contents tree locally.
+          </p>
+          <div className="import-options">
+            <button type="button" className="btn btn-primary" onClick={openPicker}>
+              <Icon name="file-text" size={18} />
+              Choose a PDF
+            </button>
+            <button
+              type="button"
+              className="btn btn-tonal"
+              onClick={() => void importSample()}
+            >
+              Try sample PDF
+            </button>
+          </div>
+        </section>
+      )}
+
+      {error ? (
+        <div className="import-error" role="alert">
+          <h2>{error.title}</h2>
+          <p>{error.message}</p>
+          <div className="import-error-actions">
+            {error.existingBookId ? (
+              <Link
+                to={`/reader/${error.existingBookId}`}
+                className="btn btn-primary btn-sm"
+                onClick={clearImportError}
+              >
+                Open book
+              </Link>
+            ) : null}
+            {error.actions.includes('choose') ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openPicker}
+              >
+                Choose another file
+              </button>
+            ) : null}
+            {error.actions.includes('retry') ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void retryImport()}
+              >
+                <Icon name="refresh" size={16} />
+                Retry
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void importSample()}
+            >
+              Try sample PDF
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                clearImportError();
+                navigate('/');
+              }}
+            >
+              Back to Home
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="import-notes">
+        <div className="card import-note">
+          <h3>Text-based PDFs</h3>
+          <p>
+            Goosh reads selectable text. Scanned, image-only and
+            password-protected PDFs are rejected in this release with a clear
+            recovery path — OCR arrives in a later ship.
+          </p>
+        </div>
+        <div className="card import-note">
+          <h3>Stays on this device</h3>
+          <p>
+            Your PDF, extracted chapters, figures, highlights and reading
+            position are stored in this browser's local IndexedDB. No runtime
+            network requests are made.
+          </p>
+        </div>
+        <div className="card import-note">
+          <h3>What gets extracted</h3>
+          <p>
+            Chapters from the PDF outline with heading fallback, reading order
+            with two-column detection, running header/footer removal, code
+            blocks with indentation, figures, captions and a contents tree.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

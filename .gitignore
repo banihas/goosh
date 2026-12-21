@@ -53,3 +53,6 @@ env/*.json
 .supabase/
 supabase/.branches/
 supabase/.temp/
+
+# Node / pnpm workspace
+node_modules/

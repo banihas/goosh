@@ -1,0 +1,243 @@
+/* Goosh "Margin" design tokens — Ink & Chalk chrome + Paper/Sepia/Night
+   reading themes. Ported from DESIGN.md and lib/ui/theme.dart. */
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-BoldItalic.ttf') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Literata';
+  src: url('/fonts/Literata-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Literata';
+  src: url('/fonts/Literata-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Literata';
+  src: url('/fonts/Literata-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Literata';
+  src: url('/fonts/Literata-Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Roboto Mono';
+  src: url('/fonts/RobotoMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Typography */
+  --font-ui: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Literata', Georgia, 'Times New Roman', serif;
+  --font-code: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-min: 12px;
+
+  /* Spacing scale (PageVoiceSpace) */
+  --space-xxs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-xxl: 32px;
+
+  /* Radii (PageVoiceRadii) */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Motion (PageVoiceMotion) */
+  --motion-settle: 140ms;
+  --motion-crossfade: 160ms;
+  --ease-settle: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Targets */
+  --target: 44px;
+  --target-spacing: 8px;
+
+  /* Shell geometry */
+  --topbar-h: 56px;
+  --player-h: 84px;
+  --sidebar-w: 280px;
+  --sidebar-collapsed-w: 72px;
+  --right-w: 320px;
+
+  /* Highlight swatches */
+  --highlight-amber: #f2c14e;
+  --highlight-rose: #e58c9b;
+  --highlight-teal: #5fb3aa;
+  --highlight-violet: #a99be0;
+}
+
+/* Dark brand chrome (default, dark-first) */
+:root,
+[data-chrome-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111214;
+  --panel: #1b2430;
+  --panel-low: #151c26;
+  --panel-high: #232e3c;
+  --panel-hover: #2a3648;
+  --text: #f0f1ec;
+  --muted: #b4bbc4;
+  --accent: #e39a62;
+  --accent-fill: #e39a62;
+  --on-accent: #1b2430;
+  --accent-bright: #d4532e;
+  --success: #7cc4bc;
+  --on-success: #10211f;
+  --hairline: #34404e;
+  --selected: #3b3738;
+  --spine: #1b2430;
+  --outline: #76879c;
+  --scrim: rgba(0, 0, 0, 0.62);
+  --focus-ring: #e39a62;
+  --danger: #f2b8b5;
+  --danger-bg: #5a1d1a;
+  --chip-bg: #232e3c;
+  --chip-active-bg: #f0f1ec;
+  --chip-active-text: #1b2430;
+  --code-bg: #10151d;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --hero-glow: rgba(227, 154, 98, 0.2);
+}
+
+/* Light brand chrome */
+[data-chrome-theme='light'] {
+  color-scheme: light;
+  --bg: #f0f1ec;
+  --panel: #f9faf7;
+  --panel-low: #ffffff;
+  --panel-high: #eceee9;
+  --panel-hover: #e5e8e2;
+  --text: #1b2430;
+  --muted: #5a5f66;
+  --accent: #a8341c;
+  --accent-fill: #b83c22;
+  --on-accent: #ffffff;
+  --accent-bright: #d4532e;
+  --success: #2f6f6a;
+  --on-success: #ffffff;
+  --hairline: #d5dad2;
+  --selected: #f1e3dd;
+  --spine: #f0f1ec;
+  --outline: #7a8279;
+  --scrim: rgba(0, 0, 0, 0.42);
+  --focus-ring: #a8341c;
+  --danger: #b3261e;
+  --danger-bg: #f9dedc;
+  --chip-bg: #e5e8e2;
+  --chip-active-bg: #1b2430;
+  --chip-active-text: #f0f1ec;
+  --code-bg: #f1f3ef;
+  --shadow-pop: 0 12px 32px rgba(27, 36, 48, 0.18);
+  --hero-glow: rgba(168, 52, 28, 0.14);
+}
+
+/* Reading themes (ReaderPalette) */
+[data-reader-theme='paper'] {
+  color-scheme: light;
+  --reader-bg: #faf8f3;
+  --reader-ink: #1d1d1f;
+  --reader-surface: #ffffff;
+  --reader-divider: #e5e1d8;
+  --reader-accent: #a8341c;
+  --reader-on-accent: #ffffff;
+  --reader-muted: #6e6a62;
+  --reader-success: #2f6f6a;
+  --reader-on-success: #ffffff;
+  --reader-highlight: rgba(242, 193, 78, 0.4);
+  --reader-narration: rgba(168, 52, 28, 0.16);
+  --reader-ruler: rgba(168, 52, 28, 0.12);
+  --reader-ruler-edge: #a8341c;
+}
+
+[data-reader-theme='sepia'] {
+  color-scheme: light;
+  --reader-bg: #f3ead8;
+  --reader-ink: #3a2f24;
+  --reader-surface: #fbf3e4;
+  --reader-divider: #e0d2b8;
+  --reader-accent: #964016;
+  --reader-on-accent: #ffffff;
+  --reader-muted: #655543;
+  --reader-success: #2f6f6a;
+  --reader-on-success: #ffffff;
+  --reader-highlight: rgba(232, 181, 74, 0.42);
+  --reader-narration: rgba(150, 64, 22, 0.16);
+  --reader-ruler: rgba(150, 64, 22, 0.12);
+  --reader-ruler-edge: #964016;
+}
+
+[data-reader-theme='night'] {
+  color-scheme: dark;
+  --reader-bg: #111214;
+  --reader-ink: #e8e6e1;
+  --reader-surface: #1b1d21;
+  --reader-divider: #2b2d31;
+  --reader-accent: #e39a62;
+  --reader-on-accent: #1b2430;
+  --reader-muted: #9a9892;
+  --reader-success: #7cc4bc;
+  --reader-on-success: #10211f;
+  --reader-highlight: rgba(201, 154, 62, 0.38);
+  --reader-narration: rgba(227, 154, 98, 0.18);
+  --reader-ruler: rgba(227, 154, 98, 0.12);
+  --reader-ruler-edge: #e39a62;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-settle: 0ms;
+    --motion-crossfade: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
