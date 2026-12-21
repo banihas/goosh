@@ -41,6 +41,7 @@ export type ApplyRemoteBookStatus = 'applied' | 'skippedDirty' | 'tombstoned';
 export interface SyncRepository {
   getSyncState(): Promise<SyncState>;
   bindSyncUser(userId: string, email: string): Promise<void>;
+  resetSyncBinding(): Promise<void>;
   markAllSyncableDirty(): Promise<void>;
   setLastSyncedAt(timestamp: number): Promise<void>;
   getDirtyBooks(): Promise<Book[]>;
@@ -146,6 +147,10 @@ export class IndexedDbSyncRepository implements SyncRepository {
   async bindSyncUser(userId: string, email: string): Promise<void> {
     const state = await getSyncState();
     await setSyncState({ ...state, userId, boundEmail: email });
+  }
+
+  async resetSyncBinding(): Promise<void> {
+    await setSyncState({ userId: null, boundEmail: '', lastSyncedAt: null });
   }
 
   async markAllSyncableDirty(): Promise<void> {

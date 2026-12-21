@@ -55,9 +55,16 @@ export type IconName =
   | 'grip'
   | 'collections'
   | 'arrow-up'
-  | 'arrow-down';
+  | 'arrow-down'
+  | 'user';
 
 const ICONS: Record<IconName, ReactNode> = {
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
+    </>
+  ),
   home: (
     <>
       <path d="M3 11.2 12 3l9 8.2" />

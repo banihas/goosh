@@ -4,14 +4,23 @@ import { useAppStore } from '../state/store';
 import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { SpeechSettings } from '../components/SpeechSettings';
 import { SyncSettings } from '../components/SyncSettings';
+import { AccountBilling } from '../components/AccountBilling';
 import { DataSettings } from '../components/DataSettings';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { Icon, type IconName } from '../components/Icons';
 
-type SectionKey = 'sync' | 'narration' | 'appearance' | 'filter' | 'data' | 'about';
+type SectionKey =
+  | 'sync'
+  | 'account'
+  | 'narration'
+  | 'appearance'
+  | 'filter'
+  | 'data'
+  | 'about';
 
 const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }> = [
   { key: 'sync', label: 'Sync & Account', icon: 'refresh' },
+  { key: 'account', label: 'Account & Billing', icon: 'user' },
   { key: 'narration', label: 'Narration', icon: 'headphones' },
   { key: 'appearance', label: 'Appearance', icon: 'type' },
   { key: 'filter', label: 'Text Filter & Margins', icon: 'filter' },
@@ -84,6 +93,8 @@ export function SettingsPage() {
 
       <div className="settings-panel" role="region" aria-label={active.label}>
         {section === 'sync' ? <SyncSettings /> : null}
+
+        {section === 'account' ? <AccountBilling /> : null}
 
         {section === 'narration' ? <SpeechSettings /> : null}
 
@@ -178,9 +189,10 @@ export function SettingsPage() {
                 </li>
                 <li>
                   Optional sync uploads reading progress, highlights, book
-                  metadata, covers, and preferences to your own Supabase project.
-                  PDF files, notes, bookmarks, collections, queue, listening
-                  positions, and API keys stay local.
+                  metadata, covers, and preferences to your own Supabase project
+                  or, on Goosh hosted cloud, to the hosted Goosh project under
+                  your paid plan. PDF files, notes, bookmarks, collections,
+                  queue, listening positions, and API keys stay local.
                 </li>
                 <li>
                   On-device OCR runs locally with bundled Tesseract.js assets and
@@ -228,6 +240,11 @@ export function SettingsPage() {
 
             <section className="settings-section" aria-labelledby="licenses-title">
               <h2 id="licenses-title">Open-source &amp; licenses</h2>
+              <p className="muted small">
+                Local use and self-hosted sync are free; hosted Goosh Cloud
+                plans fund development. See <code>docs/self-hosting.md</code>{' '}
+                and <code>docs/hosted-cloud.md</code> in the repository.
+              </p>
               <ul className="about-list">
                 <li>Goosh — AGPL-3.0-only (GNU Affero General Public License v3.0)</li>
                 <li>Literata — SIL Open Font License 1.1</li>

@@ -6,7 +6,7 @@ highlights, cover thumbnails, and syncable preferences across devices). PDFs,
 notes, bookmarks, collections, the reading queue, listening positions, OCR
 text, caches, and API keys always stay on the device.
 
-This guide covers:
+This guide covers **free self-hosting**:
 
 1. Hosting the static web/PWA build
 2. Running the optional Supabase sync backend (local or hosted)
@@ -14,6 +14,15 @@ This guide covers:
 4. Required build-time env vars for web, desktop, and Android
 5. Bring-your-own-key TTS providers
 6. Privacy and security notes
+
+Self-hosted Supabase sync is free and never requires billing. The separate paid
+Goosh hosted cloud service (Goosh Sync and the future Goosh Ask tier, billed
+through Paddle) runs the same schema with entitlements enabled; its operator
+guide is [`docs/hosted-cloud.md`](hosted-cloud.md). The open-source default in
+`supabase/` keeps hosted billing disabled (`billing_settings.hosted_mode =
+false`), so applying both migrations to your own Supabase project does not
+require Paddle or a paid plan. Keep `VITE_GOOSH_HOSTED` unset/false for
+self-hosted builds so the hosted Account & Billing plans stay hidden.
 
 The repository is licensed under `AGPL-3.0-only`; see the
 [License section](../README.md#license). Running your own unmodified copy is
@@ -71,8 +80,11 @@ and Windows prerequisites.
 ## 2. Optional Supabase sync backend
 
 The schema, row-level security (RLS) policies, and private cover bucket live in
-[`supabase/migrations/20261219000001_pagevoice_sync.sql`](../supabase/migrations/20261219000001_pagevoice_sync.sql).
-Syncable tables are:
+[`supabase/migrations/20261219000001_pagevoice_sync.sql`](../supabase/migrations/20261219000001_pagevoice_sync.sql),
+and the hosted-cloud entitlement tables/helpers live in
+[`supabase/migrations/20261221000001_hosted_cloud_entitlements.sql`](../supabase/migrations/20261221000001_hosted_cloud_entitlements.sql).
+In self-hosted mode (`hosted_mode = false`, the default) sync works for every
+authenticated user with no billing rows. Syncable tables are:
 
 - `public.books` — book metadata keyed by `(user_id, book_hash)`
 - `public.reading_progress` — reading position
@@ -81,8 +93,9 @@ Syncable tables are:
   contains API keys)
 - Storage bucket `book-covers` (private) at `<user_id>/<book_hash>.jpg`
 
-Each table and bucket folder is restricted to `auth.uid()`; anonymous access is
-revoked. The migration filename retains its historical `pagevoice` name for
+Each table and bucket folder is restricted to `auth.uid()` and gated by
+`public.has_sync_access()` (always true in self-hosted mode); anonymous access
+is revoked. The migration filename retains its historical `pagevoice` name for
 migration-history stability.
 
 ### Local development (Docker + Supabase CLI)
@@ -114,12 +127,13 @@ The local template in `supabase/config.jsonc` sends the 6-digit code
    supabase login
    supabase link --project-ref YOUR_PROJECT_REF
    ```
-3. Apply the migration:
+3. Apply the migrations in order:
    ```sh
    supabase db push
    ```
-   Alternatively paste the migration SQL into the dashboard SQL editor (or run
-   it with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261219000001_pagevoice_sync.sql`).
+   Alternatively paste both migration files into the dashboard SQL editor (or
+   run them with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ...`). Leave
+   `public.billing_settings.hosted_mode = false` for self-hosted free sync.
 4. Confirm the migration created the tables, RLS policies, and private
    `book-covers` bucket. Run the RLS verification against the project only if
    you have direct database access:
@@ -185,13 +199,16 @@ cp apps/web/.env.example apps/web/.env.local
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | For sync only | Supabase project API URL |
 | `VITE_SUPABASE_ANON_KEY` | For sync only | Supabase anon/publishable key (safe for clients; must be protected by RLS) |
+| `VITE_GOOSH_HOSTED` | No | Leave `false`/unset for self-hosted sync; `true` only for the paid Goosh hosted cloud build |
 | `VITE_OPENROUTER_BASE_URL` | No | Override OpenRouter endpoint default `https://openrouter.ai/api/v1` (dev/mock/proxy) |
 | `VITE_ELEVENLABS_BASE_URL` | No | Override ElevenLabs endpoint default `https://api.elevenlabs.io` (dev/mock/proxy) |
 
 When both Supabase values are absent or blank, the app runs fully local-only.
-Do **not** place `SUPABASE_SERVICE_ROLE_KEY`, TTS API keys, or any other secret
-in these variables: Vite embeds `VITE_*` values into the client bundle. Only
-the anon/publishable key belongs in client env.
+Do **not** place `SUPABASE_SERVICE_ROLE_KEY`, `PADDLE_API_KEY`,
+`PADDLE_WEBHOOK_SECRET`, TTS API keys, or any other secret in these variables:
+Vite embeds `VITE_*` values into the client bundle. Only the anon/publishable
+key belongs in client env; Paddle and service-role keys stay in edge functions
+(see [`hosted-cloud.md`](hosted-cloud.md)).
 
 ### Flutter Android (Dart defines)
 
@@ -266,6 +283,11 @@ repository).
   changes; keep `storage.buckets` private for `book-covers`.
 - **Backups/exports:** Goosh backup/export files never include PDFs or API keys.
   Treat a backup file as personal reading data when storing or sharing it.
+  Export is available from Settings → Data and Settings → Account & Billing
+  (including on the free tier).
+- **Hosted cloud policy:** if you operate the paid hosted service, see
+  [`hosted-cloud.md`](hosted-cloud.md) for grace, cancellation, account
+  deletion, retention (30-day lapsed-account purge), and security procedures.
 - **Operational hygiene:** keep `.env.local`, `env/local.json`, signing keys,
   and local Supabase state out of version control. `scripts/secret-scan.sh`
   checks tracked files before you push.

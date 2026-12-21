@@ -193,9 +193,9 @@
             <p class="feature-meta">No PDFs or API keys in backups</p>
           </li>
           <li class="feature">
-            <h3>Optional account sync</h3>
-            <p>Sign in only if you want your metadata, reading progress, text highlights, and syncable preferences on another device. PDFs are matched by content hash and never uploaded; notes, bookmarks, image highlights, collections, the queue, thumbnails, and OCR text stay local.</p>
-            <p class="feature-meta">Never uploads PDFs</p>
+             <h3>Optional account sync</h3>
+             <p>Sign in only if you want your metadata, reading progress, text highlights, and syncable preferences on another device. PDFs are matched by content hash and never uploaded; notes, bookmarks, image highlights, collections, the queue, thumbnails, and OCR text stay local.</p>
+             <p class="feature-meta">Free self-hosted sync · paid Goosh Sync hosted plan</p>
           </li>
         </ul>
       </div>
@@ -238,7 +238,7 @@
       <div class="wrap">
         <h2 id="open-source-title">Open source under AGPL-3.0</h2>
         <p class="section-intro">Goosh is free software licensed under the GNU Affero General Public License v3.0 only. You can use, study, modify, and self-host it for free, including running an unmodified copy. If you modify Goosh and make it available to users over a network, you must offer them the corresponding modified source under the AGPL.</p>
-        <p class="section-intro">The web, desktop, Android, Rust core, and self-hosting schema in this repository stay open source. The paid hosted Goosh Cloud sync service (and a future RAG tier) funds development separately. Continuous integration checks every surface on pull requests without secrets: web typecheck/tests/build, Rust fmt/clippy/tests, Android Flutter analyze/tests/build, and Tauri bundles for macOS and Windows.</p>
+        <p class="section-intro">The web, desktop, Android, Rust core, and self-hosting schema in this repository stay open source. Local use and self-hosted Supabase sync are free. The separate paid hosted Goosh Cloud service funds development: Goosh Sync ($3.99/month or $39/year) adds hosted sync of metadata, annotations, positions, and settings with email one-time-code sign-in; Goosh Ask ($9.99/month or $99/year, planned with goosh-rag) will add library-wide search and cited answers on top of Sync. Billing is handled by Paddle as merchant of record. The operator setup and entitlement code live in this repository; checkout is not yet live. Continuous integration checks every surface on pull requests without secrets: web typecheck/tests/build, Rust fmt/clippy/tests, Android Flutter analyze/tests/build, and Tauri bundles for macOS and Windows.</p>
       </div>
     </section>
 
@@ -253,12 +253,18 @@
               <span class="doc-desc">Goosh overview, features, screenshots, quick start for each surface, privacy notes, and license.</span>
             </a>
           </li>
-          <li>
-            <a href="../docs/self-hosting.md">
-              <span class="doc-name">docs/self-hosting.md</span>
-              <span class="doc-desc">Host the static web app, set up optional Supabase sync, apply migrations, configure email OTP and redirect URLs, and set build-time env vars.</span>
-            </a>
-          </li>
+           <li>
+             <a href="../docs/self-hosting.md">
+               <span class="doc-name">docs/self-hosting.md</span>
+               <span class="doc-desc">Host the static web app, set up optional free Supabase sync, apply migrations, configure email OTP and redirect URLs, and set build-time env vars.</span>
+             </a>
+           </li>
+           <li>
+             <a href="../docs/hosted-cloud.md">
+               <span class="doc-name">docs/hosted-cloud.md</span>
+               <span class="doc-desc">Operator guide for the paid Goosh hosted cloud: Supabase Pro, entitlements, Paddle billing and webhooks, edge functions, email sender, and grace/deletion policy.</span>
+             </a>
+           </li>
           <li>
             <a href="../LICENSE">
               <span class="doc-name">LICENSE</span>

@@ -17,7 +17,8 @@ uploaded.
 - **Static docs site:** [`site/`](site/index.html) (plain HTML/CSS, no external
   requests)
 - **Optional cloud sync schema:** [`supabase/`](supabase) migrations, RLS
-  policies, and private cover bucket
+  policies, private cover bucket, and hosted-cloud entitlement/billing edge
+  functions
 
 ![Goosh Home on desktop](docs/images/home-wide.png)
 
@@ -175,10 +176,23 @@ security notes).
 
 Goosh is free to run yourself. The repository ships everything needed to build
 and self-host the web app, desktop app, Android app, and optional Supabase sync
-backend. Hosted Goosh Cloud sync (and a future RAG tier) is a separate paid
-service that funds development; the code in this repository stays open source.
+backend. Hosted Goosh Cloud is a separate paid service that funds development;
+the code in this repository stays open source under AGPL-3.0-only.
 
-See [`docs/self-hosting.md`](docs/self-hosting.md) and
+Approved hosted tiers: **Free / self-host** at $0 (full app, unlimited books, BYO
+speech keys or device voice, local storage; sync by self-hosting Supabase with
+community support only — there is no free hosted-sync tier); **Goosh Sync** at
+$3.99/month or $39/year (hosted Supabase sync of library metadata, annotations,
+positions, and settings across devices with email one-time-code sign-in; cancel
+anytime); and **Goosh Ask** at $9.99/month or $99/year (planned with
+`goosh-rag`: Sync plus library-wide search/ask with cited answers and a monthly
+question quota; the entitlement tier already exists). Billing is handled by
+Paddle as merchant of record. The repository ships operator configuration,
+migrations, edge functions, and local mock tests; production accounts and keys
+are supplied by the operator.
+
+See [`docs/self-hosting.md`](docs/self-hosting.md),
+[`docs/hosted-cloud.md`](docs/hosted-cloud.md), and
 [`supabase/README.md`](supabase/README.md).
 
 ## Repository layout
@@ -190,8 +204,8 @@ See [`docs/self-hosting.md`](docs/self-hosting.md) and
 | `crates/goosh-core/` | Shared pure Rust core (WASM + native) with parity fixtures |
 | `lib/`, `android/`, `test/`, `integration_test/`, `pubspec.yaml` | Flutter Android app and existing Flutter web preview (`web/`) |
 | `site/` | Static Goosh docs/marketing site |
-| `supabase/` | Optional sync migrations, RLS test, local config, email template |
-| `docs/` | Self-hosting guide and README screenshots |
+| `supabase/` | Optional sync migrations, RLS/entitlement tests, billing edge functions, local config, email template |
+| `docs/` | Self-hosting guide, hosted-cloud operator guide, and README screenshots |
 | `scripts/` | Desktop build helper and secret scan |
 | `.github/workflows/` | CI for web, Rust, Android, and desktop bundles |
 
@@ -209,6 +223,9 @@ See [`docs/self-hosting.md`](docs/self-hosting.md) and
   parity fixtures, WASM build, and benchmarks.
 - [`docs/self-hosting.md`](docs/self-hosting.md) — self-hosting the optional
   Supabase sync backend and static builds.
+- [`docs/hosted-cloud.md`](docs/hosted-cloud.md) — operator guide for the paid
+  Goosh hosted cloud: Supabase Pro, entitlements, Paddle products/webhooks/env,
+  edge functions, email OTP, grace/cancellation/deletion policy, and security.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, branch/commit/PR flow, and
   required checks per surface.
 - [`SECURITY.md`](SECURITY.md) — private vulnerability reporting and
@@ -257,8 +274,9 @@ What this means in practice:
 - If you modify Goosh and make it available to users over a network (or
   distribute it), you must offer those users the corresponding modified source
   code under the AGPL (including any modifications you deployed).
-- The paid hosted Goosh Cloud sync service (and the future RAG tier) is separate
-  from this repository; the open-source client and shared core remain AGPL.
+- The open-source client, shared core, and self-hosted sync schema remain AGPL.
+  The operator code and docs for the paid hosted Goosh Cloud service live in
+  this repository; production accounts/keys are supplied by the operator.
 - Contributions are accepted under the same license. See
   [`CONTRIBUTING.md`](CONTRIBUTING.md).
 

@@ -1097,3 +1097,68 @@
     display: none;
   }
 }
+
+/* ---------- Account & Billing ---------- */
+.account-billing .settings-section > p {
+  line-height: 1.55;
+}
+
+.account-plan-status {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: var(--panel-low);
+}
+
+.plan-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.plan-card h3 {
+  font-size: 15px;
+}
+
+.plan-price {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.plan-card .about-list {
+  flex: 1;
+}
+
+.plan-actions {
+  margin-top: 4px;
+}
+
+.billing-danger {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.billing-danger h3 {
+  font-size: 15px;
+  margin-bottom: 4px;
+}

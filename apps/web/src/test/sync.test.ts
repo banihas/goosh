@@ -24,6 +24,7 @@ import {
 import { SyncEngine } from '../lib/sync/engine';
 import {
   SyncAccountMismatchException,
+  SyncEntitlementException,
   type RemoteBook,
   type RemoteHighlight,
   type RemoteReadingPosition,
@@ -102,6 +103,16 @@ function fakeAuth(user: SyncUser | null): SyncAuthGateway {
       return user;
     },
     async signOut() {},
+    async getEntitlement() {
+      return null;
+    },
+    async createCheckout() {
+      return 'https://pay.paddle.test/checkout';
+    },
+    async createPortalSession() {
+      return 'https://portal.paddle.test/overview';
+    },
+    async deleteAccount() {},
   };
 }
 
@@ -316,6 +327,80 @@ describe('sync engine push and pull', () => {
       'Goosh is linked to a@example.com. Remove local app data to use another account.',
     );
     expect((await getSyncState()).userId).toBe('user-a');
+  });
+
+  it('pauses sync with a clear error when the hosted entitlement is inactive', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const gateway = new MemoryGateway();
+    const book = makeBook('b1', { dirty: true });
+    await putBookDetails(book, [], []);
+    const engine = new SyncEngine({
+      auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
+      gateway,
+      repository: repo,
+      entitlement: async () => ({
+        hosted: true,
+        syncEnabled: false,
+        status: 'cancelled',
+      }),
+    });
+    await expect(engine.syncOnce()).rejects.toBeInstanceOf(
+      SyncEntitlementException,
+    );
+    await expect(engine.syncOnce()).rejects.toThrow(
+      'Goosh Sync is not active for this account.',
+    );
+    expect(gateway.books.size).toBe(0);
+    expect(gateway.covers.size).toBe(0);
+    expect(await listBooks()).toHaveLength(1);
+    expect((await repo.getDirtyBooks())).toHaveLength(1);
+
+    // Past-due grace expiry gets the renewal-specific message.
+    const pastDue = new SyncEngine({
+      auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
+      gateway,
+      repository: repo,
+      entitlement: async () => ({
+        hosted: true,
+        syncEnabled: false,
+        status: 'past_due',
+      }),
+    });
+    await expect(pastDue.syncOnce()).rejects.toThrow(/grace period has ended/);
+  });
+
+  it('syncs normally when the hosted entitlement is active or self-hosted', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const gateway = new MemoryGateway();
+    const book = makeBook('b1', { dirty: true });
+    await putBookDetails(book, [], []);
+    const hosted = new SyncEngine({
+      auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
+      gateway,
+      repository: repo,
+      entitlement: async () => ({
+        hosted: true,
+        syncEnabled: true,
+        status: 'active',
+      }),
+    });
+    const result = await hosted.syncOnce();
+    expect(result.outcome).toBe('synced');
+    expect(gateway.books.has('hash-b1')).toBe(true);
+
+    await resetGooshDb();
+    const selfHostedGateway = new MemoryGateway();
+    const selfHosted = new SyncEngine({
+      auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
+      gateway: selfHostedGateway,
+      repository: new IndexedDbSyncRepository(),
+      entitlement: async () => ({
+        hosted: false,
+        syncEnabled: true,
+        status: 'active',
+      }),
+    });
+    expect((await selfHosted.syncOnce()).outcome).toBe('synced');
   });
 
   it('returns notSignedIn when there is no session and binds first account', async () => {

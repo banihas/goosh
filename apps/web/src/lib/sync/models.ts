@@ -24,6 +24,13 @@ export class SyncAuthException extends SyncException {
   }
 }
 
+export class SyncEntitlementException extends SyncException {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SyncEntitlementException';
+  }
+}
+
 export interface RemoteBook {
   bookHash: string;
   title: string;

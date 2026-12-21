@@ -37,6 +37,7 @@ No secrets or keys are committed or bundled.
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Supabase project URL for optional sync/auth | unset |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon/publishable key | unset |
+| `VITE_GOOSH_HOSTED` | `true` only for the paid Goosh hosted cloud build (shows Account & Billing plans; self-hosted builds leave it false/unset) | unset |
 | `VITE_OPENROUTER_BASE_URL` | OpenRouter API base override | `https://openrouter.ai/api/v1` |
 | `VITE_ELEVENLABS_BASE_URL` | ElevenLabs API base override | `https://api.elevenlabs.io` |
 
@@ -70,6 +71,17 @@ positions, caches, and API keys stay device-local. The first account that signs
 in binds this install; a different account is refused until local data is
 removed. Remote books without a local PDF appear as metadata-only tiles and
 attach when the same PDF is imported.
+
+Settings → Sync & Account handles email OTP sign-in and sync status. Settings →
+Account & Billing shows the current plan/status, Goosh Sync monthly/annual
+upgrade buttons, a disabled Goosh Ask “Coming soon” plan, the Paddle customer
+portal link, sign out, Delete account (hosted only), and Export data. Plans and
+upgrade prompts render only when `VITE_GOOSH_HOSTED=true`; local use and
+self-hosted sync remain free and no billing UI appears otherwise. Hosted
+entitlements are enforced server-side by Supabase RLS (`has_sync_access()`) and
+the client pauses hosted sync when the plan is inactive. Mock billing tests live
+in `src/test/billing.test.ts` and run without production keys. Operator setup
+is documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
 
 ## What is inside
 
@@ -156,6 +168,8 @@ unless the user configures the cloud features above.
 
 ## Self-hosting and license
 
-Static deployment and optional Supabase setup are documented in
-[`docs/self-hosting.md`](../../docs/self-hosting.md). Goosh is licensed under
-`AGPL-3.0-only`; see [`LICENSE`](../../LICENSE).
+ Static deployment and optional self-hosted Supabase setup are documented in
+ [`docs/self-hosting.md`](../../docs/self-hosting.md). The paid Goosh hosted
+ cloud operator guide (entitlements, Paddle billing, edge functions, policies)
+ is [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md). Goosh is licensed under
+ `AGPL-3.0-only`; see [`LICENSE`](../../LICENSE).

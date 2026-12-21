@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useAppStore } from '../state/store';
+import {
+  entitlementStatusLine,
+  planLabel,
+} from '../lib/sync/entitlement';
 
 function formatLastSynced(timestamp: number | null): string {
   if (!timestamp) return 'Never';
@@ -73,6 +78,13 @@ export function SyncSettings() {
         collections, the reading queue, page thumbnails, and extracted text stay
         on this device.
       </p>
+      <p className="muted small">
+        {sync.hostedCloud
+          ? 'This build uses Goosh hosted cloud. Plans and billing live under Account & Billing.'
+          : 'This build uses self-hosted Supabase sync — free, with no billing account.'}{' '}
+        Local use and self-hosted sync are always free; see{' '}
+        <code>docs/self-hosting.md</code>.
+      </p>
 
       {sync.offline ? (
         <p className="sync-banner" role="status">
@@ -126,6 +138,39 @@ export function SyncSettings() {
       ) : sync.signedIn ? (
         <section className="reader-panel-section" aria-labelledby="sync-account-title">
           <h3 id="sync-account-title">Signed in</h3>
+          {sync.hostedCloud && sync.entitlement ? (
+            <div className="sync-banner" role="status">
+              <span>
+                <strong>{planLabel(sync.entitlement)}</strong> ·{' '}
+                {entitlementStatusLine(sync.entitlement)}
+              </span>
+              {!sync.entitlement.syncEnabled &&
+              sync.entitlement.tier !== 'free' ? (
+                <Link
+                  className="btn btn-primary btn-sm"
+                  to="/settings?section=account"
+                >
+                  See plans
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+          {sync.hostedCloud &&
+          sync.entitlement &&
+          sync.entitlement.tier === 'free' ? (
+            <div className="sync-banner" role="status">
+              <span>
+                Hosted sync isn’t active on this free account. Local use stays
+                free.
+              </span>
+              <Link
+                className="btn btn-primary btn-sm"
+                to="/settings?section=account"
+              >
+                See plans
+              </Link>
+            </div>
+          ) : null}
           <div className="settings-row">
             <div className="settings-row-label">
               <strong>{sync.email}</strong>
@@ -163,6 +208,12 @@ export function SyncSettings() {
             >
               Sign out
             </button>
+            <Link
+              className="btn btn-ghost btn-sm"
+              to="/settings?section=account"
+            >
+              Account &amp; billing
+            </Link>
           </div>
           {sync.syncing ? (
             <p className="muted small" role="status">
@@ -259,7 +310,8 @@ export function SyncSettings() {
         Sign-in uses an email one-time code. This install stays linked to the
         first account that signs in; signing out keeps your local books and
         progress. Removing local app data is required to use a different
-        account.
+        account. Local use and self-hosted sync stay free — see{' '}
+        <code>docs/self-hosting.md</code>.
       </p>
     </div>
   );

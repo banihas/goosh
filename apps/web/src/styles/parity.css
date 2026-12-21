@@ -49,7 +49,8 @@
 
 .speech-settings,
 .sync-settings,
-.data-settings {
+.data-settings,
+.account-billing {
   display: flex;
   flex-direction: column;
   gap: 12px;

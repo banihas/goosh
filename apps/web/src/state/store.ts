@@ -119,6 +119,11 @@ import {
 } from '../lib/backup';
 import { getSupabaseConfig } from '../lib/sync/config';
 import {
+  selfHostedEntitlement,
+  syncPausedMessage,
+  type EntitlementSummary,
+} from '../lib/sync/entitlement';
+import {
   SupabaseAuthGateway,
   SupabaseSyncGateway,
   type SyncAuthGateway,
@@ -127,6 +132,8 @@ import { SyncEngine } from '../lib/sync/engine';
 import {
   SyncAccountMismatchException,
   SyncAuthException,
+  SyncEntitlementException,
+  SyncException,
   type SyncResult,
   type SyncUser,
 } from '../lib/sync/models';
@@ -144,6 +151,7 @@ export interface ImportUiState {
 
 export interface SyncUiState {
   configured: boolean;
+  hostedCloud: boolean;
   loading: boolean;
   signedIn: boolean;
   email: string | null;
@@ -159,6 +167,10 @@ export interface SyncUiState {
   offline: boolean;
   pendingChanges: number;
   lastConflictCount: number;
+  entitlement: EntitlementSummary | null;
+  entitlementLoading: boolean;
+  billingBusy: 'checkout' | 'portal' | 'delete' | null;
+  billingError: string | null;
 }
 
 export interface SpeechUiState {
@@ -300,6 +312,13 @@ interface AppState {
   verifySyncCode: (code: string) => Promise<void>;
   signOutSync: () => Promise<void>;
   syncNow: () => Promise<void>;
+  refreshEntitlement: (options?: { silent?: boolean }) => Promise<void>;
+  createCheckout: (
+    plan: 'sync' | 'ask',
+    interval: 'month' | 'year',
+  ) => Promise<void>;
+  openBillingPortal: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   refreshPendingChanges: () => Promise<void>;
   noteLocalMutation: () => void;
   toast: (
@@ -381,9 +400,11 @@ const EMPTY_SPEECH: SpeechUiState = {
   systemSpeechAvailable: false,
 };
 
+const INITIAL_SUPABASE_CONFIG = getSupabaseConfig();
 const INITIAL_SYNC: SyncUiState = {
-  configured: getSupabaseConfig().configured,
-  loading: getSupabaseConfig().configured,
+  configured: INITIAL_SUPABASE_CONFIG.configured,
+  hostedCloud: INITIAL_SUPABASE_CONFIG.hostedCloud,
+  loading: INITIAL_SUPABASE_CONFIG.configured,
   signedIn: false,
   email: null,
   boundEmail: '',
@@ -398,6 +419,13 @@ const INITIAL_SYNC: SyncUiState = {
   offline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
   pendingChanges: 0,
   lastConflictCount: 0,
+  entitlement:
+    INITIAL_SUPABASE_CONFIG.configured && !INITIAL_SUPABASE_CONFIG.hostedCloud
+      ? selfHostedEntitlement()
+      : null,
+  entitlementLoading: false,
+  billingBusy: null,
+  billingError: null,
 };
 
 let initStarted = false;
@@ -2281,6 +2309,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         syncUi: {
           ...get().syncUi,
           configured: false,
+          hostedCloud: false,
+          entitlement: null,
+          entitlementLoading: false,
           loading: false,
         },
       });
@@ -2297,6 +2328,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         return user?.id ?? null;
       }),
       repository,
+      entitlement: async () => {
+        const entitlement = get().syncUi.entitlement;
+        if (!entitlement) return null;
+        return {
+          hosted: entitlement.hosted,
+          syncEnabled: entitlement.syncEnabled,
+          status: entitlement.status,
+        };
+      },
     });
     if (!syncListenersAttached && typeof window !== 'undefined') {
       syncListenersAttached = true;
@@ -2318,6 +2358,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         syncUi: {
           ...get().syncUi,
+          hostedCloud: config.hostedCloud,
+          entitlement: config.hostedCloud ? null : selfHostedEntitlement(),
           loading: true,
           boundEmail: state.boundEmail,
           lastSyncedAt: state.lastSyncedAt,
@@ -2356,6 +2398,10 @@ export const useAppStore = create<AppState>((set, get) => ({
           pendingEmail: null,
           codeSent: false,
           pendingChanges: pending,
+          entitlement: get().syncUi.hostedCloud ? null : selfHostedEntitlement(),
+          entitlementLoading: false,
+          billingBusy: null,
+          billingError: null,
         },
       });
       return;
@@ -2379,6 +2425,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           boundEmail: state.boundEmail,
           pendingEmail: null,
           codeSent: false,
+          entitlement: get().syncUi.hostedCloud ? null : selfHostedEntitlement(),
           error: `Goosh is linked to ${linked}. Remove local app data to use another account.`,
           message: null,
         },
@@ -2416,8 +2463,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         message: `Signed in as ${user.email}.`,
         pendingChanges: pending,
         lastConflictCount: 0,
+        billingError: null,
       },
     });
+    void get().refreshEntitlement();
     void get().syncNow();
   },
 
@@ -2597,6 +2646,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         error: null,
         message: 'Signed out. Local books and progress stay on this device.',
         syncing: false,
+        entitlement: get().syncUi.hostedCloud ? null : selfHostedEntitlement(),
+        billingBusy: null,
+        billingError: null,
       },
     });
     await get().refreshPendingChanges();
@@ -2613,6 +2665,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (get().syncUi.syncing) return;
+    if (state.hostedCloud && syncAuth) {
+      await get().refreshEntitlement({ silent: true });
+      const entitlement = get().syncUi.entitlement;
+      if (entitlement && entitlement.hosted && !entitlement.syncEnabled) {
+        const pending = await computePendingChanges();
+        set({
+          syncUi: {
+            ...get().syncUi,
+            syncing: false,
+            pendingChanges: pending,
+            error: syncPausedMessage(entitlement),
+          },
+        });
+        return;
+      }
+    }
     set({
       syncUi: { ...get().syncUi, syncing: true, error: null, message: null },
     });
@@ -2681,12 +2749,195 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
         return;
       }
+      if (error instanceof SyncEntitlementException) {
+        const pending = await computePendingChanges();
+        set({
+          syncUi: {
+            ...get().syncUi,
+            syncing: false,
+            pendingChanges: pending,
+            offline: false,
+            error: error.message,
+          },
+        });
+        return;
+      }
       set({
         syncUi: {
           ...get().syncUi,
           syncing: false,
           offline: true,
           error: 'Sync failed. Check your connection and try again.',
+        },
+      });
+    }
+  },
+
+  async refreshEntitlement(options) {
+    const silent = options?.silent === true;
+    const state = get().syncUi;
+    if (!state.configured) {
+      set({
+        syncUi: { ...state, entitlement: null, entitlementLoading: false },
+      });
+      return;
+    }
+    if (!state.hostedCloud) {
+      set({
+        syncUi: {
+          ...state,
+          entitlement: selfHostedEntitlement(),
+          entitlementLoading: false,
+        },
+      });
+      return;
+    }
+    if (!state.signedIn || !syncAuth) {
+      set({
+        syncUi: {
+          ...state,
+          entitlement: null,
+          entitlementLoading: false,
+        },
+      });
+      return;
+    }
+    set({
+      syncUi: {
+        ...state,
+        entitlementLoading: !silent,
+        billingError: silent ? state.billingError : null,
+      },
+    });
+    try {
+      const entitlement = await syncAuth.getEntitlement();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          entitlement,
+          entitlementLoading: false,
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          entitlementLoading: false,
+          billingError: silent
+            ? get().syncUi.billingError
+            : error instanceof SyncException
+              ? error.message
+              : 'Could not load your plan and sync status.',
+        },
+      });
+    }
+  },
+
+  async createCheckout(plan, interval) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.hostedCloud) return;
+    if (!state.signedIn) {
+      set({
+        syncUi: {
+          ...state,
+          billingError: 'Sign in under Sync & Account before upgrading.',
+        },
+      });
+      return;
+    }
+    if (state.billingBusy) return;
+    set({
+      syncUi: { ...state, billingBusy: 'checkout', billingError: null },
+    });
+    try {
+      const url = await auth.createCheckout(plan, interval);
+      set({ syncUi: { ...get().syncUi, billingBusy: null } });
+      if (typeof window !== 'undefined') window.location.assign(url);
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          billingBusy: null,
+          billingError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not start checkout. Try again.',
+        },
+      });
+    }
+  },
+
+  async openBillingPortal() {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.hostedCloud) return;
+    if (!state.signedIn) return;
+    if (state.billingBusy) return;
+    set({
+      syncUi: { ...state, billingBusy: 'portal', billingError: null },
+    });
+    try {
+      const url = await auth.createPortalSession();
+      set({ syncUi: { ...get().syncUi, billingBusy: null } });
+      if (typeof window !== 'undefined') window.location.assign(url);
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          billingBusy: null,
+          billingError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not open the subscription portal. Try again.',
+        },
+      });
+    }
+  },
+
+  async deleteAccount() {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.hostedCloud || !state.signedIn) {
+      return;
+    }
+    if (state.billingBusy) return;
+    set({
+      syncUi: { ...state, billingBusy: 'delete', billingError: null },
+    });
+    try {
+      await auth.deleteAccount();
+      try {
+        await auth.signOut();
+      } catch {
+        // The auth user is already gone; local sign-out is best effort.
+      }
+      await syncRepository?.resetSyncBinding();
+      const pending = await computePendingChanges();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          billingBusy: null,
+          signedIn: false,
+          email: null,
+          codeSent: false,
+          pendingEmail: null,
+          error: null,
+          entitlement: null,
+          pendingChanges: pending,
+          message:
+            'Your Goosh account and synced cloud data were deleted. Local books on this device stay until you remove them under Settings → Data.',
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          billingBusy: null,
+          billingError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not delete your account. Try again.',
         },
       });
     }

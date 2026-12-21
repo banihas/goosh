@@ -96,10 +96,20 @@ support on Android per release.
 - **Shared core:** `crates/goosh-core` provides deterministic text filtering,
   code detection, layout extraction, narration chunking, search, hashing, sync
   diffing, and export formatting for the WASM web client and native desktop.
-- **Not in scope for the open-source release:** hosted Goosh accounts/billing,
-  hosted narration voices, and the future hosted RAG tier (a separate paid
-  service); full localization; Linux desktop packaging. Self-hosted Supabase
-  sync and the open-source clients themselves are in scope.
+- **Hosted cloud vs. self-host:** local use and self-hosted Supabase sync are
+  free; there is no free hosted-sync tier. The separate paid Goosh hosted cloud
+  service funds development: Goosh Sync ($3.99/month or $39/year) adds hosted
+  Supabase sync of metadata, annotations, positions, and settings with email
+  one-time-code sign-in; Goosh Ask ($9.99/month or $99/year, planned with
+  `goosh-rag`) will include Sync plus library-wide search/ask with cited
+  answers and a monthly question quota. Paddle is merchant of record. The
+  entitlement tier, RLS enforcement, edge functions, mock tests, and operator
+  docs ship in this repository; the open-source client and self-host path stay
+  fully usable and AGPL-3.0-only.
+- **Not in scope for the open-source release:** hosted narration voices,
+  production Paddle/Supabase/email accounts and keys, the future hosted RAG
+  service implementation (`goosh-rag`; the `ask` entitlement tier exists now),
+  full localization, and Linux desktop packaging.
 
 ## Terminology
 

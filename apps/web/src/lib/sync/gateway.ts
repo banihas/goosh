@@ -6,6 +6,7 @@ import {
   keychainSet,
 } from '../platform';
 import { getSupabaseConfig } from './config';
+import { parseEntitlement, type EntitlementSummary } from './entitlement';
 import {
   SyncAuthException,
   SyncException,
@@ -23,6 +24,13 @@ export interface SyncAuthGateway {
   sendOtp(email: string): Promise<void>;
   verifyOtp(email: string, code: string): Promise<SyncUser>;
   signOut(): Promise<void>;
+  getEntitlement(): Promise<EntitlementSummary | null>;
+  createCheckout(
+    plan: 'sync' | 'ask',
+    interval: 'month' | 'year',
+  ): Promise<string>;
+  createPortalSession(): Promise<string>;
+  deleteAccount(): Promise<void>;
 }
 
 export interface SyncGateway {
@@ -182,6 +190,67 @@ export class SupabaseAuthGateway implements SyncAuthGateway {
       await client.auth.signOut();
     } catch {
       // Local state is always cleared; offline sign-out still succeeds.
+    }
+  }
+
+  async getEntitlement(): Promise<EntitlementSummary | null> {
+    const client = getSupabaseClient();
+    if (!client) return null;
+    const { data, error } = await client.rpc('get_my_entitlement');
+    if (error) {
+      throw new SyncException('Could not load your plan and sync status.');
+    }
+    return parseEntitlement(data);
+  }
+
+  async createCheckout(
+    plan: 'sync' | 'ask',
+    interval: 'month' | 'year',
+  ): Promise<string> {
+    const client = this.requireClient();
+    const { data, error } = await client.functions.invoke('create-checkout', {
+      body: { plan, interval },
+    });
+    if (error) {
+      throw new SyncException(
+        'Could not start checkout. Check your connection and try again.',
+      );
+    }
+    const record = asRecord(data);
+    const url = record && typeof record.url === 'string' ? record.url : '';
+    if (!/^https?:\/\//.test(url)) {
+      throw new SyncException('Checkout did not return a valid link. Try again.');
+    }
+    return url;
+  }
+
+  async createPortalSession(): Promise<string> {
+    const client = this.requireClient();
+    const { data, error } = await client.functions.invoke('customer-portal', {
+      body: {},
+    });
+    if (error) {
+      throw new SyncException(
+        'Could not open the subscription portal. Check your connection and try again.',
+      );
+    }
+    const record = asRecord(data);
+    const url = record && typeof record.url === 'string' ? record.url : '';
+    if (!/^https?:\/\//.test(url)) {
+      throw new SyncException('The subscription portal did not return a valid link.');
+    }
+    return url;
+  }
+
+  async deleteAccount(): Promise<void> {
+    const client = this.requireClient();
+    const { error } = await client.functions.invoke('delete-account', {
+      body: {},
+    });
+    if (error) {
+      throw new SyncException(
+        'Could not delete your account. Check your connection and try again.',
+      );
     }
   }
 }

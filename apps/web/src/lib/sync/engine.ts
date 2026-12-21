@@ -2,6 +2,7 @@ import type { AppSettings } from '../../types';
 import type { SyncAuthGateway, SyncGateway } from './gateway';
 import {
   SyncAccountMismatchException,
+  SyncEntitlementException,
   emptySyncResult,
   type RemoteBook,
   type RemoteHighlight,
@@ -14,11 +15,18 @@ import {
   type SyncRepository,
 } from './repository';
 
+export interface SyncEntitlementGate {
+  hosted: boolean;
+  syncEnabled: boolean;
+  status?: string;
+}
+
 export interface SyncEngineDeps {
   auth: SyncAuthGateway;
   gateway: SyncGateway;
   repository: SyncRepository;
   now?: () => number;
+  entitlement?: () => Promise<SyncEntitlementGate | null>;
 }
 
 function dataUrlBytes(dataUrl: string): ArrayBuffer | null {
@@ -77,6 +85,16 @@ export class SyncEngine {
       throw new SyncAccountMismatchException(
         `Goosh is linked to ${linked}. Remove local app data to use another account.`,
       );
+    }
+    if (this.deps.entitlement) {
+      const gate = await this.deps.entitlement();
+      if (gate && gate.hosted && !gate.syncEnabled) {
+        throw new SyncEntitlementException(
+          gate.status === 'past_due'
+            ? 'Your Goosh Sync grace period has ended. Renew in Settings → Account & Billing to resume sync. Your local library is unchanged.'
+            : 'Goosh Sync is not active for this account. Your local library is unchanged; see Settings → Account & Billing to upgrade.',
+        );
+      }
     }
     if (state.userId === null) {
       // First account on this device: push any library/progress/annotations
