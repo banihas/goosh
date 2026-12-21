@@ -3,7 +3,7 @@ name = "goosh-desktop"
 description = "Goosh desktop shell: Tauri 2 wrapper around the Goosh web app with native storage, keychain, dialogs and speech."
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 rust-version = "1.92"
 
 [lib]

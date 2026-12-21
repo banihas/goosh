@@ -171,3 +171,10 @@ cargo test -p goosh-desktop keychain_roundtrip -- --ignored
 - The webview CSP is left at Tauri's default (`null`) to keep bundled WASM/OCR
   workers and optional Supabase networking working; tighten before public
   distribution if required.
+
+## Self-hosting and license
+
+Set optional `VITE_SUPABASE_*` values in `apps/web/.env.local` before building
+to enable self-hosted sync; see [`docs/self-hosting.md`](../../docs/self-hosting.md).
+The bundle declares `license: AGPL-3.0-only` and includes the root `LICENSE`
+via `bundle.licenseFile`; see [`LICENSE`](../../LICENSE).

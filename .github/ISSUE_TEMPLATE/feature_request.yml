@@ -1,0 +1,63 @@
+name: Feature request
+description: Suggest an improvement or new capability for Goosh.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Goosh is local-first and privacy-first; proposals
+        should explain how they fit the local/opt-in cloud boundaries in
+        PRODUCT.md. Do not include secrets or private content.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      description: Which surface would this affect?
+      options:
+        - Web app (apps/web)
+        - Desktop app (macOS/Windows)
+        - Android app (Flutter)
+        - Rust core
+        - Sync / self-hosting
+        - Docs / site
+        - Multiple surfaces
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you want. Keep local-first/offline and no-telemetry expectations in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you tried.
+    validations:
+      required: false
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility and privacy impact
+      description: Does it touch local storage keys, backup format, sync schema, API keys, or network requests?
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and discussions for this request.
+          required: true
+        - label: I removed any secrets or private content from this request.
+          required: true

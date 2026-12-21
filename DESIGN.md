@@ -11,10 +11,17 @@ text.
 
 ## Source of truth
 
-All tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`, `PageVoiceTokens`,
-`ReaderPalette`, `PageVoiceType`, `PageVoiceSpace`, `PageVoiceRadii`,
-`PageVoiceMotion`, `PageVoiceTargets`, `PageVoiceBookplates`). Widgets use the
-semantic roles; raw color literals and ad-hoc font sizes belong nowhere else.
+The Flutter client's tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`,
+`PageVoiceTokens`, `ReaderPalette`, `PageVoiceType`, `PageVoiceSpace`,
+`PageVoiceRadii`, `PageVoiceMotion`, `PageVoiceTargets`,
+`PageVoiceBookplates`); the React web lead ports the same Margin tokens to
+`apps/web/src/styles/tokens.css`. The Tauri desktop app embeds the React web
+build and shares those tokens. Widgets/components use the semantic roles; raw
+color literals and ad-hoc font sizes belong nowhere else.
+
+Goosh was formerly PageVoice: internal Dart class names (`PageVoice*`) are kept
+to avoid churning the Flutter client and tests; user-visible names are Goosh.
+See the technical identity table in `README.md`.
 
 ### Color — brand chrome (Ink & Chalk)
 
@@ -128,7 +135,8 @@ Rendered page-1 covers remain preferred.
   close on Escape and Android back, exclude background controls from pointer
   and semantics, and restore focus to the invoking control on close.
 - Flutter web semantics are enabled at app startup; there is no accessibility
-  placeholder step.
+  placeholder step. The React web lead (`apps/web`) exposes native HTML/ARIA
+  semantics and keyboard focus across its shell, reader, and dialogs.
 
 ### Layout and text scaling
 
@@ -186,7 +194,9 @@ Rendered page-1 covers remain preferred.
 ## Brand assets
 
 The in-app Goosh mark (`PageVoiceMark`/`PageVoiceWordmark` in
-`lib/ui/brand.dart`) matches the generated assets: `web/favicon.png`,
+`lib/ui/brand.dart`, and the matching React `BrandMark` in
+`apps/web/src/components/BookCover.tsx`) matches the generated assets:
+`apps/web/public/favicon.png`, `apps/web/public/icons/`, `web/favicon.png`,
 `web/icons/Icon-192.png`,
 `Icon-512.png`, `Icon-maskable-192.png`, `Icon-maskable-512.png`, Android
 legacy mipmaps (mdpi–xxxhdpi), adaptive icons
@@ -203,6 +213,11 @@ central safe zone.
   non-color-only state, reduced motion, explicit control labels and states.
 - Android: TalkBack labels/states/actions, 48 dp targets, 200% font scale,
   no clipped bars, and dark-aware launch.
-- Automated coverage lives in `test/theme_tokens_test.dart` and
-  `test/accessibility_ui_test.dart`; runtime checks are captured in the
-  ship's Chrome and emulator proof.
+- Automated coverage lives in `test/theme_tokens_test.dart`,
+  `test/accessibility_ui_test.dart`, and web tests under
+  `apps/web/src/test/` (contrast/tokens, storage, extraction, TTS, sync,
+  backup, OCR helpers, and export); runtime checks are captured in the ship's
+  Chrome and emulator proof.
+- The static docs site (`site/`) follows the same Ink & Chalk palette, bundled
+  Literata/Atkinson Hyperlegible fonts, 44 px targets, visible focus rings, and
+  reduced-motion handling, with no external requests or scripts.

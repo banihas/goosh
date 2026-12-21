@@ -47,12 +47,20 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# PageVoice local-only secrets and generated state
+# Local-only secrets and generated state (never commit real env files)
+.env
+.env.*
+!.env.example
+!**/.env.example
 env/*.json
 !env/example.json
 .supabase/
 supabase/.branches/
 supabase/.temp/
+*.pem
+*.p12
+*.keystore
+*.jks
 
 # Node / pnpm workspace
 node_modules/

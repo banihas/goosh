@@ -4,13 +4,14 @@ The TypeScript + React web lead for Goosh: a Spotify-style desktop shell around
 Goosh's Ink & Chalk ("Margin") reading room. Local-first storage, reflowed PDF
 chapters, highlights, bookmarks/notes, Text Filter, collections and reading
 queue, in-book search, on-device OCR, and text-synced narration run in the
-browser. The Flutter app remains the Android client and the behavioral source
-of truth.
+browser. The Flutter app at the repository root remains the Android client and
+the existing Flutter web preview; shared behavior is pinned by the Rust core
+parity fixtures.
 
 ## Requirements
 
 - Node 22+
-- pnpm 10+ (workspace root `pnpm-workspace.yaml`)
+- pnpm 12+ (workspace root `pnpm-workspace.yaml`)
 - Optional: Docker + Supabase CLI for local cloud sync verification
 
 ## Commands
@@ -152,3 +153,9 @@ unless the user configures the cloud features above.
   scans is limited; OCR books contain text chapters only (no extracted figures).
 - Remote metadata-only books require importing the same PDF on the device to
   attach content; annotations and progress preserved locally are retained.
+
+## Self-hosting and license
+
+Static deployment and optional Supabase setup are documented in
+[`docs/self-hosting.md`](../../docs/self-hosting.md). Goosh is licensed under
+`AGPL-3.0-only`; see [`LICENSE`](../../LICENSE).

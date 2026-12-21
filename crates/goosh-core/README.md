@@ -1,7 +1,7 @@
 # goosh-core
 
 Pure, deterministic, UTF-16-offset-compatible plumbing for Goosh, shared by the
-browser web app (WASM) and the future desktop app (native). No I/O, no globals,
+browser web app (WASM) and the Tauri desktop app (native). No I/O, no globals,
 no platform dependencies outside the optional `wasm` feature.
 
 ## Modules
@@ -106,5 +106,9 @@ node ../../node_modules/.pnpm/vite-node@*/node_modules/vite-node/vite-node.mjs s
 ```
 
 The synthetic workload is 8 chapters / 320 paragraphs and 12 pages / 432 lines.
-See the ship report
-`/Users/Banihas/firstmate/data/goosh-rust-core/report.md` for recorded timings.
+Run both commands locally to compare timings on your machine.
+
+## License
+
+`goosh-core` is part of Goosh and licensed under `AGPL-3.0-only` (inherited from
+the workspace); see [`LICENSE`](../../LICENSE).

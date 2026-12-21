@@ -1,4 +1,4 @@
--- PageVoice sync RLS verification.
+-- Goosh sync RLS verification.
 --
 -- Run after `supabase db reset`:
 --   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \

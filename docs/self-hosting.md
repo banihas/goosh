@@ -1,0 +1,273 @@
+# Self-hosting Goosh
+
+Goosh is local-first and works with no backend. Self-hosting is only needed if
+you want the optional cloud sync (account metadata, reading progress, text
+highlights, cover thumbnails, and syncable preferences across devices). PDFs,
+notes, bookmarks, collections, the reading queue, listening positions, OCR
+text, caches, and API keys always stay on the device.
+
+This guide covers:
+
+1. Hosting the static web/PWA build
+2. Running the optional Supabase sync backend (local or hosted)
+3. Configuring email OTP and redirect URLs
+4. Required build-time env vars for web, desktop, and Android
+5. Bring-your-own-key TTS providers
+6. Privacy and security notes
+
+The repository is licensed under `AGPL-3.0-only`; see the
+[License section](../README.md#license). Running your own unmodified copy is
+free. If you modify Goosh and make it available to users over a network, you
+must offer those users the corresponding modified source under the AGPL.
+
+## 1. Host the web app (static)
+
+The web app builds to static files:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm -C apps/web build
+# serve apps/web/dist over HTTPS
+```
+
+`apps/web/dist` contains the PWA shell, bundled fonts/icons/OCR/PDF.js assets,
+and a service worker. Serve it over HTTPS so the service worker, clipboard,
+and WebCrypto-backed key storage work. Configure an SPA fallback to
+`index.html` for non-file routes (`/library`, `/reader/...`, `/import`,
+`/settings`). The app uses hash-free client routing via React Router.
+
+- **No backend:** leave `VITE_SUPABASE_*` unset. Settings → Sync shows that
+  sync isn't configured; everything else works offline.
+- **With sync:** set the two `VITE_*` variables below before
+  `pnpm -C apps/web build`, then deploy the resulting `dist/`.
+
+Example nginx location:
+
+```nginx
+location / {
+  try_files $uri $uri/ /index.html;
+}
+```
+
+Serve all assets from the same origin. The CSP/service worker precache expects
+local assets; Goosh does not load fonts or brand assets from a CDN.
+
+### Desktop app builds
+
+The Tauri desktop app embeds the same `apps/web` build. Set the env vars in
+`apps/web/.env.local` (or export them in the build shell) before building:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm -C apps/desktop tauri build
+```
+
+Vite bakes the values into the frontend bundle at build time. Build-time
+configuration is not a secret if it only contains the Supabase URL and
+anon/publishable key, but still keep `.env.local` out of Git (`*.local` is
+ignored). See [`apps/desktop/README.md`](../apps/desktop/README.md) for macOS
+and Windows prerequisites.
+
+## 2. Optional Supabase sync backend
+
+The schema, row-level security (RLS) policies, and private cover bucket live in
+[`supabase/migrations/20261219000001_pagevoice_sync.sql`](../supabase/migrations/20261219000001_pagevoice_sync.sql).
+Syncable tables are:
+
+- `public.books` — book metadata keyed by `(user_id, book_hash)`
+- `public.reading_progress` — reading position
+- `public.highlights` — text highlights
+- `public.user_settings` — reader and TTS preferences JSON (`tts_json` never
+  contains API keys)
+- Storage bucket `book-covers` (private) at `<user_id>/<book_hash>.jpg`
+
+Each table and bucket folder is restricted to `auth.uid()`; anonymous access is
+revoked. The migration filename retains its historical `pagevoice` name for
+migration-history stability.
+
+### Local development (Docker + Supabase CLI)
+
+```sh
+supabase start                         # applies supabase/migrations to local stack
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+supabase status                        # prints API URL and anon/publishable key
+```
+
+Local email OTP messages are captured by Mailpit at `http://127.0.0.1:54324`.
+Set `apps/web/.env.local`:
+
+```dotenv
+VITE_SUPABASE_URL=http://127.0.0.1:54321
+VITE_SUPABASE_ANON_KEY=<local anon/publishable key from `supabase status`>
+```
+
+The local template in `supabase/config.jsonc` sends the 6-digit code
+(`{{ .Token }}`) with subject "Your Goosh sign-in code".
+
+### Hosted Supabase project
+
+1. Create a project at <https://supabase.com/dashboard> and note the project
+   ref, API URL, and **anon/publishable** key from **Project Settings → API**.
+2. Install the Supabase CLI and authenticate:
+   ```sh
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   ```
+3. Apply the migration:
+   ```sh
+   supabase db push
+   ```
+   Alternatively paste the migration SQL into the dashboard SQL editor (or run
+   it with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261219000001_pagevoice_sync.sql`).
+4. Confirm the migration created the tables, RLS policies, and private
+   `book-covers` bucket. Run the RLS verification against the project only if
+   you have direct database access:
+   ```sh
+   psql "postgresql://postgres.<ref>:<db-password>@<host>:5432/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+   ```
+5. Configure email OTP and redirect URLs (next section).
+6. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for your client
+   build (section 4).
+
+The legacy migration file lives in `supabase/migrations/` and is not renamed
+automatically if you deploy changes; always add new migrations rather than
+editing applied ones.
+
+## 3. Email OTP and redirect URLs
+
+Goosh uses passwordless **email one-time codes** (`signInWithOtp` +
+`verifyOtp` with the emailed 6-digit code), not a browser redirect.
+
+1. In **Authentication → Providers**, enable the **Email** provider.
+2. In **Authentication → Email Templates**, edit the **Magic Link** template so
+   it includes `{{ .Token }}`. The default magic-link-only template does not
+   show a code and will not work with Goosh. Copy the wording from
+   [`supabase/templates/magic_link.html`](../supabase/templates/magic_link.html):
+
+   ```html
+   <h2>Your Goosh sign-in code</h2>
+   <p>Enter this one-time code in Goosh Settings → Sync &amp; Account:</p>
+   <p style="font-size: 24px; font-weight: 700; letter-spacing: 4px;">{{ .Token }}</p>
+   ```
+
+3. Configure a production **SMTP provider** under **Authentication → Settings
+   → SMTP** (local Mailpit is for development only). Set a sender address you
+   control and review the email rate limit.
+4. In **Authentication → URL Configuration**:
+   - Set **Site URL** to your canonical HTTPS web origin (for example
+     `https://goosh.example.com`).
+   - Add every origin you use to **Redirect URLs**: local development
+     (`http://localhost:5173`, `http://127.0.0.1:5173`) and production origins.
+     The desktop app loads the bundled frontend from a Tauri origin
+     (`tauri://localhost` on macOS, `http://tauri.localhost` on Windows); add
+     those if you use sign-in there.
+   - Keep `enable_signup` enabled if you want new readers to create an account,
+     or disable it after creating accounts to make the deployment invite-only.
+5. Keep OTP length 6 and expiry reasonable (local default: 3600 seconds).
+
+Because the apps verify the code directly, no deep link or redirect handler is
+required; the allow-list still protects against open redirects if a magic link
+is ever clicked.
+
+## 4. Build-time environment variables
+
+### Web and desktop (Vite)
+
+Copy the template and fill only what you use; never commit it:
+
+```sh
+cp apps/web/.env.example apps/web/.env.local
+```
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | For sync only | Supabase project API URL |
+| `VITE_SUPABASE_ANON_KEY` | For sync only | Supabase anon/publishable key (safe for clients; must be protected by RLS) |
+| `VITE_OPENROUTER_BASE_URL` | No | Override OpenRouter endpoint default `https://openrouter.ai/api/v1` (dev/mock/proxy) |
+| `VITE_ELEVENLABS_BASE_URL` | No | Override ElevenLabs endpoint default `https://api.elevenlabs.io` (dev/mock/proxy) |
+
+When both Supabase values are absent or blank, the app runs fully local-only.
+Do **not** place `SUPABASE_SERVICE_ROLE_KEY`, TTS API keys, or any other secret
+in these variables: Vite embeds `VITE_*` values into the client bundle. Only
+the anon/publishable key belongs in client env.
+
+### Flutter Android (Dart defines)
+
+The Flutter app reads compile-time defines in `lib/config/app_config.dart`.
+Pass them on the command line:
+
+```sh
+flutter run \
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_PUBLISHABLE_KEY
+```
+
+Or copy [`env/example.json`](../env/example.json) to `env/local.json` (ignored
+by Git) and run:
+
+```sh
+flutter run --dart-define-from-file=env/local.json
+```
+
+`OPENROUTER_BASE_URL` and `ELEVENLABS_BASE_URL` in that file are debug-only
+mock/proxy overrides and are ignored in release builds. Real provider API keys
+are never build-time env values.
+
+For a release build with self-hosted sync:
+
+```sh
+flutter build apk \
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_PUBLISHABLE_KEY
+```
+
+## 5. Bring-your-own-key TTS providers
+
+Goosh ships no hosted narration service and does not bundle provider keys.
+Readers choose a voice source in **Settings → Narration**:
+
+- **Device voice** — offline OS/browser speech (macOS `say`, Windows SAPI,
+  Android `TextToSpeech`, or Web Speech API). No key, no network.
+- **OpenRouter / ElevenLabs** — the reader pastes their own provider API key in
+  Settings. Keys are stored in the OS keychain (desktop/Android secure storage)
+  or encrypted with AES-GCM using a per-device key in the browser; they are
+  never synced, backed up, exported, or logged.
+- Only the current passage is sent to the chosen provider; the provider bills
+  the reader's account directly. Optional offline cloud-audio downloads require
+  an explicit confirmation before network calls.
+
+If you operate a self-hosted proxy, point `VITE_OPENROUTER_BASE_URL` /
+`VITE_ELEVENLABS_BASE_URL` (web/desktop) or the debug-only Flutter overrides at
+it during development. Do not ship shared provider keys inside a client build;
+each user must supply their own key unless you run a separate server-side
+proxy with its own authentication and abuse controls (out of scope for this
+repository).
+
+## 6. Privacy and security notes
+
+- **What leaves the device:** only when the user opts in — metadata, reading
+  progress, text highlights, synced preferences, and cover thumbnails to the
+  configured Supabase project; the active passage to the user's chosen cloud
+  TTS provider. PDFs, extracted text, notes, bookmarks, image highlights,
+  collections, reading queue, listening position, OCR text, and caches never
+  leave the device through sync.
+- **No telemetry:** Goosh includes no analytics or telemetry SDK and no external
+  font/CDN requests.
+- **Client key safety:** use the Supabase anon/publishable key; RLS isolates
+  every user's rows and storage folder. Never expose the service-role key to
+  clients or commit it to the repository. Rotate any accidentally committed
+  secret and report it per [`SECURITY.md`](../SECURITY.md).
+- **Transport:** serve the static web app and Supabase over HTTPS; configure
+  allowed origins in Supabase Auth and do not widen the redirect allow-list to
+  untrusted domains.
+- **Database:** verify the RLS test (`supabase/tests/rls.sql`) after migration
+  changes; keep `storage.buckets` private for `book-covers`.
+- **Backups/exports:** Goosh backup/export files never include PDFs or API keys.
+  Treat a backup file as personal reading data when storing or sharing it.
+- **Operational hygiene:** keep `.env.local`, `env/local.json`, signing keys,
+  and local Supabase state out of version control. `scripts/secret-scan.sh`
+  checks tracked files before you push.
+- **AGPL:** if you host a modified Goosh for others, provide the corresponding
+  source and preserve the license notice.

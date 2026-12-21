@@ -9,15 +9,15 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Goosh — A private reading room for PDFs</title>
-  <meta name="description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
+  <meta name="description" content="Goosh is an open-source, local-first PDF reading and listening app for web, desktop, and Android, with reflowed reading, text-synced narration, on-device OCR, and optional self-hosted sync that never uploads PDFs.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Goosh">
   <meta property="og:title" content="Goosh — A private reading room for PDFs">
-  <meta property="og:description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
+  <meta property="og:description" content="Goosh is an open-source, local-first PDF reading and listening app for web, desktop, and Android, with reflowed reading, text-synced narration, on-device OCR, and optional self-hosted sync that never uploads PDFs.">
   <meta property="og:image" content="assets/goosh-mark.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Goosh — A private reading room for PDFs">
-  <meta name="twitter:description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
+  <meta name="twitter:description" content="Goosh is an open-source, local-first PDF reading and listening app for web, desktop, and Android, with reflowed reading, text-synced narration, on-device OCR, and optional self-hosted sync that never uploads PDFs.">
   <link rel="icon" href="assets/goosh-mark.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="assets/goosh-mark.png">
   <link rel="preload" href="fonts/Literata-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
@@ -43,6 +43,7 @@
           <li><a href="#margin">Identity</a></li>
           <li><a href="#features">Features</a></li>
           <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#open-source">Open source</a></li>
           <li><a href="#docs">Docs</a></li>
         </ul>
       </nav>
@@ -60,8 +61,9 @@
             <a class="text-link" href="#docs">Read the project docs</a>
           </div>
           <ul class="hero-points" role="list">
-            <li>Web and Android</li>
+            <li>Web, desktop, and Android</li>
             <li>Device speech works offline</li>
+            <li>Open source · AGPL-3.0-only</li>
             <li>No account required</li>
           </ul>
         </div>
@@ -155,6 +157,11 @@
             <p class="feature-meta">Themes: Paper · Sepia · Night</p>
           </li>
           <li class="feature">
+            <h3>Desktop app for macOS and Windows</h3>
+            <p>The same reading room as a native Tauri app: local SQLite storage, OS keychain for API keys and sessions, native file dialogs and drag-drop, and macOS or Windows system speech — with the React web build embedded locally and no dev server required.</p>
+            <p class="feature-meta">Tauri 2 · shared Rust core · macOS and Windows</p>
+          </li>
+          <li class="feature">
             <h3>Highlights, notes, bookmarks</h3>
             <p>Select a passage to highlight it, attach a note anchored to a paragraph or sentence, or set a bookmark. Export annotations as Markdown or JSON generated on the device.</p>
             <p class="feature-meta">Notes and bookmarks stay on the device</p>
@@ -227,15 +234,35 @@
       </div>
     </section>
 
+    <section class="section open-source" id="open-source">
+      <div class="wrap">
+        <h2 id="open-source-title">Open source under AGPL-3.0</h2>
+        <p class="section-intro">Goosh is free software licensed under the GNU Affero General Public License v3.0 only. You can use, study, modify, and self-host it for free, including running an unmodified copy. If you modify Goosh and make it available to users over a network, you must offer them the corresponding modified source under the AGPL.</p>
+        <p class="section-intro">The web, desktop, Android, Rust core, and self-hosting schema in this repository stay open source. The paid hosted Goosh Cloud sync service (and a future RAG tier) funds development separately. Continuous integration checks every surface on pull requests without secrets: web typecheck/tests/build, Rust fmt/clippy/tests, Android Flutter analyze/tests/build, and Tauri bundles for macOS and Windows.</p>
+      </div>
+    </section>
+
     <section class="section docs" id="docs">
       <div class="wrap">
         <h2 id="docs-title">Project docs</h2>
-        <p class="section-intro">The product and design record sits next to this site in the repository.</p>
+        <p class="section-intro">The product, design, self-hosting, community, and license records sit next to this site in the repository.</p>
         <ul class="docs-list" role="list">
           <li>
             <a href="../README.md">
               <span class="doc-name">README.md</span>
-              <span class="doc-desc">Goosh overview and pointers to the product context, design system, and sync notes.</span>
+              <span class="doc-desc">Goosh overview, features, screenshots, quick start for each surface, privacy notes, and license.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../docs/self-hosting.md">
+              <span class="doc-name">docs/self-hosting.md</span>
+              <span class="doc-desc">Host the static web app, set up optional Supabase sync, apply migrations, configure email OTP and redirect URLs, and set build-time env vars.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../LICENSE">
+              <span class="doc-name">LICENSE</span>
+              <span class="doc-desc">Full GNU Affero General Public License v3.0 text (SPDX: AGPL-3.0-only).</span>
             </a>
           </li>
           <li>
@@ -251,9 +278,33 @@
             </a>
           </li>
           <li>
+            <a href="../CONTRIBUTING.md">
+              <span class="doc-name">CONTRIBUTING.md</span>
+              <span class="doc-desc">Development setup, branch/commit/PR flow, and required checks for web, Rust, Android, and docs changes.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../SECURITY.md">
+              <span class="doc-name">SECURITY.md</span>
+              <span class="doc-desc">Private vulnerability reporting, supported versions, and the no-secrets rule.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../CODE_OF_CONDUCT.md">
+              <span class="doc-name">CODE_OF_CONDUCT.md</span>
+              <span class="doc-desc">Contributor Covenant 2.1 and how to report conduct concerns.</span>
+            </a>
+          </li>
+          <li>
             <a href="../supabase/README.md">
               <span class="doc-name">supabase/README.md</span>
-              <span class="doc-desc">Local Supabase configuration notes for the optional account sync path.</span>
+              <span class="doc-desc">Migrations, RLS test, local config, and email template for the optional sync backend.</span>
+            </a>
+          </li>
+          <li>
+            <a href="../.github/workflows/ci.yml">
+              <span class="doc-name">.github/workflows/</span>
+              <span class="doc-desc">CI definitions for web, Rust, Android Flutter, and Tauri desktop builds.</span>
             </a>
           </li>
         </ul>
@@ -272,7 +323,7 @@
           </svg>
           <span>Goosh</span>
         </a>
-        <p class="footer-tagline">A private, local-first PDF reading room for web and Android.</p>
+        <p class="footer-tagline">An open-source, local-first PDF reading and listening app for web, desktop, and Android.</p>
       </div>
       <nav aria-label="Footer">
         <ul class="footer-nav" role="list">
@@ -280,19 +331,21 @@
           <li><a href="#margin">Identity</a></li>
           <li><a href="#features">Features</a></li>
           <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#open-source">Open source</a></li>
           <li><a href="#docs">Docs</a></li>
         </ul>
       </nav>
       <div class="footer-note">
         <p>This page is plain HTML and CSS with bundled fonts and no external requests, scripts, or trackers. Literata and Atkinson Hyperlegible are used under the SIL Open Font License.</p>
         <ul class="license-links" role="list">
+          <li><a href="../LICENSE">Goosh license (AGPL-3.0-only)</a></li>
           <li><a href="fonts/OFL-Literata.txt">Literata license</a></li>
           <li><a href="fonts/OFL-AtkinsonHyperlegible.txt">Atkinson Hyperlegible license</a></li>
         </ul>
       </div>
     </div>
     <div class="wrap footer-base">
-      <p>Goosh · Margin design system</p>
+      <p>Goosh · AGPL-3.0-only · Margin design system</p>
       <p>Private reading room, local by construction.</p>
     </div>
   </footer>

@@ -1,0 +1,82 @@
+name: Bug report
+description: Report a reproducible problem in Goosh.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please do not include API keys, access tokens,
+        `.env` contents, or private PDFs/text you do not want public.
+        Security vulnerabilities should be reported privately per SECURITY.md.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      description: Where did you see the problem?
+      options:
+        - Web app (apps/web)
+        - Desktop app (macOS)
+        - Desktop app (Windows)
+        - Android app (Flutter)
+        - Rust core (crates/goosh-core)
+        - Docs site / docs
+        - Sync / Supabase self-hosting
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Release version, commit SHA, or branch.
+      placeholder: "main @ abc1234, or Goosh 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS/browser/device, Node/pnpm/Rust/Flutter versions if relevant.
+      placeholder: "macOS 15.5, Chrome 140; or Windows 11, Goosh desktop 0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps; use the bundled sample PDF if possible.
+      placeholder: |
+        1. Open Settings -> ...
+        2. Import sample.pdf
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include errors or console output with secrets removed.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Screenshots, logs, whether it reproduces offline or in a fresh profile, and any storage/sync state involved.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed all secrets, API keys, and private content from this report.
+          required: true

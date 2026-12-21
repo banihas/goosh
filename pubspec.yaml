@@ -1,7 +1,9 @@
 name: pagevoice
-description: "PageVoice — a local-first PDF reading app with AI narration."
+description: "Goosh — an open-source, local-first PDF reading and listening app."
 publish_to: 'none'
 version: 1.0.0+1
+# SPDX-License-Identifier: AGPL-3.0-only
+license: AGPL-3.0-only
 
 environment:
   sdk: ^3.14.0

@@ -229,6 +229,7 @@ export function SettingsPage() {
             <section className="settings-section" aria-labelledby="licenses-title">
               <h2 id="licenses-title">Open-source &amp; licenses</h2>
               <ul className="about-list">
+                <li>Goosh — AGPL-3.0-only (GNU Affero General Public License v3.0)</li>
                 <li>Literata — SIL Open Font License 1.1</li>
                 <li>Atkinson Hyperlegible — SIL Open Font License 1.1</li>
                 <li>Roboto Mono — Apache License 2.0</li>

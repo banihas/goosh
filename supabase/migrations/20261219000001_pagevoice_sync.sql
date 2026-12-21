@@ -1,4 +1,4 @@
--- PageVoice cloud sync schema, row-level security, and private cover bucket.
+-- Goosh cloud sync schema, row-level security, and private cover bucket.
 -- Syncable tables mirror the local SQLite records that are safe to sync:
 -- book metadata, reading progress, highlights, and reader/TTS preferences.
 -- Device-local paths, extraction artifacts, narration caches, and API keys are

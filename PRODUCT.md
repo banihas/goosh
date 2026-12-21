@@ -5,15 +5,20 @@
 Goosh is for readers who want a private, calm PDF reading room on their own
 devices: people who read long documents, need a reflowed mobile-friendly
 edition, highlight passages, and want text-synced narration without handing a
-library or an API key to a hosted service. It is designed for desktop web as
-the lead surface and Android as a fully supported target, with a WCAG 2.2 AA
-commitment on web and TalkBack plus 200% text support on Android per release.
+library or an API key to a hosted service. It is open source under
+`AGPL-3.0-only` and supports web (the lead surface), macOS and Windows desktop,
+and Android, with a WCAG 2.2 AA commitment on web and TalkBack plus 200% text
+support on Android per release.
 
 ## Local-first product truth
 
 - PDFs, extracted chapters, figures, covers, highlights, reading progress, and
   the narration cache live on the device. The optional sync path matches PDFs
   by content hash and never uploads the PDF files themselves.
+- Web stores data in IndexedDB (`goosh-web`); the Tauri desktop app stores it in
+  SQLite (`goosh.sqlite3`) with original PDFs in app data; Android uses its
+  local SQLite/IndexedDB store. Existing storage keys and schemas remain
+  compatible.
 - Reading progress and the listening position are stored separately so reading
   ahead and listening ahead do not overwrite each other. The listening position
   is device-local (not synced); an existing reading bookmark seeds it once on
@@ -23,8 +28,8 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   (Markdown/JSON) are generated on device and saved locally with no server
   upload.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
-  Goosh voice, no account requirement, and no runtime network fetch for
-  fonts or brand assets.
+  Goosh voice, no account requirement, and no runtime network fetch for fonts or
+  brand assets.
 - Narration shows word-level progress inside the active sentence when the
   engine supplies alignment timings or platform boundary events, and falls
   back to the existing sentence-range highlight when timings are absent,
@@ -50,29 +55,51 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   reuses downloaded clips; uncached cloud text offline shows a clear
   unavailable state with a Use device voice fallback, and the app never calls
   a cloud provider while offline or without an explicit user action.
-- API keys are stored only in platform secure storage. They never enter the
-  database, sync payloads, logs, or the UI.
+- On-device OCR can turn scanned PDFs into normal reflowed books using
+  Tesseract.js in the web/desktop webview and ML Kit on Android. OCR stays on
+  device, is cancellable, and leaves no partial book behind. Password-protected
+  PDFs are rejected before OCR with recovery copy.
+- API keys are stored only in platform secure storage (OS keychain on desktop
+  and Android secure storage; AES-GCM-encrypted local storage in the browser,
+  with an obfuscated fallback where WebCrypto is unavailable). They never
+  enter the database, sync payloads, logs, or the UI.
 - Existing local data, schema, and sync compatibility are preserved: legacy
   `Inter` reader preferences decode to the bundled Atkinson Hyperlegible UI
   face, and device-local layout preferences remain stripped from sync.
 - Goosh is a reading tool first: the generous reading column, original-page
-  view, pagination, Text Filter, highlights, and sentence bookmark remain the
-  core artifacts. Chrome furniture (sidebar, contents leaf, transport) stays
-  quiet around the page.
+  view, pagination, Text Filter and margins, highlights, and sentence bookmark
+  remain the core artifacts. Chrome furniture (sidebar, contents leaf,
+  transport) stays quiet around the page.
 
 ## Platform
 
-- **Web (lead):** Flutter web with an opaque desktop spine rail at wide widths
-  (>= 1000 logical px), instant Home/Library/Settings switching, drag-and-drop
-  import feedback, and keyboard reading (arrows/PageUp/PageDown/Escape/Space).
-  Web accessibility semantics are exposed through Flutter's accessibility
-  layer and validated in Chrome.
-- **Android (fully supported):** compact app bar + bottom navigation, adaptive
-  and legacy launcher icons, dark-aware launch screen, Device speech
-  (`TextToSpeech`), background media controls, and 48 dp pointer targets. Test
-  at 200% font scale and narrow widths.
-- **Not in scope for this ship:** macOS delivery, full localization, hosted
-  narration voices, OCR, and the separately approved P1/P2 program items.
+- **Web (lead):** React + TypeScript + Vite PWA in `apps/web`. Spotify-style
+  desktop shell around the Ink & Chalk reading room with an opaque spine rail
+  at wide widths, instant Home/Library/Settings switching, drag-and-drop
+  import feedback, keyboard reading, and a persistent bottom narration
+  transport. Client-side IndexedDB storage, pdf.js extraction, Tesseract.js
+  OCR, Web Audio/HTMLAudio narration, Media Session integration, and optional
+  Supabase sync. Builds static assets deployable anywhere over HTTPS.
+- **Desktop (macOS and Windows):** Tauri 2 shell in `apps/desktop` embedding the
+  production `apps/web` build, with a Rust backend for local SQLite storage,
+  OS keychain secrets, native file dialogs/drag-drop, original PDF storage in
+  app data, and native text-to-speech (macOS `say`, Windows SAPI) through the
+  shared `crates/goosh-core` crate. macOS build is verified; Windows bundles
+  are configured and covered by CI.
+- **Android (fully supported):** Flutter app at the repository root with a
+  compact app bar + bottom navigation, adaptive and legacy launcher icons,
+  dark-aware launch screen, Device speech (`TextToSpeech`), background media
+  controls, ML Kit OCR, and 48 dp pointer targets. Test at 200% font scale and
+  narrow widths.
+- **Flutter web preview:** the existing `web/` Flutter web output remains as a
+  preview of the Flutter client; the React app in `apps/web` is the web lead.
+- **Shared core:** `crates/goosh-core` provides deterministic text filtering,
+  code detection, layout extraction, narration chunking, search, hashing, sync
+  diffing, and export formatting for the WASM web client and native desktop.
+- **Not in scope for the open-source release:** hosted Goosh accounts/billing,
+  hosted narration voices, and the future hosted RAG tier (a separate paid
+  service); full localization; Linux desktop packaging. Self-hosted Supabase
+  sync and the open-source clients themselves are in scope.
 
 ## Terminology
 
@@ -94,8 +121,9 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   `OpenRouter · online`.
 - **Paragraph / chapter:** narration progress uses human chapter/paragraph
   wording instead of the internal "segment" term.
-- **Import:** picking or dropping a text-based PDF. Scanned and
-  password-protected PDFs are explicitly unsupported for now.
+- **Import:** picking or dropping a PDF. Text-based PDFs extract directly;
+  scanned PDFs can use the optional on-device OCR path. Password-protected PDFs
+  are rejected with recovery copy.
 - **Pronunciation dictionary:** user-managed whole-word (case-insensitive)
   spoken substitutions; multi-word phrases match words separated by spaces
   and punctuation around a match is kept.
@@ -115,3 +143,5 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   Use device voice fallback for cloud narration failures).
 - Nothing leaves the device without the reader choosing a cloud voice source
   and seeing what that source means in the voice-source info dialog.
+- Open source, self-hosting, and privacy behavior are documented in the README,
+  `docs/self-hosting.md`, and `SECURITY.md`; no telemetry is bundled.
