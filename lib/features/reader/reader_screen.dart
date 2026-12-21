@@ -2572,6 +2572,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   ),
               ]
             : null,
+        narrationWordStart:
+            state.narrationHighlight?.wordRange?.paragraphId ==
+                slice.paragraphId
+            ? state.narrationHighlight!.wordRange!.startOffset
+            : null,
+        narrationWordEnd:
+            state.narrationHighlight?.wordRange?.paragraphId ==
+                slice.paragraphId
+            ? state.narrationHighlight!.wordRange!.endOffset
+            : null,
         bookmarkStart:
             showBookmark && bookmark?.paragraphId == slice.paragraphId
             ? bookmark!.startOffset

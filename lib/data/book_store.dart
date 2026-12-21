@@ -129,6 +129,16 @@ abstract class BookStore {
 
   Future<void> clearAllTtsFiles();
 
+  /// True when a cached narration blob (audio or alignment sidecar) exists at
+  /// [relativePath]. Used to prune orphaned cache rows without reading bytes.
+  Future<bool> hasTtsFile(String relativePath) async =>
+      await readTtsAudioBytes(relativePath) != null;
+
+  /// Deletes cached narration blobs under `tts/` whose relative path is not in
+  /// [referencedPaths] and returns the number of orphaned files removed.
+  Future<int> deleteUnreferencedTtsFiles(Set<String> referencedPaths) async =>
+      0;
+
   /// Removes every device-local blob (PDFs, covers, figures, narration cache,
   /// and page thumbnails). Used by "Remove all local data".
   Future<void> clearAllBlobs();

@@ -272,6 +272,31 @@ class SettingsScreen extends ConsumerWidget {
                             height: 1.45,
                           ),
                         ),
+                        const SizedBox(height: PageVoiceSpace.sm),
+                        Text(
+                          'Narration & audio: Pronunciation entries change '
+                          'only the spoken audio — displayed text, highlights, '
+                          'bookmarks, notes, and positions stay unchanged — '
+                          'and take effect the next time narration starts. '
+                          'Pitch applies to Device and Chrome voices; cloud '
+                          'voices keep their natural pitch. Pauses are applied '
+                          'during playback. Offline cloud-audio downloads send '
+                          'the selected book text to your chosen provider '
+                          'through your own API key and may incur provider '
+                          'charges; downloaded clips stay in this device’s '
+                          'narration cache (never with your key) and can be '
+                          'removed in Settings → Speech. Offline playback uses '
+                          'downloaded clips; text that was not downloaded needs '
+                          'a connection or the device voice fallback. '
+                          'Pronunciation entries and speech controls are saved '
+                          'with your speech preferences.',
+                          key: const Key('settings-audio-depth-note'),
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.label,
+                            color: tokens.mutedText,
+                            height: 1.45,
+                          ),
+                        ),
                       ],
                     ),
                   ),

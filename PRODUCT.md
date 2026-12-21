@@ -25,6 +25,31 @@ commitment on web and TalkBack plus 200% text support on Android per release.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
   Goosh voice, no account requirement, and no runtime network fetch for
   fonts or brand assets.
+- Narration shows word-level progress inside the active sentence when the
+  engine supplies alignment timings or platform boundary events, and falls
+  back to the existing sentence-range highlight when timings are absent,
+  partial, or malformed.
+- Pronunciation dictionary entries replace only the synthesized/spoken text
+  for cloud, Device, and Chrome voices. Displayed text, highlights, bookmarks,
+  notes, positions, and sync annotations never contain the replacement. Edits
+  change the narration cache key so new audio is generated. Entries, speech
+  pitch, pause length, and voice-cast selections are saved with the synced
+  speech preferences (`ttsJson`); pitch applies to Device and Chrome voices
+  while cloud voices keep their natural pitch, and pauses are applied at
+  playback time (sentence utterances on device/browser speech) so baked cloud
+  audio is reused.
+- Voice cast alternates a primary and optional secondary voice by paragraph or
+  chapter using the current provider's voices. Single-voice playback remains
+  the default; a missing or invalid secondary voice falls back to the primary
+  with an explicit explanation, and the transport names the voice speaking.
+- Explicit offline cloud-audio downloads pre-synthesize a book or chapter
+  through the user's BYO provider key only after showing clip/character
+  estimates and requiring confirmation of network use and provider charges.
+  Clips are stored in the local narration cache (never with keys), accounted
+  per book, and removable or clearable in Settings → Speech. Offline playback
+  reuses downloaded clips; uncached cloud text offline shows a clear
+  unavailable state with a Use device voice fallback, and the app never calls
+  a cloud provider while offline or without an explicit user action.
 - API keys are stored only in platform secure storage. They never enter the
   database, sync payloads, logs, or the UI.
 - Existing local data, schema, and sync compatibility are preserved: legacy
@@ -71,6 +96,14 @@ commitment on web and TalkBack plus 200% text support on Android per release.
   wording instead of the internal "segment" term.
 - **Import:** picking or dropping a text-based PDF. Scanned and
   password-protected PDFs are explicitly unsupported for now.
+- **Pronunciation dictionary:** user-managed whole-word (case-insensitive)
+  spoken substitutions; multi-word phrases match words separated by spaces
+  and punctuation around a match is kept.
+- **Voice cast / pitch / pauses:** optional second voice alternation by
+  paragraph or chapter, engine-supported speech pitch (Device/Chrome), and
+  playback-time sentence/paragraph pauses (off, 250 ms, 500 ms, 1 s).
+- **Offline audio download:** confirmed pre-synthesis of cloud-voice clips into
+  the local narration cache for offline playback, with per-book cache controls.
 
 ## Product commitments
 

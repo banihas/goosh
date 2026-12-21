@@ -61,6 +61,7 @@ class NarrationHighlight {
     required this.endOffset,
     required this.sourcePage,
     this.ranges = const [],
+    this.wordRange,
   });
 
   final String paragraphId;
@@ -72,6 +73,10 @@ class NarrationHighlight {
   /// may be several disjoint ranges so skipped spans are never highlighted.
   final List<NarrationRange> ranges;
 
+  /// Optional word-level progress within the active sentence when the engine
+  /// provides timings/boundary events; null falls back to the sentence range.
+  final NarrationRange? wordRange;
+
   @override
   bool operator ==(Object other) =>
       other is NarrationHighlight &&
@@ -79,7 +84,8 @@ class NarrationHighlight {
       other.startOffset == startOffset &&
       other.endOffset == endOffset &&
       other.sourcePage == sourcePage &&
-      listEquals(other.ranges, ranges);
+      listEquals(other.ranges, ranges) &&
+      other.wordRange == wordRange;
 
   @override
   int get hashCode => Object.hash(
@@ -88,6 +94,7 @@ class NarrationHighlight {
     endOffset,
     sourcePage,
     Object.hashAll(ranges),
+    wordRange,
   );
 }
 
@@ -2057,6 +2064,11 @@ class ReaderController extends Notifier<ReaderState> {
           ? null
           : _paragraphById[paragraphId];
       if (paragraph != null) {
+        final activeWord = engineState.activeWordRange;
+        final wordRange =
+            activeWord != null && activeWord.paragraphId == paragraphId
+            ? activeWord
+            : null;
         List<NarrationRange> ranges = activeRanges.isNotEmpty
             ? activeRanges
             : (range != null ? [range] : const <NarrationRange>[]);
@@ -2070,6 +2082,7 @@ class ReaderController extends Notifier<ReaderState> {
             endOffset: ranges.last.endOffset,
             sourcePage: paragraph.sourcePage,
             ranges: ranges,
+            wordRange: wordRange,
           );
         } else if (range != null) {
           highlight = NarrationHighlight(
@@ -2078,6 +2091,7 @@ class ReaderController extends Notifier<ReaderState> {
             endOffset: range.endOffset,
             sourcePage: paragraph.sourcePage,
             ranges: [range],
+            wordRange: wordRange,
           );
         } else if (segment != null) {
           highlight = NarrationHighlight(
@@ -2092,10 +2106,19 @@ class ReaderController extends Notifier<ReaderState> {
                 endOffset: segment.endOffset,
               ),
             ],
+            wordRange: wordRange,
           );
         }
       }
     }
+    final previousHighlight = state.narrationHighlight;
+    final sentenceChanged =
+        previousHighlight == null ||
+        highlight == null ||
+        previousHighlight.paragraphId != highlight.paragraphId ||
+        previousHighlight.startOffset != highlight.startOffset ||
+        previousHighlight.endOffset != highlight.endOffset ||
+        !listEquals(previousHighlight.ranges, highlight.ranges);
     var bookmarkChanged = false;
     if (active) {
       final previous = _bookmark;
@@ -2129,7 +2152,11 @@ class ReaderController extends Notifier<ReaderState> {
         listeningSentenceCount: listeningSentenceCount,
       );
     }
-    if (active && playing && highlight != null && state.autoFollow) {
+    if (active &&
+        playing &&
+        highlight != null &&
+        state.autoFollow &&
+        (sentenceChanged || !wasPlaying)) {
       _followNarrationHighlight(highlight);
     }
     // Listening progress and pause/stop update only the persisted listening
@@ -2274,7 +2301,13 @@ class ReaderController extends Notifier<ReaderState> {
         return voice.id.isEmpty ? null : voice;
       }
     }
-    return TtsVoice(id: prefs.voiceId, name: prefs.voiceId);
+    final cached = ref
+        .read(ttsCatalogCacheProvider)
+        .findVoice(prefs.providerId, prefs.voiceId);
+    return TtsVoice(
+      id: prefs.voiceId,
+      name: cached?.name ?? prefs.voiceId,
+    );
   }
 
   int _segmentIndexFor(
@@ -2319,6 +2352,40 @@ class ReaderController extends Notifier<ReaderState> {
       // Fall back to an id-only label if the voice list is unavailable.
     }
     return TtsVoice(id: voiceId, name: voiceId);
+  }
+
+  Future<TtsVoice?> _resolveSecondaryVoice(
+    TtsSettings prefs,
+    TtsModel model,
+    TtsVoice? primary,
+  ) async {
+    final id = prefs.secondaryVoiceId.trim();
+    if (prefs.voiceCastMode == VoiceCastMode.off || id.isEmpty) return null;
+    if (primary != null && primary.id == id) return null;
+    if (isSystemTtsProvider(prefs.providerId)) {
+      try {
+        final voices = await ref.read(systemSpeechBackendProvider).voices();
+        for (final voice in voices) {
+          if (voice.id == id) return voice;
+        }
+      } catch (_) {
+        // Missing/invalid secondary voice falls back to the primary voice.
+      }
+      return null;
+    }
+    if (model.supportedVoices.isNotEmpty) {
+      for (final voice in model.supportedVoices) {
+        if (voice.id == id) return voice;
+      }
+      return null;
+    }
+    // ElevenLabs voices are catalogued live; the settings screen validates the
+    // selection against the loaded voice list before persisting it. Use the
+    // cached display name when available so the transport reads naturally.
+    final cached = ref
+        .read(ttsCatalogCacheProvider)
+        .findVoice(prefs.providerId, id);
+    return TtsVoice(id: id, name: cached?.name ?? id);
   }
 
   Future<bool> startNarration({
@@ -2403,6 +2470,7 @@ class ReaderController extends Notifier<ReaderState> {
       model = await _resolveNarrationModel(prefs, apiKey!);
       voice = _voiceForPrefs(prefs, model);
     }
+    final secondaryVoice = await _resolveSecondaryVoice(prefs, model, voice);
     if (!state.ready) return false;
     state = state.copyWith(
       autoFollow: true,
@@ -2421,6 +2489,11 @@ class ReaderController extends Notifier<ReaderState> {
       model: model,
       voice: voice,
       speed: prefs.speed,
+      pitch: prefs.effectivePitchFor(prefs.providerId),
+      pauseMode: prefs.pauseMode,
+      pronunciations: prefs.enabledPronunciations,
+      secondaryVoice: secondaryVoice,
+      voiceCastMode: prefs.voiceCastMode,
     );
     return true;
   }

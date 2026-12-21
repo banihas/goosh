@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/book_repository.dart';
 import '../../data/data_providers.dart';
+import '../../data/tts_cache_usage.dart';
 import 'credential_store.dart';
+import 'pronunciation.dart';
 import 'tts_models.dart';
 import 'tts_provider.dart';
 import 'tts_providers.dart';
@@ -26,6 +28,7 @@ class SpeechSettingsState {
     this.error,
     this.message,
     this.cacheBytes = 0,
+    this.cacheByBook = const [],
     this.systemSpeechAvailable = false,
   });
 
@@ -39,6 +42,9 @@ class SpeechSettingsState {
   final String? error;
   final String? message;
   final int cacheBytes;
+
+  /// Per-book cached narration footprint for Settings → Speech cache controls.
+  final List<TtsCacheBookUsage> cacheByBook;
 
   /// True when the device/browser system speech backend is usable.
   final bool systemSpeechAvailable;
@@ -54,6 +60,7 @@ class SpeechSettingsState {
     Object? error = _unset,
     Object? message = _unset,
     int? cacheBytes,
+    List<TtsCacheBookUsage>? cacheByBook,
     bool? systemSpeechAvailable,
   }) {
     return SpeechSettingsState(
@@ -67,6 +74,7 @@ class SpeechSettingsState {
       error: error == _unset ? this.error : error as String?,
       message: message == _unset ? this.message : message as String?,
       cacheBytes: cacheBytes ?? this.cacheBytes,
+      cacheByBook: cacheByBook ?? this.cacheByBook,
       systemSpeechAvailable:
           systemSpeechAvailable ?? this.systemSpeechAvailable,
     );
@@ -102,7 +110,13 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
     try {
       final row = await _repository.getSettings();
       final prefs = TtsSettings.decode(row.ttsJson);
+      try {
+        await _repository.pruneTtsCache();
+      } catch (_) {
+        // Orphan cleanup is best-effort; cache summaries still render.
+      }
       final cacheBytes = await _repository.totalTtsCacheBytes();
+      final cacheByBook = await _repository.ttsCacheUsageByBook();
       if (isSystemTtsProvider(prefs.providerId)) {
         final info = await _loadSystemSpeechInfo();
         if (_sessionKey != null) _sessionKey = null;
@@ -113,6 +127,7 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
           models: const [],
           voices: info.voices,
           cacheBytes: cacheBytes,
+          cacheByBook: cacheByBook,
           error: null,
           message: null,
           loadingVoices: false,
@@ -133,6 +148,7 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
         models: cachedModels,
         voices: voices,
         cacheBytes: cacheBytes,
+        cacheByBook: cacheByBook,
         error: null,
         message: null,
         loadingVoices: false,
@@ -155,7 +171,9 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
   }
 
   List<TtsVoice> _initialVoices(TtsSettings prefs, List<TtsModel> models) {
-    if (prefs.providerId == 'elevenlabs') return const [];
+    if (prefs.providerId == 'elevenlabs') {
+      return _catalog.voicesFor(prefs.providerId) ?? const [];
+    }
     final model = _findModel(models, prefs.modelId);
     return model?.supportedVoices ?? const [];
   }
@@ -198,6 +216,7 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
       providerId: providerId,
       modelId: '',
       voiceId: '',
+      secondaryVoiceId: '',
     );
     await _persist(next);
     if (isSystemTtsProvider(providerId)) {
@@ -325,7 +344,11 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
           orElse: () => models.first,
         );
         if (selected.id != settings.modelId) {
-          settings = settings.copyWith(modelId: selected.id, voiceId: '');
+          settings = settings.copyWith(
+            modelId: selected.id,
+            voiceId: '',
+            secondaryVoiceId: '',
+          );
         }
         voices = providerId == 'elevenlabs'
             ? await provider.voices(key, selected)
@@ -334,7 +357,9 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
             !voices.any((voice) => voice.id == settings.voiceId)) {
           settings = settings.copyWith(voiceId: voices.first.id);
         }
+        settings = _sanitizeSecondary(settings, voices);
       }
+      _catalog.setVoices(providerId, voices);
       if (settings != state.settings) {
         await _persist(settings);
       }
@@ -371,7 +396,11 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
   Future<void> selectModel(String modelId) async {
     final model = _findModel(state.models, modelId);
     if (model == null) return;
-    final next = state.settings.copyWith(modelId: model.id, voiceId: '');
+    final next = state.settings.copyWith(
+      modelId: model.id,
+      voiceId: '',
+      secondaryVoiceId: '',
+    );
     state = state.copyWith(
       settings: next,
       voices: const [],
@@ -412,12 +441,17 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
       } else {
         voices = model.supportedVoices;
       }
-      var settings = state.settings.modelId == model.id
+      final before = state.settings.modelId == model.id
           ? state.settings
           : prefs.copyWith(modelId: model.id);
+      var settings = before;
       if (voices.isNotEmpty &&
           !voices.any((voice) => voice.id == settings.voiceId)) {
         settings = settings.copyWith(voiceId: voices.first.id);
+      }
+      settings = _sanitizeSecondary(settings, voices);
+      _catalog.setVoices(providerId, voices);
+      if (settings != before) {
         await _persist(settings);
       }
       state = state.copyWith(
@@ -441,8 +475,135 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
     }
   }
 
+  TtsSettings _sanitizeSecondary(TtsSettings settings, List<TtsVoice> voices) {
+    final secondary = settings.secondaryVoiceId.trim();
+    if (secondary.isEmpty) return settings;
+    if (voices.isEmpty) return settings;
+    if (secondary == settings.voiceId ||
+        !voices.any((voice) => voice.id == secondary)) {
+      return settings.copyWith(secondaryVoiceId: '');
+    }
+    return settings;
+  }
+
   Future<void> selectVoice(String voiceId) async {
-    final next = state.settings.copyWith(voiceId: voiceId);
+    var next = state.settings.copyWith(voiceId: voiceId);
+    if (next.secondaryVoiceId == voiceId) {
+      next = next.copyWith(secondaryVoiceId: '');
+    }
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+  }
+
+  Future<void> selectSecondaryVoice(String voiceId) async {
+    final next = voiceId == state.settings.voiceId
+        ? state.settings.copyWith(secondaryVoiceId: '')
+        : state.settings.copyWith(secondaryVoiceId: voiceId);
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+  }
+
+  Future<void> setPitch(double pitch) async {
+    final next = state.settings.copyWith(pitch: TtsSettings.snapPitch(pitch));
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+  }
+
+  Future<void> setPauseMode(NarrationPauseMode mode) async {
+    final next = state.settings.copyWith(pauseMode: mode);
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+  }
+
+  Future<void> setVoiceCastMode(VoiceCastMode mode) async {
+    final next = state.settings.copyWith(voiceCastMode: mode);
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+  }
+
+  Future<String?> addPronunciation({
+    required String source,
+    required String replacement,
+  }) async {
+    final trimmedSource = source.trim();
+    final trimmedReplacement = replacement.trim();
+    if (trimmedSource.isEmpty) return 'Enter a word or phrase to replace.';
+    if (trimmedReplacement.isEmpty) {
+      return 'Enter how the word or phrase should be pronounced.';
+    }
+    final normalized = trimmedSource.toLowerCase();
+    if (state.settings.pronunciations.any(
+      (entry) => entry.source.trim().toLowerCase() == normalized,
+    )) {
+      return 'An entry for “$trimmedSource” already exists.';
+    }
+    final entry = PronunciationEntry(
+      id: 'pron-${DateTime.now().microsecondsSinceEpoch}-${state.settings.pronunciations.length}',
+      source: trimmedSource,
+      replacement: trimmedReplacement,
+    );
+    final next = state.settings.copyWith(
+      pronunciations: List.unmodifiable([
+        ...state.settings.pronunciations,
+        entry,
+      ]),
+    );
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+    return null;
+  }
+
+  Future<String?> updatePronunciation(
+    String id, {
+    required String source,
+    required String replacement,
+  }) async {
+    final trimmedSource = source.trim();
+    final trimmedReplacement = replacement.trim();
+    if (trimmedSource.isEmpty) return 'Enter a word or phrase to replace.';
+    if (trimmedReplacement.isEmpty) {
+      return 'Enter how the word or phrase should be pronounced.';
+    }
+    final normalized = trimmedSource.toLowerCase();
+    if (state.settings.pronunciations.any(
+      (entry) =>
+          entry.id != id && entry.source.trim().toLowerCase() == normalized,
+    )) {
+      return 'An entry for “$trimmedSource” already exists.';
+    }
+    final updated = [
+      for (final entry in state.settings.pronunciations)
+        if (entry.id == id)
+          entry.copyWith(source: trimmedSource, replacement: trimmedReplacement)
+        else
+          entry,
+    ];
+    final next = state.settings.copyWith(
+      pronunciations: List.unmodifiable(updated),
+    );
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+    return null;
+  }
+
+  Future<void> deletePronunciation(String id) async {
+    final next = state.settings.copyWith(
+      pronunciations: List.unmodifiable([
+        for (final entry in state.settings.pronunciations)
+          if (entry.id != id) entry,
+      ]),
+    );
+    state = state.copyWith(settings: next, error: null, message: null);
+    await _persist(next);
+  }
+
+  Future<void> togglePronunciation(String id, bool enabled) async {
+    final next = state.settings.copyWith(
+      pronunciations: List.unmodifiable([
+        for (final entry in state.settings.pronunciations)
+          if (entry.id == id) entry.copyWith(enabled: enabled) else entry,
+      ]),
+    );
     state = state.copyWith(settings: next, error: null, message: null);
     await _persist(next);
   }
@@ -456,17 +617,66 @@ class SpeechSettingsController extends Notifier<SpeechSettingsState> {
     );
   }
 
+  Future<void> refreshCacheSummary({bool prune = false}) async {
+    try {
+      if (prune) {
+        await _repository.pruneTtsCache();
+      }
+      final cacheBytes = await _repository.totalTtsCacheBytes();
+      final cacheByBook = await _repository.ttsCacheUsageByBook();
+      state = state.copyWith(cacheBytes: cacheBytes, cacheByBook: cacheByBook);
+    } catch (_) {
+      // Keep the previous cache summary if the query fails.
+    }
+  }
+
   Future<void> clearNarrationCache() async {
     try {
       await _repository.clearAllTtsCache();
       state = state.copyWith(
         cacheBytes: 0,
+        cacheByBook: const [],
         error: null,
         message: 'Narration cache cleared.',
       );
     } catch (_) {
       state = state.copyWith(
         error: 'Could not clear the narration cache.',
+        message: null,
+      );
+    }
+  }
+
+  Future<void> removeBookNarrationCache(String bookId) async {
+    try {
+      await _repository.deleteTtsCacheForBook(bookId);
+      await refreshCacheSummary(prune: true);
+      state = state.copyWith(
+        error: null,
+        message: 'Removed downloaded narration audio for this book.',
+      );
+    } catch (_) {
+      state = state.copyWith(
+        error: 'Could not remove downloaded narration audio for this book.',
+        message: null,
+      );
+    }
+  }
+
+  Future<void> pruneNarrationCache() async {
+    try {
+      final removed = await _repository.pruneTtsCache();
+      await refreshCacheSummary();
+      state = state.copyWith(
+        error: null,
+        message: removed == 0
+            ? 'Narration cache is already tidy.'
+            : 'Cleaned up $removed orphaned narration '
+                  '${removed == 1 ? 'item' : 'items'}.',
+      );
+    } catch (_) {
+      state = state.copyWith(
+        error: 'Could not clean up the narration cache.',
         message: null,
       );
     }

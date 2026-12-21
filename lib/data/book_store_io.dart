@@ -275,6 +275,29 @@ class IoBookStore extends BookStore {
   }
 
   @override
+  Future<bool> hasTtsFile(String relativePath) =>
+      File(resolveRelative(relativePath)).exists();
+
+  @override
+  Future<int> deleteUnreferencedTtsFiles(Set<String> referencedPaths) async {
+    final dir = Directory(ttsDirectory);
+    if (!await dir.exists()) return 0;
+    var removed = 0;
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final relative = p.posix.joinAll(
+        p.split(p.relative(entity.path, from: rootPath)),
+      );
+      if (referencedPaths.contains(relative)) continue;
+      try {
+        await entity.delete();
+        removed++;
+      } catch (_) {}
+    }
+    return removed;
+  }
+
+  @override
   Future<void> clearAllBlobs() async {
     for (final dir in [
       booksDirectory,

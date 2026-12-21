@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pagevoice/features/reader/reader_settings.dart';
 import 'package:pagevoice/features/sync/sync_engine.dart';
 import 'package:pagevoice/features/sync/sync_gateway.dart';
+import 'package:pagevoice/features/tts/pronunciation.dart';
 import 'package:pagevoice/features/tts/tts_settings.dart';
 import 'package:pagevoice/ui/theme.dart';
 
@@ -103,6 +104,70 @@ void main() {
     expect(decoded.pageLayout, ReaderPageLayout.single);
     expect(decoded.orientation, ReaderOrientation.vertical);
     expect(decoded.fixedToc, isTrue);
+  });
+
+  test('audio depth speech settings and pronunciation entries sync in both directions', () async {
+    final localSettings = const TtsSettings().copyWith(
+      providerId: kSystemTtsProviderId,
+      voiceId: 'voice-one',
+      speed: 1.5,
+      pitch: 1.3,
+      pauseMode: NarrationPauseMode.medium,
+      secondaryVoiceId: 'voice-two',
+      voiceCastMode: VoiceCastMode.paragraph,
+      pronunciations: const [
+        PronunciationEntry(id: 'p1', source: 'quay', replacement: 'key'),
+        PronunciationEntry(
+          id: 'p2',
+          source: 'New York',
+          replacement: 'Noo Yawk',
+          enabled: false,
+        ),
+      ],
+    );
+    await harness.repository.saveTtsSettingsJson(localSettings.encode());
+    final first = await engine.syncNow();
+    expect(first.outcome, SyncOutcome.synced);
+    expect(first.pushedSettings, 1);
+    final pushed = gateway.pushedSettingsRows.single.ttsJson;
+    expect(pushed, localSettings.encode());
+    expect(pushed.toLowerCase().contains('sk-'), isFalse);
+    final pushedDecoded = TtsSettings.decode(pushed);
+    expect(pushedDecoded.pitch, 1.3);
+    expect(pushedDecoded.pauseMode, NarrationPauseMode.medium);
+    expect(pushedDecoded.secondaryVoiceId, 'voice-two');
+    expect(pushedDecoded.voiceCastMode, VoiceCastMode.paragraph);
+    expect(pushedDecoded.pronunciations, localSettings.pronunciations);
+    expect((await harness.repository.getSettings()).dirty, isFalse);
+
+    final remoteSettings = const TtsSettings().copyWith(
+      providerId: 'openrouter',
+      modelId: 'model-a',
+      voiceId: 'alloy',
+      pitch: 0.8,
+      pauseMode: NarrationPauseMode.long,
+      secondaryVoiceId: 'echo',
+      voiceCastMode: VoiceCastMode.chapter,
+      pronunciations: const [
+        PronunciationEntry(id: 'r1', source: 'read', replacement: 'red'),
+      ],
+    );
+    gateway.remoteSettings = RemoteSettings(
+      readerJson: const ReaderSettings().encode(),
+      ttsJson: remoteSettings.encode(),
+      updatedAt: now,
+    );
+    final second = await engine.syncNow();
+    expect(second.outcome, SyncOutcome.synced);
+    final local = await harness.repository.getSettings();
+    expect(local.dirty, isFalse);
+    final decoded = TtsSettings.decode(local.ttsJson);
+    expect(decoded, remoteSettings);
+    expect(decoded.pitch, 0.8);
+    expect(decoded.pauseMode, NarrationPauseMode.long);
+    expect(decoded.secondaryVoiceId, 'echo');
+    expect(decoded.voiceCastMode, VoiceCastMode.chapter);
+    expect(decoded.pronunciations.single.source, 'read');
   });
 
   test('pushes dirty covers first, clears dirty flags, binds account, and sets lastSyncedAt', () async {

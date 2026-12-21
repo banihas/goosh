@@ -137,6 +137,40 @@ Rendered page-1 covers remain preferred.
   mapping, ribbon anchoring, and directional icon mirroring are used for RTL
   readiness; widget tests force `TextDirection.rtl` across key screens.
 
+## Audio depth
+
+- **Word-level progress:** when cached alignment sidecars or platform boundary
+  events provide reliable timing, the active sentence keeps its accent 0.26
+  tint while the active word adds an accent 0.46 tint plus a solid accent
+  underline (contrast asserted at >= 4.5:1 for Paper/Sepia/Night in
+  `test/theme_tokens_test.dart`). Providers with missing, partial, or malformed
+  timings fall back to the sentence-range/whole-segment highlight; user
+  highlights stay yellow, search stays success-tinted with a solid underline,
+  and bookmarks stay dashed. Word updates never create extra live-region
+  announcements.
+- **Speech settings:** Pitch & pauses card (labelled slider with visible value,
+  segmented pause options with visible duration, redesigned disabled state for
+  cloud pitch with explanation), Voice cast card (segmented Off/By paragraph/
+  By chapter with secondary-voice dropdown and fallback summary), Pronunciation
+  dictionary card (add/edit/delete, enable switch with text state, search,
+  dialogs), Offline audio card (cost/network confirmation checkbox, progress
+  with Cancel/Retry/Dismiss), and Narration cache card (total plus per-book
+  rows with Remove confirmation and orphan clean-up). All use existing
+  spacing/type/target tokens, wrap at 320 px / 200% text scale, and avoid
+  fixed-height rows.
+- **Transport:** the narration transport shows a plain-language
+  `transport-voice-cast` line when a cast is alternating, while the existing
+  voice-source chip, speed, sleep/repeat, timeline, and Retry/Use device voice
+  error actions keep working. Offline uncached cloud text surfaces the
+  existing error actions with clear offline copy.
+- **Data/cache:** pronunciation dictionary lives in synced `ttsJson`; no
+  database migration is required. Narration cache keys keep the existing
+  `v1` payload and hash the spoken (pronunciation-applied) text plus the active
+  cast voice, so unchanged books reuse existing cached clips. Downloaded clips
+  are ordinary cache rows with per-book accounting and confirmation-gated
+  removal; orphaned rows/files are pruned on load and through the cache
+  clean-up action.
+
 ## Brand assets
 
 The in-app Goosh mark (`PageVoiceMark`/`PageVoiceWordmark` in

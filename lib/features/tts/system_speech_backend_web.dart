@@ -25,6 +25,7 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
   String _fullText = '';
   String _speakVoiceId = '';
   double _speakSpeed = 1.0;
+  double _speakPitch = 1.0;
   List<({int start, int end})> _chunks = const [];
 
   bool get _apiAvailable {
@@ -146,6 +147,7 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
     required String voiceId,
     required double speed,
     required String utteranceId,
+    double pitch = 1.0,
   }) async {
     if (_disposed || !_apiAvailable) {
       throw StateError('Browser speech synthesis is not available.');
@@ -154,6 +156,7 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
     _fullText = text;
     _speakVoiceId = voiceId;
     _speakSpeed = speed.clamp(0.75, 3.0).toDouble();
+    _speakPitch = pitch.clamp(0.5, 2.0).toDouble();
     _chunks = splitSpeechUtterances(text);
     if (_active != null) {
       synth.cancel();
@@ -177,7 +180,7 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
     final text = _fullText.substring(chunk.start, chunk.end);
     final utterance = web.SpeechSynthesisUtterance(text);
     utterance.rate = _speakSpeed;
-    utterance.pitch = 1;
+    utterance.pitch = _speakPitch;
     utterance.volume = 1;
     final selected = _resolveVoice(synth, _speakVoiceId);
     if (selected != null) {

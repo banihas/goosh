@@ -105,6 +105,7 @@ class AndroidSystemSpeechBackend implements SystemSpeechBackend {
     required String voiceId,
     required double speed,
     required String utteranceId,
+    double pitch = 1.0,
   }) async {
     if (!Platform.isAndroid) {
       throw StateError('Device speech is not available.');
@@ -114,6 +115,7 @@ class AndroidSystemSpeechBackend implements SystemSpeechBackend {
         'text': text,
         'voiceId': voiceId,
         'speed': speed.clamp(0.75, 3.0).toDouble(),
+        'pitch': pitch.clamp(0.5, 2.0).toDouble(),
         'utteranceId': utteranceId,
       });
     } on PlatformException catch (error) {

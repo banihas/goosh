@@ -269,6 +269,24 @@ class WebBookStore extends BookStore {
   }
 
   @override
+  Future<bool> hasTtsFile(String relativePath) async {
+    final keys = await _keysWithPrefix(relativePath);
+    return keys.contains(relativePath);
+  }
+
+  @override
+  Future<int> deleteUnreferencedTtsFiles(Set<String> referencedPaths) async {
+    final keys = await _keysWithPrefix('tts/');
+    var removed = 0;
+    for (final key in keys) {
+      if (referencedPaths.contains(key)) continue;
+      await _delete(key);
+      removed++;
+    }
+    return removed;
+  }
+
+  @override
   Future<void> clearAllBlobs() async {
     final db = await _db();
     final txn = db.transaction(storeName, idbModeReadWrite);

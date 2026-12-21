@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../../data/book_repository.dart';
 import '../../data/book_store.dart';
+import '../../data/tts_cache_usage.dart';
 import 'tts_models.dart';
 import 'tts_provider.dart';
 
@@ -73,43 +74,66 @@ class TtsCache {
     required TtsVoice? voice,
     required TtsSegment segment,
     required String cacheKey,
+    String? spokenText,
   }) async {
     final existing = await lookup(providerId: provider.id, cacheKey: cacheKey);
     if (existing != null) return existing;
+    // Pronunciation substitutions change what the provider receives (and what
+    // the cache key hashes) while the segment keeps original display text.
     final synthesis = await provider.synthesize(
       apiKey: apiKey,
       model: model,
       voice: voice,
-      text: segment.text,
+      text: spokenText ?? segment.text,
     );
-    final relativeAudio = await store.storeTtsAudioBytes(
-      provider.id,
-      cacheKey,
-      synthesis.audioBytes,
-    );
+    String? relativeAudio;
     String? relativeAlignment;
-    final timing = synthesis.timing;
-    if (timing != null && timing.isValid) {
-      relativeAlignment = await store.storeTtsAlignmentBytes(
+    try {
+      relativeAudio = await store.storeTtsAudioBytes(
         provider.id,
         cacheKey,
-        Uint8List.fromList(utf8.encode(timing.encode())),
+        synthesis.audioBytes,
       );
+      final timing = synthesis.timing;
+      if (timing != null && timing.isValid) {
+        relativeAlignment = await store.storeTtsAlignmentBytes(
+          provider.id,
+          cacheKey,
+          Uint8List.fromList(utf8.encode(timing.encode())),
+        );
+      }
+      await repository.putTtsCacheEntry(
+        cacheKey: cacheKey,
+        bookId: bookId,
+        providerId: provider.id,
+        modelId: model.id,
+        voiceId: voice?.id ?? '',
+        relativeAudioPath: relativeAudio,
+        relativeAlignmentPath: relativeAlignment,
+        bytes: synthesis.audioBytes.length,
+      );
+    } catch (_) {
+      // Failure cleanup: never leave an audio/alignment blob or row behind if
+      // storage or the cache index fails partway through.
+      if (relativeAudio != null) {
+        try {
+          await store.deleteTtsFile(relativeAudio);
+        } catch (_) {}
+      }
+      if (relativeAlignment != null) {
+        try {
+          await store.deleteTtsFile(relativeAlignment);
+        } catch (_) {}
+      }
+      try {
+        await repository.deleteTtsCacheEntry(cacheKey);
+      } catch (_) {}
+      rethrow;
     }
-    await repository.putTtsCacheEntry(
-      cacheKey: cacheKey,
-      bookId: bookId,
-      providerId: provider.id,
-      modelId: model.id,
-      voiceId: voice?.id ?? '',
-      relativeAudioPath: relativeAudio,
-      relativeAlignmentPath: relativeAlignment,
-      bytes: synthesis.audioBytes.length,
-    );
     final filePath = await store.localFilePathFor(relativeAudio);
     return CachedTtsSegment(
       audioBytes: synthesis.audioBytes,
-      timing: timing,
+      timing: synthesis.timing,
       filePath: filePath,
       cacheKey: cacheKey,
     );
@@ -118,4 +142,12 @@ class TtsCache {
   Future<int> totalBytes() => repository.totalTtsCacheBytes();
 
   Future<void> clearAll() => repository.clearAllTtsCache();
+
+  Future<void> deleteForBook(String bookId) =>
+      repository.deleteTtsCacheForBook(bookId);
+
+  Future<List<TtsCacheBookUsage>> usageByBook() =>
+      repository.ttsCacheUsageByBook();
+
+  Future<int> pruneOrphans() => repository.pruneTtsCache();
 }

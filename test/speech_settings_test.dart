@@ -494,6 +494,9 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('speech-clear-cache')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('speech-clear-cache-dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('speech-clear-cache-confirm')));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<Text>(find.byKey(const Key('speech-cache-size'))).data,
         '0 B cached on this device',

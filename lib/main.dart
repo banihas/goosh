@@ -21,6 +21,7 @@ import 'features/import/sample_pdf.dart';
 import 'features/ocr/ocr_engine.dart';
 import 'features/ocr/ocr_extractor.dart';
 import 'features/reader/page_rasterizer.dart';
+import 'features/sync/network_status.dart';
 import 'features/tts/audio_handler_setup_io.dart'
     if (dart.library.js_interop) 'features/tts/audio_handler_setup_web.dart'
     as platform_audio;
@@ -59,6 +60,7 @@ Future<void> main() async {
   const credentials = SecureTtsCredentialStore();
   final ttsCache = TtsCache(repository: repository, store: store);
   final systemSpeech = createSystemSpeechBackend();
+  final networkStatus = createNetworkStatus();
   final engine = NarrationEngine(
     cache: ttsCache,
     providers: ttsProviders,
@@ -66,6 +68,7 @@ Future<void> main() async {
     audio: JustAudioNarrationBackend(),
     systemSpeech: systemSpeech,
     onSpeedChanged: (speed) => persistTtsSpeed(repository, speed),
+    isOnline: () => networkStatus.isOnline,
   );
   await platform_audio.initPlatformAudio(engine);
   final importService = ImportService(

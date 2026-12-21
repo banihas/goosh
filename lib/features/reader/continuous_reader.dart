@@ -461,6 +461,13 @@ class _ContinuousReaderState extends ConsumerState<ContinuousReader> {
                   end: narrationMatch.endOffset,
                 ),
             ],
+      narrationWordStart:
+          narrationMatch?.wordRange?.paragraphId == paragraph.id
+          ? narrationMatch!.wordRange!.startOffset
+          : null,
+      narrationWordEnd: narrationMatch?.wordRange?.paragraphId == paragraph.id
+          ? narrationMatch!.wordRange!.endOffset
+          : null,
       bookmarkStart: bookmarkMatch?.startOffset,
       bookmarkEnd: bookmarkMatch?.endOffset,
       searchStart: searchMatch?.startOffset,

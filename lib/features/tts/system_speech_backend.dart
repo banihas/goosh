@@ -22,11 +22,13 @@ abstract interface class SystemSpeechBackend {
   Future<List<TtsVoice>> voices();
 
   /// Speaks [text] as a single utterance, cancelling any active utterance.
+  /// [pitch] is a 1.0-neutral multiplier clamped by each platform engine.
   Future<void> speak({
     required String text,
     required String voiceId,
     required double speed,
     required String utteranceId,
+    double pitch = 1.0,
   });
 
   /// Cancels active speech immediately. Used on pause/stop/jump/dispose.
@@ -73,6 +75,7 @@ class UnavailableSystemSpeechBackend implements SystemSpeechBackend {
     required String voiceId,
     required double speed,
     required String utteranceId,
+    double pitch = 1.0,
   }) async {
     throw StateError('Device speech is not available on this platform.');
   }

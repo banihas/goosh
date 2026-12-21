@@ -290,6 +290,12 @@ void main() {
           label: '${kind.label} ink on narration highlight',
         );
         expectContrast(
+          p.ink,
+          tint(p.accent, p.background, 0.46),
+          4.5,
+          label: '${kind.label} ink on word narration highlight',
+        );
+        expectContrast(
           p.success,
           p.background,
           4.5,

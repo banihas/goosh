@@ -26,6 +26,8 @@ class ReaderSliceText extends StatelessWidget {
     this.narrationStart,
     this.narrationEnd,
     this.narrationRanges,
+    this.narrationWordStart,
+    this.narrationWordEnd,
     this.bookmarkStart,
     this.bookmarkEnd,
     this.searchStart,
@@ -51,6 +53,11 @@ class ReaderSliceText extends StatelessWidget {
   /// Multiple disjoint paragraph-relative narration ranges when filters removed
   /// spans inside the active sentence/segment.
   final List<({int start, int end})>? narrationRanges;
+
+  /// Optional word-level narration range (paragraph-relative) inside the active
+  /// sentence when the engine supplies timings or boundary events.
+  final int? narrationWordStart;
+  final int? narrationWordEnd;
 
   /// Placement/bookmark cue range (paragraph-relative) for the sentence where
   /// narration will start when idle or paused.
@@ -102,6 +109,14 @@ class ReaderSliceText extends StatelessWidget {
         if (end > start) narrationIntervals.add((start: start, end: end));
       }
     }
+    final narrationWordIntervals = <({int start, int end})>[];
+    final nwStart = narrationWordStart;
+    final nwEnd = narrationWordEnd;
+    if (nwStart != null && nwEnd != null && nwEnd > nwStart) {
+      final start = (nwStart - slice.startOffset).clamp(0, length);
+      final end = (nwEnd - slice.startOffset).clamp(0, length);
+      if (end > start) narrationWordIntervals.add((start: start, end: end));
+    }
     final codeIntervals = <({int start, int end})>[];
     if (slice.blockKind != ParagraphKind.code) {
       for (final run in slice.inlineCodeRuns) {
@@ -142,6 +157,11 @@ class ReaderSliceText extends StatelessWidget {
         ..add(interval.start)
         ..add(interval.end);
     }
+    for (final interval in narrationWordIntervals) {
+      boundaries
+        ..add(interval.start)
+        ..add(interval.end);
+    }
     for (final interval in bookmarkIntervals) {
       boundaries
         ..add(interval.start)
@@ -169,6 +189,9 @@ class ReaderSliceText extends StatelessWidget {
       final narrating = narrationIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
+      final wordNarrating = narrationWordIntervals.any(
+        (interval) => interval.start <= a && interval.end >= b,
+      );
       final bookmarked = bookmarkIntervals.any(
         (interval) => interval.start <= a && interval.end >= b,
       );
@@ -191,6 +214,18 @@ class ReaderSliceText extends StatelessWidget {
       } else if (highlighted) {
         spanStyle = (spanStyle ?? const TextStyle()).copyWith(
           backgroundColor: palette.highlight,
+        );
+      }
+      if (narrating && wordNarrating) {
+        // Word-level progress is a stronger accent tint plus a solid underline
+        // so it remains distinct from the sentence tint, user highlights
+        // (yellow), search (success underline), and bookmarks (dashed).
+        spanStyle = (spanStyle ?? const TextStyle()).copyWith(
+          backgroundColor: palette.accent.withValues(alpha: 0.46),
+          decoration: TextDecoration.underline,
+          decorationStyle: TextDecorationStyle.solid,
+          decorationColor: palette.accent,
+          decorationThickness: 1.6,
         );
       }
       if (bookmarked && !searched) {

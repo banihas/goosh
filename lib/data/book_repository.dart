@@ -10,6 +10,7 @@ import '../features/reader/reader_settings.dart';
 import 'book_store.dart';
 import 'database.dart';
 import 'storage_summary.dart';
+import 'tts_cache_usage.dart';
 
 /// Snapshot captured before a book is removed from the device or deleted so
 /// the destructive action can be undone in the same session (restoring local
@@ -1820,6 +1821,10 @@ class BookRepository {
   }
 
   Future<void> deleteTtsCacheEntry(String cacheKey) async {
+    final entry = await getTtsCacheEntry(cacheKey);
+    if (entry != null) {
+      await _deleteCacheFiles([entry]);
+    }
     await (db.delete(
       db.ttsCacheEntries,
     )..where((t) => t.cacheKey.equals(cacheKey))).go();
@@ -1828,6 +1833,68 @@ class BookRepository {
   Future<void> clearAllTtsCache() async {
     await db.delete(db.ttsCacheEntries).go();
     await store.clearAllTtsFiles();
+  }
+
+  /// Removes cached narration audio/alignment rows and files for one book.
+  Future<void> deleteTtsCacheForBook(String bookId) async {
+    final entries = await _cacheEntriesForBook(bookId);
+    await _deleteCacheFiles(entries);
+    await (db.delete(
+      db.ttsCacheEntries,
+    )..where((t) => t.bookId.equals(bookId))).go();
+  }
+
+  /// Per-book narration cache footprint for Settings → Speech cache controls.
+  Future<List<TtsCacheBookUsage>> ttsCacheUsageByBook() async {
+    final entries = await db.select(db.ttsCacheEntries).get();
+    if (entries.isEmpty) return const [];
+    final books = await getAllBooks();
+    final titles = <String, String>{
+      for (final book in books)
+        if (book.deletedAt == null) book.id: book.title,
+    };
+    final bytesByBook = <String, int>{};
+    final countByBook = <String, int>{};
+    for (final entry in entries) {
+      bytesByBook[entry.bookId] = (bytesByBook[entry.bookId] ?? 0) + entry.bytes;
+      countByBook[entry.bookId] = (countByBook[entry.bookId] ?? 0) + 1;
+    }
+    final usage = [
+      for (final entry in bytesByBook.entries)
+        TtsCacheBookUsage(
+          bookId: entry.key,
+          bookTitle: titles[entry.key] ?? 'Removed book',
+          bytes: entry.value,
+          clipCount: countByBook[entry.key] ?? 0,
+        ),
+    ]..sort((a, b) {
+      final byBytes = b.bytes.compareTo(a.bytes);
+      if (byBytes != 0) return byBytes;
+      return a.bookTitle.toLowerCase().compareTo(b.bookTitle.toLowerCase());
+    });
+    return usage;
+  }
+
+  /// Deletes cached narration rows whose audio file is missing and removes
+  /// orphaned narration blobs with no cache row. Returns the number of rows and
+  /// files removed.
+  Future<int> pruneTtsCache() async {
+    final entries = await db.select(db.ttsCacheEntries).get();
+    final referenced = <String>{};
+    var removed = 0;
+    for (final entry in entries) {
+      final exists = await store.hasTtsFile(entry.relativeAudioPath);
+      if (!exists) {
+        await deleteTtsCacheEntry(entry.cacheKey);
+        removed++;
+        continue;
+      }
+      referenced.add(entry.relativeAudioPath);
+      final alignment = entry.relativeAlignmentPath;
+      if (alignment != null) referenced.add(alignment);
+    }
+    removed += await store.deleteUnreferencedTtsFiles(referenced);
+    return removed;
   }
 
   Future<List<TtsCacheEntry>> _cacheEntriesForBook(String bookId) {

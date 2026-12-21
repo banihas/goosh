@@ -332,6 +332,20 @@ class NarrationMiniPlayer extends ConsumerWidget {
                           height: 1.3,
                         ),
                       ),
+                      if (state.speakingVoiceLabel != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          state.speakingVoiceLabel!,
+                          key: const Key('transport-voice-cast'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PageVoiceType.ui(
+                            size: PageVoiceType.labelSmall,
+                            weight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                      ],
                       if (!dense)
                         Text(
                           state.voiceModelLabel,

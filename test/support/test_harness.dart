@@ -94,6 +94,7 @@ class TestHarness {
     NarrationEngine? engine,
     OcrExtractor? ocrExtractor,
     Timer Function(Duration, void Function())? timerFactory,
+    bool Function()? isOnline,
   }) async {
     final store = MemoryBookStore();
     await store.ensureBaseDirectories();
@@ -121,6 +122,7 @@ class TestHarness {
           systemSpeech: speech,
           onSpeedChanged: (speed) => persistTtsSpeed(repo, speed),
           timerFactory: timerFactory,
+          isOnline: isOnline,
         );
     return TestHarness._(
       db: db,

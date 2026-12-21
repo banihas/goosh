@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../../config/app_config.dart';
 import '../../data/book_repository.dart';
 import '../../data/data_providers.dart';
+import '../sync/sync_controller.dart' show networkStatusProvider;
 import 'credential_store.dart';
 import 'elevenlabs_tts_provider.dart';
 import 'narration_audio_backend.dart';
@@ -87,6 +88,7 @@ final narrationEngineProvider = Provider<NarrationEngine>((ref) {
     audio: ref.watch(narrationAudioBackendProvider),
     systemSpeech: ref.watch(systemSpeechBackendProvider),
     onSpeedChanged: (speed) => persistTtsSpeed(repository, speed),
+    isOnline: () => ref.read(networkStatusProvider).isOnline,
   );
   ref.onDispose(engine.dispose);
   return engine;
@@ -96,6 +98,7 @@ final narrationEngineProvider = Provider<NarrationEngine>((ref) {
 /// settings screen and the reader's narration model resolution.
 class TtsCatalogCache {
   final Map<String, List<TtsModel>> _models = {};
+  final Map<String, List<TtsVoice>> _voices = {};
 
   List<TtsModel>? modelsFor(String providerId) => _models[providerId];
 
@@ -111,8 +114,24 @@ class TtsCatalogCache {
     return null;
   }
 
+  List<TtsVoice>? voicesFor(String providerId) => _voices[providerId];
+
+  void setVoices(String providerId, List<TtsVoice> voices) {
+    if (voices.isEmpty) return;
+    _voices[providerId] = List.unmodifiable(voices);
+  }
+
+  TtsVoice? findVoice(String providerId, String voiceId) {
+    if (voiceId.isEmpty) return null;
+    for (final voice in voicesFor(providerId) ?? const <TtsVoice>[]) {
+      if (voice.id == voiceId) return voice;
+    }
+    return null;
+  }
+
   void clear(String providerId) {
     _models.remove(providerId);
+    _voices.remove(providerId);
   }
 }
 

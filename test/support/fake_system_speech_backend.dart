@@ -9,12 +9,14 @@ class FakeSystemSpeechCall {
     required this.voiceId,
     required this.speed,
     required this.utteranceId,
+    this.pitch = 1.0,
   });
 
   final String text;
   final String voiceId;
   final double speed;
   final String utteranceId;
+  final double pitch;
 }
 
 class FakeSystemSpeechBackend implements SystemSpeechBackend {
@@ -56,6 +58,7 @@ class FakeSystemSpeechBackend implements SystemSpeechBackend {
     required String voiceId,
     required double speed,
     required String utteranceId,
+    double pitch = 1.0,
   }) async {
     final failure = failSpeakMessage;
     if (failure != null) throw StateError(failure);
@@ -65,6 +68,7 @@ class FakeSystemSpeechBackend implements SystemSpeechBackend {
         voiceId: voiceId,
         speed: speed,
         utteranceId: utteranceId,
+        pitch: pitch,
       ),
     );
   }

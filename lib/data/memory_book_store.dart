@@ -191,6 +191,23 @@ class MemoryBookStore extends BookStore {
   }
 
   @override
+  Future<bool> hasTtsFile(String relativePath) async =>
+      blobs.containsKey(relativePath);
+
+  @override
+  Future<int> deleteUnreferencedTtsFiles(Set<String> referencedPaths) async {
+    final orphans = blobs.keys
+        .where(
+          (key) => key.startsWith('tts/') && !referencedPaths.contains(key),
+        )
+        .toList();
+    for (final key in orphans) {
+      blobs.remove(key);
+    }
+    return orphans.length;
+  }
+
+  @override
   Future<void> clearAllBlobs() async {
     blobs.clear();
   }

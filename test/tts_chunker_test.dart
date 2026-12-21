@@ -302,7 +302,7 @@ void main() {
   });
 
   group('settings JSON excludes credentials', () {
-    test('TtsSettings round-trip has only provider/model/voice/speed', () {
+    test('TtsSettings round-trip has only preference fields and no credentials', () {
       final settings = const TtsSettings().copyWith(
         providerId: 'elevenlabs',
         modelId: 'eleven_multilingual_v2',
@@ -315,6 +315,11 @@ void main() {
         'modelId',
         'voiceId',
         'speed',
+        'pitch',
+        'pauseMode',
+        'secondaryVoiceId',
+        'voiceCastMode',
+        'pronunciations',
       });
       expect(decoded['speed'], 1.75);
       expect(TtsSettings.decode(settings.encode()), settings);
