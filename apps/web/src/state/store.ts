@@ -2224,6 +2224,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().signOutSync();
     }
     clearAllApiKeys();
+    refusedUserId = null;
     await removeAllLocalData();
     const fresh: AppSettings = {
       ...DEFAULT_APP_SETTINGS,

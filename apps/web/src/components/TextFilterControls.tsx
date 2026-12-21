@@ -4,8 +4,12 @@ import {
   type Paragraph,
 } from '../types';
 import { useAppStore } from '../state/store';
-import { buildNarrationUnits } from '../lib/narration';
-import { filterParagraphText, summarizeTextFilter } from '../lib/textFilter';
+import {
+  buildNarrationUnits,
+  filterParagraphTextOnly,
+  filterParagraphTextsBatch,
+} from '../lib/core';
+import { summarizeTextFilter } from '../lib/textFilter';
 import { Switch } from './ui';
 
 export function TextFilterControls({
@@ -28,20 +32,21 @@ export function TextFilterControls({
     [settings.textFilter],
   );
   const filterStats = useMemo(() => {
-    let total = 0;
+    const paragraphs = chapters.flatMap((chapter) => chapter.paragraphs);
+    const total = paragraphs.length;
+    const filteredTexts = filterParagraphTextsBatch(
+      paragraphs.map((paragraph) => ({
+        text: paragraph.text,
+        layout: paragraph.layout ?? {},
+      })),
+      settings.textFilter,
+    );
     let changed = 0;
     let excluded = 0;
-    for (const chapter of chapters) {
-      for (const paragraph of chapter.paragraphs) {
-        total++;
-        const filtered = filterParagraphText(
-          paragraph.text,
-          paragraph.layout ?? {},
-          settings.textFilter,
-        );
-        if (filtered.text.trim().length === 0) excluded++;
-        else if (filtered.text !== paragraph.text) changed++;
-      }
+    for (let index = 0; index < paragraphs.length; index++) {
+      const text = filteredTexts[index] ?? '';
+      if (text.trim().length === 0) excluded++;
+      else if (text !== paragraphs[index].text) changed++;
     }
     const unitsBefore =
       book && chapters.length > 0
@@ -56,11 +61,11 @@ export function TextFilterControls({
 
   const previewFiltered = useMemo(() => {
     if (!previewParagraph || filterSummary.isDefault) return '';
-    return filterParagraphText(
+    return filterParagraphTextOnly(
       previewParagraph.text,
       previewParagraph.layout ?? {},
       settings.textFilter,
-    ).text;
+    );
   }, [previewParagraph, filterSummary.isDefault, settings.textFilter]);
 
   const filterActive = !filterSummary.isDefault;

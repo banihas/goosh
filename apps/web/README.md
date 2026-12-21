@@ -109,7 +109,8 @@ OCR uses Tesseract.js with all runtime assets served locally (no CDN/network).
 Bundled OCR assets are about 9.5 MiB uncompressed (`eng.traineddata.gz` 2.9 MiB,
 `tesseract-core-lstm.wasm.js` 3.8 MiB, wasm 2.8 MiB, scripts ~170 KiB) and are
 precached by the PWA service worker so offline OCR works after first load. The
-production precache totals roughly 13.6 MiB. OCR is limited to the first 120
+production precache totals roughly 15.9 MiB including the 2.3 MiB Rust core WASM
+module and app shell. OCR is limited to the first 120
 pages, English LSTM recognition, and runs entirely on-device; scanned framing
 drops page images after recognition and leaves no partial book if cancelled or
 failed. Password-protected PDFs are rejected before OCR with recovery copy.

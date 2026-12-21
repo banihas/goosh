@@ -294,4 +294,1753 @@ export function ReaderPage() {
     });
     return groups;
   }, [searchResult.matches]);
->>>>>>> 9ce49ef (Bring React web to Flutter parity: narration, sync, OCR, settings, discovery)
+  const currentHighlight = highlightMenu
+    ? bookDetails?.highlights.find((h) => h.id === highlightMenu.highlightId) ??
+      null
+    : null;
+
+  const isBookmarked = useMemo(() => {
+    if (!activeChapter) return false;
+    const paraId = currentParagraphId ?? activeChapter.paragraphs[0]?.id;
+    return (
+      bookDetails?.bookmarks.some(
+        (bookmark) =>
+          bookmark.chapterId === activeChapter.id &&
+          bookmark.paragraphId === paraId,
+      ) ?? false
+    );
+  }, [activeChapter, currentParagraphId, bookDetails?.bookmarks]);
+
+  // Load details and activate the book.
+  useEffect(() => {
+    if (!bookId || !book) return;
+    if (details?.bookId !== bookId || settings.activeBookId !== bookId) {
+      void setActiveBook(bookId);
+    }
+  }, [bookId, book, details?.bookId, settings.activeBookId, setActiveBook]);
+
+  // Reset local reader state when switching books.
+  useEffect(() => {
+    restoredRef.current = null;
+    setChapterId(null);
+    setPageIndex(0);
+    setPendingParagraphId(null);
+    setCurrentParagraphId(null);
+    setChapterReady(false);
+    setOpenPanel(null);
+    setSelectionMenu(null);
+    setHighlightMenu(null);
+    setRulerY(null);
+    lastQueryRef.current = null;
+  }, [bookId]);
+
+  // Restore saved position (or deep-link query) once details are available.
+  useEffect(() => {
+    if (!bookId || !bookDetails || bookDetails.bookId !== bookId) return;
+    if (restoredRef.current === bookId) return;
+    if (bookDetails.chapters.length === 0) return;
+    restoredRef.current = bookId;
+    const qChapter = searchParams.get('chapter');
+    const qParagraph = searchParams.get('paragraph');
+    const position = bookDetails.readingPosition;
+    const chosenChapter =
+      (qChapter && bookDetails.chapters.find((c) => c.id === qChapter)) ||
+      (position && bookDetails.chapters.find((c) => c.id === position.chapterId)) ||
+      bookDetails.chapters[0];
+    const hasQueryChapter = Boolean(
+      qChapter && bookDetails.chapters.some((c) => c.id === qChapter),
+    );
+    const chosenParagraph = qParagraph &&
+      chosenChapter.paragraphs.some((p) => p.id === qParagraph)
+      ? qParagraph
+      : !hasQueryChapter &&
+          position &&
+          position.chapterId === chosenChapter.id &&
+          chosenChapter.paragraphs.some((p) => p.id === position.paragraphId)
+        ? position.paragraphId
+        : chosenChapter.paragraphs[0]?.id ?? null;
+    const initialPage =
+      !hasQueryChapter &&
+      position &&
+      position.chapterId === chosenChapter.id
+        ? Math.max(0, position.pageIndex)
+        : 0;
+    setChapterId(chosenChapter.id);
+    setPageIndex(initialPage);
+    setPendingParagraphId(chosenParagraph);
+    setCurrentParagraphId(chosenParagraph);
+    setOriginalPage(chosenChapter.startPage);
+    setChapterReady(true);
+  }, [bookId, bookDetails, searchParams]);
+
+  const syncUrl = useCallback(
+    (targetChapterId: string, paragraphId: string | null) => {
+      if (!bookId) return;
+      const params = new URLSearchParams();
+      params.set('chapter', targetChapterId);
+      if (paragraphId) params.set('paragraph', paragraphId);
+      navigate(
+        { pathname: `/reader/${bookId}`, search: `?${params.toString()}` },
+        { replace: true },
+      );
+    },
+    [bookId, navigate],
+  );
+
+  const applyJump = useCallback(
+    (targetChapterId: string, paragraphId: string | null) => {
+      const targetChapter = chapters.find((c) => c.id === targetChapterId);
+      if (!targetChapter) return;
+      const para =
+        paragraphId &&
+        targetChapter.paragraphs.some((p) => p.id === paragraphId)
+          ? paragraphId
+          : targetChapter.paragraphs[0]?.id ?? null;
+      setChapterId(targetChapter.id);
+      setPageIndex(0);
+      setPendingParagraphId(para);
+      setCurrentParagraphId(para);
+      setOriginalPage(targetChapter.startPage);
+      setOpenPanel(null);
+      setSelectionMenu(null);
+      setHighlightMenu(null);
+      syncUrl(targetChapter.id, para);
+    },
+    [chapters, syncUrl],
+  );
+
+  const goToChapter = useCallback(
+    (delta: number) => {
+      if (!activeChapter) return;
+      const index = chapters.findIndex((c) => c.id === activeChapter.id);
+      const next = chapters[index + delta];
+      if (!next) return;
+      applyJump(next.id, next.paragraphs[0]?.id ?? null);
+    },
+    [activeChapter, applyJump, chapters],
+  );
+
+  // Follow external deep-link changes (for example Right panel contents).
+  // Only a changed URL search string triggers a jump; internal navigation
+  // (page/chapter state changes) never re-applies a stale query parameter.
+  useEffect(() => {
+    if (!bookDetails || !chapterReady || !activeChapter) return;
+    if (lastQueryRef.current === null) {
+      lastQueryRef.current = searchString;
+      return;
+    }
+    if (lastQueryRef.current === searchString) return;
+    lastQueryRef.current = searchString;
+    const qChapter = searchParams.get('chapter');
+    const qParagraph = searchParams.get('paragraph');
+    if (!qChapter) return;
+    if (!bookDetails.chapters.some((c) => c.id === qChapter)) return;
+    if (
+      qChapter === activeChapter.id &&
+      (!qParagraph ||
+        qParagraph === currentParagraphId ||
+        qParagraph === pendingParagraphId)
+    ) {
+      return;
+    }
+    applyJump(qChapter, qParagraph);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchString, chapterReady, bookDetails]);
+
+  useEffect(() => {
+    if (pageIndex > pageCount - 1) setPageIndex(pageCount - 1);
+  }, [pageIndex, pageCount]);
+
+  const scrollToParagraph = useCallback(
+    (id: string) => {
+      const container = scrollRef.current;
+      if (!container) return;
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(id)
+          : id.replace(/"/g, '\\"');
+      const element = container.querySelector<HTMLElement>(
+        `[data-para-id="${escaped}"]`,
+      );
+      if (element) {
+        element.scrollIntoView({
+          block: 'start',
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
+        setCurrentParagraphId(id);
+      }
+      setPendingParagraphId(null);
+    },
+    [prefersReduced],
+  );
+
+  useEffect(() => {
+    if (!pendingParagraphId || !activeChapter) return;
+    if (effectiveLayout === 'continuous') {
+      const raf = requestAnimationFrame(() => scrollToParagraph(pendingParagraphId));
+      return () => cancelAnimationFrame(raf);
+    }
+    const flatIndex = pages.findIndex((page) =>
+      pageContainsParagraph(page, pendingParagraphId),
+    );
+    if (flatIndex >= 0) {
+      const targetPage =
+        effectiveLayout === 'two-page' ? Math.floor(flatIndex / 2) : flatIndex;
+      if (targetPage !== safePageIndex) {
+        setPageIndex(targetPage);
+        return;
+      }
+    }
+    const raf = requestAnimationFrame(() => scrollToParagraph(pendingParagraphId));
+    return () => cancelAnimationFrame(raf);
+  }, [
+    pendingParagraphId,
+    effectiveLayout,
+    pages,
+    safePageIndex,
+    activeChapter,
+    scrollToParagraph,
+  ]);
+
+  const goToPage = useCallback(
+    (nextIndex: number) => {
+      if (nextIndex < 0 || nextIndex >= pageCount) return;
+      setPageIndex(nextIndex);
+      setPendingParagraphId(null);
+      const pageEntries =
+        effectiveLayout === 'two-page'
+          ? [
+              ...(pages[nextIndex * 2] ?? []),
+              ...(pages[nextIndex * 2 + 1] ?? []),
+            ]
+          : pages[nextIndex] ?? [];
+      const firstParagraph = pageEntries.find(
+        (entry) => entry.type === 'paragraph',
+      );
+      if (firstParagraph && firstParagraph.type === 'paragraph') {
+        setCurrentParagraphId(firstParagraph.paragraph.id);
+      }
+    },
+    [effectiveLayout, pageCount, pages],
+  );
+
+  const canPrevPage = effectiveLayout !== 'continuous' && safePageIndex > 0;
+  const canNextPage =
+    effectiveLayout !== 'continuous' && safePageIndex < pageCount - 1;
+  const canPrev = canPrevPage || activeChapterIndex > 0;
+  const canNext =
+    canNextPage || activeChapterIndex < chapters.length - 1;
+
+  const goPrev = useCallback(() => {
+    if (canPrevPage) goToPage(safePageIndex - 1);
+    else if (activeChapterIndex > 0) goToChapter(-1);
+  }, [canPrevPage, goToPage, safePageIndex, activeChapterIndex, goToChapter]);
+
+  const goNext = useCallback(() => {
+    if (canNextPage) goToPage(safePageIndex + 1);
+    else if (activeChapterIndex < chapters.length - 1) goToChapter(1);
+  }, [
+    canNextPage,
+    goToPage,
+    safePageIndex,
+    activeChapterIndex,
+    chapters.length,
+    goToChapter,
+  ]);
+
+  // Persist reading position (debounced).
+  useEffect(() => {
+    if (!book || !chapterReady || !activeChapter) return;
+    if (restoredRef.current !== bookId) return;
+    const paraId = currentParagraphId ?? activeChapter.paragraphs[0]?.id ?? '';
+    if (!paraId) return;
+    const lastChapter = chapters[chapters.length - 1];
+    const lastParagraph = lastChapter?.paragraphs[lastChapter.paragraphs.length - 1];
+    const atEnd =
+      effectiveLayout === 'continuous'
+        ? activeChapter.id === lastChapter?.id && paraId === lastParagraph?.id
+        : activeChapter.id === lastChapter?.id && safePageIndex === pageCount - 1;
+    const wasFinished = bookDetails?.readingPosition?.finished === true;
+    const finished = atEnd || wasFinished;
+    const percent = finished ? 100 : percentFor(chapters, activeChapter.id, paraId);
+    const pageToStore = safePageIndex;
+    const timer = setTimeout(() => {
+      void saveReadingPosition({
+        id: positionId(book.id, 'reading'),
+        bookId: book.id,
+        kind: 'reading',
+        chapterId: activeChapter.id,
+        paragraphId: paraId,
+        pageIndex: pageToStore,
+        percent,
+        finished,
+        updatedAt: Date.now(),
+      });
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [
+    bookId,
+    book,
+    bookDetails?.readingPosition?.finished,
+    chapterReady,
+    activeChapter,
+    currentParagraphId,
+    safePageIndex,
+    pageCount,
+    effectiveLayout,
+    chapters,
+    saveReadingPosition,
+  ]);
+
+  // Auto-follow active narration sentence.
+  useEffect(() => {
+    if (
+      !narration.playing ||
+      !narration.started ||
+      narration.bookId !== bookId ||
+      !narration.chapterId ||
+      !narration.paragraphId
+    ) {
+      return;
+    }
+    if (activeChapter?.id !== narration.chapterId) {
+      applyJump(narration.chapterId, narration.paragraphId);
+      return;
+    }
+    if (effectiveLayout === 'continuous') {
+      scrollToParagraph(narration.paragraphId);
+    } else {
+      const flatIndex = pages.findIndex((page) =>
+        pageContainsParagraph(page, narration.paragraphId ?? ''),
+      );
+      if (flatIndex >= 0) {
+        const targetPage =
+          effectiveLayout === 'two-page' ? Math.floor(flatIndex / 2) : flatIndex;
+        if (targetPage !== safePageIndex) goToPage(targetPage);
+        setCurrentParagraphId(narration.paragraphId);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    narration.playing,
+    narration.started,
+    narration.bookId,
+    narration.chapterId,
+    narration.paragraphId,
+  ]);
+
+  useEffect(() => {
+    if (!searchQuery.trim()) setSearchHighlight(null);
+  }, [searchQuery]);
+
+  // Continuous scroll position tracking.
+  const handleScroll = () => {
+    if (effectiveLayout !== 'continuous') return;
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      const container = scrollRef.current;
+      if (!container) return;
+      const threshold = container.getBoundingClientRect().top + 72;
+      const nodes = container.querySelectorAll<HTMLElement>('[data-para-id]');
+      let found: string | null = null;
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.bottom > threshold) {
+          found = node.getAttribute('data-para-id');
+          break;
+        }
+      }
+      if (found && found !== currentParagraphId) setCurrentParagraphId(found);
+    }, 180);
+  };
+
+  useEffect(
+    () => () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    },
+    [],
+  );
+
+  // Original PDF document + page rendering.
+  useEffect(() => {
+    if (!book) return;
+    let cancelled = false;
+    setPdfDoc(null);
+    setPdfError(null);
+    const loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(book.pdfBytes.slice(0)),
+      isEvalSupported: false,
+      verbosity: 0,
+    });
+    loadingTask.promise
+      .then((doc) => {
+        if (cancelled) {
+          void doc.destroy();
+          return;
+        }
+        setPdfDoc(doc);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPdfError(
+            "Couldn't render the original PDF page. The extracted text is still available.",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+      void loadingTask.destroy();
+    };
+  }, [book?.id]);
+
+  useEffect(() => {
+    if (!reader.showOriginal || !pdfDoc) return;
+    let cancelled = false;
+    let cancelRender: (() => void) | null = null;
+    const pageNumber = Math.min(
+      Math.max(1, originalPage),
+      book?.pageCount ?? 1,
+    );
+    setOriginalLoading(true);
+    pdfDoc
+      .getPage(pageNumber)
+      .then((page) => {
+        if (cancelled) return;
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const rotation = reader.orientation === 'landscape' ? 90 : 0;
+        const viewport = page.getViewport({ scale: 1.4, rotation });
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setOriginalLoading(false);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const task = page.render({ canvasContext: ctx, viewport });
+        cancelRender = () => {
+          try {
+            task.cancel();
+          } catch {
+            // Render already finished.
+          }
+        };
+        task.promise
+          .then(() => {
+            if (!cancelled) setOriginalLoading(false);
+          })
+          .catch((error: unknown) => {
+            if (cancelled) return;
+            if (error instanceof Error && error.name === 'RenderingCancelledException') {
+              return;
+            }
+            setOriginalLoading(false);
+          });
+      })
+      .catch(() => {
+        if (!cancelled) setOriginalLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      cancelRender?.();
+    };
+  }, [reader.showOriginal, pdfDoc, originalPage, reader.orientation, book?.pageCount]);
+
+  // Reading ruler geometry.
+  useEffect(() => {
+    if (!reader.ruler || reader.showOriginal) {
+      setRulerY(null);
+      return;
+    }
+    const update = () => {
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      const rect = sheet.getBoundingClientRect();
+      const pad = isNarrow ? 20 : 40;
+      const left = Math.max(0, rect.left + pad);
+      const width = Math.max(
+        0,
+        Math.min(rect.width - pad * 2, window.innerWidth - left - 8),
+      );
+      setRulerBox({ left, width });
+      setRulerY((previous) => previous ?? Math.round(window.innerHeight / 2));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [
+    reader.ruler,
+    reader.showOriginal,
+    activeChapter?.id,
+    safePageIndex,
+    effectiveLayout,
+    reader.theme,
+    isNarrow,
+  ]);
+
+  const closePanel = () => {
+    setOpenPanel(null);
+    requestAnimationFrame(() => lastTriggerRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!openPanel) return;
+    const raf = requestAnimationFrame(() => panelRef.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [openPanel]);
+
+  const togglePanel = (
+    kind: PanelKind,
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ) => {
+    lastTriggerRef.current = event.currentTarget;
+    if (openPanel === kind) {
+      setOpenPanel(null);
+    } else {
+      setOpenPanel(kind);
+      setSelectionMenu(null);
+      setHighlightMenu(null);
+    }
+  };
+
+  // Selection menu + highlight menu outside click / escape.
+  useEffect(() => {
+    if (!selectionMenu && !highlightMenu) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest('.selection-menu, .highlight-menu')) return;
+      if (highlightMenu && target?.closest('.reader-highlight')) return;
+      setSelectionMenu(null);
+      setHighlightMenu(null);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [selectionMenu, highlightMenu]);
+
+  const captureSelection = () => {
+    if (highlightMenu || !activeChapter) return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      setSelectionMenu(null);
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const container = scrollRef.current;
+    if (!container || !container.contains(range.commonAncestorContainer)) return;
+    const startEl = closestParagraphElement(range.startContainer);
+    const endEl = closestParagraphElement(range.endContainer);
+    if (!startEl || !endEl || startEl !== endEl) {
+      setSelectionMenu(null);
+      return;
+    }
+    const paraId = startEl.getAttribute('data-para-id');
+    if (!paraId) return;
+    let paragraph = activeChapter.paragraphs.find((p) => p.id === paraId);
+    let chapterOfPara = activeChapter;
+    if (!paragraph) {
+      for (const chapter of chapters) {
+        const candidate = chapter.paragraphs.find((p) => p.id === paraId);
+        if (candidate) {
+          paragraph = candidate;
+          chapterOfPara = chapter;
+          break;
+        }
+      }
+    }
+    if (!paragraph) return;
+    const preRange = document.createRange();
+    preRange.selectNodeContents(startEl);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    const start = Math.min(paragraph.text.length, preRange.toString().length);
+    const uptoRange = document.createRange();
+    uptoRange.selectNodeContents(startEl);
+    uptoRange.setEnd(range.endContainer, range.endOffset);
+    const end = Math.min(paragraph.text.length, uptoRange.toString().length);
+    if (end <= start || !paragraph.text.slice(start, end).trim()) {
+      setSelectionMenu(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    const menuWidth = 328;
+    const left = Math.max(
+      8,
+      Math.min(
+        rect.left + rect.width / 2 - menuWidth / 2,
+        window.innerWidth - menuWidth - 8,
+      ),
+    );
+    const top =
+      rect.top > 250
+        ? Math.max(8, rect.top - 190)
+        : Math.min(window.innerHeight - 210, rect.bottom + 10);
+    setHighlightColor('amber');
+    setSelectionNote('');
+    setSelectionMenu({
+      paraId,
+      chapterId: chapterOfPara.id,
+      start,
+      end,
+      text: paragraph.text.slice(start, end),
+      top,
+      left,
+    });
+    setHighlightMenu(null);
+  };
+
+  const openHighlightMenu = useCallback(
+    (id: string, event: ReactMouseEvent<HTMLSpanElement>) => {
+      event.stopPropagation();
+      const currentDetails = useAppStore.getState().details;
+      const highlight = currentDetails?.highlights.find((h) => h.id === id);
+      if (!highlight) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const menuWidth = 328;
+      const left = Math.max(
+        8,
+        Math.min(rect.left, window.innerWidth - menuWidth - 8),
+      );
+      const top =
+        rect.bottom + 210 > window.innerHeight
+          ? Math.max(8, rect.top - 210)
+          : rect.bottom + 8;
+      setHighlightColor(highlight.color);
+      setHighlightNote(highlight.note ?? '');
+      setSelectionMenu(null);
+      setHighlightMenu({ highlightId: id, top, left });
+      window.getSelection()?.removeAllRanges();
+    },
+    [],
+  );
+
+  const saveSelectionHighlight = async () => {
+    if (!book || !selectionMenu) return;
+    await addHighlight({
+      bookId: book.id,
+      chapterId: selectionMenu.chapterId,
+      paragraphId: selectionMenu.paraId,
+      start: selectionMenu.start,
+      end: selectionMenu.end,
+      text: selectionMenu.text,
+      color: highlightColor,
+      note: selectionNote.trim(),
+    });
+    setSelectionMenu(null);
+    window.getSelection()?.removeAllRanges();
+    toast('Highlight saved', { tone: 'success' });
+  };
+
+  const saveHighlightEdit = async () => {
+    if (!currentHighlight) return;
+    await updateHighlight({
+      ...currentHighlight,
+      color: highlightColor,
+      note: highlightNote.trim(),
+    });
+    setHighlightMenu(null);
+    toast('Highlight updated', { tone: 'success' });
+  };
+
+  const deleteCurrentHighlight = async () => {
+    if (!currentHighlight) return;
+    await removeHighlight(currentHighlight.id);
+    setHighlightMenu(null);
+    toast('Highlight removed');
+  };
+
+  const toggleBookmark = async () => {
+    if (!book || !activeChapter) return;
+    const paraId = currentParagraphId ?? activeChapter.paragraphs[0]?.id;
+    if (!paraId) return;
+    const existing = bookDetails?.bookmarks.find(
+      (bookmark) =>
+        bookmark.chapterId === activeChapter.id &&
+        bookmark.paragraphId === paraId,
+    );
+    if (existing) {
+      await removeBookmark(existing.id);
+      toast('Bookmark removed');
+      return;
+    }
+    const paragraph = activeChapter.paragraphs.find((p) => p.id === paraId);
+    const label = paragraph
+      ? paragraph.text.length > 64
+        ? `${paragraph.text.slice(0, 64).trim()}…`
+        : paragraph.text.trim()
+      : activeChapter.title;
+    await addBookmark({
+      bookId: book.id,
+      chapterId: activeChapter.id,
+      paragraphId: paraId,
+      label: label || activeChapter.title,
+      chapterTitle: activeChapter.title,
+    });
+  };
+
+  const listenToChapter = () => {
+    if (!book || !activeChapter) return;
+    if (
+      narration.bookId === book.id &&
+      narration.playing &&
+      narration.chapterId === activeChapter.id
+    ) {
+      void togglePlay();
+    } else {
+      void startListening(book.id, activeChapter.id);
+    }
+  };
+
+  const jumpToSearchMatch = useCallback(
+    (index: number) => {
+      const match = searchResult.matches[index];
+      if (!match) return;
+      setSearchActive(index);
+      setSearchHighlight({
+        paragraphId: match.paragraphId,
+        start: match.startOffset,
+        end: match.endOffset,
+      });
+      setOpenPanel(null);
+      applyJump(match.chapterId, match.paragraphId);
+    },
+    [applyJump, searchResult.matches],
+  );
+
+  const stepSearchMatch = (delta: number) => {
+    const total = searchResult.matches.length;
+    if (total === 0) return;
+    const next =
+      searchActive < 0
+        ? delta > 0
+          ? 0
+          : total - 1
+        : (searchActive + delta + total) % total;
+    jumpToSearchMatch(next);
+  };
+
+  const togglePanelKind = useCallback((kind: PanelKind) => {
+    setOpenPanel((current) => (current === kind ? null : kind));
+    setSelectionMenu(null);
+    setHighlightMenu(null);
+  }, []);
+
+  // Register reader commands for the command palette.
+  useEffect(() => {
+    const handlers = {
+      openContents: () => togglePanelKind('contents'),
+      openSearch: () => togglePanelKind('search'),
+      openAppearance: () => togglePanelKind('appearance'),
+      openTextFilter: () => togglePanelKind('filter'),
+      togglePlay: () => void togglePlay(),
+      toggleClearDesk: () => setClearDesk((value) => !value),
+      openBookmarks: () => togglePanelKind('contents'),
+      openNotes: () => togglePanelKind('contents'),
+      openExport: () => setExportOpen(true),
+      nextPage: () => goNext(),
+      previousPage: () => goPrev(),
+      toggleOriginalPage: () =>
+        void updateReaderSettings({ showOriginal: !reader.showOriginal }),
+      addBookmark: () => void toggleBookmark(),
+    };
+    setReaderCommandHandlers(handlers);
+    return () => clearReaderCommandHandlers(handlers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    togglePanelKind,
+    togglePlay,
+    goNext,
+    goPrev,
+    updateReaderSettings,
+    reader.showOriginal,
+    toggleBookmark,
+  ]);
+
+  // Keyboard navigation and reader shortcuts.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (event.key === 'Escape') {
+        if (clearDesk) {
+          event.preventDefault();
+          setClearDesk(false);
+          return;
+        }
+        if (selectionMenu || highlightMenu) {
+          event.preventDefault();
+          setSelectionMenu(null);
+          setHighlightMenu(null);
+          return;
+        }
+        if (openPanel) {
+          event.preventDefault();
+          setOpenPanel(null);
+          requestAnimationFrame(() => lastTriggerRef.current?.focus());
+          return;
+        }
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          'input, textarea, select, button, a, [contenteditable="true"], [role="slider"], [role="switch"], .reader-panel, .selection-menu, .highlight-menu',
+        )
+      ) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!chapterReady || !activeChapter) return;
+      if (event.key === ' ' || event.code === 'Space') {
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed) return;
+        event.preventDefault();
+        void togglePlay();
+        return;
+      }
+      const key = event.key;
+      const lower = key.toLowerCase();
+      if (lower === 't') {
+        event.preventDefault();
+        togglePanelKind('contents');
+      } else if (lower === 'a') {
+        event.preventDefault();
+        togglePanelKind('appearance');
+      } else if (key === '/' && !event.shiftKey) {
+        event.preventDefault();
+        togglePanelKind('search');
+      } else if (lower === 'f') {
+        event.preventDefault();
+        setClearDesk((value) => !value);
+      } else if (lower === 'j') {
+        event.preventDefault();
+        getAppStorePrevSentence();
+      } else if (lower === 'k') {
+        event.preventDefault();
+        getAppStoreNextSentence();
+      } else if (key === '+' || key === '=') {
+        event.preventDefault();
+        void updateReaderSettings({
+          fontSize: Math.min(34, reader.fontSize + 1),
+        });
+      } else if (key === '-') {
+        event.preventDefault();
+        void updateReaderSettings({
+          fontSize: Math.max(14, reader.fontSize - 1),
+        });
+      } else if (key === 'ArrowLeft') {
+        event.preventDefault();
+        goPrev();
+      } else if (key === 'ArrowRight') {
+        event.preventDefault();
+        goNext();
+      } else if (key === 'PageUp') {
+        event.preventDefault();
+        if (effectiveLayout === 'continuous') {
+          const container = scrollRef.current;
+          container?.scrollBy({
+            top: -Math.round((container.clientHeight || 600) * 0.85),
+            behavior: prefersReduced ? 'auto' : 'smooth',
+          });
+        } else {
+          goPrev();
+        }
+      } else if (key === 'PageDown') {
+        event.preventDefault();
+        if (effectiveLayout === 'continuous') {
+          const container = scrollRef.current;
+          container?.scrollBy({
+            top: Math.round((container.clientHeight || 600) * 0.85),
+            behavior: prefersReduced ? 'auto' : 'smooth',
+          });
+        } else {
+          goNext();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!reader.ruler || reader.showOriginal) return;
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const rect = sheet.getBoundingClientRect();
+    const pad = isNarrow ? 20 : 40;
+    const left = Math.max(0, rect.left + pad);
+    const width = Math.max(
+      0,
+      Math.min(rect.width - pad * 2, window.innerWidth - left - 8),
+    );
+    setRulerBox({ left, width });
+    setRulerY(event.clientY);
+  };
+
+  if (!book) {
+    return (
+      <div className="page">
+        <div className="empty-state">
+          <h2>Book not found</h2>
+          <p>This book isn't in your local library anymore.</p>
+          <div className="empty-actions">
+            <Link to="/library" className="btn btn-primary">
+              Open library
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!bookDetails || !chapterReady) {
+    return (
+      <div className="reader-page">
+        <div className="reader-loading" role="status">
+          Opening your book…
+        </div>
+      </div>
+    );
+  }
+
+  if (!activeChapter) {
+    return (
+      <div className="reader-page">
+        <div className="reader-loading">This book has no readable chapters.</div>
+      </div>
+    );
+  }
+
+  const hasChapterHeadingParagraph =
+    activeChapter.paragraphs[0]?.kind === 'heading';
+
+  const renderEntry = (entry: ReaderEntry, prefix: string) => {
+    if (entry.type === 'figure') {
+      const showCaption =
+        entry.figure.caption.length > 0 &&
+        !activeChapter.paragraphs.some((p) => p.text === entry.figure.caption);
+      return (
+        <figure className="reader-figure" key={`${prefix}-${entry.figure.id}`}>
+          <img
+            src={entry.figure.dataUrl}
+            alt={
+              entry.figure.caption ||
+              `Figure from page ${entry.figure.sourcePage}`
+            }
+            loading="lazy"
+          />
+          {showCaption ? <figcaption>{entry.figure.caption}</figcaption> : null}
+        </figure>
+      );
+    }
+    const paragraph = entry.paragraph;
+    const paragraphHighlights =
+      bookDetails.highlights.length > 0
+        ? bookDetails.highlights.filter((h) => h.paragraphId === paragraph.id)
+        : EMPTY_HIGHLIGHTS;
+    const narrationActive =
+      narration.started &&
+      narration.bookId === bookId &&
+      narration.chapterId === activeChapter.id;
+    const activeRanges = narrationActive
+      ? narration.activeRanges.filter((range) => range.paragraphId === paragraph.id)
+      : [];
+    const activeWordRange =
+      narrationActive && narration.activeWordRange?.paragraphId === paragraph.id
+        ? narration.activeWordRange
+        : null;
+    const localSearchHighlight =
+      searchHighlight?.paragraphId === paragraph.id
+        ? { start: searchHighlight.start, end: searchHighlight.end }
+        : null;
+    return (
+      <ReaderParagraph
+        key={paragraph.id}
+        paragraph={paragraph}
+        highlights={paragraphHighlights}
+        activeRanges={activeRanges}
+        activeWordRange={activeWordRange}
+        searchHighlight={localSearchHighlight}
+        onHighlightClick={openHighlightMenu}
+        chapterHeading={
+          hasChapterHeadingParagraph &&
+          paragraph.id === activeChapter.paragraphs[0]?.id
+        }
+      />
+    );
+  };
+
+  const manualHeading = !hasChapterHeadingParagraph ? (
+    <h1 className="reader-chapter-heading">{activeChapter.title}</h1>
+  ) : null;
+
+  const flatStart =
+    effectiveLayout === 'two-page' ? safePageIndex * 2 : safePageIndex;
+  const spreadPages =
+    effectiveLayout === 'two-page'
+      ? [pages[flatStart] ?? [], pages[flatStart + 1] ?? []]
+      : [pages[flatStart] ?? []];
+  const twoColumns =
+    effectiveLayout === 'two-page' && spreadPages[1].length > 0;
+
+  const contentsBody = (
+    <>
+      <div className="context-section-head">
+        <h3>Contents</h3>
+        <span className="section-count">{tocItems.length} entries</span>
+      </div>
+      <div className="context-toc">
+        {tocItems.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            className={`toc-link ${entry.id === activeTocId ? 'active' : ''}`}
+            data-depth={Math.min(2, entry.depth)}
+            aria-current={entry.id === activeTocId ? 'location' : undefined}
+            onClick={() => applyJump(entry.targetChapterId, entry.targetParagraphId)}
+          >
+            {entry.title}
+          </button>
+        ))}
+      </div>
+      {bookDetails.bookmarks.length > 0 ? (
+        <div className="reader-panel-section">
+          <h3>Bookmarks</h3>
+          {bookDetails.bookmarks.map((bookmark) => (
+            <div
+              key={bookmark.id}
+              style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+            >
+              <button
+                type="button"
+                className="toc-link"
+                onClick={() => applyJump(bookmark.chapterId, bookmark.paragraphId)}
+              >
+                {bookmark.label}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Remove bookmark ${bookmark.label}`}
+                onClick={() => void removeBookmark(bookmark.id)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="reader-panel-section">
+        <button
+          type="button"
+          className="btn btn-tonal btn-sm"
+          onClick={() => setExportOpen(true)}
+        >
+          <Icon name="upload" size={14} />
+          Export annotations
+        </button>
+      </div>
+    </>
+  );
+
+  const rulerHeight = reader.fontSize * reader.lineHeight + 12;
+  const sheetStyle = {
+    '--reader-font-size': `${reader.fontSize}px`,
+    '--reader-line-height': `${reader.lineHeight}`,
+    '--reader-measure': `${reader.measure}ch`,
+  } as CSSProperties;
+
+  const showDocked = reader.fixedContents;
+
+  return (
+    <div className="reader-page" data-clear-desk={clearDesk ? 'true' : 'false'}>
+      {clearDesk ? (
+        <button
+          type="button"
+          className="btn btn-tonal btn-sm clear-desk-exit"
+          onClick={() => setClearDesk(false)}
+        >
+          Show controls
+        </button>
+      ) : null}
+      <header className="reader-topbar">
+        <div className="reader-title-group">
+          <div className="reader-eyebrow">
+            <span>{book.title}</span>
+            <span aria-hidden="true">·</span>
+            <span>{book.author}</span>
+            {book.progressPercent > 0 ? (
+              <span className="resume-chip">
+                <Icon name="bookmark" size={12} />
+                Resume · {Math.round(book.progressPercent)}%
+              </span>
+            ) : null}
+          </div>
+          <h1 className="reader-chapter-title">{activeChapter.title}</h1>
+        </div>
+        <div className="reader-tools" role="toolbar" aria-label="Reader controls">
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={openPanel === 'contents'}
+            aria-label="Contents"
+            data-tooltip="Contents"
+            onClick={(event) => togglePanel('contents', event)}
+          >
+            <Icon name="list" size={18} />
+            <span className="tool-label">Contents</span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={openPanel === 'appearance'}
+            aria-label="Appearance"
+            data-tooltip="Appearance"
+            onClick={(event) => togglePanel('appearance', event)}
+          >
+            <Icon name="type" size={18} />
+            <span className="tool-label">Appearance</span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={openPanel === 'filter'}
+            aria-label="Text Filter"
+            data-tooltip="Text Filter"
+            onClick={(event) => togglePanel('filter', event)}
+          >
+            <Icon name="filter" size={18} />
+            <span className="tool-label">Text Filter</span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={openPanel === 'search'}
+            aria-label="Search in book"
+            data-tooltip="Search in book"
+            onClick={(event) => togglePanel('search', event)}
+          >
+            <Icon name="search" size={18} />
+            <span className="tool-label">Search</span>
+          </button>
+          <span className="reader-tool-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={reader.showOriginal}
+            aria-label="Original page"
+            data-tooltip="Original page"
+            onClick={() =>
+              void updateReaderSettings({ showOriginal: !reader.showOriginal })
+            }
+          >
+            <Icon name="file-text" size={18} />
+            <span className="tool-label">Original page</span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={reader.ruler}
+            aria-label="Reading ruler"
+            data-tooltip="Reading ruler"
+            onClick={() => void updateReaderSettings({ ruler: !reader.ruler })}
+          >
+            <Icon name="ruler" size={18} />
+            <span className="tool-label">Ruler</span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={isBookmarked}
+            aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark this section'}
+            data-tooltip={isBookmarked ? 'Remove bookmark' : 'Bookmark'}
+            onClick={() => void toggleBookmark()}
+          >
+            <Icon name="bookmark" size={18} />
+            <span className="tool-label">
+              {isBookmarked ? 'Bookmarked' : 'Bookmark'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-pressed={narration.playing && narration.bookId === book.id}
+            aria-label="Listen to chapter"
+            data-tooltip="Listen to chapter"
+            onClick={listenToChapter}
+            disabled={!narration.configured}
+            title={narration.configured ? undefined : narration.statusMessage}
+          >
+            <Icon
+              name={
+                narration.playing && narration.bookId === book.id
+                  ? 'pause'
+                  : 'headphones'
+              }
+              size={18}
+            />
+            <span className="tool-label">Listen</span>
+          </button>
+          <span className="reader-tool-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="icon-btn has-tooltip"
+            data-tooltip={effectiveLayout === 'continuous' ? 'Previous chapter' : 'Previous page'}
+            aria-label={
+              effectiveLayout === 'continuous' ? 'Previous chapter' : 'Previous page'
+            }
+            disabled={!canPrev}
+            onClick={goPrev}
+          >
+            <Icon name="back" size={18} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn has-tooltip"
+            data-tooltip={effectiveLayout === 'continuous' ? 'Next chapter' : 'Next page'}
+            aria-label={
+              effectiveLayout === 'continuous' ? 'Next chapter' : 'Next page'
+            }
+            disabled={!canNext}
+            onClick={goNext}
+          >
+            <Icon name="forward" size={18} />
+          </button>
+        </div>
+      </header>
+
+      <div
+        className="reader-body"
+        data-docked={showDocked ? 'true' : 'false'}
+        data-original={reader.showOriginal ? 'true' : 'false'}
+        data-reader-theme={reader.theme}
+      >
+        {showDocked ? (
+          <aside className="reader-docked" aria-label="Contents">
+            <div className="reader-docked-panel">{contentsBody}</div>
+          </aside>
+        ) : null}
+
+        <div
+          className="reader-main-scroll"
+          ref={scrollRef}
+          tabIndex={0}
+          role="region"
+          aria-label="Reading surface"
+          onMouseUp={captureSelection}
+          onKeyUp={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+            if (event.shiftKey || event.key.startsWith('Arrow')) captureSelection();
+          }}
+          onScroll={handleScroll}
+          onPointerMove={handlePointerMove}
+        >
+          <article
+            className="reader-sheet"
+            ref={sheetRef}
+            data-layout={effectiveLayout}
+            data-reader-theme={reader.theme}
+            style={sheetStyle}
+          >
+            <span
+              className="reader-resume-ribbon"
+              role="img"
+              aria-label={`Resume bookmark: ${activeChapter.title}, ${Math.round(book.progressPercent)}% read`}
+            />
+            <div className="reader-book-line">
+              <span>{book.title}</span>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <span>{book.author}</span>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                Chapter {activeChapterIndex + 1} of {chapters.length}
+              </span>
+            </div>
+
+            {effectiveLayout === 'continuous' ? (
+              <div className="reader-sheet-inner">
+                {manualHeading}
+                {entries.map((entry, index) => renderEntry(entry, `c${index}`))}
+                {nextChapter ? (
+                  <div className="next-chapter-card">
+                    <span className="eyebrow">Next section</span>
+                    <h3>{nextChapter.title}</h3>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => goToChapter(1)}
+                    >
+                      Continue to next section
+                      <Icon name="arrow-right" size={16} />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : twoColumns ? (
+              <>
+                {safePageIndex === 0 ? manualHeading : null}
+                <div className="reader-columns" data-columns="2">
+                  <div>
+                    {spreadPages[0].map((entry, index) =>
+                      renderEntry(entry, `l${index}`),
+                    )}
+                  </div>
+                  <div>
+                    {spreadPages[1].map((entry, index) =>
+                      renderEntry(entry, `r${index}`),
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="reader-sheet-inner">
+                {safePageIndex === 0 ? manualHeading : null}
+                {spreadPages[0].map((entry, index) =>
+                  renderEntry(entry, `s${index}`),
+                )}
+                {spreadPages[0].length === 0 ? (
+                  <p className="reader-p">
+                    This chapter has no extracted paragraphs.
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </article>
+
+          {effectiveLayout !== 'continuous' ? (
+            <div className="reader-page-nav">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={goPrev}
+                disabled={!canPrev}
+              >
+                <Icon name="back" size={16} />
+                {safePageIndex > 0 ? 'Previous page' : 'Previous chapter'}
+              </button>
+              <span className="reader-page-indicator" role="status">
+                Page {safePageIndex + 1} of {pageCount}
+                {effectiveLayout === 'two-page' ? ' · two-page spread' : ''}
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={goNext}
+                disabled={!canNext}
+              >
+                {safePageIndex < pageCount - 1 ? 'Next page' : 'Next chapter'}
+                <Icon name="forward" size={16} />
+              </button>
+            </div>
+          ) : null}
+
+          <div className="reader-chapter-nav">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => goToChapter(-1)}
+              disabled={activeChapterIndex <= 0}
+            >
+              <Icon name="back" size={16} />
+              Previous chapter
+            </button>
+            <span className="muted small">
+              Section {activeChapterIndex + 1} of {chapters.length}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => goToChapter(1)}
+              disabled={activeChapterIndex >= chapters.length - 1}
+            >
+              Next chapter
+              <Icon name="forward" size={16} />
+            </button>
+          </div>
+
+          {reader.ruler && rulerY !== null && !reader.showOriginal ? (
+            <div
+              className="reading-ruler"
+              aria-hidden="true"
+              style={{
+                top: Math.max(0, rulerY - rulerHeight / 2),
+                left: rulerBox.left,
+                width: rulerBox.width,
+                height: rulerHeight,
+              }}
+            />
+          ) : null}
+        </div>
+
+        {reader.showOriginal ? (
+          <aside className="reader-original" aria-label="Original PDF page">
+            <div className="original-toolbar">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Previous PDF page"
+                disabled={originalPage <= 1}
+                onClick={() => setOriginalPage((p) => Math.max(1, p - 1))}
+              >
+                <Icon name="back" size={18} />
+              </button>
+              <span>
+                Original page {originalPage} of {book.pageCount}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Next PDF page"
+                disabled={originalPage >= book.pageCount}
+                onClick={() =>
+                  setOriginalPage((p) => Math.min(book.pageCount, p + 1))
+                }
+              >
+                <Icon name="forward" size={18} />
+              </button>
+            </div>
+            <div className="original-canvas-wrap">
+              {pdfError ? (
+                <p className="original-status">{pdfError}</p>
+              ) : (
+                <>
+                  {!pdfDoc ? (
+                    <p className="original-status">Loading original PDF…</p>
+                  ) : originalLoading ? (
+                    <p className="original-status">Rendering page…</p>
+                  ) : null}
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Original PDF page ${originalPage}`}
+                  />
+                </>
+              )}
+            </div>
+          </aside>
+        ) : null}
+
+        {openPanel === 'contents' ? (
+          <div
+            className="reader-panel"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Contents"
+            ref={panelRef}
+            tabIndex={-1}
+          >
+            <div className="reader-panel-head">
+              <h2>Contents</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close contents"
+                onClick={closePanel}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            {contentsBody}
+          </div>
+        ) : null}
+
+        {openPanel === 'appearance' ? (
+          <div
+            className="reader-panel"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Appearance"
+            ref={panelRef}
+            tabIndex={-1}
+          >
+            <div className="reader-panel-head">
+              <h2>Appearance</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close appearance"
+                onClick={closePanel}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <ReaderSettingsControls />
+          </div>
+        ) : null}
+
+        {openPanel === 'filter' ? (
+          <div
+            className="reader-panel"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Text Filter"
+            ref={panelRef}
+            tabIndex={-1}
+          >
+            <div className="reader-panel-head">
+              <h2>Text Filter</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close Text Filter"
+                onClick={closePanel}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <TextFilterControls previewParagraph={currentParagraph} />
+          </div>
+        ) : null}
+
+        {openPanel === 'search' ? (
+          <div
+            className="reader-panel reader-search-panel"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Search in book"
+            ref={panelRef}
+            tabIndex={-1}
+          >
+            <div className="reader-panel-head">
+              <h2>Search in book</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close search"
+                onClick={closePanel}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <label className="field-label" htmlFor="in-book-search-field">
+              Search in this book
+              <span className="field">
+                <input
+                  id="in-book-search-field"
+                  autoFocus
+                  type="search"
+                  value={searchQuery}
+                  placeholder="Find a word or phrase"
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setSearchActive(-1);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      stepSearchMatch(event.shiftKey ? -1 : 1);
+                    }
+                  }}
+                />
+              </span>
+            </label>
+            {!searchQuery.trim() ? (
+              <p className="muted small">
+                Type a word or phrase to search the extracted text of this book.
+              </p>
+            ) : searchResult.matches.length === 0 ? (
+              <div role="status">
+                <p className="small">
+                  <strong>No matches for “{searchQuery.trim()}”.</strong>
+                </p>
+                <p className="muted small">
+                  Check the spelling or try a shorter phrase.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="search-nav-row">
+                  <span className="muted small" role="status" aria-live="polite">
+                    {searchActive >= 0
+                      ? `${searchActive + 1} of ${searchResult.totalCount}`
+                      : `${searchResult.totalCount} match${searchResult.totalCount === 1 ? '' : 'es'}`}
+                  </span>
+                  <div className="settings-inline">
+                    <button
+                      type="button"
+                      className="btn btn-tonal btn-sm"
+                      onClick={() => stepSearchMatch(-1)}
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-tonal btn-sm"
+                      onClick={() => stepSearchMatch(1)}
+                    >
+                      Next
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSearchActive(-1);
+                        setSearchHighlight(null);
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                {searchResult.truncated ? (
+                  <p className="muted small">
+                    Showing the first {searchResult.matches.length} matches.
+                    Narrow your search for better precision.
+                  </p>
+                ) : null}
+                <div className="search-result-list">
+                  {groupedSearch.map((group) => (
+                    <div key={group.chapterId} className="search-result-group">
+                      {group.chapterTitle.trim() ? (
+                        <h3>{group.chapterTitle}</h3>
+                      ) : null}
+                      {group.matches.map(({ match, index }) => (
+                        <button
+                          key={`${match.paragraphId}-${match.startOffset}`}
+                          type="button"
+                          className={`search-result-row ${index === searchActive ? 'is-active' : ''}`}
+                          aria-label={`Match ${index + 1}${match.chapterTitle.trim() ? ` in ${match.chapterTitle.trim()}` : ''}: ${match.snippet}`}
+                          onClick={() => jumpToSearchMatch(index)}
+                        >
+                          {match.snippet}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      {selectionMenu ? (
+        <div
+          className="selection-menu"
+          role="dialog"
+          aria-label="Highlight selection"
+          style={{ left: selectionMenu.left, top: selectionMenu.top }}
+        >
+          <div className="menu-excerpt">
+            “{selectionMenu.text.length > 140
+              ? `${selectionMenu.text.slice(0, 140)}…`
+              : selectionMenu.text}”
+          </div>
+          <div
+            className="color-swatches"
+            role="group"
+            aria-label="Highlight color"
+          >
+            {HIGHLIGHT_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className="color-swatch"
+                aria-label={`Highlighter ${color}`}
+                aria-pressed={highlightColor === color}
+                onClick={() => setHighlightColor(color)}
+              >
+                <span style={{ background: SWATCH_VAR[color] }} />
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="selection-note-input"
+            rows={2}
+            placeholder="Add a note (optional)"
+            aria-label="Note for highlight"
+            value={selectionNote}
+            onChange={(event) => setSelectionNote(event.target.value)}
+          />
+          <div className="menu-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setSelectionMenu(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void saveSelectionHighlight()}
+            >
+              <Icon name="highlighter" size={16} />
+              Save highlight
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {highlightMenu && currentHighlight ? (
+        <div
+          className="highlight-menu"
+          role="dialog"
+          aria-label="Edit highlight"
+          style={{ left: highlightMenu.left, top: highlightMenu.top }}
+        >
+          <div className="menu-excerpt">
+            “{currentHighlight.text.length > 140
+              ? `${currentHighlight.text.slice(0, 140)}…`
+              : currentHighlight.text}”
+          </div>
+          <div
+            className="color-swatches"
+            role="group"
+            aria-label="Highlight color"
+          >
+            {HIGHLIGHT_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className="color-swatch"
+                aria-label={`Highlighter ${color}`}
+                aria-pressed={highlightColor === color}
+                onClick={() => setHighlightColor(color)}
+              >
+                <span style={{ background: SWATCH_VAR[color] }} />
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="selection-note-input"
+            rows={2}
+            placeholder="Add a note (optional)"
+            aria-label="Note for highlight"
+            value={highlightNote}
+            onChange={(event) => setHighlightNote(event.target.value)}
+          />
+          <div className="menu-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void deleteCurrentHighlight()}
+            >
+              <Icon name="trash" size={16} />
+              Delete
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void saveHighlightEdit()}
+            >
+              Save note
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <AnnotationExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        initialBookId={book?.id ?? null}
+      />
+    </div>
+  );
+}

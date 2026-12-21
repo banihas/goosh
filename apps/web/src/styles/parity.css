@@ -519,7 +519,8 @@ dialog.palette-dialog::backdrop {
 }
 
 .transport-scrubber {
-  flex: 1;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   height: 44px;
   accent-color: var(--accent-fill);
@@ -674,6 +675,17 @@ dialog.palette-dialog::backdrop {
   padding: 14px;
 }
 
+.field input,
+.field select,
+.field textarea,
+.search-input {
+  min-height: 44px;
+}
+
+.brand {
+  min-width: 44px;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .player-right .voice-chip {
@@ -715,8 +727,17 @@ dialog.palette-dialog::backdrop {
     display: none;
   }
 
+  .player-bar .has-tooltip::after {
+    display: none;
+  }
+
   .player-timeline {
     max-width: 100%;
+    min-width: 0;
+  }
+
+  .player-center {
+    min-width: 0;
   }
 
   .settings-tabs {
