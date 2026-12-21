@@ -65,6 +65,11 @@ Optional local sync uses Supabase CLI + Docker:
 
 Run the checks that cover what you changed. CI runs the same non-secret checks.
 
+The repository uses Git's SHA-256 object format (64-hex commit IDs). Workflows
+must use `actions/checkout@v7` (or at least v6.0.3, which added SHA-256
+support); older versions fail during checkout. Audit any new action for
+hard-coded 40-hex SHA assumptions before adding it.
+
 ### Web / desktop frontend (`apps/web`)
 
 ```sh
