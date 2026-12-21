@@ -1,23 +1,30 @@
 {
-    "name": "Goosh",
+    "id": "./",
+    "name": "Goosh — Private PDF reading room",
     "short_name": "Goosh",
-    "start_url": ".",
+    "description": "A private, local-first PDF reading room with reflowed chapters and narration.",
+    "lang": "en",
+    "dir": "ltr",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
+    "orientation": "any",
     "background_color": "#F0F1EC",
     "theme_color": "#1B2430",
-    "description": "A private, local-first PDF reading room with reflowed chapters and narration.",
-    "orientation": "any",
+    "categories": ["books", "productivity"],
     "prefer_related_applications": false,
     "icons": [
         {
             "src": "icons/Icon-192.png",
             "sizes": "192x192",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
             "src": "icons/Icon-512.png",
             "sizes": "512x512",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
             "src": "icons/Icon-maskable-192.png",
@@ -30,6 +37,50 @@
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "maskable"
+        }
+    ],
+    "screenshots": [
+        {
+            "src": "screenshots/home-wide.png",
+            "sizes": "1200x900",
+            "type": "image/png",
+            "form_factor": "wide",
+            "label": "Goosh home library on desktop"
+        },
+        {
+            "src": "screenshots/home-narrow.png",
+            "sizes": "780x1688",
+            "type": "image/png",
+            "form_factor": "narrow",
+            "label": "Goosh home library on mobile"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Library",
+            "short_name": "Library",
+            "description": "Open your Goosh library",
+            "url": "./#/library",
+            "icons": [
+                {
+                    "src": "icons/Icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "Settings",
+            "short_name": "Settings",
+            "description": "Open Goosh settings",
+            "url": "./#/settings",
+            "icons": [
+                {
+                    "src": "icons/Icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
         }
     ]
 }

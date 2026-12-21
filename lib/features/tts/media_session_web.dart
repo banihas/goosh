@@ -1,31 +1,50 @@
+import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:web/web.dart' as web;
 
 import 'media_session.dart';
 
 MediaSessionPlatform createPlatformMediaSession() => WebMediaSessionPlatform();
 
-@JS('MediaMetadata')
-extension type _MediaMetadata._(JSObject _) implements JSObject {
-  external factory _MediaMetadata(JSObject init);
-}
-
 @JS('navigator.mediaSession')
-external _MediaSession? get _mediaSession;
-
-extension type _MediaSession._(JSObject _) implements JSObject {
-  external set metadata(_MediaMetadata? value);
-  external set playbackState(String value);
-  external void setActionHandler(String action, JSFunction? handler);
-}
+external web.MediaSession? get _mediaSession;
 
 /// Browser Media Session API adapter. Every call is guarded so unsupported
-/// browsers and missing APIs no-op safely.
-class WebMediaSessionPlatform implements MediaSessionPlatform {
-  _MediaSession? get _session {
+/// browsers and missing APIs no-op safely. Also requests a screen wake lock
+/// while narration is playing and releases it when paused or disposed.
+class WebMediaSessionPlatform
+    implements MediaSessionPlatform, MediaSessionPositionPlatform {
+  WebMediaSessionPlatform() {
+    try {
+      _visibilityListener = ((web.Event _) {
+        if (web.document.visibilityState == 'visible' && _wakeLockWanted) {
+          unawaited(_requestWakeLock());
+        }
+      }).toJS;
+      web.document.addEventListener('visibilitychange', _visibilityListener);
+    } catch (_) {}
+  }
+
+  late final web.EventListener _visibilityListener;
+  web.WakeLockSentinel? _wakeLock;
+  bool _wakeLockWanted = false;
+  bool _disposed = false;
+
+  web.MediaSession? get _session {
     try {
       return _mediaSession;
     } catch (_) {
       return null;
+    }
+  }
+
+  String _resolveAsset(String relative) {
+    try {
+      return Uri.parse(web.document.baseURI).resolve(relative).toString();
+    } catch (_) {
+      return relative;
     }
   }
 
@@ -38,14 +57,26 @@ class WebMediaSessionPlatform implements MediaSessionPlatform {
     final session = _session;
     if (session == null) return;
     try {
-      final init =
-          <String, String>{
-                'title': title,
-                'artist': artist,
-                'album': album,
-              }.jsify()
-              as JSObject;
-      session.metadata = _MediaMetadata(init);
+      final artwork = <web.MediaImage>[
+        web.MediaImage(
+          src: _resolveAsset('icons/Icon-192.png'),
+          sizes: '192x192',
+          type: 'image/png',
+        ),
+        web.MediaImage(
+          src: _resolveAsset('icons/Icon-512.png'),
+          sizes: '512x512',
+          type: 'image/png',
+        ),
+      ].toJS;
+      session.metadata = web.MediaMetadata(
+        web.MediaMetadataInit(
+          title: title,
+          artist: artist,
+          album: album,
+          artwork: artwork,
+        ),
+      );
     } catch (_) {
       // Older browsers can reject metadata updates; ignore safely.
     }
@@ -53,6 +84,7 @@ class WebMediaSessionPlatform implements MediaSessionPlatform {
 
   @override
   void updatePlaybackState(MediaSessionPlaybackState state) {
+    _setWakeLockWanted(state == MediaSessionPlaybackState.playing);
     final session = _session;
     if (session == null) return;
     try {
@@ -61,6 +93,42 @@ class WebMediaSessionPlatform implements MediaSessionPlatform {
         MediaSessionPlaybackState.paused => 'paused',
         MediaSessionPlaybackState.none => 'none',
       };
+    } catch (_) {}
+  }
+
+  @override
+  void updatePositionState({
+    required Duration duration,
+    required Duration position,
+    required double playbackRate,
+  }) {
+    final session = _session;
+    if (session == null) return;
+    if (duration <= Duration.zero ||
+        !playbackRate.isFinite ||
+        playbackRate <= 0) {
+      return;
+    }
+    final clamped = position.isNegative
+        ? Duration.zero
+        : (position > duration ? duration : position);
+    try {
+      session.setPositionState(
+        web.MediaPositionState(
+          duration: duration.inMilliseconds / 1000.0,
+          playbackRate: playbackRate,
+          position: clamped.inMilliseconds / 1000.0,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  @override
+  void clearPositionState() {
+    final session = _session;
+    if (session == null) return;
+    try {
+      session.setPositionState();
     } catch (_) {}
   }
 
@@ -128,14 +196,78 @@ class WebMediaSessionPlatform implements MediaSessionPlatform {
     );
   }
 
+  bool get _wakeLockSupported {
+    try {
+      final navigator = globalContext['navigator'];
+      return navigator != null && (navigator as JSObject).has('wakeLock');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _setWakeLockWanted(bool wanted) {
+    if (_wakeLockWanted == wanted) return;
+    _wakeLockWanted = wanted;
+    if (wanted) {
+      unawaited(_requestWakeLock());
+    } else {
+      unawaited(_releaseWakeLock());
+    }
+  }
+
+  Future<void> _requestWakeLock() async {
+    if (_disposed ||
+        !_wakeLockWanted ||
+        _wakeLock != null ||
+        !_wakeLockSupported) {
+      return;
+    }
+    try {
+      final sentinel = await web.window.navigator.wakeLock
+          .request('screen')
+          .toDart;
+      if (_disposed || !_wakeLockWanted) {
+        try {
+          await sentinel.release().toDart;
+        } catch (_) {}
+        return;
+      }
+      _wakeLock = sentinel;
+      sentinel.addEventListener('release', ((web.Event _) {
+        if (identical(_wakeLock, sentinel)) _wakeLock = null;
+      }).toJS);
+    } catch (_) {
+      // Unsupported, insecure context, or denied by the browser: narration
+      // still works without a wake lock.
+    }
+  }
+
+  Future<void> _releaseWakeLock() async {
+    final sentinel = _wakeLock;
+    _wakeLock = null;
+    if (sentinel == null) return;
+    try {
+      await sentinel.release().toDart;
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
-    final session = _session;
-    if (session == null) return;
+    if (_disposed) return;
+    _disposed = true;
+    _wakeLockWanted = false;
+    unawaited(_releaseWakeLock());
     try {
-      session.metadata = null;
-      session.playbackState = 'none';
+      web.document.removeEventListener('visibilitychange', _visibilityListener);
     } catch (_) {}
+    clearPositionState();
+    final session = _session;
+    if (session != null) {
+      try {
+        session.metadata = null;
+        session.playbackState = 'none';
+      } catch (_) {}
+    }
     setActionHandlers();
   }
 }

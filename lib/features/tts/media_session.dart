@@ -29,6 +29,18 @@ abstract interface class MediaSessionPlatform {
   void dispose();
 }
 
+/// Optional capability for browsers that support Media Session position state.
+/// Implemented by the web adapter; other platforms ignore it safely.
+abstract interface class MediaSessionPositionPlatform {
+  void updatePositionState({
+    required Duration duration,
+    required Duration position,
+    required double playbackRate,
+  });
+
+  void clearPositionState();
+}
+
 /// Safe no-op used on platforms without a Media Session API.
 class NoopMediaSessionPlatform implements MediaSessionPlatform {
   const NoopMediaSessionPlatform();
@@ -91,6 +103,9 @@ class NarrationMediaSessionController {
   String? _lastArtist;
   String? _lastAlbum;
   MediaSessionPlaybackState? _lastPlaybackState;
+  Duration? _lastPositionDuration;
+  Duration? _lastPosition;
+  double? _lastPositionRate;
   bool _disposed = false;
 
   static Duration _clampPosition(Duration position) =>
@@ -100,6 +115,7 @@ class NarrationMediaSessionController {
     if (_disposed) return;
     final state = engine.state;
     if (!state.hasActiveSession) {
+      _clearPositionState();
       if (_lastPlaybackState != MediaSessionPlaybackState.none) {
         platform.updatePlaybackState(MediaSessionPlaybackState.none);
         _lastPlaybackState = MediaSessionPlaybackState.none;
@@ -131,12 +147,53 @@ class NarrationMediaSessionController {
       platform.updatePlaybackState(playback);
       _lastPlaybackState = playback;
     }
+    _updatePositionState(state);
+  }
+
+  void _updatePositionState(NarrationState state) {
+    final candidate = platform;
+    if (candidate is! MediaSessionPositionPlatform) return;
+    final positionPlatform = candidate as MediaSessionPositionPlatform;
+    final duration = state.duration;
+    if (duration == null || duration <= Duration.zero) {
+      _clearPositionState();
+      return;
+    }
+    final position = state.position.isNegative
+        ? Duration.zero
+        : (state.position > duration ? duration : state.position);
+    final changed =
+        _lastPositionDuration != duration ||
+        _lastPositionRate != state.speed ||
+        _lastPosition == null ||
+        (position - _lastPosition!).inMilliseconds.abs() >= 250;
+    if (!changed) return;
+    positionPlatform.updatePositionState(
+      duration: duration,
+      position: position,
+      playbackRate: state.speed,
+    );
+    _lastPositionDuration = duration;
+    _lastPosition = position;
+    _lastPositionRate = state.speed;
+  }
+
+  void _clearPositionState() {
+    final candidate = platform;
+    if (candidate is MediaSessionPositionPlatform &&
+        _lastPositionDuration != null) {
+      (candidate as MediaSessionPositionPlatform).clearPositionState();
+    }
+    _lastPositionDuration = null;
+    _lastPosition = null;
+    _lastPositionRate = null;
   }
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     engine.stateListenable.removeListener(_onState);
+    _clearPositionState();
     platform.setActionHandlers();
     platform.dispose();
   }

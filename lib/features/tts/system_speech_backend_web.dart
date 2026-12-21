@@ -73,7 +73,7 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
         result.add(
           TtsVoice(
             id: id,
-            name: lang.isEmpty ? voice.name : '${voice.name} ($lang)',
+            name: _displayVoiceName(voice.name, lang),
           ),
         );
       }
@@ -100,12 +100,26 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
         finish();
       }
     }).toJS;
-    final timer = Timer(const Duration(milliseconds: 900), () {
+    final timer = Timer(const Duration(milliseconds: 1500), () {
       synth.removeEventListener('voiceschanged', listener);
       finish();
     });
     try {
       synth.addEventListener('voiceschanged', listener);
+    } catch (_) {}
+    // Chromium on some desktop platforms populates its voice list lazily
+    // only after a speak() request, and emits voiceschanged at that point.
+    // Nudge with an empty, muted utterance only while idle and voice-less.
+    try {
+      if (_active == null &&
+          !synth.speaking &&
+          !synth.pending &&
+          _currentVoices(synth).isEmpty) {
+        final nudge = web.SpeechSynthesisUtterance('');
+        nudge.volume = 0;
+        nudge.rate = 1;
+        synth.speak(nudge);
+      }
     } catch (_) {}
     final values = await completer.future;
     timer.cancel();
@@ -116,6 +130,21 @@ class WebSystemSpeechBackend implements SystemSpeechBackend {
     final uri = voice.voiceURI.trim();
     if (uri.isNotEmpty) return uri;
     return '${voice.name}@${voice.lang}';
+  }
+
+  /// Bundled app fonts cover Latin and Latin-1 only. Keep voice names readable
+  /// without asking the engine for remote Noto fallback fonts: non-Latin
+  /// voice names fall back to their Latin prefix plus the BCP-47 language tag
+  /// (for example "Google (ko-KR)"), while the voice id stays unchanged.
+  String _displayVoiceName(String rawName, String lang) {
+    final latin = StringBuffer();
+    for (final rune in rawName.runes) {
+      if (rune <= 0xFF) latin.writeCharCode(rune);
+    }
+    var display = latin.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    display = display.replaceAll(RegExp(r'[\s|·/–—-]+$'), '').trim();
+    if (display.isEmpty) display = 'Voice';
+    return lang.isEmpty ? display : '$display ($lang)';
   }
 
   @override

@@ -15,6 +15,7 @@ OcrEngine createPlatformOcrEngine() => TesseractWebOcrEngine();
 /// traineddata served from `web/ocr/`. No CDN or network call is made.
 class TesseractWebOcrEngine implements OcrEngine {
   Future<JSObject>? _workerFuture;
+  Future<void>? _scriptFuture;
   JSObject? _worker;
   bool _disposed = false;
 
@@ -32,14 +33,56 @@ class TesseractWebOcrEngine implements OcrEngine {
       'may contain recognition errors. Imports are limited to the first 120 '
       'pages.';
 
+  bool get _runtimeSupported {
+    try {
+      return globalContext.has('Worker') && globalContext.has('WebAssembly');
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<bool> isAvailable() async {
     if (_disposed) return false;
     try {
-      return globalContext.has('Tesseract');
+      if (globalContext.has('Tesseract')) return true;
+    } catch (_) {}
+    return _runtimeSupported;
+  }
+
+  /// Loads the bundled Tesseract.js script on first OCR use instead of on
+  /// every page load. The script stays same-origin under `ocr/`.
+  Future<void> _ensureScript() {
+    try {
+      if (globalContext.has('Tesseract')) return Future<void>.value();
+    } catch (_) {}
+    return _scriptFuture ??= _loadScript();
+  }
+
+  Future<void> _loadScript() async {
+    if (_disposed) throw const OcrFailedException();
+    final completer = Completer<void>();
+    try {
+      final script = web.HTMLScriptElement();
+      script.src = _assetUrl('ocr/tesseract.min.js');
+      script.async = true;
+      script.addEventListener('load', ((web.Event _) {
+        if (!completer.isCompleted) completer.complete();
+      }).toJS);
+      script.addEventListener('error', ((web.Event _) {
+        _scriptFuture = null;
+        if (!completer.isCompleted) {
+          completer.completeError(const OcrUnavailableException());
+        }
+      }).toJS);
+      web.document.head?.append(script);
     } catch (_) {
-      return false;
+      _scriptFuture = null;
+      if (!completer.isCompleted) {
+        completer.completeError(const OcrUnavailableException());
+      }
     }
+    return completer.future;
   }
 
   String _assetUrl(String relative) {
@@ -60,6 +103,7 @@ class TesseractWebOcrEngine implements OcrEngine {
   }
 
   Future<JSObject> _createWorker() async {
+    await _ensureScript();
     if (!globalContext.has('Tesseract')) {
       throw const OcrUnavailableException();
     }
@@ -149,6 +193,7 @@ class TesseractWebOcrEngine implements OcrEngine {
     final worker = _worker;
     _worker = null;
     _workerFuture = null;
+    _scriptFuture = null;
     if (worker != null) await _terminate(worker);
   }
 }

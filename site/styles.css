@@ -2,7 +2,7 @@
 
 @font-face {
   font-family: "Literata";
-  src: url("fonts/Literata-Regular.ttf") format("truetype");
+  src: url("fonts/Literata-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -10,7 +10,7 @@
 
 @font-face {
   font-family: "Literata";
-  src: url("fonts/Literata-Italic.ttf") format("truetype");
+  src: url("fonts/Literata-Italic.woff2") format("woff2");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
@@ -18,7 +18,7 @@
 
 @font-face {
   font-family: "Literata";
-  src: url("fonts/Literata-Medium.ttf") format("truetype");
+  src: url("fonts/Literata-Medium.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -26,7 +26,7 @@
 
 @font-face {
   font-family: "Literata";
-  src: url("fonts/Literata-SemiBold.ttf") format("truetype");
+  src: url("fonts/Literata-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
@@ -34,7 +34,7 @@
 
 @font-face {
   font-family: "Atkinson Hyperlegible";
-  src: url("fonts/AtkinsonHyperlegible-Regular.ttf") format("truetype");
+  src: url("fonts/AtkinsonHyperlegible-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -42,7 +42,7 @@
 
 @font-face {
   font-family: "Atkinson Hyperlegible";
-  src: url("fonts/AtkinsonHyperlegible-Italic.ttf") format("truetype");
+  src: url("fonts/AtkinsonHyperlegible-Italic.woff2") format("woff2");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
@@ -50,16 +50,23 @@
 
 @font-face {
   font-family: "Atkinson Hyperlegible";
-  src: url("fonts/AtkinsonHyperlegible-Bold.ttf") format("truetype");
+  src: url("fonts/AtkinsonHyperlegible-Bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
-  /* Ink & Chalk brand chrome */
-  --ink: #1B2430;
-  --chalk: #F0F1EC;
+  color-scheme: light dark;
+
+  /* Ink & Chalk brand constants: dark specimens and chrome stay Ink & Chalk */
+  --brand-ink: #1B2430;
+  --brand-chalk: #F0F1EC;
+  --brand-hairline: #D5DAD2;
+
+  /* Page tokens: light defaults, overridden below for dark mode */
+  --bg: #F0F1EC;
+  --text: #1B2430;
   --surface: #F9FAF7;
   --accent: #A8341C;
   --accent-fill: #B83C22;
@@ -74,6 +81,8 @@
   --paper: #FAF8F3;
   --paper-ink: #1D1D1F;
   --paper-muted: #6E6A62;
+  --paper-hairline: #D5DAD2;
+  --paper-tint: #F1E3DD;
   --on-ink-muted: #B4BBC4;
   --on-ink-accent: #E39A62;
   --on-ink-hairline: #34404E;
@@ -91,6 +100,37 @@
   --radius-pill: 999px;
 }
 
+/* Fallback for browsers without light-dark(); refined below when supported. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111417;
+    --text: #F0F1EC;
+    --surface: #171C22;
+    --accent: #E39A62;
+    --accent-fill: #B83C22;
+    --accent-bright: #D4532E;
+    --muted: #B4BBC4;
+    --success: #8FD0C8;
+    --hairline: #34404E;
+    --tint: #3A2A22;
+  }
+}
+
+@supports (color: light-dark(#000, #fff)) {
+  :root {
+    --bg: light-dark(#F0F1EC, #111417);
+    --text: light-dark(#1B2430, #F0F1EC);
+    --surface: light-dark(#F9FAF7, #171C22);
+    --accent: light-dark(#A8341C, #E39A62);
+    --accent-fill: light-dark(#B83C22, #B83C22);
+    --accent-bright: light-dark(#D4532E, #D4532E);
+    --muted: light-dark(#5A5F66, #B4BBC4);
+    --success: light-dark(#2F6F6A, #8FD0C8);
+    --hairline: light-dark(#D5DAD2, #34404E);
+    --tint: light-dark(#F1E3DD, #3A2A22);
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -103,12 +143,13 @@ html {
 
 body {
   margin: 0;
-  background: var(--chalk);
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.65;
   overflow-wrap: break-word;
+  font-size-adjust: from-font;
 }
 
 img,
@@ -167,8 +208,8 @@ section[id] {
   min-height: 44px;
   padding: 10px 18px;
   border-radius: var(--radius-s);
-  background: var(--ink);
-  color: var(--chalk);
+  background: var(--text);
+  color: var(--bg);
   font-weight: 700;
   text-decoration: none;
 }
@@ -180,7 +221,7 @@ section[id] {
 /* Header */
 
 .site-header {
-  background: var(--chalk);
+  background: var(--bg);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -199,7 +240,7 @@ section[id] {
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  color: var(--ink);
+  color: var(--text);
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 1.25rem;
@@ -230,7 +271,7 @@ section[id] {
   min-height: 44px;
   padding-left: 10px;
   padding-right: 10px;
-  color: var(--ink);
+  color: var(--text);
   font-size: 1rem;
   font-weight: 700;
   text-decoration-color: transparent;
@@ -259,7 +300,7 @@ section[id] {
   margin: 0 0 20px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(2.25rem, 3.7vw, 3.25rem);
+  font-size: clamp(2.25rem, 1.35rem + 3.2vw, 3.25rem);
   line-height: 1.1;
   letter-spacing: -0.01em;
   text-wrap: balance;
@@ -343,7 +384,7 @@ section[id] {
 .sample-page {
   position: relative;
   padding: clamp(24px, 3vw, 34px);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--paper-hairline);
   border-radius: var(--radius-l);
   background: var(--paper);
   color: var(--paper-ink);
@@ -367,7 +408,7 @@ section[id] {
   margin-bottom: 20px;
   padding-right: 20px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--paper-hairline);
   color: var(--paper-ink);
   font-size: 0.875rem;
   line-height: 1.4;
@@ -403,7 +444,7 @@ section[id] {
 }
 
 .sample-text mark {
-  background: var(--tint);
+  background: var(--paper-tint);
   color: inherit;
   padding: 1px 0;
 }
@@ -423,7 +464,7 @@ section[id] {
   margin: 0 0 16px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(1.75rem, 2.8vw, 2.25rem);
+  font-size: clamp(1.75rem, 1.25rem + 1.9vw, 2.25rem);
   line-height: 1.15;
   letter-spacing: -0.005em;
   text-wrap: balance;
@@ -499,8 +540,8 @@ section[id] {
   min-height: 272px;
   padding: 28px;
   border-radius: var(--radius-m);
-  background: var(--ink);
-  color: var(--chalk);
+  background: var(--brand-ink);
+  color: var(--brand-chalk);
 }
 
 .bookplate-ribbon {
@@ -589,14 +630,14 @@ section[id] {
 }
 
 .swatch-ink {
-  background: var(--ink);
-  color: var(--chalk);
+  background: var(--brand-ink);
+  color: var(--brand-chalk);
 }
 
 .swatch-chalk {
-  border: 1px solid var(--hairline);
-  background: var(--chalk);
-  color: var(--ink);
+  border: 1px solid var(--brand-hairline);
+  background: var(--brand-chalk);
+  color: var(--brand-ink);
 }
 
 .swatch-vermilion {
@@ -605,7 +646,7 @@ section[id] {
 }
 
 .swatch-paper {
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--brand-hairline);
   background: var(--paper);
   color: var(--paper-ink);
 }
@@ -671,7 +712,7 @@ section[id] {
 
 .privacy-col {
   padding-top: 18px;
-  border-top: 2px solid var(--ink);
+  border-top: 2px solid var(--text);
 }
 
 .privacy-col h3 {
@@ -762,12 +803,12 @@ section[id] {
 .site-footer {
   padding-top: 52px;
   padding-bottom: 26px;
-  background: var(--ink);
-  color: var(--chalk);
+  background: var(--brand-ink);
+  color: var(--brand-chalk);
 }
 
 .site-footer a {
-  color: var(--chalk);
+  color: var(--brand-chalk);
 }
 
 .site-footer :focus-visible {
@@ -775,7 +816,7 @@ section[id] {
 }
 
 .wordmark-footer {
-  color: var(--chalk);
+  color: var(--brand-chalk);
 }
 
 .footer-grid {
@@ -806,7 +847,7 @@ section[id] {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: var(--chalk);
+  color: var(--brand-chalk);
   font-size: 0.9375rem;
   font-weight: 700;
   text-decoration-color: transparent;
@@ -926,12 +967,22 @@ section[id] {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.001ms !important;
-    animation-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (forced-colors: active) {
+  .button-primary,
+  .swatch,
+  .bookplate,
+  .sample-page {
+    border: 1px solid CanvasText;
+  }
+
+  :focus-visible,
+  .site-footer :focus-visible {
+    outline-color: Highlight;
   }
 }

@@ -4,30 +4,96 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="Goosh — a private, local-first PDF reading room with reflowed chapters and narration.">
-  <meta name="theme-color" content="#1B2430">
-  <meta name="color-scheme" content="light dark">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Goosh — a private, local-first PDF reading room with reflowed chapters and narration.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F0F1EC">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111214">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="application-name" content="Goosh">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Goosh">
+
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Goosh</title>
+
   <style>
-    html, body { margin: 0; height: 100%; background: #F0F1EC; }
+    :root {
+      color-scheme: light dark;
+      --goosh-bg: #F0F1EC;
+      --goosh-ink: #1B2430;
+      --goosh-muted: #5A5F66;
+    }
     @media (prefers-color-scheme: dark) {
-      html, body { background: #111214; }
+      :root {
+        --goosh-bg: #111214;
+        --goosh-ink: #F0F1EC;
+        --goosh-muted: #B4BBC4;
+      }
+    }
+    @supports (color: light-dark(#fff, #000)) {
+      :root {
+        --goosh-bg: light-dark(#F0F1EC, #111214);
+        --goosh-ink: light-dark(#1B2430, #F0F1EC);
+        --goosh-muted: light-dark(#5A5F66, #B4BBC4);
+      }
+    }
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: var(--goosh-bg);
+      color: var(--goosh-ink);
+    }
+    #goosh-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      display: grid;
+      place-content: center;
+      gap: 10px;
+      padding: 24px;
+      background: var(--goosh-bg);
+      color: var(--goosh-ink);
+      text-align: center;
+    }
+    #goosh-splash .splash-mark {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.75rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      line-height: 1.2;
+    }
+    #goosh-splash .splash-text {
+      margin: 0;
+      color: var(--goosh-muted);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 0.9375rem;
+      line-height: 1.5;
+    }
+    .goosh-noscript {
+      margin: 0;
+      padding: 24px;
+      color: var(--goosh-ink);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      text-align: center;
     }
   </style>
-
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="Goosh">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>Goosh</title>
-  <link rel="manifest" href="manifest.json">
 </head>
 <body>
-  <script src="ocr/tesseract.min.js"></script>
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="goosh-splash" role="status" aria-live="polite">
+    <p class="splash-mark" aria-hidden="true">Goosh</p>
+    <p class="splash-text">Loading your reading room…</p>
+  </div>
+  <noscript>
+    <p class="goosh-noscript">Goosh needs JavaScript to open your reading room. Enable JavaScript and reload this page.</p>
+  </noscript>
+  <script src="goosh_boot.js"></script>
+  <script src="flutter_bootstrap.js" async fetchpriority="high"></script>
 </body>
 </html>

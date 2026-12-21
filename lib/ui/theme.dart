@@ -11,6 +11,14 @@ const String kDisplayFontFamily = 'Literata';
 /// Code face used by the paginator and code blocks.
 const String kCodeFontFamily = 'RobotoMono';
 
+/// Bundled fallback chain for app typography so symbols such as arrows resolve
+/// locally instead of requesting remote Noto font subsets.
+List<String> pageVoiceFontFallback(String primary) => <String>[
+  if (primary != kUiFontFamily) kUiFontFamily,
+  if (primary != kDisplayFontFamily) kDisplayFontFamily,
+  if (primary != kCodeFontFamily) kCodeFontFamily,
+];
+
 enum ReaderThemeKind {
   paper('Paper'),
   sepia('Sepia'),
@@ -304,6 +312,7 @@ class PageVoiceType {
   }) {
     return TextStyle(
       fontFamily: kUiFontFamily,
+      fontFamilyFallback: const [kDisplayFontFamily, kCodeFontFamily],
       fontSize: size,
       fontWeight: weight,
       color: color,
@@ -321,6 +330,7 @@ class PageVoiceType {
   }) {
     return TextStyle(
       fontFamily: kDisplayFontFamily,
+      fontFamilyFallback: const [kUiFontFamily, kCodeFontFamily],
       fontSize: size,
       fontWeight: weight,
       color: color,
@@ -332,6 +342,7 @@ class PageVoiceType {
   static TextStyle code({double size = body, Color? color, double? height}) {
     return TextStyle(
       fontFamily: kCodeFontFamily,
+      fontFamilyFallback: const [kUiFontFamily, kDisplayFontFamily],
       fontSize: size,
       color: color,
       height: height,

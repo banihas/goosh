@@ -4,7 +4,8 @@ import 'package:flutter/painting.dart';
 
 import '../../extraction/extraction_types.dart';
 import '../../extraction/paragraph_layout.dart';
-import '../../../ui/theme.dart' show kCodeFontFamily;
+import '../../../ui/theme.dart'
+    show kCodeFontFamily, kDisplayFontFamily, kUiFontFamily;
 
 export '../../../ui/theme.dart' show kCodeFontFamily;
 
@@ -16,7 +17,10 @@ const double kCodeBlockVerticalPadding = 8;
 /// Display style for inline code inside body prose. Keeps the base font size
 /// and line height so line boxes and offset mapping never shift.
 TextStyle inlineCodeTextStyle(TextStyle base) {
-  return base.copyWith(fontFamily: kCodeFontFamily);
+  return base.copyWith(
+    fontFamily: kCodeFontFamily,
+    fontFamilyFallback: const [kUiFontFamily, kDisplayFontFamily],
+  );
 }
 
 /// An inline figure placed between reflowed text blocks.

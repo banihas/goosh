@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:idb_shim/idb_browser.dart';
@@ -5,6 +6,9 @@ import 'package:idb_shim/idb_browser.dart';
 import 'book_store.dart';
 import 'byte_hashing.dart';
 import 'pdf_source.dart';
+import 'storage_persistence_stub.dart'
+    if (dart.library.js_interop) 'storage_persistence_web.dart'
+    as persistence;
 
 /// Browser implementation persisting device-local PDF bytes, cover JPEGs and
 /// TTS blobs in IndexedDB keyed by the same logical relative paths used on
@@ -55,6 +59,7 @@ class WebBookStore extends BookStore {
     final txn = db.transaction(storeName, idbModeReadWrite);
     await txn.objectStore(storeName).put(bytes, key);
     await txn.completed;
+    unawaited(persistence.requestPersistentStorage());
   }
 
   Future<void> _delete(String key) async {

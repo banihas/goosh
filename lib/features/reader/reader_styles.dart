@@ -10,6 +10,7 @@ PaginationStyle paginationStyleFor(
 ) {
   final body = TextStyle(
     fontFamily: settings.fontFamily,
+    fontFamilyFallback: pageVoiceFontFallback(settings.fontFamily),
     fontSize: settings.fontSize,
     height: settings.lineHeight,
     color: palette.ink,
@@ -28,6 +29,7 @@ PaginationStyle paginationStyleFor(
   );
   final code = body.copyWith(
     fontFamily: kCodeFontFamily,
+    fontFamilyFallback: const [kUiFontFamily, kDisplayFontFamily],
     fontSize: settings.fontSize * 0.9,
     height: (settings.lineHeight * 0.95).clamp(1.3, 1.6).toDouble(),
     letterSpacing: 0,

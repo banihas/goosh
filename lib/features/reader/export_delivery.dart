@@ -1,7 +1,10 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'export_share_platform_io.dart'
+    if (dart.library.js_interop) 'export_share_platform_web.dart'
+    as platform_share;
 
 /// Raised when the user cancels the save dialog.
 class ExportSaveCancelled implements Exception {
@@ -48,12 +51,15 @@ final exportFileWriterProvider = Provider<ExportFileWriter>(
   (ref) => const PlatformExportFileWriter(),
 );
 
-/// Whether a native Android share sheet is available for local exports.
+/// Whether a share sheet is available for local exports: the Android share
+/// chooser or, on browsers that expose it, the Web Share API.
 bool get supportsExportShare =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ||
+    platform_share.supportsPlatformShare;
 
-/// Hands local export text to the Android system share chooser. No network or
-/// cloud call is made by Goosh; the user picks the destination app.
+/// Hands local export text to the system share chooser (Android) or Web Share
+/// API. No network or cloud call is made by Goosh; the user picks the
+/// destination app.
 abstract interface class ExportShareService {
   Future<void> shareText({required String subject, required String text});
 }
@@ -61,19 +67,12 @@ abstract interface class ExportShareService {
 class PlatformExportShareService implements ExportShareService {
   const PlatformExportShareService();
 
-  static const MethodChannel _channel = MethodChannel(
-    'com.pagevoice.pagevoice/share',
-  );
-
   @override
   Future<void> shareText({
     required String subject,
     required String text,
   }) async {
-    await _channel.invokeMethod<void>('shareText', <String, String>{
-      'subject': subject,
-      'text': text,
-    });
+    await platform_share.shareTextPlatform(subject: subject, text: text);
   }
 }
 

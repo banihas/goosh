@@ -3,10 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F0F1EC">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111417">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Goosh — A private reading room for PDFs</title>
   <meta name="description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
-  <meta name="theme-color" content="#F0F1EC">
-  <link rel="icon" href="assets/goosh-mark.png" type="image/png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Goosh">
+  <meta property="og:title" content="Goosh — A private reading room for PDFs">
+  <meta property="og:description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
+  <meta property="og:image" content="assets/goosh-mark.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Goosh — A private reading room for PDFs">
+  <meta name="twitter:description" content="Goosh is a private, local-first PDF reading room with reflowed reading, highlights and notes, text-synced narration, on-device OCR, and optional sync that never uploads PDFs.">
+  <link rel="icon" href="assets/goosh-mark.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/goosh-mark.png">
+  <link rel="preload" href="fonts/Literata-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/AtkinsonHyperlegible-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body id="top">
@@ -15,7 +30,7 @@
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="wordmark" href="#top" aria-label="Goosh home">
-        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <svg class="mark" width="28" height="28" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
           <rect width="64" height="64" rx="12.8" fill="#1B2430"/>
           <rect x="16" y="13.44" width="32" height="37.12" fill="#F0F1EC"/>
           <path d="M35.52 7.36H42.56V44.8L39.04 40.96L35.52 44.8Z" fill="#D4532E"/>
@@ -23,7 +38,7 @@
         <span>Goosh</span>
       </a>
       <nav aria-label="Primary">
-        <ul class="nav-list">
+        <ul class="nav-list" role="list">
           <li><a href="#overview">Overview</a></li>
           <li><a href="#margin">Identity</a></li>
           <li><a href="#features">Features</a></li>
@@ -35,7 +50,7 @@
   </header>
 
   <main id="main" tabindex="-1">
-    <section class="hero" id="overview" aria-labelledby="hero-title">
+    <section class="hero" id="overview">
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <h1 id="hero-title">A private reading room for PDFs</h1>
@@ -44,7 +59,7 @@
             <a class="button-primary" href="#features">See what it does</a>
             <a class="text-link" href="#docs">Read the project docs</a>
           </div>
-          <ul class="hero-points">
+          <ul class="hero-points" role="list">
             <li>Web and Android</li>
             <li>Device speech works offline</li>
             <li>No account required</li>
@@ -67,7 +82,7 @@
       </div>
     </section>
 
-    <section class="section margin-section" id="margin" aria-labelledby="margin-title">
+    <section class="section margin-section" id="margin">
       <div class="wrap margin-grid">
         <div class="section-copy">
           <h2 id="margin-title">The Margin identity</h2>
@@ -105,7 +120,7 @@
 
           <div class="palette" role="group" aria-labelledby="palette-title">
             <p class="palette-title" id="palette-title">Ink &amp; Chalk palette</p>
-            <ul class="swatches">
+            <ul class="swatches" role="list">
               <li class="swatch swatch-ink">
                 <span class="swatch-name">Ink</span>
                 <span class="swatch-hex">#1B2430</span>
@@ -128,12 +143,12 @@
       </div>
     </section>
 
-    <section class="section features" id="features" aria-labelledby="features-title">
+    <section class="section features" id="features">
       <div class="wrap">
         <h2 id="features-title">What the reading room does</h2>
         <p class="section-intro">A reader first: a generous text column, an original-page view, and annotation tools that stay close to the passage. Everything else is optional and quiet.</p>
 
-        <ul class="feature-grid">
+        <ul class="feature-grid" role="list">
           <li class="feature">
             <h3>Reflowed reading, original page</h3>
             <p>Chapters reflow into a comfortable measure for your screen in paginated or continuous scroll. Keep the original PDF page one action away, and tune width, spacing, and an optional reading ruler.</p>
@@ -179,7 +194,7 @@
       </div>
     </section>
 
-    <section class="section privacy" id="privacy" aria-labelledby="privacy-title">
+    <section class="section privacy" id="privacy">
       <div class="wrap">
         <h2 id="privacy-title">Local first, by default</h2>
         <p class="section-intro">Goosh works without an account. PDFs, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage.</p>
@@ -212,11 +227,11 @@
       </div>
     </section>
 
-    <section class="section docs" id="docs" aria-labelledby="docs-title">
+    <section class="section docs" id="docs">
       <div class="wrap">
         <h2 id="docs-title">Project docs</h2>
         <p class="section-intro">The product and design record sits next to this site in the repository.</p>
-        <ul class="docs-list">
+        <ul class="docs-list" role="list">
           <li>
             <a href="../README.md">
               <span class="doc-name">README.md</span>
@@ -250,7 +265,7 @@
     <div class="wrap footer-grid">
       <div class="footer-brand">
         <a class="wordmark wordmark-footer" href="#top" aria-label="Goosh home">
-          <svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <svg class="mark" width="28" height="28" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
             <rect width="64" height="64" rx="12.8" fill="#F0F1EC"/>
             <rect x="16" y="13.44" width="32" height="37.12" fill="#1B2430"/>
             <path d="M35.52 7.36H42.56V44.8L39.04 40.96L35.52 44.8Z" fill="#D4532E"/>
@@ -260,7 +275,7 @@
         <p class="footer-tagline">A private, local-first PDF reading room for web and Android.</p>
       </div>
       <nav aria-label="Footer">
-        <ul class="footer-nav">
+        <ul class="footer-nav" role="list">
           <li><a href="#overview">Overview</a></li>
           <li><a href="#margin">Identity</a></li>
           <li><a href="#features">Features</a></li>
@@ -270,7 +285,7 @@
       </nav>
       <div class="footer-note">
         <p>This page is plain HTML and CSS with bundled fonts and no external requests, scripts, or trackers. Literata and Atkinson Hyperlegible are used under the SIL Open Font License.</p>
-        <ul class="license-links">
+        <ul class="license-links" role="list">
           <li><a href="fonts/OFL-Literata.txt">Literata license</a></li>
           <li><a href="fonts/OFL-AtkinsonHyperlegible.txt">Atkinson Hyperlegible license</a></li>
         </ul>
