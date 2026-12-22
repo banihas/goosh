@@ -11,6 +11,7 @@ import 'features/settings/storage_settings_screen.dart';
 import 'features/sync/sync_lifecycle.dart';
 import 'features/sync/sync_screen.dart';
 import 'features/tts/speech_settings_screen.dart';
+import 'features/update/update_lifecycle.dart';
 import 'ui/a11y.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -87,33 +88,35 @@ class PageVoiceApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = routerConfig ?? appRouter;
-    return SyncLifecycleObserver(
-      child: MaterialApp.router(
-        title: 'Goosh',
-        debugShowCheckedModeBanner: false,
-        theme: PageVoiceTheme.libraryLight(),
-        darkTheme: PageVoiceTheme.libraryDark(),
-        themeMode: ThemeMode.system,
-        routerConfig: router,
-        builder: (context, child) {
-          final direction = forcedTextDirection ?? Directionality.of(context);
-          return Directionality(
-            textDirection: direction,
-            child: CommandPaletteHost(
-              navigatorKey: router.routerDelegate.navigatorKey,
-              child: Stack(
-                children: [
-                  ?child,
-                  const PositionedDirectional(
-                    start: 0,
-                    top: 0,
-                    child: NarrationStatusAnnouncer(),
-                  ),
-                ],
+    return UpdateLifecycleObserver(
+      child: SyncLifecycleObserver(
+        child: MaterialApp.router(
+          title: 'Goosh',
+          debugShowCheckedModeBanner: false,
+          theme: PageVoiceTheme.libraryLight(),
+          darkTheme: PageVoiceTheme.libraryDark(),
+          themeMode: ThemeMode.system,
+          routerConfig: router,
+          builder: (context, child) {
+            final direction = forcedTextDirection ?? Directionality.of(context);
+            return Directionality(
+              textDirection: direction,
+              child: CommandPaletteHost(
+                navigatorKey: router.routerDelegate.navigatorKey,
+                child: Stack(
+                  children: [
+                    ?child,
+                    const PositionedDirectional(
+                      start: 0,
+                      top: 0,
+                      child: NarrationStatusAnnouncer(),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

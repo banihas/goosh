@@ -28,9 +28,13 @@ import 'package:pagevoice/features/tts/system_speech_backend.dart';
 import 'package:pagevoice/features/tts/tts_cache.dart';
 import 'package:pagevoice/features/tts/tts_provider.dart';
 import 'package:pagevoice/features/tts/tts_providers.dart';
+import 'package:pagevoice/features/update/apk_installer.dart';
+import 'package:pagevoice/features/update/update_controller.dart';
+import 'package:pagevoice/features/update/update_service.dart';
 import 'package:pagevoice/ui/shell.dart' show desktopDropEnabledProvider;
 
 import 'fake_narration_backend.dart';
+import 'fake_update.dart';
 
 bool _fontsLoaded = false;
 
@@ -70,6 +74,8 @@ class TestHarness {
     required this.audioBackend,
     required this.systemSpeechBackend,
     required this.engine,
+    required this.updateService,
+    required this.apkInstaller,
   });
 
   final AppDatabase db;
@@ -83,6 +89,8 @@ class TestHarness {
   final NarrationAudioBackend audioBackend;
   final SystemSpeechBackend systemSpeechBackend;
   final NarrationEngine engine;
+  final UpdateService updateService;
+  final ApkInstaller apkInstaller;
 
   static Future<TestHarness> create({
     PdfExtractor? extractor,
@@ -95,6 +103,8 @@ class TestHarness {
     OcrExtractor? ocrExtractor,
     Timer Function(Duration, void Function())? timerFactory,
     bool Function()? isOnline,
+    UpdateService? updateService,
+    ApkInstaller? apkInstaller,
   }) async {
     final store = MemoryBookStore();
     await store.ensureBaseDirectories();
@@ -136,6 +146,8 @@ class TestHarness {
       audioBackend: audio,
       systemSpeechBackend: speech,
       engine: engineImpl,
+      updateService: updateService ?? FakeUpdateService(),
+      apkInstaller: apkInstaller ?? StubApkInstaller(),
     );
   }
 
@@ -154,6 +166,8 @@ class TestHarness {
       ttsCredentialStoreProvider.overrideWithValue(credentials),
       systemSpeechBackendProvider.overrideWithValue(systemSpeechBackend),
       narrationEngineProvider.overrideWithValue(engine),
+      updateServiceProvider.overrideWithValue(updateService),
+      apkInstallerProvider.overrideWithValue(apkInstaller),
       desktopDropEnabledProvider.overrideWithValue(false),
       ...extra,
     ];

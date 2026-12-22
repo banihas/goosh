@@ -201,6 +201,9 @@ class AppSettings extends Table {
 
   /// Device-local library sort/filter preferences; never synced.
   TextColumn get libraryJson => text().withDefault(const Constant('{}'))();
+
+  /// Device-local update-check preferences (last check time, skipped version).
+  TextColumn get updateJson => text().withDefault(const Constant('{}'))();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get dirty => boolean().withDefault(const Constant(false))();
 
@@ -344,7 +347,7 @@ class AppDatabase extends _$AppDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -376,6 +379,9 @@ class AppDatabase extends _$AppDatabase {
         await migrator.createTable(collections);
         await migrator.createTable(collectionBooks);
         await migrator.createTable(readingQueueItems);
+      }
+      if (from < 8) {
+        await migrator.addColumn(appSettings, appSettings.updateJson);
       }
     },
   );

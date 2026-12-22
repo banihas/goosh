@@ -29,9 +29,18 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1MkExMUU3NEJCNzk5ODkKUldTSm1iZEw1eEVxSlVtNnlqSElkZXRDVU9wbDM1cHYvVUZUdkN4NUVpeWVMcmtLU3Qrd0RtalEK",
+      "endpoints": [
+        "https://github.com/banihas/goosh/releases/latest/download/latest.json"
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "category": "Productivity",
     "license": "AGPL-3.0-only",
     "licenseFile": "../../../LICENSE",

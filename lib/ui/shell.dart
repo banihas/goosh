@@ -9,6 +9,7 @@ import '../features/commands/command_palette_host.dart';
 import '../features/commands/shortcuts.dart';
 import '../features/import/import_flow.dart';
 import '../features/tts/narration_mini_player.dart';
+import '../features/update/update_banner.dart';
 import 'brand.dart';
 import 'controls.dart';
 import 'theme.dart';
@@ -78,6 +79,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       body = Scaffold(
         body: Column(
           children: [
+            const UpdateBanner(),
             Expanded(
               child: Material(
                 color: theme.scaffoldBackgroundColor,
@@ -165,6 +167,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
         body: Column(
           children: [
+            const UpdateBanner(),
             Expanded(
               child: Material(color: Colors.transparent, child: widget.child),
             ),

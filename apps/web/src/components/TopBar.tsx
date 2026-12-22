@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
+import { useUpdatesStore } from '../state/updates';
 import { BrandMark } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu } from './ui';
@@ -51,6 +52,10 @@ export function TopBar({
   const chromeTheme = useAppStore((s) => s.settings.chromeTheme);
   const setChromeTheme = useAppStore((s) => s.setChromeTheme);
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
+  const updateSupported = useUpdatesStore((s) => s.supported);
+  const updateStatus = useUpdatesStore((s) => s.status);
+  const dismissedUpdateVersion = useUpdatesStore((s) => s.dismissedVersion);
+  const dismissUpdateBadge = useUpdatesStore((s) => s.dismissBadge);
   const { deferred, installed, setDeferred, setInstalled } = useInstallPrompt();
 
   const historyIdx =
@@ -247,6 +252,30 @@ export function TopBar({
       </div>
 
       <div className="topbar-right">
+        {updateSupported &&
+        updateStatus.kind === 'available' &&
+        dismissedUpdateVersion !== updateStatus.version ? (
+          <span className="update-indicator">
+            <button
+              type="button"
+              className="update-badge has-tooltip"
+              data-tooltip={`Update v${updateStatus.version} available`}
+              aria-label={`Update available: version ${updateStatus.version}`}
+              onClick={() => navigate('/settings?section=about')}
+            >
+              <Icon name="arrow-up" size={16} />
+              <span className="install-label">Update</span>
+            </button>
+            <button
+              type="button"
+              className="update-badge-dismiss"
+              aria-label="Dismiss update notification"
+              onClick={() => dismissUpdateBadge()}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </span>
+        ) : null}
         <button
           type="button"
           className="install-control has-tooltip"

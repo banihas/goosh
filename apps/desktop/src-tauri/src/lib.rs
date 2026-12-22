@@ -515,6 +515,8 @@ fn core_validate_backup(raw: String) -> Value {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let state = AppState::from_app(app.handle()).map_err(std::io::Error::other)?;
             app.manage(state);

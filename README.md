@@ -47,15 +47,78 @@ bar (or your browser's Install app / Add to Home Screen menu). Self-hosters can
 serve `Goosh-web.zip` or a local `pnpm -C apps/web build` output as described in
 [`docs/self-hosting.md`](docs/self-hosting.md).
 
-**Unsigned build warnings:** until repository signing secrets are configured,
-desktop and Android artifacts are unsigned previews. On **macOS**, control-click
-`Goosh.app` (or the app in Applications) and choose **Open**, or allow it under
-**System Settings → Privacy & Security → Open Anyway**. On **Windows**, if
-SmartScreen appears choose **More info → Run anyway**. The Android APK is signed
-with Flutter's debug key and is labeled a preview/unsigned build in the release
-notes; install it for testing only if you accept that warning. Release notes
-report the signing status of each build, and signed-release setup is documented
-in [`docs/releasing.md`](docs/releasing.md).
+**Lean test builds:** released desktop, Android, and web test builds are
+local-first. Hosted cloud sync/billing and the Goosh Ask (RAG) tier are
+deferred and disabled: the release workflow bakes in no Supabase URL/key or
+hosted/Ask flags, and the hosted Account & Billing UI is hidden unless a build
+explicitly sets `VITE_GOOSH_HOSTED=true`.
+
+### Updating Goosh
+
+**In-app updates**
+
+- **Desktop (macOS, Windows):** open **Settings → About → Updates** and choose
+  **Check for updates**. When a newer signed release exists, Goosh downloads
+  and installs it in place, then restarts. A quiet launch check (at most once
+  per 24 hours) shows a subtle dismissible badge in the top bar when an update
+  is available. The updater verifies the Tauri minisign signature from
+  `latest.json` before installing.
+- **Android:** open **Settings → Updates** (or tap the dismissible "Update
+  available" launch banner) and choose **Download & install**. Goosh downloads
+  the APK with progress and cancel, then opens the Android package installer.
+  If Android blocks installs from Goosh, the app explains why and opens
+  **Settings → Install unknown apps**; allow it and retry.
+- **Web / PWA:** browser builds cannot self-update; a deployed web build picks
+  up the latest bundle automatically, and other platforms use GitHub Releases.
+
+**Terminal updates**
+
+Re-running these commands upgrades to the newest GitHub Release. Each script
+downloads the release asset, verifies it against `SHA256SUMS.txt`, and installs
+or updates in place. Review a script before piping it to a shell:
+
+```sh
+# macOS — replaces /Applications/Goosh.app (use --dest <dir> for another location)
+curl -fsSL https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-macos.sh | bash
+
+# Windows (PowerShell) — runs Goosh-Windows-x64-setup.exe /S silently; add -Msi for msiexec /qn
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-windows.ps1 | iex"
+
+# Android over USB with adb (or download Goosh-Android.apk and open it on the phone)
+curl -fsSL https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-android.sh | bash
+# manual equivalent:
+curl -LO https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk
+adb install -r Goosh-Android.apk
+```
+
+Scripts from a clone support `--version vX.Y.Z` and `--dry-run` (macOS/Android)
+or `-Version vX.Y.Z` and `-DryRun` (Windows).
+
+**Android v0.1.0 one-time reinstall:** the v0.1.0 APK was signed with an
+ephemeral CI debug key, so Android cannot install a newer APK over it. Install
+one current `Goosh-Android.apk` manually once (uninstall first if prompted);
+every release from then on is signed with the repository's stable
+preview/release test keystore (not Play App Signing) and updates in place, in
+app and with `adb install -r`.
+
+**macOS unsigned-build caveat:** Tauri's updater always verifies a minisign
+signature on the update package (separate from Apple Developer ID signing and
+notarization, and it cannot be disabled). Unsigned/unnotarized test builds can
+still check, download, and install updates, but macOS Gatekeeper may warn when
+the updated app launches; use **System Settings → Privacy & Security → Open
+Anyway** if prompted. Configuring the Apple signing/notarization secrets makes
+this warning disappear.
+
+**Unsigned build warnings:** until the optional signing secrets are configured,
+desktop artifacts are unsigned previews. On **macOS**, control-click `Goosh.app`
+(or the app in Applications) and choose **Open**, or allow it under **System
+Settings → Privacy & Security → Open Anyway**. On **Windows**, if SmartScreen
+appears choose **More info → Run anyway**. Android release APKs are signed with
+the repository's preview/release test keystore when the Android signing secrets
+are configured, so releases update in place; without those secrets the workflow
+falls back to debug signing and labels the APK as a preview/unsigned build.
+Release notes report the signing status of each build, and signing setup is
+documented in [`docs/releasing.md`](docs/releasing.md).
 
 ## Features
 
@@ -86,8 +149,9 @@ in [`docs/releasing.md`](docs/releasing.md).
   syncable reader/TTS preferences. Notes, bookmarks, image highlights,
   collections, reading queue, listening positions, OCR text, caches, and API
   keys stay device-local.
-- **Goosh Ask (optional RAG search and cited answers)** on the hosted Goosh Ask
-  tier or a self-hosted backend: opt individual books in to indexing, then
+- **Goosh Ask (optional RAG search and cited answers; deferred and off in
+  current test builds)** on a self-hosted backend: opt individual books in to
+  indexing, then
   search and ask questions across them with grounded answers and clickable
   citations that jump back to the book, page, and section. Only opted-in chunk
   text goes to the configured OpenAI-compatible AI provider; PDFs are never
@@ -224,10 +288,14 @@ security notes).
 
 Goosh is free to run yourself. The repository ships everything needed to build
 and self-host the web app, desktop app, Android app, and optional Supabase sync
-backend. Hosted Goosh Cloud is a separate paid service that funds development;
-the code in this repository stays open source under AGPL-3.0-only.
+backend. The code in this repository stays open source under AGPL-3.0-only.
 
-Approved hosted tiers: **Free / self-host** at $0 (full app, unlimited books, BYO
+> **Deferred for now:** hosted cloud sync/billing and the Goosh Ask (RAG) tier
+> are not enabled or promoted in the downloadable test builds, and no hosted
+> backend configuration is baked into releases. The operator code and docs
+> remain in the repository for self-hosting and future hosted use.
+
+Planned (deferred) hosted tiers: **Free / self-host** at $0 (full app, unlimited books, BYO
 speech keys or device voice, local storage; sync by self-hosting Supabase with
 community support only — there is no free hosted-sync tier); **Goosh Sync** at
 $3.99/month or $39/year (hosted Supabase sync of library metadata, annotations,
@@ -256,7 +324,7 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 | `site/` | Static Goosh docs/marketing site |
 | `supabase/` | Optional sync + RAG migrations, RLS/entitlement/RAG tests, billing + RAG edge functions, local config, email template |
 | `docs/` | Self-hosting guide, hosted-cloud and Goosh Ask (RAG) operator/API guides, and README screenshots |
-| `scripts/` | Desktop build helper and secret scan |
+| `scripts/` | Desktop build helper, terminal update installers (`install-macos.sh`, `install-windows.ps1`, `install-android.sh`), release version helper (`release.sh`), updater manifest generator, and secret scan |
 | `.github/workflows/` | CI for web, Rust, Android, and desktop bundles |
 
 ## Documentation
@@ -280,8 +348,9 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
   and data flow, ingestion lifecycle, deletion/retention, provider setup, edge
   function API boundary, self-hosting, and testing commands.
 - [`docs/releasing.md`](docs/releasing.md) — operator release procedure:
-  version bumps, changelog, tagging, the release workflow, checksum
-  verification, and optional Apple/Windows/Android signing secrets.
+  version bumps (`scripts/release.sh`), changelog, tagging, the release
+  workflow, updater feed (`latest.json`), checksum verification, terminal
+  update scripts, and Apple/Windows/Android/updater signing secrets.
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes and notable changes
   (Keep a Changelog format).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, branch/commit/PR flow, and

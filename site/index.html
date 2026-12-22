@@ -88,7 +88,7 @@
     <section class="section downloads" id="download">
       <div class="wrap">
         <h2 id="download-title">Download Goosh</h2>
-        <p class="section-intro">Install the desktop and Android apps from the latest GitHub Release, or use Goosh in your browser and install it as a PWA. Every build is open source under AGPL-3.0-only.</p>
+        <p class="section-intro">Install the desktop and Android apps from the latest GitHub Release, or use Goosh in your browser and install it as a PWA. Every build is open source under AGPL-3.0-only. Test builds are lean and local-first: hosted sync/billing and the Goosh Ask (RAG) tier are deferred and shipped disabled, with no hosted backend configuration baked in.</p>
 
         <ul class="download-grid" role="list">
           <li class="download-card">
@@ -98,7 +98,7 @@
               <a class="button-primary" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-macOS-arm64.dmg">Download Goosh-macOS-arm64.dmg</a>
               <a class="text-link" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-macOS-arm64.app.zip">Download .app.zip</a>
             </p>
-            <p class="download-note">Open the .dmg and drag Goosh to Applications. Unsigned builds: control-click Goosh.app and choose Open, or allow it in System Settings → Privacy &amp; Security → Open Anyway.</p>
+            <p class="download-note">Open the .dmg and drag Goosh to Applications. Updates: use Settings → About → Updates inside the app, or re-run the macOS install script below. Unsigned builds can still update (Tauri verifies the updater signature), but Gatekeeper may ask you to allow Goosh under System Settings → Privacy &amp; Security → Open Anyway.</p>
           </li>
           <li class="download-card">
             <h3>Windows</h3>
@@ -107,7 +107,7 @@
               <a class="button-primary" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-Windows-x64-setup.exe">Download setup.exe</a>
               <a class="text-link" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-Windows-x64.msi">Download .msi</a>
             </p>
-            <p class="download-note">If SmartScreen warns about an unsigned build, choose More info → Run anyway.</p>
+            <p class="download-note">Updates: use Settings → About → Updates inside the app, or re-run the Windows install script below. If SmartScreen warns about an unsigned build, choose More info → Run anyway.</p>
           </li>
           <li class="download-card">
             <h3>Android</h3>
@@ -115,7 +115,7 @@
             <p class="download-actions">
               <a class="button-primary" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk">Download Goosh-Android.apk</a>
             </p>
-            <p class="download-note">Allow installs from your browser or files app when prompted. When release signing secrets are not configured, this is a preview APK signed with the debug key and the release notes label it as such.</p>
+            <p class="download-note">Allow installs from your browser or files app when prompted. Updates: open Settings → Updates inside the app or tap the launch update banner; Goosh downloads the APK and opens the Android installer (grant “Install unknown apps” if asked). Testers who installed v0.1.0 (debug-signed in CI) must install one current APK manually once; releases from now on use a stable preview/release test key (not Play App Signing) and update in place.</p>
           </li>
           <li class="download-card">
             <h3>Web app &amp; self-host</h3>
@@ -128,9 +128,24 @@
           </li>
         </ul>
 
+        <div class="update-steps">
+          <h3>Updating from a terminal</h3>
+          <p class="download-note">Each command downloads the latest GitHub Release asset, verifies it against <code>SHA256SUMS.txt</code>, and installs or upgrades in place. Re-run any time. Review a script before piping it to a shell.</p>
+          <pre><code># macOS — replaces /Applications/Goosh.app (review scripts/install-macos.sh first)
+curl -fsSL https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-macos.sh | bash
+
+# Windows PowerShell — silent setup.exe /S (review scripts/install-windows.ps1 first)
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-windows.ps1 | iex"
+
+# Android over USB with adb (or download Goosh-Android.apk and open it on the phone)
+curl -LO https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk
+adb install -r Goosh-Android.apk</code></pre>
+        </div>
+
         <p class="download-foot">
           <a href="https://github.com/banihas/goosh/releases">All releases on GitHub</a> ·
           <a href="https://github.com/banihas/goosh/releases/latest/download/SHA256SUMS.txt">Verify checksums (SHA256SUMS.txt)</a> ·
+          <a href="https://github.com/banihas/goosh/releases/latest/download/latest.json">Desktop updater feed (latest.json)</a> ·
           <a href="../docs/releasing.md">Release process</a>
         </p>
       </div>
@@ -247,12 +262,12 @@
           <li class="feature">
              <h3>Optional account sync</h3>
              <p>Sign in only if you want your metadata, reading progress, text highlights, and syncable preferences on another device. PDFs are matched by content hash and never uploaded; notes, bookmarks, image highlights, collections, the queue, thumbnails, and OCR text stay local.</p>
-             <p class="feature-meta">Free self-hosted sync · paid Goosh Sync hosted plan</p>
+             <p class="feature-meta">Optional self-hosted sync · hosted sync/billing deferred and off in test builds</p>
           </li>
           <li class="feature">
-            <h3>Goosh Ask (opt-in RAG)</h3>
-            <p>On the paid Goosh Ask plan or a self-hosted backend, choose which books to index and then search or ask questions across them. Answers come only from your indexed excerpts, with clickable citations that jump back to the book, page, and section; when nothing matches, Goosh refuses instead of guessing.</p>
-            <p class="feature-meta">Sends text of opted-in books to the AI provider only · PDFs never uploaded · monthly question quota</p>
+            <h3>Goosh Ask (opt-in RAG, deferred)</h3>
+            <p>The hosted Goosh Ask tier is deferred and disabled in current test builds. The code remains in the repository for self-hosted backends: choose which books to index and then search or ask questions across them, with answers grounded in your indexed excerpts and clickable citations. When nothing matches, Goosh refuses instead of guessing.</p>
+            <p class="feature-meta">Off in downloadable test builds · self-hosted opt-in only · PDFs never uploaded</p>
           </li>
         </ul>
       </div>
@@ -261,7 +276,7 @@
     <section class="section privacy" id="privacy">
       <div class="wrap">
         <h2 id="privacy-title">Local first, by default</h2>
-        <p class="section-intro">Goosh works without an account. PDFs, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage. Goosh Ask is opt-in per book: only text of books you explicitly index is sent to the configured AI provider for embeddings and cited answers; removing a book deletes its index chunks.</p>
+        <p class="section-intro">Goosh works without an account. PDFs, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage. Optional self-hosted sync and Ask are off in downloadable test builds; if you build with a self-hosted backend, only text of books you explicitly index is sent to the configured AI provider, and removing a book deletes its index chunks.</p>
 
         <div class="privacy-grid">
           <div class="privacy-col">

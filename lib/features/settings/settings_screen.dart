@@ -12,6 +12,7 @@ import '../commands/shortcuts.dart';
 import '../library/collections_queue.dart';
 import '../library/library_providers.dart';
 import '../sync/sync_controller.dart';
+import '../update/update_settings_panel.dart';
 import 'data_controls.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -207,6 +208,9 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: PageVoiceSpace.xl),
+              _SectionLabel('Updates'),
+              const _SettingsCard(children: [UpdateSettingsPanel()]),
               const SizedBox(height: PageVoiceSpace.xl),
               _SectionLabel('About'),
               _SettingsCard(

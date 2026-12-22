@@ -59,11 +59,15 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm -C apps/desktop tauri build
       - name: Build Tauri bundle (unsigned)
         if: steps.signing.outputs.enabled != 'true'
         env:
           CI: true
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm -C apps/desktop tauri build
       - name: Collect macOS artifacts
         shell: bash
@@ -82,6 +86,17 @@ jobs:
           if [ -n "$app_dir" ]; then
             (cd "$(dirname "$app_dir")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$app_dir")" "$GITHUB_WORKSPACE/release/macos/Goosh.app.zip")
           fi
+          updater_tar="$(find target apps/desktop/src-tauri/target -type f -path '*/bundle/macos/*.app.tar.gz' 2>/dev/null | head -n 1 || true)"
+          if [ -z "$updater_tar" ]; then
+            echo "No macOS updater artifact (*.app.tar.gz) found under target" >&2
+            exit 1
+          fi
+          if [ ! -s "${updater_tar}.sig" ]; then
+            echo "No macOS updater signature found at ${updater_tar}.sig" >&2
+            exit 1
+          fi
+          cp "$updater_tar" release/macos/
+          cp "${updater_tar}.sig" release/macos/
           if [ "$SIGNED" = "true" ]; then
             echo "signed" > release/macos/signing-status.txt
           else
@@ -150,6 +165,8 @@ jobs:
           CI: true
           WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
           SIGNING_THUMBPRINT: ${{ steps.winsign.outputs.thumbprint }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
           $timestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
@@ -169,6 +186,8 @@ jobs:
         if: steps.signing.outputs.enabled != 'true'
         env:
           CI: true
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm -C apps/desktop tauri build
       - name: Collect Windows artifacts
         shell: pwsh
@@ -186,6 +205,19 @@ jobs:
           if (-not $exe) { throw 'No Windows NSIS .exe installer found under target' }
           Copy-Item $msi.FullName release/windows/
           Copy-Item $exe.FullName release/windows/
+          $updater = Get-ChildItem -Path $roots -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object {
+              $_.FullName -like '*\bundle\*' -and (
+                $_.Name -like '*-setup.exe.sig' -or
+                $_.Name -like '*-setup.nsis.zip' -or
+                $_.Name -like '*-setup.nsis.zip.sig' -or
+                $_.Name -like '*.msi.sig' -or
+                $_.Name -like '*.msi.zip' -or
+                $_.Name -like '*.msi.zip.sig'
+              )
+            }
+          if (-not $updater) { throw 'No Windows updater artifacts (.exe.sig / .msi.sig / .zip.sig) found under target' }
+          foreach ($file in $updater) { Copy-Item $file.FullName release/windows/ }
           if ($env:SIGNED -eq 'true') {
             Set-Content -Path release/windows/signing-status.txt -Value 'signed' -NoNewline
           } else {
@@ -346,13 +378,17 @@ jobs:
           cargo_workspace_version="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
           cargo_desktop_version="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' apps/desktop/src-tauri/Cargo.toml)"
           pubspec_version="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          pubspec_build="$(sed -n 's/^version:[[:space:]]*[^+]*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          app_info_version="$(sed -n "s/^const String kAppVersion = '\([^']*\)';.*/\1/p" lib/config/app_info.dart | head -n 1)"
+          app_info_build="$(sed -n "s/^const String kAppBuildNumber = '\([^']*\)';.*/\1/p" lib/config/app_info.dart | head -n 1)"
           for entry in \
             "apps/web/package.json=${web_version}" \
             "apps/desktop/package.json=${desktop_version}" \
             "apps/desktop/src-tauri/tauri.conf.json=${tauri_version}" \
             "Cargo.toml=${cargo_workspace_version}" \
             "apps/desktop/src-tauri/Cargo.toml=${cargo_desktop_version}" \
-            "pubspec.yaml=${pubspec_version}"; do
+            "pubspec.yaml=${pubspec_version}" \
+            "lib/config/app_info.dart=${app_info_version}"; do
             name="${entry%%=*}"
             found="${entry#*=}"
             if [ "$found" != "$version" ]; then
@@ -360,6 +396,10 @@ jobs:
               exit 1
             fi
           done
+          if [ "${app_info_build}" != "${pubspec_build}" ]; then
+            echo "::error::Build number mismatch: pubspec.yaml has ${pubspec_build}, lib/config/app_info.dart has ${app_info_build}."
+            exit 1
+          fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
       - name: Assemble release assets
@@ -382,8 +422,43 @@ jobs:
           if [ -n "$app_zip" ] && [ -s "$app_zip" ]; then
             cp "$app_zip" dist/Goosh-macOS-arm64.app.zip
           fi
+          copy_one "Goosh-macOS-arm64.app.tar.gz" '*/goosh-macos-raw/*.app.tar.gz'
+          copy_one "Goosh-macOS-arm64.app.tar.gz.sig" '*/goosh-macos-raw/*.app.tar.gz.sig'
           copy_one "Goosh-Windows-x64.msi" '*/goosh-windows-raw/*.msi'
           copy_one "Goosh-Windows-x64-setup.exe" '*/goosh-windows-raw/*-setup.exe'
+          copy_optional() {
+            local dest="$1" pattern="$2" src
+            src="$(find incoming -type f -path "$pattern" | head -n 1 || true)"
+            if [ -n "$src" ] && [ -s "$src" ]; then
+              cp "$src" "dist/${dest}"
+              return 0
+            fi
+            return 1
+          }
+          copy_optional "Goosh-Windows-x64-setup.exe.sig" '*/goosh-windows-raw/*-setup.exe.sig' || true
+          copy_optional "Goosh-Windows-x64-setup.nsis.zip" '*/goosh-windows-raw/*-setup.nsis.zip' || true
+          copy_optional "Goosh-Windows-x64-setup.nsis.zip.sig" '*/goosh-windows-raw/*-setup.nsis.zip.sig' || true
+          copy_optional "Goosh-Windows-x64.msi.sig" '*/goosh-windows-raw/*.msi.sig' || true
+          copy_optional "Goosh-Windows-x64.msi.zip" '*/goosh-windows-raw/*.msi.zip' || true
+          copy_optional "Goosh-Windows-x64.msi.zip.sig" '*/goosh-windows-raw/*.msi.zip.sig' || true
+          if [ -s dist/Goosh-Windows-x64-setup.exe.sig ]; then
+            windows_updater_asset="Goosh-Windows-x64-setup.exe"
+            windows_updater_sig="Goosh-Windows-x64-setup.exe.sig"
+          elif [ -s dist/Goosh-Windows-x64-setup.nsis.zip.sig ]; then
+            windows_updater_asset="Goosh-Windows-x64-setup.nsis.zip"
+            windows_updater_sig="Goosh-Windows-x64-setup.nsis.zip.sig"
+          elif [ -s dist/Goosh-Windows-x64.msi.sig ]; then
+            windows_updater_asset="Goosh-Windows-x64.msi"
+            windows_updater_sig="Goosh-Windows-x64.msi.sig"
+          elif [ -s dist/Goosh-Windows-x64.msi.zip.sig ]; then
+            windows_updater_asset="Goosh-Windows-x64.msi.zip"
+            windows_updater_sig="Goosh-Windows-x64.msi.zip.sig"
+          else
+            echo "::error::No Windows updater signature found (expected *-setup.exe.sig or *-setup.nsis.zip.sig)." >&2
+            exit 1
+          fi
+          echo "WINDOWS_UPDATER_ASSET=${windows_updater_asset}" >> "$GITHUB_ENV"
+          echo "WINDOWS_UPDATER_SIG=${windows_updater_sig}" >> "$GITHUB_ENV"
           copy_one "Goosh-Android.apk" '*/goosh-android-raw/*.apk'
           copy_one "Goosh-web.zip" '*/goosh-web-raw/*.zip'
           read_status() {
@@ -410,20 +485,22 @@ jobs:
         run: |
           set -euo pipefail
           notes="release-notes.md"
-          : > "$notes"
+          plain="release-notes-plain.txt"
+          : > "$plain"
           if [ -f CHANGELOG.md ] && grep -Eq "^##[[:space:]]+\[?${VERSION}\]?([[:space:]]|$)" CHANGELOG.md; then
             awk -v ver="$VERSION" '
               BEGIN { capture = 0 }
               $0 ~ "^##[[:space:]]+\\[?" ver "\\]?([[:space:]]|$)" { capture = 1; next }
               capture && $0 ~ "^##[[:space:]]" { exit }
               capture { print }
-            ' CHANGELOG.md > "$notes"
+            ' CHANGELOG.md > "$plain"
           fi
-          if [ ! -s "$notes" ]; then
+          if [ ! -s "$plain" ]; then
             gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
               -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
-              --jq .body > "$notes"
+              --jq .body > "$plain"
           fi
+          cp "$plain" "$notes"
           {
             echo
             echo "## Downloads"
@@ -434,8 +511,9 @@ jobs:
             echo "| Windows (x64) | \`Goosh-Windows-x64.msi\` · \`Goosh-Windows-x64-setup.exe\` |"
             echo "| Android | \`Goosh-Android.apk\` |"
             echo "| Web / self-host | \`Goosh-web.zip\` |"
+            echo "| In-app updates | \`latest.json\` · \`Goosh-macOS-arm64.app.tar.gz\` · \`Goosh-Windows-x64-setup.exe.sig\` |"
             echo
-            echo "Stable links: \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/<asset>\`. Verify downloads with \`SHA256SUMS.txt\`."
+            echo "Stable links: \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/<asset>\`. Verify downloads with \`SHA256SUMS.txt\`. Desktop apps read \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json\` for in-app updates."
             echo
             echo "## Build signing status"
             echo
@@ -450,12 +528,30 @@ jobs:
               echo "- **Windows (unsigned):** SmartScreen may warn on first launch. Choose **More info → Run anyway**."
             fi
             if [ "${ANDROID_SIGNING:-}" = "signed" ]; then
-              echo "- **Android:** signed with the repository release keystore."
+              echo "- **Android:** signed with the repository preview/release test keystore (not Play App Signing) so each new APK installs in place over the previous release."
             else
-              echo "- **Android (preview / unsigned build):** this APK is signed with the Android debug key because release signing secrets are not configured. It installs for testing, but treat it as a preview build and expect to reinstall once a properly signed release is published."
+              echo "- **Android (preview / unsigned build):** this APK is signed with the Android debug key because release signing secrets are not configured. Testers who installed v0.1.0 (signed with an ephemeral CI key) must install manually once; releases signed with the configured keystore update in place."
             fi
           } >> "$notes"
           cat "$notes"
+      - name: Generate updater manifest (latest.json)
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          scripts/generate-updater-manifest.sh \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --notes-file release-notes-plain.txt \
+            --macos-sig dist/Goosh-macOS-arm64.app.tar.gz.sig \
+            --windows-asset "${WINDOWS_UPDATER_ASSET}" \
+            --windows-sig "dist/${WINDOWS_UPDATER_SIG}" \
+            --out dist/latest.json \
+            --repo "${GITHUB_REPOSITORY}"
+          (cd dist && sha256sum latest.json >> SHA256SUMS.txt && LC_ALL=C sort -k2 -o SHA256SUMS.txt SHA256SUMS.txt)
+          cat dist/latest.json
       - name: Create or update GitHub Release
         shell: bash
         env:
@@ -464,10 +560,13 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "Goosh v${VERSION}" --notes-file release-notes.md
+            gh release edit "$TAG" --title "Goosh v${VERSION}" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" --title "Goosh v${VERSION}" --notes-file release-notes.md --verify-tag
+            gh release create "$TAG" --title "Goosh v${VERSION}" --notes-file release-notes.md --verify-tag --latest
           fi
+          release_id="$(gh release view "$TAG" --json databaseId --jq .databaseId)"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -F prerelease=false -f make_latest=true >/dev/null
       - name: Upload release assets
         shell: bash
         env:

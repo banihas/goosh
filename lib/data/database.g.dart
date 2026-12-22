@@ -3722,6 +3722,18 @@ class $AppSettingsTable extends AppSettings
     requiredDuringInsert: false,
     defaultValue: const Constant('{}'),
   );
+  static const VerificationMeta _updateJsonMeta = const VerificationMeta(
+    'updateJson',
+  );
+  @override
+  late final GeneratedColumn<String> updateJson = GeneratedColumn<String>(
+    'update_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -3753,6 +3765,7 @@ class $AppSettingsTable extends AppSettings
     ttsJson,
     textFilterJson,
     libraryJson,
+    updateJson,
     updatedAt,
     dirty,
   ];
@@ -3801,6 +3814,12 @@ class $AppSettingsTable extends AppSettings
         ),
       );
     }
+    if (data.containsKey('update_json')) {
+      context.handle(
+        _updateJsonMeta,
+        updateJson.isAcceptableOrUnknown(data['update_json']!, _updateJsonMeta),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -3844,6 +3863,10 @@ class $AppSettingsTable extends AppSettings
         DriftSqlType.string,
         data['${effectivePrefix}library_json'],
       )!,
+      updateJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}update_json'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -3869,6 +3892,9 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
 
   /// Device-local library sort/filter preferences; never synced.
   final String libraryJson;
+
+  /// Device-local update-check preferences (last check time, skipped version).
+  final String updateJson;
   final DateTime updatedAt;
   final bool dirty;
   const AppSettingsRow({
@@ -3877,6 +3903,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
     required this.ttsJson,
     this.textFilterJson,
     required this.libraryJson,
+    required this.updateJson,
     required this.updatedAt,
     required this.dirty,
   });
@@ -3890,6 +3917,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       map['text_filter_json'] = Variable<String>(textFilterJson);
     }
     map['library_json'] = Variable<String>(libraryJson);
+    map['update_json'] = Variable<String>(updateJson);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['dirty'] = Variable<bool>(dirty);
     return map;
@@ -3904,6 +3932,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
           ? const Value.absent()
           : Value(textFilterJson),
       libraryJson: Value(libraryJson),
+      updateJson: Value(updateJson),
       updatedAt: Value(updatedAt),
       dirty: Value(dirty),
     );
@@ -3920,6 +3949,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       ttsJson: serializer.fromJson<String>(json['ttsJson']),
       textFilterJson: serializer.fromJson<String?>(json['textFilterJson']),
       libraryJson: serializer.fromJson<String>(json['libraryJson']),
+      updateJson: serializer.fromJson<String>(json['updateJson']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       dirty: serializer.fromJson<bool>(json['dirty']),
     );
@@ -3933,6 +3963,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       'ttsJson': serializer.toJson<String>(ttsJson),
       'textFilterJson': serializer.toJson<String?>(textFilterJson),
       'libraryJson': serializer.toJson<String>(libraryJson),
+      'updateJson': serializer.toJson<String>(updateJson),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'dirty': serializer.toJson<bool>(dirty),
     };
@@ -3944,6 +3975,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
     String? ttsJson,
     Value<String?> textFilterJson = const Value.absent(),
     String? libraryJson,
+    String? updateJson,
     DateTime? updatedAt,
     bool? dirty,
   }) => AppSettingsRow(
@@ -3954,6 +3986,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
         ? textFilterJson.value
         : this.textFilterJson,
     libraryJson: libraryJson ?? this.libraryJson,
+    updateJson: updateJson ?? this.updateJson,
     updatedAt: updatedAt ?? this.updatedAt,
     dirty: dirty ?? this.dirty,
   );
@@ -3970,6 +4003,9 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
       libraryJson: data.libraryJson.present
           ? data.libraryJson.value
           : this.libraryJson,
+      updateJson: data.updateJson.present
+          ? data.updateJson.value
+          : this.updateJson,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       dirty: data.dirty.present ? data.dirty.value : this.dirty,
     );
@@ -3983,6 +4019,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
           ..write('ttsJson: $ttsJson, ')
           ..write('textFilterJson: $textFilterJson, ')
           ..write('libraryJson: $libraryJson, ')
+          ..write('updateJson: $updateJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('dirty: $dirty')
           ..write(')'))
@@ -3996,6 +4033,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
     ttsJson,
     textFilterJson,
     libraryJson,
+    updateJson,
     updatedAt,
     dirty,
   );
@@ -4008,6 +4046,7 @@ class AppSettingsRow extends DataClass implements Insertable<AppSettingsRow> {
           other.ttsJson == this.ttsJson &&
           other.textFilterJson == this.textFilterJson &&
           other.libraryJson == this.libraryJson &&
+          other.updateJson == this.updateJson &&
           other.updatedAt == this.updatedAt &&
           other.dirty == this.dirty);
 }
@@ -4018,6 +4057,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
   final Value<String> ttsJson;
   final Value<String?> textFilterJson;
   final Value<String> libraryJson;
+  final Value<String> updateJson;
   final Value<DateTime> updatedAt;
   final Value<bool> dirty;
   const AppSettingsCompanion({
@@ -4026,6 +4066,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     this.ttsJson = const Value.absent(),
     this.textFilterJson = const Value.absent(),
     this.libraryJson = const Value.absent(),
+    this.updateJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.dirty = const Value.absent(),
   });
@@ -4035,6 +4076,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     this.ttsJson = const Value.absent(),
     this.textFilterJson = const Value.absent(),
     this.libraryJson = const Value.absent(),
+    this.updateJson = const Value.absent(),
     required DateTime updatedAt,
     this.dirty = const Value.absent(),
   }) : updatedAt = Value(updatedAt);
@@ -4044,6 +4086,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     Expression<String>? ttsJson,
     Expression<String>? textFilterJson,
     Expression<String>? libraryJson,
+    Expression<String>? updateJson,
     Expression<DateTime>? updatedAt,
     Expression<bool>? dirty,
   }) {
@@ -4053,6 +4096,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
       if (ttsJson != null) 'tts_json': ttsJson,
       if (textFilterJson != null) 'text_filter_json': textFilterJson,
       if (libraryJson != null) 'library_json': libraryJson,
+      if (updateJson != null) 'update_json': updateJson,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (dirty != null) 'dirty': dirty,
     });
@@ -4064,6 +4108,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     Value<String>? ttsJson,
     Value<String?>? textFilterJson,
     Value<String>? libraryJson,
+    Value<String>? updateJson,
     Value<DateTime>? updatedAt,
     Value<bool>? dirty,
   }) {
@@ -4073,6 +4118,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
       ttsJson: ttsJson ?? this.ttsJson,
       textFilterJson: textFilterJson ?? this.textFilterJson,
       libraryJson: libraryJson ?? this.libraryJson,
+      updateJson: updateJson ?? this.updateJson,
       updatedAt: updatedAt ?? this.updatedAt,
       dirty: dirty ?? this.dirty,
     );
@@ -4096,6 +4142,9 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
     if (libraryJson.present) {
       map['library_json'] = Variable<String>(libraryJson.value);
     }
+    if (updateJson.present) {
+      map['update_json'] = Variable<String>(updateJson.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -4113,6 +4162,7 @@ class AppSettingsCompanion extends UpdateCompanion<AppSettingsRow> {
           ..write('ttsJson: $ttsJson, ')
           ..write('textFilterJson: $textFilterJson, ')
           ..write('libraryJson: $libraryJson, ')
+          ..write('updateJson: $updateJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('dirty: $dirty')
           ..write(')'))
@@ -10794,6 +10844,7 @@ typedef $$AppSettingsTableCreateCompanionBuilder =
       Value<String> ttsJson,
       Value<String?> textFilterJson,
       Value<String> libraryJson,
+      Value<String> updateJson,
       required DateTime updatedAt,
       Value<bool> dirty,
     });
@@ -10804,6 +10855,7 @@ typedef $$AppSettingsTableUpdateCompanionBuilder =
       Value<String> ttsJson,
       Value<String?> textFilterJson,
       Value<String> libraryJson,
+      Value<String> updateJson,
       Value<DateTime> updatedAt,
       Value<bool> dirty,
     });
@@ -10839,6 +10891,11 @@ class $$AppSettingsTableFilterComposer
 
   ColumnFilters<String> get libraryJson => $composableBuilder(
     column: $table.libraryJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updateJson => $composableBuilder(
+    column: $table.updateJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10887,6 +10944,11 @@ class $$AppSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get updateJson => $composableBuilder(
+    column: $table.updateJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -10925,6 +10987,11 @@ class $$AppSettingsTableAnnotationComposer
 
   GeneratedColumn<String> get libraryJson => $composableBuilder(
     column: $table.libraryJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get updateJson => $composableBuilder(
+    column: $table.updateJson,
     builder: (column) => column,
   );
 
@@ -10971,6 +11038,7 @@ class $$AppSettingsTableTableManager
                 Value<String> ttsJson = const Value.absent(),
                 Value<String?> textFilterJson = const Value.absent(),
                 Value<String> libraryJson = const Value.absent(),
+                Value<String> updateJson = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> dirty = const Value.absent(),
               }) => AppSettingsCompanion(
@@ -10979,6 +11047,7 @@ class $$AppSettingsTableTableManager
                 ttsJson: ttsJson,
                 textFilterJson: textFilterJson,
                 libraryJson: libraryJson,
+                updateJson: updateJson,
                 updatedAt: updatedAt,
                 dirty: dirty,
               ),
@@ -10989,6 +11058,7 @@ class $$AppSettingsTableTableManager
                 Value<String> ttsJson = const Value.absent(),
                 Value<String?> textFilterJson = const Value.absent(),
                 Value<String> libraryJson = const Value.absent(),
+                Value<String> updateJson = const Value.absent(),
                 required DateTime updatedAt,
                 Value<bool> dirty = const Value.absent(),
               }) => AppSettingsCompanion.insert(
@@ -10997,6 +11067,7 @@ class $$AppSettingsTableTableManager
                 ttsJson: ttsJson,
                 textFilterJson: textFilterJson,
                 libraryJson: libraryJson,
+                updateJson: updateJson,
                 updatedAt: updatedAt,
                 dirty: dirty,
               ),

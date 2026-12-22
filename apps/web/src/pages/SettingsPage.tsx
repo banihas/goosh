@@ -7,7 +7,9 @@ import { SyncSettings } from '../components/SyncSettings';
 import { AccountBilling } from '../components/AccountBilling';
 import { DataSettings } from '../components/DataSettings';
 import { TextFilterControls } from '../components/TextFilterControls';
+import { UpdatesSettings } from '../components/UpdatesSettings';
 import { Icon, type IconName } from '../components/Icons';
+import { bundledAppVersion } from '../lib/updates';
 
 type SectionKey =
   | 'sync'
@@ -35,9 +37,16 @@ function isSection(value: string | null): value is SectionKey {
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramSection = searchParams.get('section');
-  const [section, setSection] = useState<SectionKey>(
-    isSection(paramSection) ? paramSection : 'sync',
-  );
+  const [section, setSection] = useState<SectionKey>(() => {
+    if (!isSection(paramSection)) return 'sync';
+    if (
+      paramSection === 'account' &&
+      !useAppStore.getState().syncUi.hostedCloud
+    ) {
+      return 'sync';
+    }
+    return paramSection;
+  });
   const chromeTheme = useAppStore((s) => s.settings.chromeTheme);
   const setChromeTheme = useAppStore((s) => s.setChromeTheme);
   const narration = useAppStore((s) => s.narration);
@@ -45,12 +54,31 @@ export function SettingsPage() {
   const importUi = useAppStore((s) => s.importUi);
   const books = useAppStore((s) => s.books);
   const details = useAppStore((s) => s.details);
+  const hostedCloud = useAppStore((s) => s.syncUi.hostedCloud);
+
+  // Hosted cloud billing is deferred and not surfaced in default test builds;
+  // the section only appears when explicitly built with VITE_GOOSH_HOSTED=true.
+  const sections = useMemo(
+    () =>
+      SECTIONS.filter(
+        (item) => item.key !== 'account' || hostedCloud,
+      ),
+    [hostedCloud],
+  );
 
   useEffect(() => {
-    if (isSection(paramSection) && paramSection !== section) {
+    if (
+      isSection(paramSection) &&
+      paramSection !== section &&
+      (paramSection !== 'account' || hostedCloud)
+    ) {
       setSection(paramSection);
     }
-  }, [paramSection, section]);
+  }, [paramSection, section, hostedCloud]);
+
+  useEffect(() => {
+    if (section === 'account' && !hostedCloud) setSection('sync');
+  }, [section, hostedCloud]);
 
   const selectSection = (key: SectionKey) => {
     setSection(key);
@@ -60,8 +88,8 @@ export function SettingsPage() {
   };
 
   const active = useMemo(
-    () => SECTIONS.find((item) => item.key === section) ?? SECTIONS[0],
-    [section],
+    () => sections.find((item) => item.key === section) ?? sections[0],
+    [section, sections],
   );
 
   return (
@@ -77,7 +105,7 @@ export function SettingsPage() {
       </div>
 
       <nav className="settings-tabs" aria-label="Settings sections">
-        {SECTIONS.map((item) => (
+        {sections.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -94,7 +122,7 @@ export function SettingsPage() {
       <div className="settings-panel" role="region" aria-label={active.label}>
         {section === 'sync' ? <SyncSettings /> : null}
 
-        {section === 'account' ? <AccountBilling /> : null}
+        {section === 'account' && hostedCloud ? <AccountBilling /> : null}
 
         {section === 'narration' ? <SpeechSettings /> : null}
 
@@ -167,7 +195,7 @@ export function SettingsPage() {
                 Flutter app remains the Android client.
               </p>
               <div className="settings-inline">
-                <span className="tag">Version 0.1.0</span>
+                <span className="tag">Version {bundledAppVersion()}</span>
                 <span className="tag">Literata</span>
                 <span className="tag">Atkinson Hyperlegible</span>
                 <span className="tag">Roboto Mono</span>
@@ -205,6 +233,8 @@ export function SettingsPage() {
               </ul>
             </section>
 
+            <UpdatesSettings />
+
             <section className="settings-section" aria-labelledby="privacy-title">
               <h2 id="privacy-title">Privacy &amp; local-first</h2>
               <ul className="about-list">
@@ -219,17 +249,18 @@ export function SettingsPage() {
                   exported.
                 </li>
                 <li>
-                  Optional sync uploads reading progress, highlights, book
-                  metadata, covers, and preferences to your own Supabase project
-                  or, on Goosh hosted cloud, to the hosted Goosh project under
-                  your paid plan. PDF files, notes, bookmarks, collections,
-                  queue, listening positions, and API keys stay local.
+                  Optional sync is off in this build. When self-hosted sync is
+                  configured, it uploads reading progress, highlights, book
+                  metadata, covers, and preferences to your own Supabase
+                  project. PDF files, notes, bookmarks, collections, queue,
+                  listening positions, and API keys stay local.
                 </li>
                 <li>
-                  Goosh Ask is opt-in per book: only books you explicitly index
-                  have their extracted chapter text sent to the configured AI
-                  provider for embeddings and cited answers. PDFs stay on this
-                  device, and removing a book from Ask deletes its index chunks.
+                  Goosh Ask and hosted sync/billing are deferred and disabled
+                  in this build; when a self-hosted Ask backend is enabled,
+                  only books you explicitly index have their extracted chapter
+                  text sent to the configured AI provider. PDFs stay on this
+                  device.
                 </li>
                 <li>
                   On-device OCR runs locally with bundled Tesseract.js assets and
@@ -278,9 +309,9 @@ export function SettingsPage() {
             <section className="settings-section" aria-labelledby="licenses-title">
               <h2 id="licenses-title">Open-source &amp; licenses</h2>
               <p className="muted small">
-                Local use and self-hosted sync are free; hosted Goosh Cloud
-                plans fund development. See <code>docs/self-hosting.md</code>{' '}
-                and <code>docs/hosted-cloud.md</code> in the repository.
+                {hostedCloud
+                  ? 'Local use and self-hosted sync are free; hosted Goosh Cloud plans are opt-in for builds configured with VITE_GOOSH_HOSTED=true.'
+                  : 'Local-first and free to run yourself. Optional self-hosted sync and Ask remain opt-in and off in this build; see docs/self-hosting.md in the repository.'}
               </p>
               <ul className="about-list">
                 <li>Goosh — AGPL-3.0-only (GNU Affero General Public License v3.0)</li>

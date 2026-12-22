@@ -8,6 +8,46 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop in-app updates (Tauri):** Settings → About → Updates shows the
+  current version, checks the signed `latest.json` GitHub Releases feed,
+  displays update notes and download progress, installs in place, and restarts
+  via the Tauri updater/process plugins. A quiet launch check (at most once per
+  24 hours) shows a subtle dismissible badge when an update is available.
+- **Android in-app updates (Flutter):** Settings → Updates (and a dismissible
+  "Update available" launch banner from a daily silent check) compares the
+  running version with the latest stable GitHub Release, shows release notes
+  and APK size, downloads with progress/cancel, and opens the Android package
+  installer through a FileProvider MethodChannel. Missing "Install unknown
+  apps" permission is explained and opens the system settings screen.
+- **Terminal update scripts:** `scripts/install-macos.sh`,
+  `scripts/install-windows.ps1`, and `scripts/install-android.sh` download the
+  latest release asset, verify `SHA256SUMS.txt`, and install/upgrade in place.
+- **Release pipeline:** Tauri updater artifacts (`Goosh-macOS-arm64.app.tar.gz`
+  plus `.sig`, Windows installer `.sig`, and `latest.json` in the Tauri v2
+  static manifest format), stable Android preview/release test signing key for
+  in-place APK updates, `scripts/release.sh <version>` for consistent version
+  bumps across every surface, and publish-time validation of
+  `lib/config/app_info.dart`.
+- **Docs:** README, release guide, and site download section now cover in-app
+  and terminal updates, updater signing secrets, the Android v0.1.0 one-time
+  reinstall caveat, and the macOS unsigned-build updater caveat.
+
+### Changed
+
+- Downloadable test builds stay lean and local-first: no hosted Supabase URL,
+  hosted-cloud, or Ask/RAG build flags are set, and the hosted Account &
+  Billing settings tab is only shown when `VITE_GOOSH_HOSTED=true`.
+- Desktop Settings → About displays the version compiled from
+  `apps/web/package.json` instead of a hard-coded string.
+
+### Fixed
+
+- Published Android APKs share one stable signing identity so new releases
+  install over previous ones (testers on the v0.1.0 debug-signed APK install
+  once manually first).
+
 ## [0.1.0] - 2026-12-21
 
 First public release of Goosh.

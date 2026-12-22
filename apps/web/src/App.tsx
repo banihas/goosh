@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from './state/store';
+import { useUpdatesStore } from './state/updates';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { RightPanel } from './components/RightPanel';
@@ -26,6 +27,7 @@ export default function App() {
   const chromeTheme = useAppStore((s) => s.settings.chromeTheme);
   const sidebarCollapsed = useAppStore((s) => s.settings.sidebarCollapsed);
   const init = useAppStore((s) => s.init);
+  const initUpdates = useUpdatesStore((s) => s.init);
   const location = useLocation();
   const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
@@ -38,6 +40,10 @@ export default function App() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    void initUpdates();
+  }, [initUpdates]);
 
   useEffect(() => {
     document.documentElement.dataset.chromeTheme = chromeTheme;

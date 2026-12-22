@@ -1256,6 +1256,18 @@ class BookRepository {
     );
   }
 
+  /// Persists device-local update-check preferences (last check time and
+  /// skipped version) on the settings row; never synced.
+  Future<void> saveUpdateJson(String json) async {
+    await getSettings();
+    await (db.update(db.appSettings)..where((t) => t.id.equals(1))).write(
+      AppSettingsCompanion(
+        updateJson: Value(json),
+        updatedAt: Value(_clock()),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Device-local removal / deletion
   // ---------------------------------------------------------------------------
