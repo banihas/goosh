@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { Book } from '../types';
 import { useAppStore } from '../state/store';
@@ -7,23 +7,6 @@ import { Icon, type IconName } from './Icons';
 import { ActionMenu, type MenuAction } from './ui';
 import { BookMetadataDialog } from './BookMetadataDialog';
 import { askNavigationVisible } from '../lib/rag/citations';
-
-type FilterKey = 'all' | 'reading' | 'listening' | 'collections';
-type SortKey = 'recent' | 'title' | 'author' | 'progress';
-
-const FILTERS: Array<{ key: FilterKey; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'reading', label: 'Reading' },
-  { key: 'listening', label: 'Listening' },
-  { key: 'collections', label: 'Collections' },
-];
-
-const SORTS: Array<{ key: SortKey; label: string }> = [
-  { key: 'recent', label: 'Recently opened' },
-  { key: 'title', label: 'Title A–Z' },
-  { key: 'author', label: 'Author A–Z' },
-  { key: 'progress', label: 'Progress' },
-];
 
 interface NavItem {
   to: string;
@@ -40,7 +23,6 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const books = useAppStore((s) => s.books);
-  const collectionBooks = useAppStore((s) => s.collectionBooks);
   const collapsedSetting = useAppStore((s) => s.settings.sidebarCollapsed);
   const collapsed = variant === 'desktop' ? collapsedSetting : false;
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
@@ -53,13 +35,7 @@ export function Sidebar({
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [filter, setFilter] = useState<FilterKey>('all');
-  const [sort, setSort] = useState<SortKey>('recent');
-  const [query, setQuery] = useState('');
   const [editingBook, setEditingBook] = useState<Book | null>(null);
-  const chipsRef = useRef<HTMLDivElement>(null);
-  const [chipOverflow, setChipOverflow] = useState(false);
-  const [chipsAtEnd, setChipsAtEnd] = useState(false);
 
   const params = new URLSearchParams(location.search);
   const collectionsRoute =
@@ -106,91 +82,15 @@ export function Sidebar({
       : []),
   ];
 
-  const visibleBooks = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    let list = books.filter((book) => {
-      if (needle) {
-        const haystack = `${book.title} ${book.author} ${book.tags.join(' ')} ${book.collection ?? ''}`.toLowerCase();
-        if (!haystack.includes(needle)) return false;
-      }
-      if (filter === 'reading') return book.progressPercent > 0;
-      if (filter === 'listening') {
-        return book.listenedAt !== null || narration.bookId === book.id;
-      }
-      if (filter === 'collections') {
-        return (
-          book.tags.length > 0 ||
-          Boolean(book.collection) ||
-          collectionBooks.some((entry) => entry.bookId === book.id)
-        );
-      }
-      return true;
-    });
-    const recent = (book: Book) => book.lastOpenedAt ?? book.updatedAt;
-    list = [...list].sort((a, b) => {
-      if (sort === 'title') return a.title.localeCompare(b.title);
-      if (sort === 'author') return a.author.localeCompare(b.author);
-      if (sort === 'progress') return b.progressPercent - a.progressPercent;
-      return recent(b) - recent(a) || b.createdAt - a.createdAt;
-    });
-    return list;
-  }, [books, collectionBooks, filter, query, sort, narration.bookId]);
-
-  const groups = useMemo(() => {
-    if (filter !== 'collections') return null;
-    const map = new Map<string, Book[]>();
-    for (const book of visibleBooks) {
-      const key = book.collection ?? 'Uncategorised';
-      const list = map.get(key) ?? [];
-      list.push(book);
-      map.set(key, list);
-    }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filter, visibleBooks]);
-
-  useEffect(() => {
-    if (collapsed) return;
-    const element = chipsRef.current;
-    if (!element) return;
-    const update = () => {
-      const overflow = element.scrollWidth > element.clientWidth + 2;
-      setChipOverflow(overflow);
-      setChipsAtEnd(
-        !overflow ||
-          element.scrollLeft + element.clientWidth >= element.scrollWidth - 4,
-      );
-    };
-    update();
-    element.addEventListener('scroll', update, { passive: true });
-    const observer =
-      typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(update)
-        : null;
-    observer?.observe(element);
-    window.addEventListener('resize', update);
-    return () => {
-      element.removeEventListener('scroll', update);
-      observer?.disconnect();
-      window.removeEventListener('resize', update);
-    };
-  }, [collapsed, variant, visibleBooks.length, books.length]);
-
-  const scrollChips = () => {
-    const element = chipsRef.current;
-    if (!element) return;
-    const target = chipsAtEnd
-      ? 0
-      : Math.min(
-          element.scrollWidth - element.clientWidth,
-          element.scrollLeft + Math.max(element.clientWidth * 0.7, 120),
-        );
-    if (typeof element.scrollTo === 'function') {
-      element.scrollTo({ left: target, behavior: 'smooth' });
-    } else {
-      element.scrollLeft = target;
-    }
-    setChipsAtEnd(target >= element.scrollWidth - element.clientWidth - 4);
-  };
+  const visibleBooks = useMemo(
+    () =>
+      [...books].sort(
+        (a, b) =>
+          (b.lastOpenedAt ?? b.updatedAt) -
+            (a.lastOpenedAt ?? a.updatedAt) || b.createdAt - a.createdAt,
+      ),
+    [books],
+  );
 
   const actionsFor = (book: Book): MenuAction[] => {
     const percent = Math.round(book.progressPercent);
@@ -307,9 +207,6 @@ export function Sidebar({
     );
   };
 
-  const sortLabel =
-    SORTS.find((option) => option.key === sort)?.label ?? 'Recently opened';
-
   return (
     <aside
       id={variant === 'desktop' ? 'library-sidebar' : undefined}
@@ -371,90 +268,7 @@ export function Sidebar({
         ))}
       </nav>
 
-      {!collapsed ? (
-        <>
-          <div className="sidebar-chip-row">
-            <div
-              className="sidebar-chips"
-              role="group"
-              aria-label="Filter your library"
-              ref={chipsRef}
-            >
-              {FILTERS.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  className="chip chip-sm"
-                  aria-pressed={filter === item.key}
-                  onClick={() => setFilter(item.key)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            {chipOverflow ? (
-              <button
-                type="button"
-                className="icon-btn sidebar-chips-more has-tooltip"
-                aria-label={chipsAtEnd ? 'Show first filters' : 'Show more filters'}
-                data-tooltip={chipsAtEnd ? 'First filters' : 'More filters'}
-                onClick={scrollChips}
-              >
-                <Icon
-                  name={chipsAtEnd ? 'chevron-left' : 'chevron-right'}
-                  size={16}
-                />
-              </button>
-            ) : null}
-          </div>
-          <div className="sidebar-tools">
-            <div className="field sidebar-search">
-              <Icon name="search" size={16} />
-              <input
-                type="search"
-                name="filter-library"
-                placeholder="Filter library"
-                aria-label="Filter library"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query ? (
-                <button
-                  type="button"
-                  className="icon-btn sidebar-search-clear"
-                  aria-label="Clear library filter"
-                  onClick={() => setQuery('')}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              ) : null}
-            </div>
-            <div
-              className="icon-btn flat sidebar-sort has-tooltip"
-              data-tooltip={`Sort: ${sortLabel}`}
-              style={{ position: 'relative' }}
-            >
-              <Icon name="sort" />
-              <select
-                id="sidebar-sort"
-                name="sidebar-sort"
-                className="sidebar-sort-select"
-                aria-label={`Sort library: ${sortLabel}`}
-                value={sort}
-                onChange={(event) => setSort(event.target.value as SortKey)}
-              >
-                {SORTS.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="sidebar-divider" />
-      )}
+      {collapsed ? <div className="sidebar-divider" /> : null}
 
       <div
         className="sidebar-list"
@@ -463,19 +277,8 @@ export function Sidebar({
       >
         {visibleBooks.length === 0 ? (
           <p className="sidebar-empty">
-            {books.length === 0
-              ? 'Your library is empty. Import a PDF to start reading.'
-              : 'No books match this filter.'}
+            Your library is empty. Import a PDF to start reading.
           </p>
-        ) : groups ? (
-          groups.map(([groupName, groupBooks]) => (
-            <div key={groupName}>
-              {!collapsed ? (
-                <div className="sidebar-list-heading">{groupName}</div>
-              ) : null}
-              {groupBooks.map(renderRow)}
-            </div>
-          ))
         ) : (
           visibleBooks.map(renderRow)
         )}

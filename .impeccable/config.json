@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "roboto",
+        "createdAt": "2026-12-22T03:06:35.639Z",
+        "reason": "Roboto Mono is the bundled code/measurement face required by DESIGN.md and is not used as a UI face"
+      }
+    ]
+  }
+}

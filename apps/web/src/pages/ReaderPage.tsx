@@ -37,6 +37,7 @@ import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { AnnotationExportDialog } from '../components/AnnotationExportDialog';
 import { Icon } from '../components/Icons';
+import { ActionMenu, type MenuAction } from '../components/ui';
 import {
   clearReaderCommandHandlers,
   setReaderCommandHandlers,
@@ -1372,6 +1373,27 @@ export function ReaderPage() {
   } as CSSProperties;
 
   const showDocked = reader.fixedContents;
+  const readerMoreActions: MenuAction[] = [
+    {
+      key: 'filter',
+      label: 'Text Filter',
+      icon: 'filter',
+      onSelect: () => togglePanelKind('filter'),
+    },
+    {
+      key: 'original',
+      label: reader.showOriginal ? 'Hide original page' : 'Show original page',
+      icon: reader.showOriginal ? 'check' : 'file-text',
+      onSelect: () =>
+        void updateReaderSettings({ showOriginal: !reader.showOriginal }),
+    },
+    {
+      key: 'ruler',
+      label: reader.ruler ? 'Turn off reading ruler' : 'Reading ruler',
+      icon: reader.ruler ? 'check' : 'ruler',
+      onSelect: () => void updateReaderSettings({ ruler: !reader.ruler }),
+    },
+  ];
 
   return (
     <div className="reader-page" data-clear-desk={clearDesk ? 'true' : 'false'}>
@@ -1386,18 +1408,18 @@ export function ReaderPage() {
       ) : null}
       <header className="reader-topbar">
         <div className="reader-title-group">
-          <div className="reader-eyebrow">
-            <span>{book.title}</span>
-            <span aria-hidden="true">·</span>
-            <span>{book.author}</span>
-            {book.progressPercent > 0 ? (
-              <span className="resume-chip">
-                <Icon name="bookmark" size={12} />
-                Resume · {Math.round(book.progressPercent)}%
-              </span>
-            ) : null}
-          </div>
           <h1 className="reader-chapter-title">{activeChapter.title}</h1>
+          <p className="reader-book-sub">
+            {book.title}
+            <span aria-hidden="true"> · </span>
+            {book.author}
+            {book.progressPercent > 0 ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                {Math.round(book.progressPercent)}% read
+              </>
+            ) : null}
+          </p>
         </div>
         <div className="reader-tools" role="toolbar" aria-label="Reader controls">
           <button
@@ -1425,17 +1447,6 @@ export function ReaderPage() {
           <button
             type="button"
             className="reader-tool has-tooltip"
-            aria-pressed={openPanel === 'filter'}
-            aria-label="Text Filter"
-            data-tooltip="Text Filter"
-            onClick={(event) => togglePanel('filter', event)}
-          >
-            <Icon name="filter" size={18} />
-            <span className="tool-label">Text Filter</span>
-          </button>
-          <button
-            type="button"
-            className="reader-tool has-tooltip"
             aria-pressed={openPanel === 'search'}
             aria-label="Search in book"
             data-tooltip="Search in book"
@@ -1445,30 +1456,6 @@ export function ReaderPage() {
             <span className="tool-label">Search</span>
           </button>
           <span className="reader-tool-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="reader-tool has-tooltip"
-            aria-pressed={reader.showOriginal}
-            aria-label="Original page"
-            data-tooltip="Original page"
-            onClick={() =>
-              void updateReaderSettings({ showOriginal: !reader.showOriginal })
-            }
-          >
-            <Icon name="file-text" size={18} />
-            <span className="tool-label">Original page</span>
-          </button>
-          <button
-            type="button"
-            className="reader-tool has-tooltip"
-            aria-pressed={reader.ruler}
-            aria-label="Reading ruler"
-            data-tooltip="Reading ruler"
-            onClick={() => void updateReaderSettings({ ruler: !reader.ruler })}
-          >
-            <Icon name="ruler" size={18} />
-            <span className="tool-label">Ruler</span>
-          </button>
           <button
             type="button"
             className="reader-tool has-tooltip"
@@ -1502,6 +1489,15 @@ export function ReaderPage() {
             />
             <span className="tool-label">Listen</span>
           </button>
+          <ActionMenu
+            actions={readerMoreActions}
+            label="More reading tools"
+            tooltip="More tools"
+            className="reader-tool has-tooltip"
+            align="end"
+          >
+            <Icon name="more" size={18} />
+          </ActionMenu>
           <span className="reader-tool-divider" aria-hidden="true" />
           <button
             type="button"
@@ -1587,14 +1583,13 @@ export function ReaderPage() {
                 {entries.map((entry, index) => renderEntry(entry, `c${index}`))}
                 {nextChapter ? (
                   <div className="next-chapter-card">
-                    <span className="eyebrow">Next section</span>
                     <h3>{nextChapter.title}</h3>
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-tonal btn-sm"
                       onClick={() => goToChapter(1)}
                     >
-                      Continue to next section
+                      Next section
                       <Icon name="arrow-right" size={16} />
                     </button>
                   </div>

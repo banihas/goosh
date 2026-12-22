@@ -98,8 +98,8 @@ export function SettingsPage() {
         <div>
           <h1 className="page-title">Settings</h1>
           <p className="page-subtitle">
-            Local-first preferences for this device. Cloud narration and optional
-            sync only use keys and an account you configure.
+            Preferences stored on this device. Cloud narration and sync only
+            use keys and an account you configure.
           </p>
         </div>
       </div>
@@ -120,6 +120,7 @@ export function SettingsPage() {
       </nav>
 
       <div className="settings-panel" role="region" aria-label={active.label}>
+        <h2 className="sr-only">{active.label}</h2>
         {section === 'sync' ? <SyncSettings /> : null}
 
         {section === 'account' && hostedCloud ? <AccountBilling /> : null}
@@ -132,9 +133,9 @@ export function SettingsPage() {
               <h2 id="chrome-theme-title">Chrome theme</h2>
               <p>
                 Ink &amp; Chalk brand chrome around the reading room. Dark is the
-                default Spotify-inspired desktop look.
+                default.
               </p>
-              <div className="settings-row">
+              <div className="settings-choice">
                 <div className="settings-row-label">
                   <strong>Brand chrome</strong>
                   <span>Both palettes meet WCAG 2.2 AA contrast.</span>

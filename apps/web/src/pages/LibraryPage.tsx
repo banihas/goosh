@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import { BookCard, BookRow } from '../components/BookItems';
@@ -38,25 +38,16 @@ export function LibraryPage() {
   const searchParams = new URLSearchParams(location.search);
 
   const urlQuery = searchParams.get('q') ?? '';
-  const [search, setSearch] = useState(urlQuery);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [editingBook, setEditingBook] = useState<(typeof books)[number] | null>(null);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setSearch(urlQuery);
-  }, [urlQuery]);
 
   useEffect(() => {
     if (searchParams.get('collections') === '1') setCollectionsOpen(true);
     if (searchParams.get('queue') === '1') setQueueOpen(true);
-    if (searchParams.get('focus') === '1') {
-      requestAnimationFrame(() => searchRef.current?.focus());
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search, location.key]);
 
@@ -93,7 +84,7 @@ export function LibraryPage() {
     };
     let list = filterAndSortLibrary(books, {
       prefs: basePrefs,
-      query: search,
+      query: urlQuery,
       collectionBookIds: activeCollectionIds,
       tag: activeTag,
     });
@@ -113,17 +104,16 @@ export function LibraryPage() {
       );
     }
     return list;
-  }, [books, libraryPrefs, filter, search, activeCollectionIds, activeTag, collectionBooks]);
+  }, [books, libraryPrefs, filter, urlQuery, activeCollectionIds, activeTag, collectionBooks]);
 
   const hasActiveFilters =
-    search.trim().length > 0 ||
+    urlQuery.trim().length > 0 ||
     filter !== 'all' ||
     libraryPrefs.sort !== 'lastRead' ||
     libraryPrefs.collectionId !== null ||
     activeTag !== null;
 
   const clearFilters = () => {
-    setSearch('');
     setFilter('all');
     setActiveTag(null);
     void setLibraryPrefs({ sort: 'lastRead', filter: 'all', collectionId: null });
@@ -145,13 +135,6 @@ export function LibraryPage() {
             <Icon name="plus" size={16} />
             Import PDF
           </Link>
-          <button
-            type="button"
-            className="btn btn-tonal btn-sm"
-            onClick={() => void importSample()}
-          >
-            Try sample PDF
-          </button>
         </div>
       </div>
 
@@ -179,28 +162,6 @@ export function LibraryPage() {
       ) : (
         <>
           <div className="library-toolbar">
-            <div className="field library-search">
-              <Icon name="search" size={18} />
-              <input
-                ref={searchRef}
-                type="search"
-                name="library-page-search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search by title or author"
-                aria-label="Search library"
-              />
-              {search ? (
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Clear library search"
-                  onClick={() => setSearch('')}
-                >
-                  <Icon name="close" size={16} />
-                </button>
-              ) : null}
-            </div>
             <div className="segmented" role="group" aria-label="Sort library">
               <label className="sr-only" htmlFor="library-sort">
                 Sort by
@@ -208,16 +169,6 @@ export function LibraryPage() {
               <select
                 id="library-sort"
                 className="library-sort-select"
-                style={{
-                  minHeight: 44,
-                  padding: '0 12px',
-                  border: 0,
-                  background: 'transparent',
-                  color: 'var(--text)',
-                  fontWeight: 700,
-                  fontSize: 13,
-                  borderRadius: 8,
-                }}
                 value={libraryPrefs.sort}
                 onChange={(event) =>
                   void setLibraryPrefs({
@@ -242,16 +193,6 @@ export function LibraryPage() {
                 <select
                   id="library-collection"
                   className="library-sort-select"
-                  style={{
-                    minHeight: 44,
-                    padding: '0 12px',
-                    border: 0,
-                    background: 'transparent',
-                    color: 'var(--text)',
-                    fontWeight: 700,
-                    fontSize: 13,
-                    borderRadius: 8,
-                  }}
                   value={libraryPrefs.collectionId ?? ''}
                   onChange={(event) =>
                     void setLibraryPrefs({
@@ -306,22 +247,6 @@ export function LibraryPage() {
                   {item.label}
                 </button>
               ))}
-              <button
-                type="button"
-                className="chip"
-                onClick={() => setCollectionsOpen(true)}
-              >
-                <Icon name="library" size={14} />
-                Manage collections
-              </button>
-              <button
-                type="button"
-                className="chip"
-                onClick={() => setQueueOpen(true)}
-              >
-                <Icon name="queue" size={14} />
-                Reading queue{queue.length > 0 ? ` (${queue.length})` : ''}
-              </button>
             </div>
           </div>
 
@@ -356,18 +281,34 @@ export function LibraryPage() {
                 ? `${visibleBooks.length} of ${books.length} books`
                 : `Showing ${visibleBooks.length} of ${books.length} book${books.length === 1 ? '' : 's'}`}
             </span>
-            {hasActiveFilters ? (
-              <button type="button" className="link-btn" onClick={clearFilters}>
-                Clear filters
+            <div className="library-meta-actions">
+              {hasActiveFilters ? (
+                <button type="button" className="link-btn" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setQueueOpen(true)}
+              >
+                Reading queue{queue.length > 0 ? ` (${queue.length})` : ''}
               </button>
-            ) : null}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setCollectionsOpen(true)}
+              >
+                Manage collections
+              </button>
+            </div>
           </div>
 
           {visibleBooks.length === 0 ? (
             <div className="empty-state">
               <h2>
-                {search.trim()
-                  ? `No books match “${search.trim()}”`
+                {urlQuery.trim()
+                  ? `No books match “${urlQuery.trim()}”`
                   : activeCollection
                     ? 'No books match the selected collection and filter'
                     : `No books match the ${filter} filter`}

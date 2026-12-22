@@ -2,8 +2,9 @@
 .settings-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 18px;
+  gap: 2px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .settings-tab {
@@ -11,13 +12,15 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 16px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--hairline);
-  background: var(--panel-low);
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  margin-bottom: -1px;
+  background: transparent;
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-sm);
+  font-weight: 600;
   transition: background var(--motion-fast) var(--ease-settle),
     color var(--motion-fast) var(--ease-settle),
     border-color var(--motion-fast) var(--ease-settle);
@@ -29,9 +32,10 @@
 }
 
 .settings-tab.is-active {
-  background: var(--chip-active-bg);
-  color: var(--chip-active-text);
-  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 700;
 }
 
 .settings-panel {
@@ -53,7 +57,7 @@
 .account-billing {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 24px;
   max-width: 820px;
 }
 
@@ -64,11 +68,11 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px;
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--elevation-1);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .speech-settings .reader-panel-section h3,
@@ -87,6 +91,14 @@
 .speech-settings .reader-panel-section > p,
 .sync-settings .reader-panel-section > p,
 .data-settings .reader-panel-section > p {
+  line-height: 1.55;
+  max-width: 56ch;
+}
+
+.speech-settings p.muted.small,
+.sync-settings p.muted.small,
+.data-settings p.muted.small {
+  max-width: 52ch;
   line-height: 1.55;
 }
 
@@ -452,7 +464,6 @@ dialog.palette-dialog::backdrop {
 .palette-row.is-selected,
 .palette-row:hover {
   background: var(--selected);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .palette-row-main {
@@ -629,9 +640,7 @@ dialog.palette-dialog::backdrop {
 .field input,
 .field select,
 .field textarea,
-.search-input,
-.library-search input,
-.sidebar-search input {
+.search-input {
   min-height: 44px;
 }
 

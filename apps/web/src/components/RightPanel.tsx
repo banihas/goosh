@@ -114,7 +114,7 @@ export function RightPanel({
             />
           ) : null}
           <span className="right-rail-label" aria-hidden="true">
-            Book context
+            Book
           </span>
         </div>
       </aside>
@@ -125,7 +125,7 @@ export function RightPanel({
     return (
       <aside className="right-panel" aria-label="Book context">
         <div className="context-head">
-          <span className="eyebrow">Book context</span>
+          <span className="context-label">Book</span>
           {onToggleCollapsed ? (
             <button
               type="button"
@@ -139,12 +139,10 @@ export function RightPanel({
             </button>
           ) : null}
         </div>
-        <div className="context-card">
-          <p className="muted small">
-            No book selected yet. Import a PDF or choose a book to see its
-            contents, metadata and annotations here.
-          </p>
-        </div>
+        <p className="muted small context-empty">
+          No book selected yet. Import a PDF or choose a book to see its
+          metadata, contents and annotations here.
+        </p>
       </aside>
     );
   }
@@ -159,6 +157,7 @@ export function RightPanel({
   const playingThis = narration.playing && narration.bookId === book.id;
   const metadataOnly = book.hasLocalPdf === false;
   const inQueue = queue.some((item) => item.bookId === book.id);
+  const chapterCount = chapters.length > 0 ? chapters.length : book.toc.length;
   const bookCollections = collections.filter((collection) =>
     collectionBooks.some(
       (entry) =>
@@ -198,42 +197,67 @@ export function RightPanel({
   };
 
   const descriptionLong = book.description.length > 180;
+  const metaLine = [
+    `${book.pageCount} page${book.pageCount === 1 ? '' : 's'}`,
+    `${chapterCount} chapter${chapterCount === 1 ? '' : 's'}`,
+    minutes ? `~${minutes} min read` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <aside className="right-panel" aria-label="Book context">
       <div className="context-head">
-        <span className="eyebrow">Book context</span>
-        <div className="context-head-actions">
-          {percent > 0 ? (
-            <span className="section-count">{percent}% read</span>
-          ) : null}
-          {onToggleCollapsed ? (
-            <button
-              type="button"
-              className="icon-btn has-tooltip"
-              data-tooltip="Collapse book context"
-              aria-label="Collapse book context"
-              aria-expanded={true}
-              onClick={onToggleCollapsed}
-            >
-              <Icon name="panel-close" size={18} />
-            </button>
-          ) : null}
-        </div>
+        <span className="context-label">Book</span>
+        {onToggleCollapsed ? (
+          <button
+            type="button"
+            className="icon-btn has-tooltip"
+            data-tooltip="Collapse book context"
+            aria-label="Collapse book context"
+            aria-expanded={true}
+            onClick={onToggleCollapsed}
+          >
+            <Icon name="panel-close" size={18} />
+          </button>
+        ) : null}
       </div>
 
-      <section className="context-card context-show-card" aria-label={book.title}>
-        <div className="context-cover">
-          <BookCover
-            bookId={book.id}
-            title={book.title}
-            author={book.author}
-            coverDataUrl={book.coverDataUrl}
-            size="fill"
-          />
+      <section className="context-summary" aria-label={book.title}>
+        <div className="context-book-head">
+          <div className="context-cover">
+            <BookCover
+              bookId={book.id}
+              title={book.title}
+              author={book.author}
+              coverDataUrl={book.coverDataUrl}
+              size="fill"
+            />
+          </div>
+          <div className="context-book-text">
+            <h2 className="context-title">{book.title}</h2>
+            <p className="context-author">{book.author}</p>
+            {percent > 0 ? (
+              <span className="context-progress">{percent}% read</span>
+            ) : null}
+          </div>
         </div>
-        <h2 className="context-title">{book.title}</h2>
-        <p className="context-author">{book.author}</p>
+
+        <p className="context-meta-line">{metaLine}</p>
+        {book.tags.length > 0 || bookCollections.length > 0 ? (
+          <div className="context-tags">
+            {book.tags.map((tag) => (
+              <span className="tag" key={tag}>
+                {tag}
+              </span>
+            ))}
+            {bookCollections.map((collection) => (
+              <span className="tag tag-accent" key={collection.id}>
+                {collection.name}
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         <div className="context-actions">
           {metadataOnly ? (
@@ -285,32 +309,6 @@ export function RightPanel({
           </button>
         </div>
 
-        <div className="context-meta">
-          <span className="meta-chip">{book.pageCount} pages</span>
-          <span className="meta-chip">
-            {chapters.length > 0 ? chapters.length : book.toc.length} chapter
-            {(chapters.length > 0 ? chapters.length : book.toc.length) === 1
-              ? ''
-              : 's'}
-          </span>
-          {minutes ? (
-            <span className="meta-chip">~{minutes} min read</span>
-          ) : null}
-          {percent > 0 ? (
-            <span className="meta-chip meta-chip-accent">{percent}% read</span>
-          ) : null}
-          {book.tags.map((tag) => (
-            <span className="tag" key={tag}>
-              {tag}
-            </span>
-          ))}
-          {bookCollections.map((collection) => (
-            <span className="tag tag-accent" key={collection.id}>
-              {collection.name}
-            </span>
-          ))}
-        </div>
-
         {metadataOnly ? (
           <p className="context-note small">
             This book was synced from another device. Its PDF is not on this
@@ -336,7 +334,7 @@ export function RightPanel({
         ) : null}
       </section>
 
-      <section className="context-card" aria-label="Contents">
+      <section className="context-section" aria-label="Contents">
         <div className="context-section-head">
           <h3>Contents</h3>
           <span className="section-count">
@@ -375,7 +373,7 @@ export function RightPanel({
         ) : null}
       </section>
 
-      <section className="context-card" aria-label="Annotations">
+      <section className="context-section" aria-label="Annotations">
         <div className="context-section-head">
           <h3>Annotations</h3>
           <span className="section-count">

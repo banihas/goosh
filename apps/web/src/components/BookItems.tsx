@@ -84,11 +84,9 @@ function listenLabel(playing: boolean, title: string) {
 export function BookCard({
   book,
   onEdit,
-  showTags = true,
 }: {
   book: Book;
   onEdit?: (book: Book) => void;
-  showTags?: boolean;
 }) {
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
   const { playingThis, percent, toggleListen, actions, metadataOnly, readHref } = useBookActions(book, onEdit);
@@ -129,29 +127,27 @@ export function BookCard({
           {book.title}
         </Link>
         <span className="book-card-author">{book.author}</span>
-        {showTags && book.tags.length > 0 ? (
-          <div className="book-card-tags">
-            {book.tags.slice(0, 3).map((tag) => (
-              <span className="tag" key={tag}>
-                {tag}
-              </span>
-            ))}
-          </div>
+        {isCurrent || percent > 0 ? (
+          <span className="book-card-status">
+            {isCurrent ? 'Current' : null}
+            {isCurrent && percent > 0 ? ' · ' : null}
+            {percent > 0 ? `${percent}% read` : null}
+          </span>
         ) : null}
       </div>
       {percent > 0 ? (
         <div className="book-card-progress">
-          <div className="progress-bar">
+          <div
+            className="progress-bar"
+            role="progressbar"
+            aria-label={`Reading progress for ${book.title}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
             <span style={{ width: `${percent}%` }} />
           </div>
-          <span>{isCurrent ? `Current · ${percent}%` : `${percent}%`}</span>
         </div>
-      ) : null}
-      {isCurrent ? (
-        <span className="current-badge">
-          <Icon name="check" size={12} />
-          Current{percent > 0 ? ` · ${percent}% read` : ''}
-        </span>
       ) : null}
       <div className="book-card-foot">
         <Link
@@ -270,7 +266,6 @@ export function BookRow({
               <span className="current-badge">
                 <Icon name="check" size={12} />
                 Current
-                {percent > 0 ? ` · ${percent}% read` : ''}
               </span>
             </>
           ) : null}

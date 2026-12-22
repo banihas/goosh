@@ -1,6 +1,8 @@
 # Goosh — Product
 
-## Audience
+<!-- impeccable:product-schema 1 -->
+
+## Users
 
 Goosh is for readers who want a private, calm PDF reading room on their own
 devices: people who read long documents, need a reflowed mobile-friendly
@@ -9,6 +11,27 @@ library or an API key to a hosted service. It is open source under
 `AGPL-3.0-only` and supports web (the lead surface), macOS and Windows desktop,
 and Android, with a WCAG 2.2 AA commitment on web and TalkBack plus 200% text
 support on Android per release.
+
+## Product Purpose
+
+Give readers a private, local-first PDF reading room: reflowed chapters,
+highlights, bookmarks, notes, Text Filter, in-book search, reading queue and
+collections, and text-synced narration on their own device, with optional
+sync and grounded Ask only when explicitly configured.
+
+## Positioning
+
+A local-first reading room with reflowed PDF chapters, device or BYO-key
+narration, and optional content-hash sync. PDFs never leave the device; there
+is no hosted Goosh voice and no account requirement for local use.
+
+## Operating Context
+
+Readers use Goosh on long documents at a desk or on the go: reading ahead in a
+chapter, listening sentence by sentence, pausing and resuming later, and
+keeping annotations and positions across sessions. Web and desktop share the
+three-pane shell and bottom narration transport; Android remains the separate
+Flutter client.
 
 ## Local-first product truth
 
@@ -83,6 +106,10 @@ support on Android per release.
 
 ## Platform
 
+web
+
+### Platform details
+
 - **Web (lead):** React + TypeScript + Vite PWA in `apps/web`. Spotify-style
   desktop shell around the Ink & Chalk reading room with an opaque spine rail
   at wide widths, instant Home/Library/Settings switching, drag-and-drop
@@ -124,6 +151,33 @@ support on Android per release.
   on Flutter Android (the web/desktop Ask surface is wired; the JSON API is
   client-agnostic), full localization, and Linux desktop packaging.
 
+## Brand Commitments
+
+- **Margin — the private reading room:** Ink & Chalk chrome around warm
+  Paper/Sepia/Night reading themes; flat editorial surfaces, no texture behind
+  running text, no glassmorphism, no mascots.
+- **One graphic system:** the voice ribbon paired with a bookplate page and
+  monogram; rendered page-1 covers stay preferred when present.
+- **Bundled type:** Literata for display, Atkinson Hyperlegible for UI,
+  Roboto Mono for code and measurements; no runtime network font fetches.
+- **Voice:** plain-spoken, reader-facing labels in product language
+  ("chapters", "paragraphs", "listening position") rather than internal terms.
+
+## Product Principles
+
+1. The page comes first; chrome stays quiet around the text.
+2. Local by default — nothing leaves the device without an explicit choice.
+3. One control, one job; unsupported options explain themselves in place.
+4. Preserve local data, keys, reading positions, and listening positions.
+
+## Accessibility & Inclusion
+
+- Web and desktop aim at WCAG 2.2 AA: 4.5:1 normal text, 3:1 large text and
+  non-text affordances, 44 px pointer targets, visible focus rings, state not
+  conveyed by color alone, reduced-motion support, and 200% zoom/reflow.
+- Android targets TalkBack labels and actions, 48 dp targets, 200% text scale,
+  and dark-aware launch.
+
 ## Terminology
 
 - **Reading room / library:** the reader's local collection of books.
@@ -160,6 +214,16 @@ support on Android per release.
   or a self-hosted RAG backend; includes per-book consent and removal, monthly
   question quota, privacy disclosure, and reader deep links from citations.
   The web/desktop client is wired; Flutter Android remains a documented gap.
+
+## Evidence on Hand
+
+- Bundled sample PDF: `apps/web/public/sample.pdf` and the "Try sample PDF"
+  path in the app.
+- Automated web checks under `apps/web/src/test` (contrast/tokens, storage,
+  extraction, TTS, sync, backup, OCR helpers, and export); Flutter checks under
+  `test/` including `test/theme_tokens_test.dart` and
+  `test/accessibility_ui_test.dart`.
+- Brand assets under `apps/web/public/` and `assets/fonts/`.
 
 ## Product commitments
 

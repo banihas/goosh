@@ -35,7 +35,10 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(() => {
+    const path = window.location.pathname;
+    return path === '/' || path.startsWith('/reader/');
+  });
 
   useEffect(() => {
     void init();
@@ -56,6 +59,9 @@ export default function App() {
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
     setDrawerOpen(false);
+    if (location.pathname === '/' || location.pathname.startsWith('/reader/')) {
+      setRightCollapsed(true);
+    }
   }, [location.pathname]);
 
   // OS file drops outside the Import page route open Import so the pending

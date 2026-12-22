@@ -9,15 +9,29 @@ ribbon** (a 3 px bookmark ribbon with a notched end) paired with a bookplate
 page and monogram. No mascots, no glassmorphism, no texture behind running
 text.
 
+**Web shell.** Three quiet panels on the chrome backdrop: the library rail
+(280 px, collapses to 72 px), the main reading/library surface, and a compact
+book context panel (304 px, collapses to 56 px; collapsed by default on Home
+and Reader so the page and hero lead). Surfaces are flat and hairline-separated
+— no nested cards, no one-sided accent stripes, no radial hero glows. Home
+leads with one featured book, its resume/read action, and a compact chapter
+list; repeated "continue listening"/shelf blocks and competing header buttons
+stay out. The bottom narration transport is 76 px high with speed, voice
+source, and one overflow menu for narration settings, fullscreen, and stop.
+Reader uses a single-row top bar (Contents, Appearance, Search, Bookmark,
+Listen, More tools) with labels shown only when the pane is wide enough.
+
 ## Source of truth
 
 The Flutter client's tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`,
 `PageVoiceTokens`, `ReaderPalette`, `PageVoiceType`, `PageVoiceSpace`,
 `PageVoiceRadii`, `PageVoiceMotion`, `PageVoiceTargets`,
 `PageVoiceBookplates`); the React web lead ports the same Margin tokens to
-`apps/web/src/styles/tokens.css`. The Tauri desktop app embeds the React web
-build and shares those tokens. Widgets/components use the semantic roles; raw
-color literals and ad-hoc font sizes belong nowhere else.
+`apps/web/src/styles/tokens.css` and adds the web type scale (`--text-xs`
+through `--text-3xl`) and shell geometry (`--topbar-h`, `--player-h`,
+`--sidebar-w`, `--right-w`). The Tauri desktop app embeds the React web build
+and shares those tokens. Widgets/components use the semantic roles; raw color
+literals and ad-hoc font sizes belong nowhere else.
 
 Goosh was formerly PageVoice: internal Dart class names (`PageVoice*`) are kept
 to avoid churning the Flutter client and tests; user-visible names are Goosh.
@@ -42,7 +56,9 @@ See the technical identity table in `README.md`.
 `#B83C22` passes 4.5:1 on chalk/surface and white `onPrimary` passes on it;
 selected/tinted rows use the deeper `#A8341C` (or dark `#E39A62`) so normal
 text stays above 4.5:1. State is never conveyed by color alone: selected rows
-carry an accent notch, weight, check glyph, and `Semantics.selected`.
+and current items use the tinted selected surface with weight, a check glyph
+or accent icon, and `aria-current`/`aria-pressed` plus `Semantics.selected`;
+no one-sided stripe is used as a selection marker.
 
 ### Color — reading themes
 
@@ -75,20 +91,35 @@ Rendered page-1 covers remain preferred.
   `assets/fonts/OFL-AtkinsonHyperlegible.txt`. Legacy persisted `Inter` reader
   settings decode to `Atkinson Hyperlegible`.
 - **Code:** Roboto Mono.
-- **UI scale:** label 12/13, body 14/15, title 17/20, headline 26/32.
+- **UI scale:** label 12/13, body 14/15, title 17/20, headline 26/32, exposed
+  as `--text-xs` through `--text-3xl` in `apps/web/src/styles/tokens.css`.
   Minimum UI text is 12 px; body roles are 14/15 px; all text meets >= 4.5:1.
   Short functional all-caps labels only (`CONTINUE READING`,
-  `PRIVATE READING ROOM`) at 12 px/600 with tracking.
+  `PRIVATE READING ROOM`) at 12 px/600 with tracking. Headings use
+  `text-wrap: balance` and paragraphs `text-wrap: pretty`; settings prose stays
+  near a 52ch measure and the reader column stays at its chosen `ch` measure.
 
 ### Spacing, radii, elevation
 
-- Spacing: 2, 4, 8, 12, 16, 24, 32 (`PageVoiceSpace`).
-- Radii: 8, 12, 16, pill (`PageVoiceRadii`).
-- Surface style: flat paper surfaces; no hairline-border + wide-shadow
-  cliché. The desktop sidebar is an opaque spine rail (ink or chalk by theme)
-  separated by a 1 px hairline; no `BackdropFilter`; it collapses to a 72 px
-  icon rail whose reveal-on-hover/focus toggle is keyboard-focusable, 44 pt,
-  and labelled (`Collapse sidebar` / `Expand sidebar`).
+- Spacing: 2, 4, 8, 12, 16, 24, 32, 48 (`PageVoiceSpace`).
+- Radii: 6 (covers/thumbnails), 8 (controls/rows), 12 (panels/cards), 16
+  (dialogs), pill (`PageVoiceRadii`).
+- Surface style: flat paper surfaces with one level of elevation — panels and
+  cards use a 1 px hairline with no wide shadow; popovers, menus, and toasts
+  carry `--shadow-pop`; covers carry `--cover-shadow`. No hairline-border +
+  wide-shadow cliché and no card inside a card. The desktop sidebar is an
+  opaque spine rail (ink or chalk by theme) separated by a 1 px hairline; no
+  `BackdropFilter`; it collapses to a 72 px icon rail whose toggle is
+  keyboard-focusable, 44 pt, subtle at rest, emphasized on hover/focus, and
+  labelled (`Collapse sidebar` / `Expand sidebar`).
+- The right context panel is a compact flat summary (72×96 cover, title,
+  author, progress, plain meta line, Resume/Listen/queue actions, expandable
+  description) followed by hairline-separated Contents and Annotations
+  sections; it uses no nested cards or pill clusters.
+- Segmented controls are borderless groups of 44 px rounded buttons; the
+  active segment uses the selected tint and an inset accent ring rather than
+  a wrapper card. Settings use underline tabs and flat hairline-separated
+  groups.
 - Actions use one accent fill per group: the primary action uses the solid
   accent (`FilledButton`) and secondary actions use the tonal
   `primaryContainer` style (`PageVoiceTheme.tonalButtonStyle`); disabled
@@ -217,7 +248,14 @@ central safe zone.
   `test/accessibility_ui_test.dart`, and web tests under
   `apps/web/src/test/` (contrast/tokens, storage, extraction, TTS, sync,
   backup, OCR helpers, and export); runtime checks are captured in the ship's
-  Chrome and emulator proof.
+  Chrome and emulator proof. Placeholders use `--muted` (never UA gray) so
+  every input passes 4.5:1 in Ink and Chalk chrome.
+- Web reader toolbar: one row at wide widths with Contents, Appearance,
+  Search, Bookmark, Listen, and a More tools menu (Text Filter, Original page,
+  Reading ruler); labels appear when the reader pane is at least 1080 px wide
+  and icon-only tools keep tooltips, 44 px targets, and `aria-pressed` state.
+  The reading sheet and its next-section divider inherit the active reader
+  theme tokens.
 - The static docs site (`site/`) follows the same Ink & Chalk palette, bundled
   Literata/Atkinson Hyperlegible fonts, 44 px targets, visible focus rings, and
   reduced-motion handling, with no external requests or scripts.

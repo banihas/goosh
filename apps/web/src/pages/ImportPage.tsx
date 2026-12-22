@@ -85,15 +85,6 @@ export function ImportPage() {
             entirely on this device; scanned PDFs can use on-device OCR.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-tonal btn-sm"
-          onClick={() => void importSampleAndOpen()}
-          disabled={importUi.active}
-        >
-          <Icon name="book-open" size={16} />
-          Try sample PDF
-        </button>
       </div>
 
       <input
@@ -270,7 +261,7 @@ export function ImportPage() {
       ) : null}
 
       <div className="import-notes">
-        <div className="card import-note">
+        <div className="import-note">
           <h3>Text-based &amp; scanned PDFs</h3>
           <p>
             Goosh reads selectable text directly. Scanned or image-only PDFs can
@@ -279,7 +270,7 @@ export function ImportPage() {
             password and try again.
           </p>
         </div>
-        <div className="card import-note">
+        <div className="import-note">
           <h3>Stays on this device</h3>
           <p>
             Your PDF, extracted chapters, figures, highlights and reading
@@ -288,7 +279,7 @@ export function ImportPage() {
             except user-configured cloud TTS and optional Supabase sync.
           </p>
         </div>
-        <div className="card import-note">
+        <div className="import-note">
           <h3>What gets extracted</h3>
           <p>
             Chapters from the PDF outline with heading fallback, reading order

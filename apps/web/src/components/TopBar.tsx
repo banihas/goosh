@@ -71,11 +71,15 @@ export function TopBar({
   const canBack = historyIdx > 0;
 
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (location.pathname === '/library') {
       setQuery(new URLSearchParams(location.search).get('q') ?? '');
+      if (new URLSearchParams(location.search).get('focus') === '1') {
+        requestAnimationFrame(() => searchRef.current?.focus());
+      }
     }
-  }, [location.pathname, location.search]);
+  }, [location.pathname, location.search, location.key]);
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -155,6 +159,12 @@ export function TopBar({
       onSelect: () => navigate('/import'),
     },
     {
+      key: 'install',
+      label: installed ? 'Goosh is installed and works offline' : 'Install app',
+      icon: 'install' as const,
+      onSelect: () => void handleInstall(),
+    },
+    {
       key: 'reader',
       label: activeBookId ? 'Continue reading' : 'Browse library',
       icon: activeBookId ? 'book-open' as const : 'library' as const,
@@ -211,23 +221,16 @@ export function TopBar({
       </div>
 
       <div className="topbar-center">
-        <Link
-          to="/"
-          className="icon-btn home-btn has-tooltip"
-          data-tooltip="Home"
-          aria-label="Home"
-        >
-          <Icon name="home" />
-        </Link>
         <form className="search-form" role="search" onSubmit={submitSearch}>
           <Icon name="search" size={18} />
           <input
+            ref={searchRef}
             className="search-input"
             type="search"
             name="library-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search library"
+            placeholder="Search your library"
             aria-label="Search your library"
             autoComplete="off"
             enterKeyHint="search"
@@ -243,11 +246,7 @@ export function TopBar({
             >
               <Icon name="close" size={16} />
             </button>
-          ) : (
-            <span className="search-hint" aria-hidden="true">
-              Ctrl K
-            </span>
-          )}
+          ) : null}
         </form>
       </div>
 
@@ -276,31 +275,6 @@ export function TopBar({
             </button>
           </span>
         ) : null}
-        <button
-          type="button"
-          className="install-control has-tooltip"
-          data-installed={installed ? 'true' : 'false'}
-          data-tooltip={
-            installed
-              ? 'Goosh is installed and works offline'
-              : 'Install Goosh as an app'
-          }
-          aria-label={
-            installed
-              ? 'Goosh app is installed'
-              : 'Install Goosh app'
-          }
-          onClick={() => void handleInstall()}
-        >
-          {installed ? (
-            <span className="status-dot" aria-hidden="true" />
-          ) : (
-            <Icon name="install" size={18} />
-          )}
-          <span className="install-label">
-            {installed ? 'Installed' : 'Install app'}
-          </span>
-        </button>
         <ActionMenu
           actions={menuActions}
           label="Settings menu"

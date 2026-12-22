@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import type { NarrationRepeatMode } from '../types';
 import {
@@ -37,6 +37,7 @@ export function PlayerBar() {
   const retryNarration = useAppStore((s) => s.retryNarration);
   const useDeviceVoice = useAppStore((s) => s.useDeviceVoice);
   const toast = useAppStore((s) => s.toast);
+  const navigate = useNavigate();
   const [voiceInfoOpen, setVoiceInfoOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -142,6 +143,31 @@ export function PlayerBar() {
       toast('Fullscreen is not available in this browser.');
     }
   };
+
+  const playerActions: MenuAction[] = [
+    {
+      key: 'narration-settings',
+      label: 'Narration settings',
+      icon: 'settings',
+      onSelect: () => navigate('/settings?section=narration'),
+    },
+    {
+      key: 'fullscreen',
+      label: isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen',
+      icon: 'maximize',
+      onSelect: () => void toggleFullscreen(),
+    },
+    ...(narration.status !== 'idle' && narration.bookId
+      ? [
+          {
+            key: 'stop',
+            label: 'Stop narration',
+            icon: 'stop' as const,
+            onSelect: stopListening,
+          },
+        ]
+      : []),
+  ];
 
   const cover =
     book !== null ? (
@@ -313,34 +339,14 @@ export function PlayerBar() {
             {configured ? compactSourceLabel : 'Not configured'}
           </span>
         </button>
-        <Link
-          to="/settings?section=narration"
+        <ActionMenu
+          actions={playerActions}
+          label="More player options"
+          tooltip="More"
           className="icon-btn has-tooltip"
-          data-tooltip="Narration settings"
-          aria-label="Narration settings"
         >
-          <Icon name="settings" size={18} />
-        </Link>
-        <button
-          type="button"
-          className="icon-btn has-tooltip"
-          data-tooltip={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          aria-pressed={isFullscreen}
-          onClick={() => void toggleFullscreen()}
-        >
-          <Icon name="maximize" size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn has-tooltip"
-          data-tooltip="Stop narration"
-          aria-label="Stop narration"
-          disabled={narration.status === 'idle' || !narration.bookId}
-          onClick={stopListening}
-        >
-          <Icon name="stop" size={18} />
-        </button>
+          <Icon name="more" size={18} />
+        </ActionMenu>
       </div>
 
       {narration.status === 'error' ? (
