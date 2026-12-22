@@ -870,11 +870,86 @@
 /* ---------- Right context panel ---------- */
 .right-panel {
   display: none;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--panel);
   border-radius: var(--radius-md);
   padding: 12px 14px 24px;
+}
+
+.right-panel > *,
+.right-panel .context-head,
+.right-panel .context-summary,
+.right-panel .context-section,
+.right-panel .context-section-head,
+.right-panel .context-actions,
+.right-panel .context-annotation-list,
+.right-panel .context-annotation-row {
+  min-width: 0;
+}
+
+.right-panel .context-author,
+.right-panel .context-meta-line,
+.right-panel .context-note,
+.right-panel .context-description,
+.right-panel .context-section-head,
+.right-panel .toc-link,
+.right-panel .annotation-snippet,
+.right-panel .context-annotation-item,
+.right-panel .context-tags .tag {
+  overflow-wrap: anywhere;
+}
+
+.right-panel .toc-link,
+.right-panel .annotation-snippet,
+.right-panel .context-annotation-item {
+  min-width: 0;
+}
+
+.right-panel .context-tags .tag,
+.right-panel .context-actions > * {
+  max-width: 100%;
+}
+
+/* Keep tooltips inside the scrollable panel instead of creating horizontal
+   overflow or getting clipped by its edges. */
+.right-panel .has-tooltip::after {
+  left: auto;
+  right: 0;
+  bottom: auto;
+  top: calc(100% + 8px);
+  transform: translateY(-2px);
+}
+
+.right-panel .has-tooltip:hover::after,
+.right-panel .has-tooltip:focus-visible::after {
+  transform: translateY(0);
+}
+
+.right-panel .context-actions .has-tooltip::after {
+  left: 0;
+  right: auto;
+}
+
+.right-panel.is-collapsed .has-tooltip::after {
+  left: 50%;
+  right: auto;
+  width: max-content;
+  max-width: calc(var(--right-collapsed-w) - 4px);
+  padding: 4px 3px;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.right-panel.is-collapsed .has-tooltip:hover::after,
+.right-panel.is-collapsed .has-tooltip:focus-visible::after {
+  transform: translateX(-50%) translateY(0);
 }
 
 @media (min-width: 1200px) {

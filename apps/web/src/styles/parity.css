@@ -108,6 +108,27 @@
   max-width: 520px;
 }
 
+.voice-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.voice-select-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-preview-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.voice-preview-help {
+  margin: 0;
+}
+
 .speech-error {
   color: var(--danger);
   font-weight: 700;

@@ -15,14 +15,13 @@ import {
 } from '../lib/library';
 import type { LibrarySortKey } from '../types';
 
-type FilterKey = 'all' | 'reading' | 'listening' | 'finished' | 'collections';
+type FilterKey = 'all' | 'reading' | 'listening' | 'finished';
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'reading', label: 'Reading' },
   { key: 'listening', label: 'Listening' },
   { key: 'finished', label: 'Completed' },
-  { key: 'collections', label: 'Collections' },
 ];
 
 export function LibraryPage() {
@@ -32,7 +31,6 @@ export function LibraryPage() {
   const setLibraryPrefs = useAppStore((s) => s.setLibraryPrefs);
   const collections = useAppStore((s) => s.collections);
   const collectionBooks = useAppStore((s) => s.collectionBooks);
-  const queue = useAppStore((s) => s.queue);
   const location = useLocation();
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
@@ -94,17 +92,9 @@ export function LibraryPage() {
           book.listenedAt !== null ||
           useAppStore.getState().narration.bookId === book.id,
       );
-    } else if (filter === 'collections') {
-      const collected = new Set(collectionBooks.map((entry) => entry.bookId));
-      list = list.filter(
-        (book) =>
-          book.tags.length > 0 ||
-          Boolean(book.collection) ||
-          collected.has(book.id),
-      );
     }
     return list;
-  }, [books, libraryPrefs, filter, urlQuery, activeCollectionIds, activeTag, collectionBooks]);
+  }, [books, libraryPrefs, filter, urlQuery, activeCollectionIds, activeTag]);
 
   const hasActiveFilters =
     urlQuery.trim().length > 0 ||
@@ -287,20 +277,6 @@ export function LibraryPage() {
                   Clear filters
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => setQueueOpen(true)}
-              >
-                Reading queue{queue.length > 0 ? ` (${queue.length})` : ''}
-              </button>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => setCollectionsOpen(true)}
-              >
-                Manage collections
-              </button>
             </div>
           </div>
 

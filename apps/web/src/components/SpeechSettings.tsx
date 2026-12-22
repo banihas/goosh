@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { StoredChapter, TtsProviderId } from '../types';
 import { useAppStore } from '../state/store';
 import { getChapters } from '../lib/storage';
@@ -12,6 +12,12 @@ import {
   estimateOfflineCharacters,
   narrationSegmentsForBook,
 } from '../lib/tts/offlineDownloads';
+import {
+  previewCloudVoice,
+  previewSystemVoice,
+  stopVoicePreview,
+} from '../lib/tts/preview';
+import { displayVoiceName, resolveSystemVoice } from '../lib/tts/systemSpeech';
 import { Modal, Switch } from './ui';
 import { Icon } from './Icons';
 
@@ -333,6 +339,7 @@ export function SpeechSettings() {
   const selectSpeechModel = useAppStore((s) => s.selectSpeechModel);
   const selectSpeechVoice = useAppStore((s) => s.selectSpeechVoice);
   const selectSpeechSecondaryVoice = useAppStore((s) => s.selectSpeechSecondaryVoice);
+  const toast = useAppStore((s) => s.toast);
   const addPronunciation = useAppStore((s) => s.addPronunciation);
   const updatePronunciation = useAppStore((s) => s.updatePronunciation);
   const deletePronunciation = useAppStore((s) => s.deletePronunciation);
@@ -365,6 +372,9 @@ export function SpeechSettings() {
     saving: false,
   });
   const [offlineOpen, setOfflineOpen] = useState(false);
+  const [previewing, setPreviewing] = useState<'device' | 'cast' | null>(null);
+  const previewRunRef = useRef(0);
+  const mountedRef = useRef(true);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [removeBookTarget, setRemoveBookTarget] = useState<{
     bookId: string;
@@ -382,6 +392,15 @@ export function SpeechSettings() {
     );
   });
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      previewRunRef.current += 1;
+      stopVoicePreview();
+    };
+  }, []);
+
   const distinctVoices = useMemo(
     () =>
       speech.voices.filter(
@@ -389,6 +408,122 @@ export function SpeechSettings() {
       ),
     [speech.voices, tts.voiceId],
   );
+  const selectedModel =
+    speech.models.find((model) => model.id === tts.modelId) ?? null;
+  const secondaryVoice =
+    speech.voices.find((voice) => voice.id === tts.secondaryVoiceId) ??
+    (isSystem
+      ? speech.systemVoices.find((voice) => voice.id === tts.secondaryVoiceId) ??
+        null
+      : null);
+
+  const systemVoiceName = (voiceId: string): string => {
+    const listed =
+      speech.systemVoices.find((voice) => voice.id === voiceId) ??
+      speech.voices.find((voice) => voice.id === voiceId);
+    if (listed) return listed.name;
+    if (!voiceId) {
+      const resolved = resolveSystemVoice('');
+      if (resolved) return displayVoiceName(resolved.name, resolved.lang);
+      return 'the system default voice';
+    }
+    return voiceId;
+  };
+  const deviceVoiceName = systemVoiceName(tts.voiceId);
+  const secondaryVoiceName = !tts.secondaryVoiceId.trim()
+    ? ''
+    : isSystem
+      ? systemVoiceName(tts.secondaryVoiceId)
+      : (secondaryVoice?.name ?? '');
+
+  const devicePreviewHelp = speech.systemSpeechAvailable
+    ? null
+    : 'Device speech is not available in this browser.';
+  const devicePreviewDisabled = devicePreviewHelp !== null;
+
+  let castPreviewHelp: string | null = null;
+  if (isSystem) {
+    if (!tts.secondaryVoiceId.trim()) {
+      castPreviewHelp = 'Choose a second voice to preview.';
+    } else if (!speech.systemSpeechAvailable) {
+      castPreviewHelp = 'Device speech is not available in this browser.';
+    } else if (
+      !secondaryVoice &&
+      !speech.systemVoices.some((voice) => voice.id === tts.secondaryVoiceId)
+    ) {
+      castPreviewHelp = 'Selected second voice is unavailable.';
+    }
+  } else if (!speech.hasKey) {
+    castPreviewHelp = `Add your ${label} API key to preview this voice.`;
+  } else if (speech.loadingVoices) {
+    castPreviewHelp = 'Loading voices…';
+  } else if (!selectedModel) {
+    castPreviewHelp = `Choose a ${label} model to preview this voice.`;
+  } else if (!tts.secondaryVoiceId.trim()) {
+    castPreviewHelp = 'Choose a second voice to preview.';
+  } else if (!secondaryVoice) {
+    castPreviewHelp = 'Selected second voice is unavailable.';
+  }
+  const castPreviewDisabled = castPreviewHelp !== null;
+
+  const runPreview = async (
+    target: 'device' | 'cast',
+    start: () => Promise<void>,
+  ) => {
+    const run = previewRunRef.current + 1;
+    previewRunRef.current = run;
+    setPreviewing(target);
+    try {
+      await start();
+    } catch (error) {
+      if (mountedRef.current) {
+        toast(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Could not preview this voice.',
+          { tone: 'error' },
+        );
+      }
+    } finally {
+      if (mountedRef.current && previewRunRef.current === run) {
+        setPreviewing(null);
+      }
+    }
+  };
+
+  const previewDeviceVoice = () => {
+    void runPreview('device', () =>
+      previewSystemVoice({
+        voiceId: tts.voiceId,
+        voiceName: deviceVoiceName,
+        speed: tts.speed,
+        pitch: tts.pitch,
+      }),
+    );
+  };
+
+  const previewSecondaryVoice = () => {
+    if (isSystem) {
+      void runPreview('cast', () =>
+        previewSystemVoice({
+          voiceId: tts.secondaryVoiceId,
+          voiceName: secondaryVoiceName,
+          speed: tts.speed,
+          pitch: tts.pitch,
+        }),
+      );
+      return;
+    }
+    if (!secondaryVoice || !selectedModel) return;
+    void runPreview('cast', () =>
+      previewCloudVoice({
+        providerId: provider,
+        model: selectedModel,
+        voice: secondaryVoice,
+        voiceName: secondaryVoice.name,
+      }),
+    );
+  };
   const canCast = distinctVoices.length > 0;
   const castSummary = (() => {
     if (tts.voiceCastMode === 'off') return 'Single voice is used for the whole book.';
@@ -486,24 +621,48 @@ export function SpeechSettings() {
               ? 'Browser speech is available. Choose a device voice below, or keep the system default.'
               : "Device speech isn't available in this browser. Choose OpenRouter or ElevenLabs, or use a browser with speech voices enabled."}
           </p>
-          <label className="field-label" htmlFor="speech-voice-dropdown">
-            Voice
-            <span className="field">
-              <select
-                id="speech-voice-dropdown"
-                value={tts.voiceId}
-                disabled={speech.systemVoices.length === 0}
-                onChange={(event) => void selectSpeechVoice(event.target.value)}
+          <div className="field-label">
+            <label htmlFor="speech-voice-dropdown">Voice</label>
+            <div className="voice-select-row">
+              <span className="field">
+                <select
+                  id="speech-voice-dropdown"
+                  value={tts.voiceId}
+                  disabled={speech.systemVoices.length === 0}
+                  onChange={(event) => void selectSpeechVoice(event.target.value)}
+                >
+                  <option value="">System default</option>
+                  {speech.systemVoices.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voice.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+              <button
+                type="button"
+                className={`btn btn-tonal btn-sm voice-preview-btn ${previewing === 'device' ? 'is-previewing' : ''}`}
+                disabled={devicePreviewDisabled}
+                aria-label={`Preview ${deviceVoiceName}`}
+                aria-describedby={
+                  devicePreviewHelp ? 'speech-device-preview-help' : undefined
+                }
+                aria-busy={previewing === 'device'}
+                onClick={previewDeviceVoice}
               >
-                <option value="">System default</option>
-                {speech.systemVoices.map((voice) => (
-                  <option key={voice.id} value={voice.id}>
-                    {voice.name}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </label>
+                <Icon name="play" size={14} />
+                {previewing === 'device' ? 'Previewing…' : 'Preview'}
+              </button>
+            </div>
+            {devicePreviewHelp ? (
+              <p
+                id="speech-device-preview-help"
+                className="muted small voice-preview-help"
+              >
+                {devicePreviewHelp}
+              </p>
+            ) : null}
+          </div>
         </section>
       ) : (
         <>
@@ -679,24 +838,52 @@ export function SpeechSettings() {
             By chapter
           </button>
         </div>
-        <label className="field-label" htmlFor="speech-secondary-voice">
-          Second voice
-          <span className="field">
-            <select
-              id="speech-secondary-voice"
-              value={tts.secondaryVoiceId}
-              disabled={!canCast}
-              onChange={(event) => void selectSpeechSecondaryVoice(event.target.value)}
+        <div className="field-label">
+          <label htmlFor="speech-secondary-voice">Second voice</label>
+          <div className="voice-select-row">
+            <span className="field">
+              <select
+                id="speech-secondary-voice"
+                value={tts.secondaryVoiceId}
+                disabled={!canCast}
+                onChange={(event) => void selectSpeechSecondaryVoice(event.target.value)}
+              >
+                <option value="">None</option>
+                {distinctVoices.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+            <button
+              type="button"
+              className={`btn btn-tonal btn-sm voice-preview-btn ${previewing === 'cast' ? 'is-previewing' : ''}`}
+              disabled={castPreviewDisabled}
+              aria-label={
+                secondaryVoiceName
+                  ? `Preview ${secondaryVoiceName}`
+                  : 'Preview second voice'
+              }
+              aria-describedby={
+                castPreviewHelp ? 'speech-cast-preview-help' : undefined
+              }
+              aria-busy={previewing === 'cast'}
+              onClick={previewSecondaryVoice}
             >
-              <option value="">None</option>
-              {distinctVoices.map((voice) => (
-                <option key={voice.id} value={voice.id}>
-                  {voice.name}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
+              <Icon name="play" size={14} />
+              {previewing === 'cast' ? 'Previewing…' : 'Preview'}
+            </button>
+          </div>
+          {castPreviewHelp ? (
+            <p
+              id="speech-cast-preview-help"
+              className="muted small voice-preview-help"
+            >
+              {castPreviewHelp}
+            </p>
+          ) : null}
+        </div>
         <p className="muted small" role="status">
           {speech.voices.length === 0 && tts.voiceCastMode !== 'off'
             ? 'Voices are not loaded yet. Load a model and voices first to configure a second voice.'

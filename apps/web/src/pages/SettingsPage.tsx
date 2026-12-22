@@ -10,6 +10,7 @@ import { TextFilterControls } from '../components/TextFilterControls';
 import { UpdatesSettings } from '../components/UpdatesSettings';
 import { Icon, type IconName } from '../components/Icons';
 import { bundledAppVersion } from '../lib/updates';
+import { isTauriRuntime } from '../lib/platform';
 
 type SectionKey =
   | 'sync'
@@ -35,6 +36,7 @@ function isSection(value: string | null): value is SectionKey {
 }
 
 export function SettingsPage() {
+  const desktopRuntime = isTauriRuntime();
   const [searchParams, setSearchParams] = useSearchParams();
   const paramSection = searchParams.get('section');
   const [section, setSection] = useState<SectionKey>(() => {
@@ -206,8 +208,9 @@ export function SettingsPage() {
             <section className="settings-section" aria-labelledby="downloads-title">
               <h2 id="downloads-title">Downloads</h2>
               <p>
-                Get the desktop and Android apps, or install this web app as a
-                PWA for offline use.
+                {desktopRuntime
+                  ? 'Get the Android app or download another desktop release from GitHub.'
+                  : 'Get the desktop and Android apps, or install this web app as a PWA for offline use.'}
               </p>
               <ul className="about-list">
                 <li>
@@ -221,11 +224,13 @@ export function SettingsPage() {
                   — installers, the Android APK, the self-hosted web zip, and
                   SHA256SUMS.txt are published on GitHub Releases.
                 </li>
-                <li>
-                  Web app: choose <strong>Install app</strong> in the top bar
-                  (or your browser&apos;s Install app / Add to Home Screen
-                  menu) to install Goosh as a PWA.
-                </li>
+                {desktopRuntime ? null : (
+                  <li>
+                    Web app: choose <strong>Install app</strong> in the Settings
+                    menu (or your browser&apos;s Install app / Add to Home
+                    Screen menu) to install Goosh as a PWA.
+                  </li>
+                )}
                 <li>
                   Self-host: serve the release web zip or build{' '}
                   <code>apps/web/dist</code> over HTTPS; see{' '}

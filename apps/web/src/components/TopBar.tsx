@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import { useUpdatesStore } from '../state/updates';
+import { isTauriRuntime } from '../lib/platform';
 import { BrandMark } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu } from './ui';
@@ -11,7 +12,7 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-function useInstallPrompt() {
+function useInstallPrompt(enabled: boolean) {
   const [deferred, setDeferred] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
@@ -20,6 +21,7 @@ function useInstallPrompt() {
   );
 
   useEffect(() => {
+    if (!enabled) return;
     const onPrompt = (event: Event) => {
       event.preventDefault();
       setDeferred(event as InstallPromptEvent);
@@ -34,7 +36,7 @@ function useInstallPrompt() {
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
     };
-  }, []);
+  }, [enabled]);
 
   return { deferred, installed, setDeferred, setInstalled };
 }
@@ -56,7 +58,9 @@ export function TopBar({
   const updateStatus = useUpdatesStore((s) => s.status);
   const dismissedUpdateVersion = useUpdatesStore((s) => s.dismissedVersion);
   const dismissUpdateBadge = useUpdatesStore((s) => s.dismissBadge);
-  const { deferred, installed, setDeferred, setInstalled } = useInstallPrompt();
+  const desktopRuntime = isTauriRuntime();
+  const { deferred, installed, setDeferred, setInstalled } =
+    useInstallPrompt(!desktopRuntime);
 
   const historyIdx =
     (window.history.state as { idx?: number } | null)?.idx ?? 0;
@@ -158,12 +162,18 @@ export function TopBar({
       icon: 'upload' as const,
       onSelect: () => navigate('/import'),
     },
-    {
-      key: 'install',
-      label: installed ? 'Goosh is installed and works offline' : 'Install app',
-      icon: 'install' as const,
-      onSelect: () => void handleInstall(),
-    },
+    ...(desktopRuntime
+      ? []
+      : [
+          {
+            key: 'install',
+            label: installed
+              ? 'Goosh is installed and works offline'
+              : 'Install app',
+            icon: 'install' as const,
+            onSelect: () => void handleInstall(),
+          },
+        ]),
     {
       key: 'reader',
       label: activeBookId ? 'Continue reading' : 'Browse library',

@@ -10,6 +10,8 @@ export type IconName =
   | 'settings'
   | 'panel-close'
   | 'panel-open'
+  | 'panel-close-right'
+  | 'panel-open-right'
   | 'plus'
   | 'library'
   | 'queue'
@@ -106,6 +108,20 @@ const ICONS: Record<IconName, ReactNode> = {
       <rect x="3" y="4" width="18" height="16" rx="2.5" />
       <path d="M9 4v16" />
       <path d="m13.5 9.5 2.5 2.5-2.5 2.5" />
+    </>
+  ),
+  'panel-close-right': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M15 4v16" />
+      <path d="m8 9.5 2.5 2.5L8 14.5" />
+    </>
+  ),
+  'panel-open-right': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M15 4v16" />
+      <path d="m16 9.5-2.5 2.5 2.5 2.5" />
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,

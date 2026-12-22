@@ -101,7 +101,7 @@ export function RightPanel({
               aria-expanded={false}
               onClick={onToggleCollapsed}
             >
-              <Icon name="panel-open" />
+              <Icon name="panel-open-right" />
             </button>
           ) : null}
           {book ? (
@@ -135,7 +135,7 @@ export function RightPanel({
               aria-expanded={true}
               onClick={onToggleCollapsed}
             >
-              <Icon name="panel-close" />
+              <Icon name="panel-close-right" />
             </button>
           ) : null}
         </div>
@@ -218,7 +218,7 @@ export function RightPanel({
             aria-expanded={true}
             onClick={onToggleCollapsed}
           >
-            <Icon name="panel-close" size={18} />
+            <Icon name="panel-close-right" size={18} />
           </button>
         ) : null}
       </div>
