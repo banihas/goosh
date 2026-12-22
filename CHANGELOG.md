@@ -8,6 +8,33 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Added
+
+- **Voice previews in Settings:** listen to a short sample of the selected
+  Device speech voice and the alternate Voice cast voice before starting
+  playback.
+
+### Changed
+
+- **Calmer web and desktop UI pass:** decluttered the Home and Library
+  screens, reduced reader toolbar actions with overflow menu, collapsed the
+  right context rail by default, and removed heavy gradients, nested cards,
+  and glow effects in favor of the Ink & Chalk token system with stronger
+  contrast, spacing, and typography.
+
+### Fixed
+
+- Right "Book context" panel no longer scrolls horizontally and its
+  collapse/expand chevrons point the correct way.
+- Library filter chips no longer duplicate sidebar navigation actions
+  (Collections, Reading queue).
+- "Install app" is hidden inside the desktop app and shown only in the browser
+  version.
+- Improved contrast for placeholder and next-section text, and corrected
+  settings heading order.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
