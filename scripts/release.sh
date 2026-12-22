@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Bumps every Goosh version surface for a frequent release and prepares the
-# CHANGELOG heading. Never pushes; with --apply it commits and creates the
-# local annotated tag.
+# Bumps every Goosh version surface for a frequent release and moves the
+# [Unreleased] CHANGELOG entries under the new version heading. Never pushes;
+# with --apply it commits and creates the local annotated tag.
 #
 # Usage:
 #   scripts/release.sh <X.Y.Z> [--date YYYY-MM-DD] [--dry-run] [--apply]
@@ -23,10 +23,12 @@ Updates every version surface consistently:
   apps/web/package.json, apps/desktop/package.json,
   Cargo.toml (workspace), apps/desktop/src-tauri/Cargo.toml, Cargo.lock,
   apps/desktop/src-tauri/tauri.conf.json, pubspec.yaml (X.Y.Z+N, N incremented),
-  lib/config/app_info.dart, and test/p2_settings_ui_test.dart.
+  lib/config/app_info.dart.
 
-Also requires a matching CHANGELOG.md section heading and inserts one
-(## [X.Y.Z] - YYYY-MM-DD) when missing.
+Moves the existing CHANGELOG.md [Unreleased] section notes under a new
+## [X.Y.Z] - YYYY-MM-DD heading, leaving [Unreleased] empty at the top. If a
+matching version heading already exists, its content is left unchanged. Fails
+when the resulting version section would be empty.
 
 Options:
   --date <YYYY-MM-DD>  Date for the inserted CHANGELOG heading (default: UTC today)
@@ -113,10 +115,101 @@ fi
 NEXT_BUILD=$((CURRENT_BUILD + 1))
 NEW_PUBSPEC_VERSION="${VERSION}+${NEXT_BUILD}"
 
+VERSION_RE="$(printf '%s' "$VERSION" | sed 's/[.]/\\./g')"
 CHANGELOG_HEADING="## [${VERSION}] - ${DATE}"
 HAS_CHANGELOG_SECTION=0
-if grep -Eq "^##[[:space:]]+\[?${VERSION}\]?([[:space:]]|$)" CHANGELOG.md; then
+if grep -Eq "^##[[:space:]]+\[?${VERSION_RE}\]?([[:space:]]|$)" CHANGELOG.md; then
   HAS_CHANGELOG_SECTION=1
+fi
+
+CHANGELOG_TMP="$(mktemp)"
+trap 'rm -f "$CHANGELOG_TMP"' EXIT
+
+if [ "$HAS_CHANGELOG_SECTION" = 1 ]; then
+  CHANGELOG_STATUS=0
+  awk -v vpat="$VERSION_RE" '
+    function is_version(line) {
+      return line ~ ("^##[[:space:]]+\\[?" vpat "\\]?([[:space:]]|$)")
+    }
+    { lines[NR] = $0 }
+    END {
+      found = 0
+      for (i = 1; i <= NR; i++) {
+        if (is_version(lines[i])) {
+          found = i
+          break
+        }
+      }
+      nonempty = 0
+      for (i = found + 1; found > 0 && i <= NR; i++) {
+        if (lines[i] ~ /^##[[:space:]]/) break
+        if (lines[i] ~ /[^[:space:]]/) {
+          nonempty = 1
+          break
+        }
+      }
+      exit(nonempty ? 0 : 3)
+    }
+  ' CHANGELOG.md || CHANGELOG_STATUS=$?
+  if [ "$CHANGELOG_STATUS" != 0 ]; then
+    echo "CHANGELOG.md section for ${VERSION} is empty; add release notes before releasing." >&2
+    exit 1
+  fi
+else
+  CHANGELOG_STATUS=0
+  awk -v heading="$CHANGELOG_HEADING" '
+    { lines[NR] = $0 }
+    END {
+      unrel = 0
+      for (i = 1; i <= NR; i++) {
+        if (lines[i] ~ /^##[[:space:]]+\[?Unreleased\]?([[:space:]]|$)/) {
+          unrel = i
+          break
+        }
+      }
+      if (unrel == 0) exit 2
+      end = NR + 1
+      for (i = unrel + 1; i <= NR; i++) {
+        if (lines[i] ~ /^##[[:space:]]/) {
+          end = i
+          break
+        }
+      }
+      first = 0
+      last = 0
+      for (i = unrel + 1; i < end; i++) {
+        if (lines[i] ~ /[^[:space:]]/) {
+          if (first == 0) first = i
+          last = i
+        }
+      }
+      if (first == 0) exit 3
+      for (i = 1; i <= unrel; i++) print lines[i]
+      print ""
+      print heading
+      print ""
+      for (i = first; i <= last; i++) print lines[i]
+      if (end <= NR) {
+        print ""
+        for (i = end; i <= NR; i++) print lines[i]
+      }
+    }
+  ' CHANGELOG.md > "$CHANGELOG_TMP" || CHANGELOG_STATUS=$?
+  case "$CHANGELOG_STATUS" in
+    0) ;;
+    2)
+      echo "CHANGELOG.md has no [Unreleased] section to move under ${CHANGELOG_HEADING}." >&2
+      exit 1
+      ;;
+    3)
+      echo "CHANGELOG.md [Unreleased] section is empty; add release notes before releasing." >&2
+      exit 1
+      ;;
+    *)
+      echo "Could not prepare CHANGELOG.md." >&2
+      exit 1
+      ;;
+  esac
 fi
 
 echo "Bumping Goosh to ${VERSION} (Android build ${NEXT_BUILD})."
@@ -130,11 +223,10 @@ if [ "$DRY_RUN" = 1 ]; then
   echo "  apps/desktop/src-tauri/tauri.conf.json -> ${VERSION}"
   echo "  pubspec.yaml                           -> ${NEW_PUBSPEC_VERSION}"
   echo "  lib/config/app_info.dart               -> ${VERSION} / build ${NEXT_BUILD}"
-  echo "  test/p2_settings_ui_test.dart          -> Goosh ${VERSION}"
   if [ "$HAS_CHANGELOG_SECTION" = 1 ]; then
     echo "  CHANGELOG.md                           already has [${VERSION}]"
   else
-    echo "  CHANGELOG.md                           would insert: ${CHANGELOG_HEADING}"
+    echo "  CHANGELOG.md                           would move [Unreleased] notes under: ${CHANGELOG_HEADING}"
   fi
 else
   # Slurp mode replaces only the first match per file (one version field each).
@@ -146,55 +238,12 @@ else
   VERSION="$VERSION" perl -0pi -e 's/(name = "goosh-core"\nversion = ")[^"]+(")/${1}$ENV{VERSION}${2}/; s/(name = "goosh-desktop"\nversion = ")[^"]+(")/${1}$ENV{VERSION}${2}/' Cargo.lock
   NEW="$NEW_PUBSPEC_VERSION" perl -0pi -e 's/^version:.*$/version: $ENV{NEW}/m' pubspec.yaml
   VERSION="$VERSION" BUILD="$NEXT_BUILD" NEW="$NEW_PUBSPEC_VERSION" perl -pi -e 's/const String kAppVersion = \x27[^\x27]*\x27;/const String kAppVersion = \x27$ENV{VERSION}\x27;/; s/const String kAppBuildNumber = \x27[^\x27]*\x27;/const String kAppBuildNumber = \x27$ENV{BUILD}\x27;/; s/\(version: [^)]*\)/(version: $ENV{NEW})/' lib/config/app_info.dart
-  if [ -f test/p2_settings_ui_test.dart ]; then
-    VERSION="$VERSION" perl -pi -e 's/Goosh \d+\.\d+\.\d+/Goosh $ENV{VERSION}/g' test/p2_settings_ui_test.dart
-  fi
 
   if [ "$HAS_CHANGELOG_SECTION" = 0 ]; then
-    tmp="$(mktemp)"
-    awk -v heading="$CHANGELOG_HEADING" '
-      { lines[NR] = $0 }
-      END {
-        insert_at = 0
-        in_unreleased = 0
-        for (i = 1; i <= NR; i++) {
-          if (lines[i] ~ /^##[[:space:]]+\[?Unreleased\]?([[:space:]]|$)/) {
-            in_unreleased = 1
-            continue
-          }
-          if (in_unreleased && lines[i] ~ /^##[[:space:]]/) {
-            insert_at = i
-            break
-          }
-        }
-        if (insert_at == 0) {
-          for (i = 1; i <= NR; i++) {
-            if (lines[i] ~ /^##[[:space:]]/) {
-              insert_at = i
-              break
-            }
-          }
-        }
-        if (insert_at == 0) {
-          for (i = 1; i <= NR; i++) print lines[i]
-          if (NR > 0 && lines[NR] != "") print ""
-          print heading
-          print ""
-          exit
-        }
-        for (i = 1; i <= NR; i++) {
-          if (i == insert_at) {
-            print heading
-            print ""
-          }
-          print lines[i]
-        }
-      }
-    ' CHANGELOG.md > "$tmp"
-    mv "$tmp" CHANGELOG.md
-    echo "Inserted CHANGELOG heading: ${CHANGELOG_HEADING}"
+    mv "$CHANGELOG_TMP" CHANGELOG.md
+    echo "Moved [Unreleased] notes under: ${CHANGELOG_HEADING}"
   else
-    echo "CHANGELOG.md already has a ${VERSION} section."
+    echo "CHANGELOG.md already has a ${VERSION} section; left unchanged."
   fi
 fi
 
@@ -207,7 +256,6 @@ TOUCHED=(
   apps/desktop/src-tauri/tauri.conf.json
   pubspec.yaml
   lib/config/app_info.dart
-  test/p2_settings_ui_test.dart
   CHANGELOG.md
 )
 

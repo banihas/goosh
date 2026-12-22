@@ -8,6 +8,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - **Desktop in-app updates (Tauri):** Settings → About → Updates shows the
@@ -47,8 +49,6 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 - Published Android APKs share one stable signing identity so new releases
   install over previous ones (testers on the v0.1.0 debug-signed APK install
   once manually first).
-
-## [0.2.0] - 2026-12-22
 
 ## [0.1.0] - 2026-12-21
 

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pagevoice/config/app_info.dart';
 import 'package:pagevoice/features/backup/backup_file_picker.dart';
 import 'package:pagevoice/features/reader/export_delivery.dart';
 import 'package:pagevoice/features/reader/reader_settings.dart';
@@ -153,7 +154,7 @@ void main() {
       expect(find.byKey(Key(key)), findsOneWidget, reason: key);
     }
     expect(find.byKey(const Key('settings-version')), findsOneWidget);
-    expect(find.textContaining('Goosh 0.2.0'), findsOneWidget);
+    expect(find.text(kAppVersionLabel), findsOneWidget);
     expect(find.byKey(const Key('settings-privacy-copy')), findsOneWidget);
     expect(find.byKey(const Key('settings-ocr-note')), findsOneWidget);
 

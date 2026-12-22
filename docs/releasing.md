@@ -242,8 +242,7 @@ Keep one version (`MAJOR.MINOR.PATCH`) across every surface:
 | `Cargo.lock` | `goosh-core` and `goosh-desktop` package versions |
 | `apps/desktop/src-tauri/tauri.conf.json` | `"version"` |
 | `pubspec.yaml` | `version: X.Y.Z+N` |
-| `lib/config/app_info.dart` | `kAppVersion`, `kAppBuildNumber` |
-| `test/p2_settings_ui_test.dart` | Display version assertion (`Goosh X.Y.Z`) |
+| `lib/config/app_info.dart` | `kAppVersion`, `kAppBuildNumber` (tests derive displayed version expectations from it) |
 
 **Android mapping:** Flutter's `pubspec.yaml` uses `versionName+versionCode`.
 Goosh maps app version `X.Y.Z` to `version: X.Y.Z+N`, where `X.Y.Z` becomes
@@ -272,25 +271,26 @@ repository. The routine for frequent releases is:
    git pull --ff-only
    ```
 
-2. **Prepare the changelog and bump every version surface.** Either move
-   `[Unreleased]` entries into a `## [X.Y.Z] - YYYY-MM-DD` section yourself,
-   or let the helper insert the heading and then add notes under it. Then run:
+2. **Prepare the changelog and bump every version surface.** Add the release
+   notes under `## [Unreleased]`, then run:
 
    ```sh
    scripts/release.sh X.Y.Z --dry-run   # review the planned changes
-   scripts/release.sh X.Y.Z             # writes all version surfaces + CHANGELOG heading
+   scripts/release.sh X.Y.Z             # writes all version surfaces + moves Unreleased notes
    ```
 
    The helper updates `apps/web/package.json`, `apps/desktop/package.json`,
    `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`, `Cargo.lock`,
    `apps/desktop/src-tauri/tauri.conf.json`, `pubspec.yaml` (incrementing the
-   build number `N`), `lib/config/app_info.dart`, and the version assertion in
-   `test/p2_settings_ui_test.dart`, and requires/inserts the matching
-   `CHANGELOG.md` heading. It never pushes or tags unless you pass `--apply`
-   (which commits the bumped files and creates the local annotated tag
-   `vX.Y.Z`). Without `--apply`, it prints the git commit/tag/push commands.
+   build number `N`), and `lib/config/app_info.dart`. It moves the existing
+   `[Unreleased]` notes under a new `## [X.Y.Z] - YYYY-MM-DD` heading, leaving
+   `[Unreleased]` empty at the top; an existing matching version section is
+   left unchanged. It fails when the resulting version section would be empty.
+   It never pushes or tags unless you pass `--apply` (which commits the bumped
+   files and creates the local annotated tag `vX.Y.Z`). Without `--apply`, it
+   prints the git commit/tag/push commands.
 
-3. **Update `CHANGELOG.md`.** Keep Keep-a-Changelog headings (`Added`,
+3. **Review `CHANGELOG.md`.** Keep Keep-a-Changelog headings (`Added`,
    `Changed`, `Fixed`, `Security`). The publish job takes release notes and
    `latest.json` `notes` from the `## [X.Y.Z]` section.
 
@@ -429,9 +429,12 @@ downloads may show SmartScreen; users choose **More info → Run anyway**.
 ### Desktop updater signing
 
 See [Updater signing key](#updater-signing-key) above for
-`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Missing
-updater signing secrets cause the updater artifact signing step to fail, since
-Tauri requires updates to be signed.
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The
+release workflow requires the updater signing secrets because published
+updates must be signed. The standalone Desktop build workflow uses them when
+present and otherwise passes a `--config` override disabling
+`bundle.createUpdaterArtifacts`, so fork pull requests still build unsigned
+bundles without updater artifacts.
 
 ### Android (preview/release test keystore)
 

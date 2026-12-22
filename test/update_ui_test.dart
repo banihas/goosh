@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pagevoice/config/app_info.dart';
 import 'package:pagevoice/features/update/update_download.dart';
 import 'package:pagevoice/features/update/update_models.dart';
 
@@ -70,7 +71,10 @@ void main() {
     (tester) async {
       await pumpSettings(tester);
       expect(find.byKey(const Key('update-current-version')), findsOneWidget);
-      expect(find.textContaining('Current version: 0.1.0'), findsOneWidget);
+      expect(
+        find.textContaining('Current version: $kAppVersion'),
+        findsOneWidget,
+      );
 
       // The silent launch check ran first; make the manual check report v0.2.0.
       service.result = UpdateAvailable(_release());

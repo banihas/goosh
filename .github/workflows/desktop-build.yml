@@ -74,10 +74,38 @@ jobs:
         run: pnpm -C apps/web build
       - name: Test Rust workspace
         run: cargo test --workspace
-      - name: Build Tauri bundle
-        run: pnpm -C apps/desktop tauri build
+      - name: Detect updater signing secret
+        id: updater_signing
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Tauri bundle (updater-signed)
+        if: steps.updater_signing.outputs.enabled == 'true'
+        shell: bash
         env:
           CI: true
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+            unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          pnpm -C apps/desktop tauri build
+      - name: Build Tauri bundle (no updater signing key)
+        if: steps.updater_signing.outputs.enabled != 'true'
+        shell: bash
+        env:
+          CI: true
+        run: |
+          set -euo pipefail
+          pnpm -C apps/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Upload macOS bundles (.app/.dmg)
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
