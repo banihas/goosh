@@ -153,7 +153,7 @@ void main() {
       expect(find.byKey(Key(key)), findsOneWidget, reason: key);
     }
     expect(find.byKey(const Key('settings-version')), findsOneWidget);
-    expect(find.textContaining('Goosh 0.1.0'), findsOneWidget);
+    expect(find.textContaining('Goosh 0.2.0'), findsOneWidget);
     expect(find.byKey(const Key('settings-privacy-copy')), findsOneWidget);
     expect(find.byKey(const Key('settings-ocr-note')), findsOneWidget);
 

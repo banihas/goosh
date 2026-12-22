@@ -48,6 +48,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
   install over previous ones (testers on the v0.1.0 debug-signed APK install
   once manually first).
 
+## [0.2.0] - 2026-12-22
+
 ## [0.1.0] - 2026-12-21
 
 First public release of Goosh.
