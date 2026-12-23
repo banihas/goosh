@@ -8,6 +8,19 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **Chapter Check foundation (web and desktop):** Settings → Study accepts an
+  OpenAI-compatible provider URL, model, and device-local encrypted API key.
+  At the end of every chapter the reader offers a "Check yourself" card for
+  this chapter or everything up to here, with 5, 8, or 10 generated questions
+  mixing multiple choice, true/false, and short answer. Attempts save locally
+  and resume after reload; objective questions grade locally, results can
+  request explanations and short-answer feedback with source links and deep
+  links back to the cited paragraph.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
