@@ -7,10 +7,14 @@ import type {
 } from '../../types';
 
 export const STUDY_DEFAULT_CHAR_BUDGET = 24_000;
+/** Upper bound for one paragraph or caption so a single item cannot dominate. */
+export const STUDY_MAX_ITEM_CHARS = 4_000;
 
 export interface StudyContextItem {
-  /** Stable id shared with the model for citation. */
+  /** Short stable id shared with the model for citation (s1, s2, ...). */
   id: string;
+  /** Real reader paragraph or figure id this item was built from. */
+  sourceId: string;
   /** Reader paragraph id used for source deep links. */
   paragraphId: string;
   chapterId: string;
@@ -19,6 +23,8 @@ export interface StudyContextItem {
   text: string;
   orderIndex: number;
   page?: number;
+  /** True when a pathologically long item was shortened to the per-item cap. */
+  clipped?: boolean;
 }
 
 export interface StudyContextChapter {
@@ -35,7 +41,7 @@ export interface StudyContext {
   targetChapterId: string;
   charBudget: number | null;
   includedCharacters: number;
-  /** Target chapter items first, then earlier chapters nearest to oldest. */
+  /** In chronological reading order: oldest chapter first, target chapter last. */
   items: StudyContextItem[];
   /** All chapters in scope, oldest to newest, with inclusion status. */
   chapters: StudyContextChapter[];
@@ -58,10 +64,23 @@ function isReadableParagraph(paragraph: Paragraph): boolean {
   return paragraph.kind !== 'pagePlaceholder' && paragraph.text.trim().length > 0;
 }
 
+function clampItemText(text: string): { text: string; clipped: boolean } {
+  const trimmed = text.trim();
+  if (trimmed.length <= STUDY_MAX_ITEM_CHARS) {
+    return { text: trimmed, clipped: false };
+  }
+  return {
+    text: `${trimmed.slice(0, STUDY_MAX_ITEM_CHARS - 1).trimEnd()}…`,
+    clipped: true,
+  };
+}
+
+type UnnumberedContextItem = Omit<StudyContextItem, 'id'>;
+
 function itemsForChapter(
   chapter: StoredChapter,
   figures: Figure[],
-): StudyContextItem[] {
+): UnnumberedContextItem[] {
   const paragraphIds = new Set(chapter.paragraphs.map((p) => p.id));
   const captionsByParagraph = new Map<string, Figure[]>();
   const chapterFigures = figures
@@ -72,7 +91,7 @@ function itemsForChapter(
         Boolean(figure.beforeParagraphId) &&
         paragraphIds.has(figure.beforeParagraphId as string),
     )
-    .sort((a, b) => a.orderIndex - b.orderIndex);
+    .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
   for (const figure of chapterFigures) {
     const anchorId = figure.beforeParagraphId as string;
     const list = captionsByParagraph.get(anchorId) ?? [];
@@ -80,47 +99,278 @@ function itemsForChapter(
     captionsByParagraph.set(anchorId, list);
   }
 
-  const items: StudyContextItem[] = [];
+  const items: UnnumberedContextItem[] = [];
   chapter.paragraphs.forEach((paragraph, index) => {
     if (isReadableParagraph(paragraph)) {
+      const clamped = clampItemText(paragraph.text);
       items.push({
-        id: paragraph.id,
+        sourceId: paragraph.id,
         paragraphId: paragraph.id,
         chapterId: chapter.id,
         chapterTitle: chapter.title,
         kind: paragraph.kind,
-        text: paragraph.text.trim(),
+        text: clamped.text,
         orderIndex: index,
         page: paragraph.sourcePage,
+        ...(clamped.clipped ? { clipped: true } : {}),
       });
     }
     for (const figure of captionsByParagraph.get(paragraph.id) ?? []) {
+      const clamped = clampItemText(figure.caption);
       items.push({
-        id: figure.id,
+        sourceId: figure.id,
         paragraphId: paragraph.id,
         chapterId: chapter.id,
         chapterTitle: chapter.title,
         kind: 'figure-caption',
-        text: figure.caption.trim(),
+        text: clamped.text,
         orderIndex: index,
         page: figure.sourcePage,
+        ...(clamped.clipped ? { clipped: true } : {}),
       });
     }
   });
   return items;
 }
 
-function sumCharacters(items: StudyContextItem[]): number {
+function assignShortIds(
+  items: UnnumberedContextItem[] | StudyContextItem[],
+): StudyContextItem[] {
+  return items.map((item, index) => ({
+    ...item,
+    id: `s${index + 1}`,
+  }));
+}
+
+function sumCharacters(items: Array<{ text: string }>): number {
   let total = 0;
   for (const item of items) total += item.text.length;
   return total;
 }
 
 /**
+ * Deterministic priority order over items: start, end, middle, then quarters,
+ * and so on. Greedy selection in this order samples across the whole chapter
+ * instead of only its beginning.
+ */
+function evenPriorityOrder(count: number): number[] {
+  if (count <= 0) return [];
+  const order: number[] = [];
+  const chosen = new Array<boolean>(count).fill(false);
+  const take = (index: number) => {
+    chosen[index] = true;
+    order.push(index);
+  };
+  take(0);
+  while (order.length < count) {
+    let bestIndex = -1;
+    let bestDistance = -1;
+    for (let index = 0; index < count; index += 1) {
+      if (chosen[index]) continue;
+      let nearest = Infinity;
+      for (const picked of order) {
+        const distance = Math.abs(index - picked);
+        if (distance < nearest) nearest = distance;
+      }
+      if (nearest > bestDistance) {
+        bestDistance = nearest;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex < 0) break;
+    take(bestIndex);
+  }
+  return order;
+}
+
+function selectItemsWithinBudget<T extends { text: string }>(
+  items: T[],
+  budget: number,
+  priorityOrder?: number[],
+): T[] {
+  if (items.length === 0) return [];
+  if (budget <= 0) return [];
+  if (sumCharacters(items) <= budget) return items.slice();
+  const order = priorityOrder ?? evenPriorityOrder(items.length);
+  const chosen = new Set<number>();
+  let used = 0;
+  for (const index of order) {
+    const length = items[index].text.length;
+    if (used + length <= budget) {
+      chosen.add(index);
+      used += length;
+    }
+  }
+  return items.filter((_, index) => chosen.has(index));
+}
+
+function distributeProportional(
+  budget: number,
+  entries: Array<{ id: string; weight: number; index: number }>,
+): Map<string, number> {
+  const result = new Map<string, number>();
+  if (entries.length === 0) return result;
+  const totalWeight = entries.reduce((sum, entry) => sum + entry.weight, 0);
+  if (totalWeight <= 0) {
+    for (const entry of entries) result.set(entry.id, 0);
+    return result;
+  }
+  let allocated = 0;
+  const fractions: Array<{ id: string; fraction: number; index: number }> = [];
+  for (const entry of entries) {
+    const exact = (budget * entry.weight) / totalWeight;
+    const whole = Math.floor(exact);
+    result.set(entry.id, whole);
+    allocated += whole;
+    fractions.push({ id: entry.id, fraction: exact - whole, index: entry.index });
+  }
+  let leftover = budget - allocated;
+  fractions.sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (let index = 0; leftover > 0 && index < fractions.length; index += 1) {
+    const target = fractions[index];
+    result.set(target.id, (result.get(target.id) ?? 0) + 1);
+    leftover -= 1;
+  }
+  return result;
+}
+
+function selectBalancedByChapter(
+  scopeChapters: StoredChapter[],
+  itemsByChapter: Map<string, UnnumberedContextItem[]>,
+  targetChapterId: string,
+  budget: number,
+): Map<string, UnnumberedContextItem[]> {
+  const selected = new Map<string, UnnumberedContextItem[]>();
+  const eligible = scopeChapters.filter(
+    (chapter) => (itemsByChapter.get(chapter.id) ?? []).length > 0,
+  );
+  if (eligible.length === 0) return selected;
+
+  const totalCharacters = eligible.reduce(
+    (sum, chapter) =>
+      sum + sumCharacters(itemsByChapter.get(chapter.id) ?? []),
+    0,
+  );
+  if (totalCharacters <= budget) {
+    for (const chapter of eligible) {
+      selected.set(chapter.id, [...(itemsByChapter.get(chapter.id) ?? [])]);
+    }
+    return selected;
+  }
+
+  const entries = eligible.map((chapter, index) => ({
+    id: chapter.id,
+    weight: chapter.id === targetChapterId ? 2 : 1,
+    index,
+  }));
+
+  const minimums = new Map<string, number>();
+  let minimumTotal = 0;
+  for (const chapter of eligible) {
+    const items = itemsByChapter.get(chapter.id) ?? [];
+    let shortest = Infinity;
+    for (const item of items) shortest = Math.min(shortest, item.text.length);
+    minimums.set(chapter.id, shortest);
+    minimumTotal += shortest;
+  }
+
+  const caps = new Map<string, number>();
+  if (minimumTotal <= budget) {
+    // Every chapter with readable material reserves enough for at least its
+    // shortest item, then the rest of the budget follows the chapter weights.
+    for (const chapter of eligible) {
+      caps.set(chapter.id, minimums.get(chapter.id) ?? 0);
+    }
+    const remaining = budget - minimumTotal;
+    const extra = distributeProportional(remaining, entries);
+    for (const chapter of eligible) {
+      caps.set(chapter.id, (caps.get(chapter.id) ?? 0) + (extra.get(chapter.id) ?? 0));
+    }
+  } else {
+    // The budget cannot hold one item from every chapter; fall back to a
+    // weighted split so the allocation stays deterministic.
+    const weighted = distributeProportional(budget, entries);
+    for (const chapter of eligible) {
+      caps.set(chapter.id, weighted.get(chapter.id) ?? 0);
+    }
+  }
+
+  const priorityOrders = new Map<string, number[]>();
+  for (const chapter of eligible) {
+    priorityOrders.set(
+      chapter.id,
+      evenPriorityOrder((itemsByChapter.get(chapter.id) ?? []).length),
+    );
+  }
+
+  let used = 0;
+  for (const chapter of eligible) {
+    const items = itemsByChapter.get(chapter.id) ?? [];
+    const picked = selectItemsWithinBudget(
+      items,
+      caps.get(chapter.id) ?? 0,
+      priorityOrders.get(chapter.id),
+    );
+    selected.set(chapter.id, picked);
+    used += sumCharacters(picked);
+  }
+
+  let remaining = budget - used;
+  if (remaining <= 0) return selected;
+
+  // Spend leftover budget (caused by discrete paragraph lengths) evenly across
+  // chapters, giving the current chapter a second turn each round.
+  const schedules: StoredChapter[][] = [eligible];
+  const targetChapter = eligible.find((chapter) => chapter.id === targetChapterId);
+  if (targetChapter) schedules.push([targetChapter]);
+  const cursors = new Map<string, number>();
+  for (const chapter of eligible) {
+    cursors.set(chapter.id, 0);
+  }
+  let progressed = true;
+  while (remaining > 0 && progressed) {
+    progressed = false;
+    for (const schedule of schedules) {
+      for (const chapter of schedule) {
+        const items = itemsByChapter.get(chapter.id) ?? [];
+        const picked = selected.get(chapter.id) ?? [];
+        const pickedIds = new Set(picked.map((item) => item.sourceId));
+        const order = priorityOrders.get(chapter.id) ?? [];
+        let cursor = cursors.get(chapter.id) ?? 0;
+        while (cursor < order.length) {
+          const item = items[order[cursor]];
+          cursor += 1;
+          if (pickedIds.has(item.sourceId)) continue;
+          if (item.text.length > remaining) continue;
+          picked.push(item);
+          pickedIds.add(item.sourceId);
+          picked.sort((a, b) => a.orderIndex - b.orderIndex);
+          selected.set(chapter.id, picked);
+          remaining -= item.text.length;
+          progressed = true;
+          break;
+        }
+        cursors.set(chapter.id, cursor);
+        if (remaining <= 0) break;
+      }
+      if (remaining <= 0) break;
+    }
+  }
+
+  for (const chapter of eligible) {
+    const picked = selected.get(chapter.id) ?? [];
+    picked.sort((a, b) => a.orderIndex - b.orderIndex);
+    selected.set(chapter.id, picked);
+  }
+  return selected;
+}
+
+/**
  * Builds the material sent to the model. `chapter` includes the full current
- * chapter. `upToChapter` always takes the current chapter first, then earlier
- * chapters nearest-to-oldest within a deterministic character budget, cutting
- * only at paragraph boundaries. Chapter titles for the whole scope are kept.
+ * chapter. `upToChapter` distributes a deterministic character budget across
+ * every in-scope chapter, weighting the current chapter more heavily and
+ * sampling paragraphs evenly across each chapter. Material is emitted in
+ * chronological reading order (oldest chapter first, current chapter last).
  */
 export function buildStudyContext(input: StudyContextInput): StudyContext {
   const { chapters, scope, targetChapterId } = input;
@@ -133,96 +383,83 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
   const targetItems = itemsForChapter(target, figures);
 
   if (scope === 'chapter') {
-    const characters = sumCharacters(targetItems);
+    const items = assignShortIds(targetItems);
+    const characters = sumCharacters(items);
+    const clipped = items.some((item) => item.clipped === true);
     return {
       scope,
       targetChapterId,
       charBudget: null,
       includedCharacters: characters,
-      items: targetItems,
+      items,
       chapters: [
         {
           id: target.id,
           title: target.title,
           orderIndex: target.orderIndex,
-          included: targetItems.length > 0,
-          truncated: false,
+          included: items.length > 0,
+          truncated: clipped,
           includedCharacterCount: characters,
         },
       ],
-      includedChapterIds: targetItems.length > 0 ? [target.id] : [],
-      omittedChapterIds: targetItems.length > 0 ? [] : [target.id],
-      truncated: false,
-      currentChapterTruncated: false,
+      includedChapterIds: items.length > 0 ? [target.id] : [],
+      omittedChapterIds: items.length > 0 ? [] : [target.id],
+      truncated: clipped,
+      currentChapterTruncated: clipped,
       omittedEarlierMaterial: false,
     };
   }
 
   const budget = Math.max(1, Math.floor(input.charBudget ?? STUDY_DEFAULT_CHAR_BUDGET));
   const scopeChapters = chapters.slice(0, targetIndex + 1);
-  const itemsByChapter = new Map<string, StudyContextItem[]>();
+  const itemsByChapter = new Map<string, UnnumberedContextItem[]>();
   for (const chapter of scopeChapters) {
     itemsByChapter.set(chapter.id, itemsForChapter(chapter, figures));
   }
 
-  let used = 0;
-  const takenByChapter = new Map<string, StudyContextItem[]>();
-  const truncatedChapterIds = new Set<string>();
+  const selectedByChapter = selectBalancedByChapter(
+    scopeChapters,
+    itemsByChapter,
+    target.id,
+    budget,
+  );
 
-  const takePrefix = (chapterId: string, items: StudyContextItem[]) => {
-    const taken: StudyContextItem[] = [];
-    for (const item of items) {
-      if (used + item.text.length > budget) {
-        truncatedChapterIds.add(chapterId);
-        break;
-      }
-      used += item.text.length;
-      taken.push(item);
-    }
-    if (taken.length < items.length) truncatedChapterIds.add(chapterId);
-    takenByChapter.set(chapterId, taken);
-  };
-
-  // Current chapter material always has first claim on the budget.
-  takePrefix(target.id, targetItems);
-  for (let index = targetIndex - 1; index >= 0; index -= 1) {
-    const chapter = scopeChapters[index];
-    const items = itemsByChapter.get(chapter.id) ?? [];
-    if (used >= budget) {
-      if (items.length > 0) truncatedChapterIds.add(chapter.id);
-      continue;
-    }
-    takePrefix(chapter.id, items);
+  // Emit material in reading order: oldest chapter first, target chapter last.
+  const selectedRaw: UnnumberedContextItem[] = [];
+  for (const chapter of scopeChapters) {
+    selectedRaw.push(...(selectedByChapter.get(chapter.id) ?? []));
   }
-
-  const items: StudyContextItem[] = [];
-  for (const item of takenByChapter.get(target.id) ?? []) items.push(item);
-  for (let index = targetIndex - 1; index >= 0; index -= 1) {
-    for (const item of takenByChapter.get(scopeChapters[index].id) ?? []) {
-      items.push(item);
-    }
-  }
+  const items = assignShortIds(selectedRaw);
 
   const chapterMeta: StudyContextChapter[] = scopeChapters.map((chapter) => {
-    const taken = takenByChapter.get(chapter.id) ?? [];
+    const all = itemsByChapter.get(chapter.id) ?? [];
+    const taken = selectedByChapter.get(chapter.id) ?? [];
+    const clipped = taken.some((item) => item.clipped === true);
     return {
       id: chapter.id,
       title: chapter.title,
       orderIndex: chapter.orderIndex,
       included: taken.length > 0,
-      truncated: truncatedChapterIds.has(chapter.id),
+      truncated: taken.length < all.length || clipped,
       includedCharacterCount: sumCharacters(taken),
     };
   });
 
-  const currentChapterTruncated = (takenByChapter.get(target.id) ?? []).length < targetItems.length;
+  const targetTaken = selectedByChapter.get(target.id) ?? [];
+  const targetAll = itemsByChapter.get(target.id) ?? [];
+  const currentChapterTruncated =
+    targetTaken.length < targetAll.length ||
+    targetTaken.some((item) => item.clipped === true);
   const omittedEarlierMaterial = scopeChapters
     .slice(0, targetIndex)
-    .some(
-      (chapter) =>
-        (takenByChapter.get(chapter.id) ?? []).length <
-        (itemsByChapter.get(chapter.id) ?? []).length,
-    );
+    .some((chapter) => {
+      const taken = selectedByChapter.get(chapter.id) ?? [];
+      const all = itemsByChapter.get(chapter.id) ?? [];
+      return (
+        taken.length < all.length ||
+        taken.some((item) => item.clipped === true)
+      );
+    });
   const includedChapterIds = chapterMeta
     .filter((chapter) => chapter.included)
     .map((chapter) => chapter.id);
@@ -234,7 +471,7 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
     scope,
     targetChapterId,
     charBudget: budget,
-    includedCharacters: used,
+    includedCharacters: sumCharacters(items),
     items,
     chapters: chapterMeta,
     includedChapterIds,
@@ -243,6 +480,82 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
     currentChapterTruncated,
     omittedEarlierMaterial,
   };
+}
+
+function contextFromItems(
+  base: StudyContext,
+  items: StudyContextItem[],
+): StudyContext {
+  const orderBySourceId = new Map(
+    base.items.map((item, index) => [item.sourceId, index]),
+  );
+  const numbered = [...items].sort(
+    (a, b) => (orderBySourceId.get(a.sourceId) ?? 0) - (orderBySourceId.get(b.sourceId) ?? 0),
+  );
+  const totalByChapter = new Map<string, number>();
+  for (const item of base.items) {
+    totalByChapter.set(item.chapterId, (totalByChapter.get(item.chapterId) ?? 0) + 1);
+  }
+  const selectedItemsByChapter = new Map<string, StudyContextItem[]>();
+  for (const item of numbered) {
+    const list = selectedItemsByChapter.get(item.chapterId) ?? [];
+    list.push(item);
+    selectedItemsByChapter.set(item.chapterId, list);
+  }
+  const chapters = base.chapters
+    .filter((chapter) => selectedItemsByChapter.has(chapter.id))
+    .map((chapter) => {
+      const selectedItems = selectedItemsByChapter.get(chapter.id) ?? [];
+      const total = totalByChapter.get(chapter.id) ?? selectedItems.length;
+      return {
+        ...chapter,
+        included: selectedItems.length > 0,
+        truncated:
+          chapter.truncated ||
+          selectedItems.length < total ||
+          selectedItems.some((item) => item.clipped === true),
+        includedCharacterCount: sumCharacters(selectedItems),
+      };
+    });
+  const includedChapterIds = chapters
+    .filter((chapter) => chapter.included)
+    .map((chapter) => chapter.id);
+  const targetChapter = chapters.find(
+    (chapter) => chapter.id === base.targetChapterId,
+  );
+  const currentChapterTruncated = targetChapter?.truncated ?? false;
+  const omittedEarlierMaterial = chapters.some(
+    (chapter) =>
+      chapter.id !== base.targetChapterId && chapter.truncated,
+  );
+  return {
+    ...base,
+    includedCharacters: sumCharacters(numbered),
+    items: numbered,
+    chapters,
+    includedChapterIds,
+    omittedChapterIds: [],
+    truncated: currentChapterTruncated || omittedEarlierMaterial,
+    currentChapterTruncated,
+    omittedEarlierMaterial,
+  };
+}
+
+/** Selects a whole-item subset evenly across the context for compact prompts. */
+export function excerptStudyContext(
+  context: StudyContext,
+  maxCharacters: number,
+): StudyContext {
+  const items = selectItemsWithinBudget(context.items, Math.max(1, maxCharacters));
+  return contextFromItems(context, items);
+}
+
+/** Builds a sub-context for one material chunk or retry excerpt. */
+export function subsetStudyContext(
+  context: StudyContext,
+  items: StudyContextItem[],
+): StudyContext {
+  return contextFromItems(context, items);
 }
 
 export function formatStudyContextForPrompt(context: StudyContext): string {
@@ -260,12 +573,28 @@ export function formatStudyContextForPrompt(context: StudyContext): string {
   }
   if (context.omittedEarlierMaterial) {
     lines.push(
-      'Note: some earlier material was left out to fit the length limit. Base every question only on the material supplied below.',
+      'Note: to fit the length limit, only part of the material in scope is supplied below; some earlier chapters or passages were left out. Base every question only on the material supplied below.',
     );
   }
   if (context.currentChapterTruncated) {
     lines.push(
-      'Note: the current chapter is long, so only its first part is supplied below. Base every question only on the material supplied below.',
+      'Note: the current chapter is long, so only a bounded sample of its material is supplied below rather than every paragraph. Base every question only on the material supplied below.',
+    );
+  }
+
+  lines.push('', 'Citation id legend:');
+  for (const item of context.items) {
+    const page =
+      typeof item.page === 'number' && Number.isFinite(item.page)
+        ? `, page ${item.page}`
+        : '';
+    const source =
+      item.kind === 'figure-caption'
+        ? `figure caption ${item.sourceId} (anchored to paragraph ${item.paragraphId})`
+        : `paragraph ${item.sourceId}`;
+    const clipped = item.clipped ? ', excerpted' : '';
+    lines.push(
+      `- ${item.id} = ${source}, chapter "${item.chapterTitle}"${page}${clipped}`,
     );
   }
 
@@ -279,11 +608,7 @@ export function formatStudyContextForPrompt(context: StudyContext): string {
       );
       lastChapterId = item.chapterId;
     }
-    const label =
-      item.kind === 'figure-caption'
-        ? `${item.id} (figure caption, anchored to paragraph ${item.paragraphId})`
-        : item.id;
-    lines.push(`[${label}] ${item.text}`);
+    lines.push(`[${item.id}] ${item.text}`);
   }
   return lines.join('\n');
 }

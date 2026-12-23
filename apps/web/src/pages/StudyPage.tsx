@@ -433,9 +433,9 @@ export function StudyPage() {
     ? `${readerChapterPath}&paragraph=${encodeURIComponent(chapterEndParagraphId)}`
     : readerChapterPath;
   const contextNote = assessment.contextSummary.omittedEarlierMaterial
-    ? 'To keep the check focused, questions use this chapter and the closest earlier chapters; older material was left out.'
+    ? 'To keep the check focused, material is sampled across every chapter in scope and some earlier passages were left out.'
     : assessment.contextSummary.truncated
-      ? 'This chapter is long, so the questions use the first part of it.'
+      ? 'This chapter is long, so the questions use a sample of its material rather than every passage.'
       : null;
 
   const question: StudyQuestion | undefined = assessment.questions[questionIndex];

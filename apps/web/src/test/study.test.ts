@@ -601,13 +601,20 @@ describe('study context builder', () => {
     });
     expect(context.charBudget).toBeNull();
     expect(context.items.map((item) => item.id)).toEqual([
+      's1',
+      's2',
+      's3',
+      's4',
+    ]);
+    expect(context.items.map((item) => item.sourceId)).toEqual([
       'c2p1',
       'f1',
       'c2p2',
       'c2p3',
     ]);
     expect(context.items[0]).toMatchObject({
-      id: 'c2p1',
+      id: 's1',
+      sourceId: 'c2p1',
       paragraphId: 'c2p1',
       chapterId: 'c2',
       chapterTitle: 'Second Steps',
@@ -615,20 +622,21 @@ describe('study context builder', () => {
       page: 3,
     });
     expect(context.items[1]).toMatchObject({
-      id: 'f1',
+      id: 's2',
+      sourceId: 'f1',
       paragraphId: 'c2p1',
       kind: 'figure-caption',
       text: 'Figure 1: A caption',
     });
     expect(context.items.map((item) => item.kind)).toContain('code');
     expect(context.items.map((item) => item.kind)).toContain('quote');
-    expect(context.items.some((item) => item.id === 'c2p0')).toBe(false);
+    expect(context.items.some((item) => item.sourceId === 'c2p0')).toBe(false);
     expect(context.chapters.map((item) => item.title)).toEqual(['Second Steps']);
     expect(context.includedChapterIds).toEqual(['c2']);
     expect(context.omittedEarlierMaterial).toBe(false);
   });
 
-  it('prioritizes the current chapter, then nearest earlier chapters within budget', () => {
+  it('balances the budget across chapters and emits material in chronological order', () => {
     const chapters = budgetChapters();
     const context = buildStudyContext({
       chapters,
@@ -637,13 +645,14 @@ describe('study context builder', () => {
       charBudget: 50,
     });
     expect(context.charBudget).toBe(50);
-    expect(context.items.map((item) => item.id)).toEqual([
-      'c3p1',
-      'c3p2',
+    expect(context.items.map((item) => item.sourceId)).toEqual([
+      'c1p1',
       'c2p1',
+      'c3p1',
     ]);
-    expect(context.includedCharacters).toBe(42);
-    expect(context.currentChapterTruncated).toBe(false);
+    expect(context.items.map((item) => item.id)).toEqual(['s1', 's2', 's3']);
+    expect(context.includedCharacters).toBe(39);
+    expect(context.currentChapterTruncated).toBe(true);
     expect(context.omittedEarlierMaterial).toBe(true);
     expect(context.chapters.map((item) => item.title)).toEqual([
       'Oldest',
@@ -651,30 +660,38 @@ describe('study context builder', () => {
       'Current',
     ]);
     expect(context.chapters.map((item) => item.included)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(context.chapters.map((item) => item.truncated)).toEqual([
       false,
       true,
       true,
     ]);
-    expect(context.chapters[1].truncated).toBe(true);
-    expect(context.includedChapterIds).toEqual(['c2', 'c3']);
-    expect(context.omittedChapterIds).toEqual(['c1']);
+    expect(context.includedChapterIds).toEqual(['c1', 'c2', 'c3']);
+    expect(context.omittedChapterIds).toEqual([]);
 
     // Every kept item is a complete paragraph, never a partial string.
     for (const item of context.items) {
       const original = chapters
         .flatMap((entry) => entry.paragraphs)
-        .find((paragraph) => paragraph.id === item.id);
+        .find((paragraph) => paragraph.id === item.sourceId);
       expect(item.text).toBe(original?.text);
     }
 
     const formatted = formatStudyContextForPrompt(context);
-    expect(formatted).toContain('Oldest');
-    expect(formatted).toContain('Near');
-    expect(formatted).toContain('Current');
-    expect(formatted).toContain('Current idea.');
+    const oldestIndex = formatted.indexOf('=== EARLIER CHAPTER: Oldest ===');
+    const nearIndex = formatted.indexOf('=== EARLIER CHAPTER: Near ===');
+    const currentIndex = formatted.indexOf('=== CURRENT CHAPTER: Current ===');
+    expect(oldestIndex).toBeGreaterThan(-1);
+    expect(nearIndex).toBeGreaterThan(oldestIndex);
+    expect(currentIndex).toBeGreaterThan(nearIndex);
     expect(formatted).toContain('left out');
-    expect(formatted).toContain('[c3p1]');
-    expect(formatted).toContain('[c2p1] Near fact one.');
+    expect(formatted).toContain('s1 = paragraph c1p1');
+    expect(formatted).toContain('[s1] Oldest fact.');
+    expect(formatted).toContain('[s2] Near fact one.');
+    expect(formatted).toContain('[s3] Current idea.');
     expect(formatted).not.toContain('Near fact two.');
 
     const again = buildStudyContext({
@@ -684,6 +701,70 @@ describe('study context builder', () => {
       charBudget: 50,
     });
     expect(again).toEqual(context);
+  });
+
+  it('includes a late target chapter alongside earlier chapters when budget allows', () => {
+    const chapters = Array.from({ length: 20 }, (_, index) =>
+      chapter(`c${index + 1}`, `Chapter ${index + 1}`, index, [
+        para(
+          `c${index + 1}`,
+          `c${index + 1}p1`,
+          `Chapter ${index + 1} opening idea.`,
+        ),
+        para(
+          `c${index + 1}`,
+          `c${index + 1}p2`,
+          `Chapter ${index + 1} closing detail.`,
+        ),
+      ]),
+    );
+    const context = buildStudyContext({
+      chapters,
+      targetChapterId: 'c20',
+      scope: 'upToChapter',
+      charBudget: 600,
+    });
+    expect(context.includedChapterIds).toEqual(
+      chapters.map((entry) => entry.id),
+    );
+    expect(context.omittedChapterIds).toEqual([]);
+    expect(context.items[0].chapterId).toBe('c1');
+    expect(context.items[context.items.length - 1].chapterId).toBe('c20');
+    expect(context.includedCharacters).toBeLessThanOrEqual(600);
+  });
+
+  it('samples paragraphs evenly across a long chapter instead of only its start', () => {
+    const paragraphs = Array.from({ length: 30 }, (_, index) =>
+      para(
+        'c3',
+        `c3p${index + 1}`,
+        `Current section ${index + 1} has a compact idea.`,
+      ),
+    );
+    const chapters = [
+      chapter('c1', 'Oldest', 0, [para('c1', 'c1p1', 'Oldest fact.')]),
+      chapter('c2', 'Near', 1, [para('c2', 'c2p1', 'Near fact.')]),
+      chapter('c3', 'Current', 2, paragraphs),
+    ];
+    const context = buildStudyContext({
+      chapters,
+      targetChapterId: 'c3',
+      scope: 'upToChapter',
+      charBudget: 500,
+    });
+    const currentItems = context.items.filter(
+      (item) => item.chapterId === 'c3',
+    );
+    expect(currentItems.length).toBeGreaterThanOrEqual(3);
+    const orderIndexes = currentItems.map((item) => item.orderIndex);
+    expect(Math.min(...orderIndexes)).toBe(0);
+    expect(Math.max(...orderIndexes)).toBeGreaterThanOrEqual(20);
+    const sorted = [...orderIndexes].sort((a, b) => a - b);
+    expect(orderIndexes).toEqual(sorted);
+    expect(new Set(currentItems.map((item) => item.kind)).size).toBe(1);
+    expect(currentItems.length).toBeLessThan(30);
+    expect(context.currentChapterTruncated).toBe(true);
+    expect(context.omittedEarlierMaterial).toBe(false);
   });
 
   it('uses the default cumulative budget when none is supplied', () => {
@@ -697,21 +778,24 @@ describe('study context builder', () => {
     expect(context.includedChapterIds).toEqual(['c1', 'c2']);
     expect(context.omittedChapterIds).toEqual([]);
     expect(context.chapters.map((item) => item.id)).toEqual(['c1', 'c2']);
-    expect(context.items[0].chapterId).toBe('c2');
-    expect(context.items.some((item) => item.chapterId === 'c1')).toBe(true);
+    expect(context.items[0].chapterId).toBe('c1');
+    expect(context.items[context.items.length - 1].chapterId).toBe('c2');
+    expect(context.items.some((item) => item.chapterId === 'c2')).toBe(true);
   });
 
-  it('truncates the current chapter at a paragraph boundary when it exceeds the budget', () => {
+  it('cuts only at paragraph boundaries even when the budget is very tight', () => {
     const context = buildStudyContext({
       chapters: budgetChapters(),
       targetChapterId: 'c3',
       scope: 'upToChapter',
       charBudget: 15,
     });
-    expect(context.items.map((item) => item.id)).toEqual(['c3p1']);
+    expect(context.items.map((item) => item.sourceId)).toEqual(['c1p1']);
     expect(context.currentChapterTruncated).toBe(true);
-    expect(context.includedCharacters).toBe(13);
+    expect(context.omittedEarlierMaterial).toBe(true);
+    expect(context.includedCharacters).toBe(12);
     expect(context.truncated).toBe(true);
+    expect(context.items.every((item) => !item.text.endsWith('…'))).toBe(true);
   });
 
   it('rejects an unknown target chapter', () => {
@@ -932,10 +1016,12 @@ describe('study generation and response validation', () => {
     expect(prompt).toContain('short-answer');
     expect(prompt).toContain('Never write coding exercises');
     expect(prompt).toContain('roughly 40% multiple-choice, 30% true-false, and 30% short-answer');
-    expect(prompt).toContain('sourceParagraphId must be one of the ids');
+    expect(prompt).toContain('sourceParagraphId must be one of the short ids');
+    expect(prompt).toContain('citation legend');
     expect(prompt).toContain('Fit the chapter');
     expect(prompt).toContain('left out');
-    expect(prompt).toContain('[c3p1] Current idea.');
+    expect(prompt).toContain('[s3] Current idea.');
+    expect(prompt).toContain('s1 = paragraph c1p1');
     expect(prompt).toContain('Oldest');
     expect(prompt).toContain('Near');
     expect(prompt).not.toContain('sk-');
@@ -966,6 +1052,7 @@ describe('study generation and response validation', () => {
       settings: { providerBaseUrl: 'https://provider.test/v1/', model: 'test-model' },
       apiKey: 'sk-generation-secret',
       fetchImpl: fetchMock,
+      includeCoding: false,
       now: 1234,
       idSeed: 'fixed',
     });
@@ -982,7 +1069,7 @@ describe('study generation and response validation', () => {
         providerBaseUrl: 'https://provider.test/v1',
         model: 'test-model',
       },
-      generatorVersion: 'study-foundation-2',
+      generatorVersion: 'study-foundation-3',
       createdAt: 1234,
       contextSummary: {
         charBudget: null,

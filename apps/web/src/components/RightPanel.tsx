@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { TocEntry } from '../types';
+import type { StudyScope, TocEntry } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon } from './Icons';
 import { AnnotationExportDialog } from './AnnotationExportDialog';
+import { StudySetupDialog } from './StudySetupDialog';
+import { ContentsToc } from './ContentsToc';
 import {
   bookReadingMinutes,
   chapterProgressPercent,
@@ -42,6 +44,10 @@ export function RightPanel({
   const navigate = useNavigate();
   const [exportOpen, setExportOpen] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  const [studyRequest, setStudyRequest] = useState<{
+    chapterId: string;
+    scope: StudyScope;
+  } | null>(null);
 
   const targetId = activeBookId ?? selectedBookId ?? books[0]?.id ?? null;
   const book = books.find((b) => b.id === targetId) ?? null;
@@ -55,6 +61,7 @@ export function RightPanel({
 
   useEffect(() => {
     setShowMore(false);
+    setStudyRequest(null);
   }, [book?.id]);
 
   const activeTocId = useMemo(() => {
@@ -172,6 +179,9 @@ export function RightPanel({
   const activeChapterProgress = activeChapter
     ? chapterProgressPercent(activeChapter, bookDetails, book.id)
     : 0;
+  const studyChapter = studyRequest
+    ? chapters.find((chapter) => chapter.id === studyRequest.chapterId) ?? null
+    : null;
 
   const tocItems: TocEntry[] =
     book.toc.length > 0
@@ -344,22 +354,17 @@ export function RightPanel({
         {tocItems.length === 0 ? (
           <p className="muted small">This book has no contents entries yet.</p>
         ) : (
-          <div className="context-toc">
-            {tocItems.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                className={`toc-link ${entry.id === activeTocId ? 'active' : ''}`}
-                data-depth={Math.min(2, entry.depth)}
-                aria-current={entry.id === activeTocId ? 'location' : undefined}
-                onClick={() =>
-                  openAt(entry.targetChapterId, entry.targetParagraphId)
-                }
-              >
-                {entry.title}
-              </button>
-            ))}
-          </div>
+          <ContentsToc
+            tocItems={tocItems}
+            chapters={chapters}
+            activeTocId={activeTocId}
+            onNavigate={(entry) =>
+              openAt(entry.targetChapterId, entry.targetParagraphId)
+            }
+            onStudy={(chapter, scope) =>
+              setStudyRequest({ chapterId: chapter.id, scope })
+            }
+          />
         )}
         {activeChapter ? (
           <div className="context-current-progress">
@@ -458,6 +463,18 @@ export function RightPanel({
         onClose={() => setExportOpen(false)}
         initialBookId={book.id}
       />
+      {studyChapter && bookDetails ? (
+        <StudySetupDialog
+          open
+          onClose={() => setStudyRequest(null)}
+          bookId={book.id}
+          contentHash={book.contentHash}
+          chapters={chapters}
+          figures={bookDetails.figures}
+          chapter={studyChapter}
+          initialScope={studyRequest?.scope ?? 'chapter'}
+        />
+      ) : null}
     </aside>
   );
 }

@@ -8,6 +8,23 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Study from Contents (web and desktop):** every contents entry now has an
+  accessible Study action for that chapter, plus an Everything up to here
+  action when earlier chapters exist. Both open the Chapter Check setup with
+  the target chapter and scope already selected, without navigating away from
+  the current page; the chapter-end Check yourself card still works.
+
+### Fixed
+
+- **Long Chapter Check scopes:** "Everything up to here" now samples every
+  chapter in scope within the length limit in reading order, asks for questions
+  in bounded chapter-grouped calls, isolates coding exercises from objective
+  questions, retries once with a shorter request when output is short, and
+  accepts either short citation ids or known real paragraph ids. Long PDFs no
+  longer fail with "The provider did not return enough usable questions."
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

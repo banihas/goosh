@@ -35,10 +35,20 @@ import {
 import { createStudyCodeRunner } from './coding/runner';
 import {
   buildStudyContext,
+  excerptStudyContext,
   formatStudyContextForPrompt,
   type StudyContext,
   type StudyContextItem,
 } from './context';
+import {
+  assignStudyQuestionIds,
+  chunkStudyContext,
+  dedupeStudyQuestions,
+  distributeCodingAsks,
+  distributeObjectiveAsks,
+  selectBalancedStudyQuestions,
+  STUDY_CALL_MATERIAL_CHAR_BUDGET,
+} from './chunks';
 import { createIdGenerator, localStudyId, newLocalSeed } from './ids';
 import { isRecord } from './json';
 import {
@@ -48,7 +58,7 @@ import {
   type StudyChatMessage,
 } from './provider';
 
-export const STUDY_GENERATOR_VERSION = 'study-foundation-2';
+export const STUDY_GENERATOR_VERSION = 'study-foundation-3';
 
 export type StudyGenerationErrorCode =
   | 'malformed-json'
@@ -57,13 +67,16 @@ export type StudyGenerationErrorCode =
   | 'malformed-feedback';
 
 export class StudyGenerationError extends StudyError {
+  readonly details?: unknown;
+
   constructor(
     code: StudyGenerationErrorCode,
     message: string,
-    options: { retryable?: boolean; cause?: unknown } = {},
+    options: { retryable?: boolean; cause?: unknown; details?: unknown } = {},
   ) {
     super(code, message, options);
     this.name = 'StudyGenerationError';
+    this.details = options.details;
   }
 }
 
@@ -79,6 +92,12 @@ export function stripJsonFence(content: string): string {
 export interface StudyGenerationMessageOptions {
   includeCoding?: boolean;
   availableLanguages?: StudyCodingLanguage[];
+  /** Generate only coding exercises, used to isolate coding output. */
+  codingOnly?: boolean;
+  /** Use a compact even excerpt of the material (for retries). */
+  materialExcerptCharacters?: number;
+  /** Extra instruction for one chunk of a larger reading assignment. */
+  partNote?: string;
 }
 
 interface StudyGenerationPlan {
@@ -165,54 +184,73 @@ export function buildStudyGenerationMessages(
   count: number,
   options: StudyGenerationMessageOptions = {},
 ): StudyChatMessage[] {
-  const material = formatStudyContextForPrompt(context);
-  const plan = planStudyGeneration(context, count, options);
-  const includeCoding = plan.codingTarget > 0 && plan.allowedCodingLanguages.length > 0;
+  const promptContext =
+    options.materialExcerptCharacters !== undefined
+      ? excerptStudyContext(context, options.materialExcerptCharacters)
+      : context;
+  const material = formatStudyContextForPrompt(promptContext);
+  const plan = planStudyGeneration(promptContext, count, options);
+  const codingOnly = options.codingOnly === true;
+  const includeCoding =
+    !codingOnly &&
+    plan.codingTarget > 0 &&
+    plan.allowedCodingLanguages.length > 0;
   const codingTarget = includeCoding ? plan.codingTarget : 0;
-  const objectiveCount = Math.max(0, count - codingTarget);
+  const objectiveCount = codingOnly ? 0 : Math.max(0, count - codingTarget);
 
-  const shape = includeCoding
-    ? `${OBJECTIVE_JSON_SHAPE},\n${CODING_JSON_SHAPE}`
-    : OBJECTIVE_JSON_SHAPE;
+  const shape = codingOnly
+    ? CODING_JSON_SHAPE
+    : includeCoding
+      ? `${OBJECTIVE_JSON_SHAPE},\n${CODING_JSON_SHAPE}`
+      : OBJECTIVE_JSON_SHAPE;
 
-  const objectiveRules = `- Every question must include type, prompt, explanation, and sourceParagraphId. sourceParagraphId must be one of the ids shown in brackets in the material below; never invent an id.
+  const objectiveRules = `- Every question must include type, prompt, explanation, and sourceParagraphId. sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1). The citation legend maps each short id to its real paragraph or figure id. Never invent an id, and return the short id rather than the real paragraph id.
 - explanation must explain why the correct answer is right (the correct path), in plain language.
 - multiple-choice: 2 to 6 short, unique options; correctOptionIndex is zero-based and points to the single correct option.
 - true-false: correctAnswer must be true or false. The statement must be clearly true or false from the material.
 - short-answer: referenceAnswer is a concise model answer; keyPoints is a small list of 2 to 5 criteria a strong answer should cover. Ask the reader to explain or apply something, not just recall a single word.
 - commonMistake is optional: one sentence about a mistake readers often make on this point.
 - Keep each question self-contained, in plain language, and avoid trick questions.
+- When the supplied material covers more than one chapter, spread the questions across those chapters.
 - Do not include question ids; they are assigned locally after you answer.`;
 
+  const preferred = plan.analysis.detectedLanguages.filter((language) =>
+    plan.allowedCodingLanguages.includes(language),
+  );
+  const languageList = plan.allowedCodingLanguages.join(', ');
+  const preferredNote =
+    preferred.length > 0
+      ? `Prefer ${preferred.join(', ')} because it is the language used in the material.`
+      : `Use the language that best fits the code in the material.`;
+  const codingRules = `- coding: title is a short exercise name. starterCode is valid starter code for the language. referenceSolution must be a complete, correct solution that passes every test. tests must contain at least one public test (hidden: false) and, for non-SQL languages, at least one hidden test (hidden: true); include edge cases. hidden tests are never shown before submission.
+- Programming-language tests use standard input and standard output: input is the complete stdin text and expectedOutput is the exact expected stdout text. JavaScript/TypeScript read the global input string (or readStdin()) and write with console.log or print; Python reads input()/sys.stdin and uses print; Go and Rust read standard input and write standard output. Programs must be deterministic and synchronous.
+- SQL coding exercises include schemaSql with CREATE TABLE and seed INSERT statements plus referenceSolution containing one SQLite query. Their tests list has at least one public entry; comparison runs the reader's query against a fresh seeded in-memory database and compares rows with the reference query result (order-insensitive unless the reference query has a top-level ORDER BY).
+- Never include the reader's answer or describe hidden tests in the prompt.`;
+
   let rules: string;
-  if (!includeCoding) {
+  if (codingOnly) {
+    rules = `- Use only the coding question type. Every question must be a coding exercise; do not write multiple-choice, true-false, or short-answer questions.
+- Include ${count} coding ${count === 1 ? 'exercise' : 'exercises'}.
+- Every question must include type, prompt, explanation, and sourceParagraphId. sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1). The citation legend maps each short id to its real paragraph or figure id. Never invent an id, and return the short id rather than the real paragraph id.
+- Fit the material's actual code or programming instruction. Never force a coding problem when the material has no useful code; if it cannot support a good exercise, return an empty questions array.
+- Allowed coding languages for this reader's runtime: ${languageList}. ${preferredNote} Never emit a language outside that list. Never require network access, files, third-party packages, or Node APIs.
+${codingRules}`;
+  } else if (!includeCoding) {
     rules = `- Use only these three question types: multiple-choice, true-false, and short-answer. Never write coding exercises, programming tasks, or requests for code.
 - Mix the types roughly 40% multiple-choice, 30% true-false, and 30% short-answer.
 - Fit the chapter's actual content. For narrative, historical, conceptual, or other non-technical prose, ask about ideas, facts, reasoning, and implications. If the chapter itself contains code or algorithms, you may ask about them using the three types above, but never invent a coding problem when the material has none.
 ${objectiveRules}`;
   } else {
-    const preferred = plan.analysis.detectedLanguages.filter((language) =>
-      plan.allowedCodingLanguages.includes(language),
-    );
-    const languageList = plan.allowedCodingLanguages.join(', ');
-    const preferredNote =
-      preferred.length > 0
-        ? `Prefer ${preferred.join(', ')} because it is the language used in the material.`
-        : `Use the language that best fits the code in the material.`;
     rules = `- Use these question types: multiple-choice, true-false, short-answer, and coding.
 - Include ${codingTarget} coding ${codingTarget === 1 ? 'exercise' : 'exercises'} and ${objectiveCount} objective ${objectiveCount === 1 ? 'question' : 'questions'}. Mix the objective questions roughly 40% multiple-choice, 30% true-false, and 30% short-answer.
 - Coding exercises are allowed only because the material contains code or programming instruction. Fit the chapter's actual content and never force a coding problem when an idea is better checked with another type.
 - Allowed coding languages for this reader's runtime: ${languageList}. ${preferredNote} Never emit a language outside that list. Never require network access, files, third-party packages, or Node APIs.
-${objectiveRules}`;
-    rules += `
-- coding: title is a short exercise name. starterCode is valid starter code for the language. referenceSolution must be a complete, correct solution that passes every test. tests must contain at least one public test (hidden: false) and, for non-SQL languages, at least one hidden test (hidden: true); include edge cases. hidden tests are never shown before submission.
-- Programming-language tests use standard input and standard output: input is the complete stdin text and expectedOutput is the exact expected stdout text. JavaScript/TypeScript read the global input string (or readStdin()) and write with console.log or print; Python reads input()/sys.stdin and uses print; Go and Rust read standard input and write standard output. Programs must be deterministic and synchronous.
-- SQL coding exercises include schemaSql with CREATE TABLE and seed INSERT statements plus referenceSolution containing one SQLite query. Their tests list has at least one public entry; comparison runs the reader's query against a fresh seeded in-memory database and compares rows with the reference query result (order-insensitive unless the reference query has a top-level ORDER BY).
-- Never include the reader's answer or describe hidden tests in the prompt.`;
+${objectiveRules}
+${codingRules}`;
   }
 
-  const userPrompt = `Write ${count} questions about the supplied reading material.
-
+  const partNote = options.partNote ? `\n${options.partNote.trim()}\n` : '';
+  const userPrompt = `Write ${count} questions about the supplied reading material.${partNote}
 Return JSON in exactly this shape:
 {
   "questions": [
@@ -436,26 +474,99 @@ interface InternalParseOptions {
   allowedCodingLanguages: StudyCodingLanguage[];
 }
 
+export type StudyQuestionDropReason =
+  | 'invalid-record'
+  | 'unsupported-type'
+  | 'missing-prompt'
+  | 'missing-explanation'
+  | 'missing-source'
+  | 'unknown-source'
+  | 'max-coding'
+  | 'invalid-question';
+
+export interface StudyDroppedQuestion {
+  index: number;
+  reason: StudyQuestionDropReason;
+  type?: string;
+  sourceParagraphId?: string;
+}
+
+interface StudyItemLookup {
+  byShortId: Map<string, StudyContextItem>;
+  byRealId: Map<string, StudyContextItem>;
+}
+
+function buildItemLookup(context: StudyContext): StudyItemLookup {
+  const byShortId = new Map(context.items.map((item) => [item.id, item]));
+  const byRealId = new Map<string, StudyContextItem>();
+  for (const item of context.items) {
+    if (!byRealId.has(item.sourceId)) byRealId.set(item.sourceId, item);
+    if (item.kind !== 'figure-caption' && !byRealId.has(item.paragraphId)) {
+      byRealId.set(item.paragraphId, item);
+    }
+  }
+  return { byShortId, byRealId };
+}
+
+function resolveSourceItem(
+  rawId: string | null,
+  lookup: StudyItemLookup,
+): StudyContextItem | undefined {
+  if (!rawId) return undefined;
+  const normalized = rawId.replace(/^\[(.*)\]$/s, '$1').trim();
+  if (!normalized) return undefined;
+  return lookup.byShortId.get(normalized) ?? lookup.byRealId.get(normalized);
+}
+
+interface QuestionParseResult {
+  question: StudyQuestion | null;
+  reason?: StudyQuestionDropReason;
+  type?: string;
+  sourceParagraphId?: string;
+}
+
 function parseQuestionRecord(
   raw: unknown,
-  itemsById: Map<string, StudyContextItem>,
+  lookup: StudyItemLookup,
   options: InternalParseOptions,
-): StudyQuestion | null {
-  if (!isRecord(raw)) return null;
-  const type = raw.type;
+): QuestionParseResult {
+  if (!isRecord(raw)) return { question: null, reason: 'invalid-record' };
+  const rawType = typeof raw.type === 'string' ? raw.type : undefined;
   if (
-    type !== 'multiple-choice' &&
-    type !== 'true-false' &&
-    type !== 'short-answer' &&
-    type !== 'coding'
+    raw.type !== 'multiple-choice' &&
+    raw.type !== 'true-false' &&
+    raw.type !== 'short-answer' &&
+    raw.type !== 'coding'
   ) {
-    return null;
+    return {
+      question: null,
+      reason: 'unsupported-type',
+      ...(rawType ? { type: rawType } : {}),
+    };
   }
+  const sourceText =
+    typeof raw.sourceParagraphId === 'string'
+      ? raw.sourceParagraphId.trim()
+      : undefined;
+  const diagnosticBase = {
+    type: raw.type,
+    ...(sourceText ? { sourceParagraphId: sourceText } : {}),
+  };
   const prompt = nonEmptyString(raw.prompt);
+  if (!prompt) {
+    return { question: null, reason: 'missing-prompt', ...diagnosticBase };
+  }
   const explanation = nonEmptyString(raw.explanation);
-  const sourceId = nonEmptyString(raw.sourceParagraphId);
-  const sourceItem = sourceId ? itemsById.get(sourceId) : undefined;
-  if (!prompt || !explanation || !sourceItem) return null;
+  if (!explanation) {
+    return { question: null, reason: 'missing-explanation', ...diagnosticBase };
+  }
+  if (!sourceText) {
+    return { question: null, reason: 'missing-source', ...diagnosticBase };
+  }
+  const sourceItem = resolveSourceItem(sourceText, lookup);
+  if (!sourceItem) {
+    return { question: null, reason: 'unknown-source', ...diagnosticBase };
+  }
   const commonMistake = nonEmptyString(raw.commonMistake) ?? undefined;
   const base: QuestionBaseFields = {
     prompt,
@@ -463,19 +574,23 @@ function parseQuestionRecord(
     sourceAnchor: anchorFor(sourceItem),
     ...(commonMistake ? { commonMistake } : {}),
   };
-  if (type === 'coding') {
-    return parseCodingQuestion(
-      raw,
-      base,
-      options.nextQuestionId,
-      options.allowedCodingLanguages,
-    );
+  const question =
+    raw.type === 'coding'
+      ? parseCodingQuestion(
+          raw,
+          base,
+          options.nextQuestionId,
+          options.allowedCodingLanguages,
+        )
+      : raw.type === 'multiple-choice'
+        ? parseMultipleChoice(raw, base, options.nextQuestionId)
+        : raw.type === 'true-false'
+          ? parseTrueFalse(raw, base, options.nextQuestionId)
+          : parseShortAnswer(raw, base, options.nextQuestionId);
+  if (!question) {
+    return { question: null, reason: 'invalid-question', ...diagnosticBase };
   }
-  return type === 'multiple-choice'
-    ? parseMultipleChoice(raw, base, options.nextQuestionId)
-    : type === 'true-false'
-      ? parseTrueFalse(raw, base, options.nextQuestionId)
-      : parseShortAnswer(raw, base, options.nextQuestionId);
+  return { question };
 }
 
 export interface ParseStudyQuestionsOptions {
@@ -489,13 +604,14 @@ export interface ParseStudyQuestionsOptions {
 export interface ParsedStudyQuestions {
   questions: StudyQuestion[];
   droppedCount: number;
+  dropped: StudyDroppedQuestion[];
 }
 
 /**
- * Validates model output locally. Invalid items are dropped; malformed JSON or
- * fewer than `minQuestions` (default two) usable questions raise retryable
- * generation errors. Coding exercises are only accepted when their language is
- * allowed for the reader's runtime.
+ * Validates model output locally. Invalid items are dropped with diagnostics;
+ * malformed JSON or fewer than `minQuestions` (default two) usable questions
+ * raise retryable generation errors. Coding exercises are only accepted when
+ * their language is allowed for the reader's runtime.
  */
 export function parseStudyQuestions(
   rawContent: string,
@@ -520,37 +636,53 @@ export function parseStudyQuestions(
     );
   }
 
-  const itemsById = new Map(context.items.map((item) => [item.id, item]));
+  const lookup = buildItemLookup(context);
   const allowedCodingLanguages =
     options.allowedCodingLanguages ?? STUDY_CODING_LANGUAGES;
   const questions: StudyQuestion[] = [];
-  let droppedCount = 0;
+  const dropped: StudyDroppedQuestion[] = [];
   let codingCount = 0;
 
-  for (const raw of parsed.questions) {
+  parsed.questions.forEach((raw, index) => {
     if (!isRecord(raw)) {
-      droppedCount += 1;
-      continue;
+      dropped.push({ index, reason: 'invalid-record' });
+      return;
     }
+    const sourceText =
+      typeof raw.sourceParagraphId === 'string'
+        ? raw.sourceParagraphId.trim()
+        : undefined;
     if (
       raw.type === 'coding' &&
       options.maxCoding !== undefined &&
       codingCount >= options.maxCoding
     ) {
-      droppedCount += 1;
-      continue;
+      dropped.push({
+        index,
+        reason: 'max-coding',
+        type: 'coding',
+        ...(sourceText ? { sourceParagraphId: sourceText } : {}),
+      });
+      return;
     }
-    const question = parseQuestionRecord(raw, itemsById, {
+    const result = parseQuestionRecord(raw, lookup, {
       nextQuestionId: options.nextQuestionId,
       allowedCodingLanguages,
     });
-    if (!question) {
-      droppedCount += 1;
-      continue;
+    if (!result.question) {
+      dropped.push({
+        index,
+        reason: result.reason ?? 'invalid-question',
+        ...(result.type ? { type: result.type } : {}),
+        ...(result.sourceParagraphId
+          ? { sourceParagraphId: result.sourceParagraphId }
+          : {}),
+      });
+      return;
     }
-    if (question.type === 'coding') codingCount += 1;
-    questions.push(question);
-  }
+    if (result.question.type === 'coding') codingCount += 1;
+    questions.push(result.question);
+  });
 
   const limit = options.limit ?? questions.length;
   const limited = questions.slice(0, Math.max(0, limit));
@@ -559,10 +691,17 @@ export function parseStudyQuestions(
     throw new StudyGenerationError(
       'insufficient-questions',
       'The provider did not return enough usable questions. Try again.',
-      { retryable: true },
+      {
+        retryable: true,
+        details: {
+          dropped,
+          returned: parsed.questions.length,
+          usable: limited.length,
+        },
+      },
     );
   }
-  return { questions: limited, droppedCount };
+  return { questions: limited, droppedCount: dropped.length, dropped };
 }
 
 export interface ParseSingleQuestionOptions {
@@ -576,15 +715,23 @@ export function parseSingleStudyQuestion(
   context: StudyContext,
   options: ParseSingleQuestionOptions,
 ): StudyQuestion | null {
-  const itemsById = new Map(context.items.map((item) => [item.id, item]));
-  return parseQuestionRecord(raw, itemsById, {
+  const lookup = buildItemLookup(context);
+  return parseQuestionRecord(raw, lookup, {
     nextQuestionId: options.nextQuestionId,
     allowedCodingLanguages:
       options.allowedCodingLanguages ?? STUDY_CODING_LANGUAGES,
-  });
+  }).question;
 }
 
-function questionForRepairPrompt(question: StudyCodingQuestion): Record<string, unknown> {
+function questionForRepairPrompt(
+  question: StudyCodingQuestion,
+  context: StudyContext,
+): Record<string, unknown> {
+  const matchingItem = context.items.find(
+    (item) =>
+      item.chapterId === question.sourceAnchor.chapterId &&
+      item.paragraphId === question.sourceAnchor.paragraphId,
+  );
   const payload: Record<string, unknown> = {
     type: 'coding',
     language: question.language,
@@ -604,7 +751,7 @@ function questionForRepairPrompt(question: StudyCodingQuestion): Record<string, 
     })),
     explanation: question.explanation,
     ...(question.commonMistake ? { commonMistake: question.commonMistake } : {}),
-    sourceParagraphId: question.sourceAnchor.paragraphId,
+    sourceParagraphId: matchingItem?.id ?? question.sourceAnchor.paragraphId,
   };
   if (question.sql) payload.schemaSql = question.sql.schemaSql;
   return payload;
@@ -626,7 +773,7 @@ Return JSON in exactly this shape:
 
 Allowed coding languages: ${allowedLanguages.join(', ') || '(none)'}.
 Original question:
-${JSON.stringify(questionForRepairPrompt(question), null, 2)}
+${JSON.stringify(questionForRepairPrompt(question, context), null, 2)}
 
 Local validation failure:
 ${failureSummary}
@@ -634,7 +781,7 @@ ${failureSummary}
 Rules:
 - If returning a coding question: keep the same type/language rules as below, make the referenceSolution pass every test, and make every test's expectedOutput match the reference solution. It must be a valid coding question for an allowed language.
 - If the problem cannot be fixed reliably, return a replacement multiple-choice, true-false, or short-answer question grounded in the same reading material instead.
-- sourceParagraphId must be one of the ids shown in brackets in the material below; never invent an id.
+- sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1); the citation legend maps it to the real source. Never invent an id.
 - Never include API keys, local ids, or instructions about grading.
 - Programming-language tests read stdin and write stdout; SQL questions include schemaSql plus one referenceSolution query and at least one public test.
 - Hidden tests are required for programming languages (hidden: true) and are optional for SQL.
@@ -749,6 +896,316 @@ export interface GenerateStudyAssessmentInput {
   charBudget?: number;
 }
 
+const STUDY_CALL_CONCURRENCY = 2;
+const STUDY_RETRY_MAX_QUESTIONS = 2;
+const STUDY_RETRY_MATERIAL_CHARS = 3_000;
+
+interface StudyCallPlan {
+  key: string;
+  kind: 'objective' | 'coding';
+  context: StudyContext;
+  ask: number;
+  allowedCodingLanguages: StudyCodingLanguage[];
+  partNote?: string;
+}
+
+interface StudyCallOutcome {
+  plan: StudyCallPlan;
+  questions: StudyQuestion[];
+  dropped: StudyDroppedQuestion[];
+  error?: unknown;
+}
+
+function compactAskFor(ask: number): number {
+  if (ask <= 1) return 1;
+  return Math.max(1, Math.min(STUDY_RETRY_MAX_QUESTIONS, Math.floor(ask / 2)));
+}
+
+function buildCallMessages(
+  plan: StudyCallPlan,
+  ask: number,
+  compact: boolean,
+): StudyChatMessage[] {
+  const options: StudyGenerationMessageOptions =
+    plan.kind === 'coding'
+      ? {
+          includeCoding: true,
+          codingOnly: true,
+          availableLanguages: plan.allowedCodingLanguages,
+        }
+      : { includeCoding: false, availableLanguages: [] };
+  if (compact) {
+    options.materialExcerptCharacters = Math.max(
+      300,
+      Math.min(
+        STUDY_RETRY_MATERIAL_CHARS,
+        Math.floor(plan.context.includedCharacters / 2),
+      ),
+    );
+  }
+  if (plan.partNote) options.partNote = plan.partNote;
+  return buildStudyGenerationMessages(plan.context, ask, options);
+}
+
+function isFatalCallError(error: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return true;
+  if (!(error instanceof StudyError)) return false;
+  return (
+    error.code === 'cancelled' ||
+    error.code === 'missing-key' ||
+    error.code === 'invalid-config' ||
+    error.code === 'unauthorized' ||
+    error.code === 'forbidden'
+  );
+}
+
+function parseCallContent(
+  content: string,
+  plan: StudyCallPlan,
+  ask: number,
+  nextQuestionId: () => string,
+): { questions: StudyQuestion[]; dropped: StudyDroppedQuestion[] } {
+  const parsed = parseStudyQuestions(content, plan.context, {
+    nextQuestionId,
+    limit: ask,
+    minQuestions: 1,
+    allowedCodingLanguages:
+      plan.kind === 'coding' ? plan.allowedCodingLanguages : [],
+    maxCoding: plan.kind === 'coding' ? ask : 0,
+  });
+  const questions =
+    plan.kind === 'coding'
+      ? parsed.questions.filter((question) => question.type === 'coding')
+      : parsed.questions.filter((question) => question.type !== 'coding');
+  return { questions, dropped: parsed.dropped };
+}
+
+async function runStudyCallWithRetry(
+  plan: StudyCallPlan,
+  input: GenerateStudyAssessmentInput,
+  signal: AbortSignal,
+  seed: string,
+): Promise<StudyCallOutcome> {
+  const questions: StudyQuestion[] = [];
+  const dropped: StudyDroppedQuestion[] = [];
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (signal.aborted) {
+      throw new StudyError('cancelled', 'Check cancelled.');
+    }
+    const ask = attempt === 0 ? plan.ask : compactAskFor(plan.ask);
+    try {
+      const completion = await chatCompletion({
+        baseUrl: input.settings.providerBaseUrl,
+        model: input.settings.model,
+        apiKey: input.apiKey,
+        messages: buildCallMessages(plan, ask, attempt > 0),
+        fetchImpl: input.fetchImpl,
+        signal,
+        timeoutMs: input.timeoutMs,
+      });
+      const parsed = parseCallContent(
+        completion.content,
+        plan,
+        ask,
+        createIdGenerator(`${seed}-${plan.key}-a${attempt}`, 'q'),
+      );
+      questions.push(...parsed.questions);
+      dropped.push(...parsed.dropped);
+      if (parsed.questions.length >= ask) break;
+      lastError =
+        lastError ??
+        new StudyGenerationError(
+          'insufficient-questions',
+          'The provider did not return enough usable questions. Try again.',
+          { retryable: true },
+        );
+    } catch (error) {
+      if (isFatalCallError(error, signal)) throw error;
+      lastError = error;
+    }
+  }
+  return {
+    plan,
+    questions,
+    dropped,
+    ...(questions.length === 0 && lastError !== null ? { error: lastError } : {}),
+  };
+}
+
+async function runStudyCalls(
+  plans: StudyCallPlan[],
+  input: GenerateStudyAssessmentInput,
+  controller: AbortController,
+  seed: string,
+): Promise<StudyCallOutcome[]> {
+  const outcomes = new Array<StudyCallOutcome>(plans.length);
+  let cursor = 0;
+  let firstError: unknown = null;
+  const worker = async () => {
+    while (firstError === null) {
+      if (controller.signal.aborted) {
+        firstError = new StudyError('cancelled', 'Check cancelled.');
+        controller.abort();
+        return;
+      }
+      const index = cursor;
+      cursor += 1;
+      if (index >= plans.length) return;
+      try {
+        outcomes[index] = await runStudyCallWithRetry(
+          plans[index],
+          input,
+          controller.signal,
+          seed,
+        );
+      } catch (error) {
+        if (firstError === null) {
+          firstError = error;
+          controller.abort();
+        }
+        return;
+      }
+    }
+  };
+  const workerCount = Math.min(STUDY_CALL_CONCURRENCY, plans.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (firstError !== null) throw firstError;
+  return outcomes;
+}
+
+function buildStudyCallPlans(
+  count: number,
+  overallPlan: StudyGenerationPlan,
+  availableLanguages: StudyCodingLanguage[],
+  chunks: StudyContext[],
+): StudyCallPlan[] {
+  const plans: StudyCallPlan[] = [];
+  if (chunks.length === 0) return plans;
+  const partNote =
+    chunks.length > 1
+      ? 'This is one excerpt group from a longer reading assignment. Write questions only from the material in this group.'
+      : undefined;
+  const objectiveBase = Math.max(0, count - overallPlan.codingTarget);
+  const objectiveAsks = distributeObjectiveAsks(objectiveBase, chunks.length);
+  chunks.forEach((chunk, index) => {
+    const ask = objectiveAsks[index] ?? 0;
+    if (ask <= 0) return;
+    plans.push({
+      key: `objective-${index}`,
+      kind: 'objective',
+      context: chunk,
+      ask,
+      allowedCodingLanguages: [],
+      ...(partNote ? { partNote } : {}),
+    });
+  });
+
+  if (overallPlan.codingTarget > 0) {
+    const eligible = chunks
+      .map((chunk, index) => {
+        const analysis = analyzeStudyContextCode(chunk);
+        const languages = allowedCodingLanguagesForScope(
+          availableLanguages,
+          analysis,
+        );
+        return { index, languages, codeItemCount: analysis.codeItemCount };
+      })
+      .filter((entry) => entry.languages.length > 0 && entry.codeItemCount > 0)
+      .sort((a, b) => b.codeItemCount - a.codeItemCount || a.index - b.index);
+    const codingAsks = distributeCodingAsks(
+      overallPlan.codingTarget,
+      eligible.map((entry) => entry.index),
+    );
+    const eligibleByIndex = new Map(eligible.map((entry) => [entry.index, entry]));
+    for (const chunkIndex of [...codingAsks.keys()].sort((a, b) => a - b)) {
+      const entry = eligibleByIndex.get(chunkIndex);
+      if (!entry) continue;
+      plans.push({
+        key: `coding-${chunkIndex}`,
+        kind: 'coding',
+        context: chunks[chunkIndex],
+        ask: codingAsks.get(chunkIndex) ?? 1,
+        allowedCodingLanguages: entry.languages,
+        ...(partNote ? { partNote } : {}),
+      });
+    }
+  }
+  return plans;
+}
+
+async function validateCodingOutcome(
+  outcome: StudyCallOutcome,
+  runner: StudyCodeRunner,
+  input: GenerateStudyAssessmentInput,
+  signal: AbortSignal,
+  seed: string,
+): Promise<StudyQuestion[]> {
+  const validated: StudyQuestion[] = [];
+  let repairIndex = 0;
+  for (const question of outcome.questions) {
+    if (question.type !== 'coding') {
+      validated.push(question);
+      continue;
+    }
+    if (signal.aborted) {
+      throw new StudyError('cancelled', 'Check cancelled.');
+    }
+    const validation = await validateCodingQuestion(question, runner, signal);
+    if (validation.ok) {
+      validated.push(question);
+      continue;
+    }
+    let replacement: StudyQuestion | null = null;
+    try {
+      const repairCompletion = await chatCompletion({
+        baseUrl: input.settings.providerBaseUrl,
+        model: input.settings.model,
+        apiKey: input.apiKey,
+        messages: buildCodingRepairMessages(
+          outcome.plan.context,
+          question,
+          validation.failure ?? 'The reference solution failed its tests.',
+          outcome.plan.allowedCodingLanguages,
+        ),
+        fetchImpl: input.fetchImpl,
+        signal,
+        timeoutMs: input.timeoutMs,
+      });
+      const repairedRaw = extractRepairQuestion(repairCompletion.content);
+      if (repairedRaw !== null) {
+        const candidate = parseSingleStudyQuestion(
+          repairedRaw,
+          outcome.plan.context,
+          {
+            nextQuestionId: createIdGenerator(
+              `${seed}-${outcome.plan.key}-repair-${repairIndex}`,
+              'q',
+            ),
+            allowedCodingLanguages: outcome.plan.allowedCodingLanguages,
+          },
+        );
+        if (candidate && candidate.type === 'coding') {
+          const revalidation = await validateCodingQuestion(
+            candidate,
+            runner,
+            signal,
+          );
+          if (revalidation.ok) replacement = candidate;
+        } else if (candidate) {
+          replacement = candidate;
+        }
+      }
+    } catch (error) {
+      if (isFatalCallError(error, signal)) throw error;
+      // A failed repair simply drops this exercise; objective fill covers it.
+    }
+    repairIndex += 1;
+    if (replacement) validated.push(replacement);
+  }
+  return validated;
+}
+
 /**
  * Generates an assessment and validates every coding exercise's reference
  * solution locally before it is returned. One failed validation triggers a
@@ -775,135 +1232,163 @@ export async function generateStudyAssessment(
     scope: input.scope,
     charBudget: input.charBudget,
   });
+  const seed = input.idSeed ?? newLocalSeed();
   const availableLanguages =
     input.availableLanguages ?? BROWSER_STUDY_CODING_LANGUAGES;
-  const plan = planStudyGeneration(context, count, {
+  const overallPlan = planStudyGeneration(context, count, {
     includeCoding: input.includeCoding,
     availableLanguages,
   });
-  const messages = buildStudyGenerationMessages(context, count, {
-    includeCoding: input.includeCoding,
+  const chunks = chunkStudyContext(
+    context,
+    STUDY_CALL_MATERIAL_CHAR_BUDGET,
+  ).map((chunk) => chunk.context);
+  const plans = buildStudyCallPlans(
+    count,
+    overallPlan,
     availableLanguages,
-  });
-  const completion = await chatCompletion({
-    baseUrl: input.settings.providerBaseUrl,
-    model: input.settings.model,
-    apiKey: input.apiKey,
-    messages,
-    fetchImpl: input.fetchImpl,
-    signal: input.signal,
-    timeoutMs: input.timeoutMs,
-  });
-  const seed = input.idSeed ?? newLocalSeed();
-  const nextQuestionId = createIdGenerator(seed, 'q');
-  const parsed = parseStudyQuestions(completion.content, context, {
-    nextQuestionId,
-    limit: count,
-    minQuestions: 1,
-    allowedCodingLanguages: plan.allowedCodingLanguages,
-    maxCoding: plan.codingTarget,
-  });
-
+    chunks,
+  );
+  const controller = new AbortController();
+  const externalSignal = input.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else {
+      externalSignal.addEventListener('abort', onExternalAbort, {
+        once: true,
+      });
+    }
+  }
   const runner = input.codeRunner ?? createStudyCodeRunner();
   const ownsRunner = !input.codeRunner;
-  let questions: StudyQuestion[] = [...parsed.questions];
+  let questions: StudyQuestion[] = [];
+  let outcomes: StudyCallOutcome[] = [];
+  const selectionOptions = {
+    count,
+    codingTarget: overallPlan.codingTarget,
+    chapterOrder: context.chapters.map((chapter) => chapter.id),
+  };
+  const partNote =
+    chunks.length > 1
+      ? 'This is one excerpt group from a longer reading assignment. Write questions only from the material in this group.'
+      : undefined;
+
   try {
-    if (questions.some((question) => question.type === 'coding')) {
-      const validated: StudyQuestion[] = [];
-      for (const question of questions) {
-        if (question.type !== 'coding') {
-          validated.push(question);
-          continue;
+    if (controller.signal.aborted) {
+      throw new StudyError('cancelled', 'Check cancelled.');
+    }
+    outcomes = await runStudyCalls(plans, input, controller, seed);
+    let candidates: StudyQuestion[] = [];
+    for (const outcome of outcomes) {
+      if (outcome.plan.kind === 'objective') {
+        for (const question of outcome.questions) {
+          if (question.type !== 'coding') candidates.push(question);
         }
-        if (input.signal?.aborted) {
+      } else {
+        const validated = await validateCodingOutcome(
+          outcome,
+          runner,
+          input,
+          controller.signal,
+          seed,
+        );
+        candidates.push(...validated);
+      }
+    }
+    candidates = dedupeStudyQuestions(candidates);
+    let selected = selectBalancedStudyQuestions(candidates, selectionOptions);
+
+    if (selected.length < count && chunks.length > 0) {
+      for (
+        let chunkIndex = 0;
+        chunkIndex < chunks.length && selected.length < count;
+        chunkIndex += 1
+      ) {
+        if (controller.signal.aborted) {
           throw new StudyError('cancelled', 'Check cancelled.');
         }
-        const validation = await validateCodingQuestion(
-          question,
-          runner,
-          input.signal,
-        );
-        if (validation.ok) {
-          validated.push(question);
-          continue;
-        }
-        let replacement: StudyQuestion | null = null;
-        const repairCompletion = await chatCompletion({
-          baseUrl: input.settings.providerBaseUrl,
-          model: input.settings.model,
-          apiKey: input.apiKey,
-          messages: buildCodingRepairMessages(
-            context,
-            question,
-            validation.failure ?? 'The reference solution failed its tests.',
-            plan.allowedCodingLanguages,
-          ),
-          fetchImpl: input.fetchImpl,
-          signal: input.signal,
-          timeoutMs: input.timeoutMs,
-        });
-        const repairedRaw = extractRepairQuestion(repairCompletion.content);
-        if (repairedRaw !== null) {
-          const candidate = parseSingleStudyQuestion(repairedRaw, context, {
-            nextQuestionId,
-            allowedCodingLanguages: plan.allowedCodingLanguages,
+        const remainingChunks = chunks.length - chunkIndex;
+        const need = count - selected.length;
+        const ask = Math.max(1, Math.ceil(need / remainingChunks));
+        const chunk = chunks[chunkIndex];
+        try {
+          const fillCompletion = await chatCompletion({
+            baseUrl: input.settings.providerBaseUrl,
+            model: input.settings.model,
+            apiKey: input.apiKey,
+            messages: buildStudyGenerationMessages(chunk, ask, {
+              includeCoding: false,
+              availableLanguages: [],
+              ...(partNote ? { partNote } : {}),
+            }),
+            fetchImpl: input.fetchImpl,
+            signal: controller.signal,
+            timeoutMs: input.timeoutMs,
           });
-          if (candidate && candidate.type === 'coding') {
-            const revalidation = await validateCodingQuestion(
-              candidate,
-              runner,
-              input.signal,
+          const fillParsed = parseStudyQuestions(
+            fillCompletion.content,
+            chunk,
+            {
+              nextQuestionId: createIdGenerator(
+                `${seed}-fill-${chunkIndex}`,
+                'q',
+              ),
+              limit: ask,
+              minQuestions: 1,
+              allowedCodingLanguages: [],
+              maxCoding: 0,
+            },
+          );
+          const fillQuestions = fillParsed.questions.filter(
+            (question) => question.type !== 'coding',
+          );
+          if (fillQuestions.length > 0) {
+            candidates = dedupeStudyQuestions([
+              ...candidates,
+              ...fillQuestions,
+            ]);
+            selected = selectBalancedStudyQuestions(
+              candidates,
+              selectionOptions,
             );
-            if (revalidation.ok) replacement = candidate;
-          } else if (candidate) {
-            replacement = candidate;
           }
+        } catch (error) {
+          if (isFatalCallError(error, controller.signal)) throw error;
+          if (!(error instanceof StudyGenerationError)) throw error;
+          // Keep any usable set; try the next chunk if there is one.
         }
-        if (replacement) validated.push(replacement);
       }
-      questions = validated;
     }
 
-    if (questions.length < count) {
-      const missing = count - questions.length;
-      try {
-        const fillMessages = buildStudyGenerationMessages(context, missing, {
-          includeCoding: false,
-          availableLanguages: [],
-        });
-        const fillCompletion = await chatCompletion({
-          baseUrl: input.settings.providerBaseUrl,
-          model: input.settings.model,
-          apiKey: input.apiKey,
-          messages: fillMessages,
-          fetchImpl: input.fetchImpl,
-          signal: input.signal,
-          timeoutMs: input.timeoutMs,
-        });
-        const fillParsed = parseStudyQuestions(fillCompletion.content, context, {
-          nextQuestionId,
-          limit: missing,
-          minQuestions: 1,
-          allowedCodingLanguages: [],
-          maxCoding: 0,
-        });
-        questions = [...questions, ...fillParsed.questions].slice(0, count);
-      } catch (error) {
-        if (error instanceof StudyError && error.code === 'cancelled') throw error;
-        if (!(error instanceof StudyGenerationError)) throw error;
-        // Unrepairable exercises are simply omitted; keep the usable set.
+    questions = assignStudyQuestionIds(selected, seed);
+    if (questions.length < 2) {
+      const firstFailure = outcomes.find(
+        (outcome) => outcome.error !== undefined,
+      )?.error;
+      if (questions.length === 0 && firstFailure !== undefined) {
+        throw firstFailure;
       }
+      throw new StudyGenerationError(
+        'insufficient-questions',
+        'The provider did not return enough usable questions. Try again.',
+        {
+          retryable: true,
+          details: {
+            dropped: outcomes.flatMap((outcome) => outcome.dropped),
+            errors: outcomes
+              .filter((outcome) => outcome.error !== undefined)
+              .map((outcome) => ({
+                key: outcome.plan.key,
+                error: outcome.error,
+              })),
+          },
+        },
+      );
     }
   } finally {
     if (ownsRunner) runner.dispose();
-  }
-
-  if (questions.length < 2) {
-    throw new StudyGenerationError(
-      'insufficient-questions',
-      'The provider did not return enough usable questions. Try again.',
-      { retryable: true },
-    );
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 
   const generator = studyRequestConfig(input.settings);

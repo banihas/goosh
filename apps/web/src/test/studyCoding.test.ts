@@ -265,6 +265,13 @@ function requestCapture(init?: RequestInit): Record<string, unknown> {
   return JSON.parse(String(init?.body)) as Record<string, unknown>;
 }
 
+function generationPrompt(init?: RequestInit): string {
+  const body = JSON.parse(String(init?.body)) as {
+    messages?: Array<{ content?: string }>;
+  };
+  return body.messages?.[1]?.content ?? '';
+}
+
 function plainSettings(): StudySettings {
   return {
     providerBaseUrl: 'https://provider.test/v1',
@@ -409,7 +416,7 @@ describe('coding prompt planning and parsing', () => {
     expect(prompt).toContain('"hidden": true');
     expect(prompt).toContain('schemaSql');
     expect(prompt).toContain('standard input');
-    expect(prompt).toContain('sourceParagraphId must be one of the ids');
+    expect(prompt).toContain('sourceParagraphId must be one of the short ids');
 
     const larger = buildStudyGenerationMessages(codeContext(), 8, {
       includeCoding: true,
@@ -590,24 +597,26 @@ describe('coding generation validation, repair, and fill', () => {
   it('validates the reference and repairs once with the model', async () => {
     const { runner, run } = fakeRunner((code) => code.includes('FIXED'));
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      const body = requestCapture(init);
-      const prompt = (body.messages as Array<{ content: string }>)[1].content;
+      const prompt = generationPrompt(init);
       expect(prompt).not.toContain('sk-generation-secret');
-      const call = fetchMock.mock.calls.length;
-      if (call === 1) {
+      if (prompt.includes('failed its local reference-solution check')) {
         return completion(
           JSON.stringify({
-            questions: [validCodingRecord, validMcRecord, validTfRecord],
+            question: {
+              ...validCodingRecord,
+              referenceSolution:
+                'a, b = map(int, input().split())\nprint(a + b) # FIXED',
+            },
           }),
         );
       }
+      if (prompt.includes('Use only the coding question type')) {
+        return completion(
+          JSON.stringify({ questions: [validCodingRecord] }),
+        );
+      }
       return completion(
-        JSON.stringify({
-          question: {
-            ...validCodingRecord,
-            referenceSolution: 'a, b = map(int, input().split())\nprint(a + b) # FIXED',
-          },
-        }),
+        JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
       );
     });
 
@@ -616,7 +625,7 @@ describe('coding generation validation, repair, and fill', () => {
     );
     expect(assessment.generatorVersion).toBe(STUDY_GENERATOR_VERSION);
     expect(STUDY_GENERATOR_VERSION).not.toBe('study-foundation-1');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(run).toHaveBeenCalledTimes(2);
     const coding = assessment.questions.find(
       (question): question is StudyCodingQuestion => question.type === 'coding',
@@ -624,14 +633,16 @@ describe('coding generation validation, repair, and fill', () => {
     expect(coding).toBeDefined();
     expect(coding?.referenceSolution).toContain('FIXED');
     expect(assessment.questions).toHaveLength(3);
-    const repairPrompt = (
-      requestCapture(fetchMock.mock.calls[1][1]).messages as Array<{
-        content: string;
-      }>
-    )[1].content;
-    expect(repairPrompt).toContain('failed its local reference-solution check');
+    const prompts = fetchMock.mock.calls.map((call) =>
+      generationPrompt(call[1] as RequestInit | undefined),
+    );
+    const repairPrompt =
+      prompts.find((prompt) => prompt.includes('failed its local reference-solution check')) ??
+      '';
     expect(repairPrompt).toContain('Expected output did not match');
     expect(repairPrompt).not.toContain('sk-generation-secret');
+    expect(prompts.some((prompt) => prompt.includes('Use only the coding question type'))).toBe(true);
+    expect(prompts.some((prompt) => prompt.includes('Never write coding exercises'))).toBe(true);
   });
 
   it('drops an unrepaired exercise and fills the count with an objective question', async () => {
@@ -646,30 +657,31 @@ describe('coding generation validation, repair, and fill', () => {
       sourceParagraphId: 'c1p1',
     };
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      const prompt = (
-        requestCapture(init).messages as Array<{ content: string }>
-      )[1].content;
-      const call = fetchMock.mock.calls.length;
-      if (call === 1) {
-        expect(prompt).toContain('Write 3 questions');
-        return completion(
-          JSON.stringify({
-            questions: [validCodingRecord, validMcRecord, validTfRecord],
-          }),
-        );
-      }
-      if (call === 2) {
+      const prompt = generationPrompt(init);
+      expect(prompt).not.toContain('sk-generation-secret');
+      if (prompt.includes('failed its local reference-solution check')) {
         expect(prompt).toContain('Local validation failure');
         return completion(JSON.stringify({ question: fixedButBroken }));
       }
-      expect(prompt).toContain('Never write coding exercises');
-      return completion(JSON.stringify({ questions: [fillQuestion] }));
+      if (prompt.includes('Use only the coding question type')) {
+        return completion(
+          JSON.stringify({ questions: [validCodingRecord] }),
+        );
+      }
+      if (prompt.includes('Write 1 questions')) {
+        expect(prompt).toContain('Never write coding exercises');
+        return completion(JSON.stringify({ questions: [fillQuestion] }));
+      }
+      expect(prompt).toContain('Write 2 questions');
+      return completion(
+        JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
+      );
     });
 
     const assessment = await generateStudyAssessment(
       generationInput(fetchMock as unknown as typeof fetch, runner),
     );
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(run).toHaveBeenCalledTimes(2);
     expect(assessment.questions).toHaveLength(3);
     expect(assessment.questions.some((question) => question.type === 'coding')).toBe(
@@ -690,26 +702,36 @@ describe('coding generation validation, repair, and fill', () => {
   it('accepts an objective replacement returned by the repair call', async () => {
     const { runner, run } = fakeRunner(() => false);
     const replacement = { ...validFillRecord, prompt: 'Replacement objective question' };
-    const fetchMock = vi.fn(async () => {
-      if (fetchMock.mock.calls.length === 1) {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const prompt = generationPrompt(init);
+      if (prompt.includes('failed its local reference-solution check')) {
+        return completion(JSON.stringify({ question: replacement }));
+      }
+      if (prompt.includes('Use only the coding question type')) {
         return completion(
-          JSON.stringify({
-            questions: [validCodingRecord, validMcRecord, validTfRecord],
-          }),
+          JSON.stringify({ questions: [validCodingRecord] }),
         );
       }
-      return completion(JSON.stringify({ question: replacement }));
+      return completion(
+        JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
+      );
     });
     const assessment = await generateStudyAssessment(
       generationInput(fetchMock as unknown as typeof fetch, runner),
     );
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(run).toHaveBeenCalledTimes(1);
     expect(assessment.questions).toHaveLength(3);
-    expect(assessment.questions[0]).toMatchObject({
-      type: 'short-answer',
-      prompt: 'Replacement objective question',
-    });
+    expect(assessment.questions.some((question) => question.type === 'coding')).toBe(
+      false,
+    );
+    expect(
+      assessment.questions.some(
+        (question) =>
+          question.type === 'short-answer' &&
+          question.prompt === 'Replacement objective question',
+      ),
+    ).toBe(true);
   });
 
   it('does not run a code runner when coding is disabled', async () => {
