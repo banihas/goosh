@@ -129,6 +129,24 @@
   margin: 0;
 }
 
+.model-cost-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.model-cost-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.model-cost-tag {
+  white-space: normal;
+}
+
 .speech-error {
   color: var(--danger);
   font-weight: 700;

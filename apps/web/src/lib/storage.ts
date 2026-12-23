@@ -196,13 +196,15 @@ export async function putBookDetails(
   if (isTauriRuntime()) { await tauriDb.putBookDetails(book, chapters, figures); return; }
   const db = await openGooshDb();
   const tx = db.transaction(['books', 'chapters', 'figures'], 'readwrite');
-  await tx.objectStore('books').put(book);
-  for (const chapter of chapters) {
-    await tx.objectStore('chapters').put(chapter);
-  }
-  for (const figure of figures) {
-    await tx.objectStore('figures').put(figure);
-  }
+  const bookStore = tx.objectStore('books');
+  const chapterStore = tx.objectStore('chapters');
+  const figureStore = tx.objectStore('figures');
+  // Queue every write before awaiting so IndexedDB handles them in one
+  // pipelined transaction instead of one microtask round-trip per row.
+  const writes: Array<Promise<unknown>> = [bookStore.put(book)];
+  for (const chapter of chapters) writes.push(chapterStore.put(chapter));
+  for (const figure of figures) writes.push(figureStore.put(figure));
+  await Promise.all(writes);
   await tx.done;
 }
 

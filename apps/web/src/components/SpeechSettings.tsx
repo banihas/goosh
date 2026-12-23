@@ -17,6 +17,11 @@ import {
   previewSystemVoice,
   stopVoicePreview,
 } from '../lib/tts/preview';
+import {
+  describeModelCost,
+  formatModelCostShort,
+  modelPricingFor,
+} from '../lib/tts/pricing';
 import { displayVoiceName, resolveSystemVoice } from '../lib/tts/systemSpeech';
 import { Modal, Switch } from './ui';
 import { Icon } from './Icons';
@@ -372,9 +377,12 @@ export function SpeechSettings() {
     saving: false,
   });
   const [offlineOpen, setOfflineOpen] = useState(false);
-  const [previewing, setPreviewing] = useState<'device' | 'cast' | null>(null);
+  const [previewing, setPreviewing] = useState<
+    'device' | 'primary' | 'cast' | null
+  >(null);
   const previewRunRef = useRef(0);
   const mountedRef = useRef(true);
+  const wasSystemRef = useRef(isSystem);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [removeBookTarget, setRemoveBookTarget] = useState<{
     bookId: string;
@@ -401,6 +409,20 @@ export function SpeechSettings() {
     };
   }, []);
 
+  // Changing provider, model, primary voice or second voice cancels an
+  // in-flight cloud preview. Device preview behavior is left unchanged,
+  // except that switching to Device stops a cloud preview already playing.
+  useEffect(() => {
+    const wasSystem = wasSystemRef.current;
+    wasSystemRef.current = isSystem;
+    if (isSystem) {
+      if (wasSystem) return;
+    }
+    previewRunRef.current += 1;
+    stopVoicePreview();
+    setPreviewing(null);
+  }, [isSystem, provider, tts.modelId, tts.voiceId, tts.secondaryVoiceId]);
+
   const distinctVoices = useMemo(
     () =>
       speech.voices.filter(
@@ -410,6 +432,17 @@ export function SpeechSettings() {
   );
   const selectedModel =
     speech.models.find((model) => model.id === tts.modelId) ?? null;
+  const selectedVoice =
+    speech.voices.find((voice) => voice.id === tts.voiceId) ?? null;
+  const selectedModelPricing = selectedModel
+    ? modelPricingFor(provider, selectedModel)
+    : null;
+  const selectedModelCost = selectedModel
+    ? formatModelCostShort(selectedModelPricing)
+    : '';
+  const selectedModelCostHelp = selectedModel
+    ? describeModelCost(provider, selectedModel)
+    : '';
   const secondaryVoice =
     speech.voices.find((voice) => voice.id === tts.secondaryVoiceId) ??
     (isSystem
@@ -466,8 +499,23 @@ export function SpeechSettings() {
   }
   const castPreviewDisabled = castPreviewHelp !== null;
 
+  let primaryPreviewHelp: string | null = null;
+  if (!isSystem) {
+    if (!speech.hasKey) {
+      primaryPreviewHelp = `Add your ${label} API key to preview this voice.`;
+    } else if (speech.loadingVoices) {
+      primaryPreviewHelp = 'Loading voices…';
+    } else if (!selectedModel) {
+      primaryPreviewHelp = `Choose a ${label} model to preview this voice.`;
+    } else if (speech.voices.length === 0 || !selectedVoice) {
+      primaryPreviewHelp = 'Choose a voice to preview it.';
+    }
+  }
+  const primaryPreviewDisabled = primaryPreviewHelp !== null;
+  const selectedVoiceName = selectedVoice?.name ?? 'selected voice';
+
   const runPreview = async (
-    target: 'device' | 'cast',
+    target: 'device' | 'primary' | 'cast',
     start: () => Promise<void>,
   ) => {
     const run = previewRunRef.current + 1;
@@ -498,6 +546,18 @@ export function SpeechSettings() {
         voiceName: deviceVoiceName,
         speed: tts.speed,
         pitch: tts.pitch,
+      }),
+    );
+  };
+
+  const previewPrimaryVoice = () => {
+    if (isSystem || !selectedModel || !selectedVoice) return;
+    void runPreview('primary', () =>
+      previewCloudVoice({
+        providerId: provider,
+        model: selectedModel,
+        voice: selectedVoice,
+        voiceName: selectedVoice.name,
       }),
     );
   };
@@ -762,39 +822,92 @@ export function SpeechSettings() {
                   id="speech-model-dropdown"
                   value={tts.modelId}
                   disabled={speech.models.length === 0 || speech.loadingVoices}
+                  aria-describedby={
+                    selectedModel ? 'speech-model-cost-help' : undefined
+                  }
                   onChange={(event) => void selectSpeechModel(event.target.value)}
                 >
                   <option value="">Select a model</option>
                   {speech.models.map((model) => (
                     <option key={model.id} value={model.id}>
-                      {model.name}
+                      {model.name} —{' '}
+                      {formatModelCostShort(modelPricingFor(provider, model))}
                     </option>
                   ))}
                 </select>
               </span>
             </label>
-            <label className="field-label" htmlFor="speech-cloud-voice">
-              Voice
-              <span className="field">
-                <select
-                  id="speech-cloud-voice"
-                  value={tts.voiceId}
-                  disabled={speech.voices.length === 0 || speech.loadingVoices}
-                  onChange={(event) => void selectSpeechVoice(event.target.value)}
+            {selectedModel ? (
+              <div className="model-cost-block">
+                <p className="small model-cost-line">
+                  <span
+                    className="tag model-cost-tag"
+                    title={selectedModelCostHelp}
+                  >
+                    {selectedModelCost}
+                  </span>
+                  <span className="muted small">
+                    Estimated {label} model cost
+                  </span>
+                </p>
+                <p
+                  id="speech-model-cost-help"
+                  className="muted small voice-preview-help"
                 >
-                  {speech.voices.length === 0 ? (
-                    <option value="">
-                      {speech.loadingVoices ? 'Loading voices…' : 'No voices loaded'}
-                    </option>
-                  ) : null}
-                  {speech.voices.map((voice) => (
-                    <option key={voice.id} value={voice.id}>
-                      {voice.name}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
+                  {selectedModelCostHelp}
+                </p>
+              </div>
+            ) : null}
+            <div className="field-label">
+              <label htmlFor="speech-cloud-voice">Voice</label>
+              <div className="voice-select-row">
+                <span className="field">
+                  <select
+                    id="speech-cloud-voice"
+                    value={tts.voiceId}
+                    disabled={speech.voices.length === 0 || speech.loadingVoices}
+                    onChange={(event) => void selectSpeechVoice(event.target.value)}
+                  >
+                    {speech.voices.length === 0 ? (
+                      <option value="">
+                        {speech.loadingVoices ? 'Loading voices…' : 'No voices loaded'}
+                      </option>
+                    ) : null}
+                    {speech.voices.map((voice) => (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.name}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+                <button
+                  type="button"
+                  className={`btn btn-tonal btn-sm voice-preview-btn ${previewing === 'primary' ? 'is-previewing' : ''}`}
+                  disabled={primaryPreviewDisabled}
+                  aria-label={
+                    previewing === 'primary'
+                      ? `Previewing ${selectedVoiceName}`
+                      : `Preview ${selectedVoiceName}`
+                  }
+                  aria-describedby={
+                    primaryPreviewHelp ? 'speech-primary-preview-help' : undefined
+                  }
+                  aria-busy={previewing === 'primary'}
+                  onClick={previewPrimaryVoice}
+                >
+                  <Icon name="play" size={14} />
+                  {previewing === 'primary' ? 'Previewing…' : 'Preview'}
+                </button>
+              </div>
+              {primaryPreviewHelp ? (
+                <p
+                  id="speech-primary-preview-help"
+                  className="muted small voice-preview-help"
+                >
+                  {primaryPreviewHelp}
+                </p>
+              ) : null}
+            </div>
             {speech.loadingVoices ? (
               <p className="muted small" role="status">
                 Loading voices…

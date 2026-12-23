@@ -2,8 +2,14 @@ import type {
   CharacterTiming,
   TtsProviderId,
   TtsModel,
+  TtsModelPricing,
   TtsVoice,
 } from '../../types';
+import {
+  elevenLabsListPricing,
+  parseElevenLabsCatalogPricing,
+  parseOpenRouterSpeechPricing,
+} from './pricing';
 
 export class TtsError extends Error {
   constructor(message: string) {
@@ -313,6 +319,7 @@ function parseOpenRouterModel(raw: unknown): TtsModel | null {
     minSpeed = 0.25;
     maxSpeed = 4;
   }
+  const pricing = parseOpenRouterSpeechPricing(item);
   return {
     id,
     name,
@@ -320,6 +327,7 @@ function parseOpenRouterModel(raw: unknown): TtsModel | null {
     supportedFormats: ['mp3'],
     minSpeed,
     maxSpeed,
+    ...(pricing ? { pricing } : {}),
   };
 }
 
@@ -336,6 +344,56 @@ async function providerFetch(
       `Could not reach ${providerLabel}. Check your connection and try again.`,
     );
   }
+}
+
+/**
+ * Fetches OpenRouter's public speech pricing catalog. The speech models
+ * endpoint lists voices/parameters but omits pricing; the general models
+ * endpoint exposes it with `output_modalities=speech`.
+ */
+export async function openRouterSpeechPricing(
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Record<string, TtsModelPricing>> {
+  const response = await providerFetch(
+    'OpenRouter',
+    `${providerBaseUrl('openrouter')}/models?output_modalities=speech`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'X-Title': 'Goosh',
+      },
+    },
+    fetchImpl,
+  );
+  const text = await response.text();
+  if (!response.ok) {
+    throwTtsHttpError('OpenRouter', response.status, text, response.headers, apiKey);
+  }
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(text);
+  } catch {
+    throw new TtsProviderError('OpenRouter returned an unexpected pricing response.');
+  }
+  const items =
+    decoded && typeof decoded === 'object' && !Array.isArray(decoded)
+      ? (decoded as Record<string, unknown>).data
+      : decoded;
+  if (!Array.isArray(items)) {
+    throw new TtsProviderError('OpenRouter returned an unexpected pricing response.');
+  }
+  const pricing: Record<string, TtsModelPricing> = {};
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const map = item as Record<string, unknown>;
+    const id = typeof map.id === 'string' ? map.id.trim() : '';
+    if (!id) continue;
+    const parsed = parseOpenRouterSpeechPricing(map);
+    if (parsed) pricing[id] = parsed;
+  }
+  return pricing;
 }
 
 export async function openRouterModels(
@@ -480,11 +538,13 @@ export async function elevenLabsModels(
     if (!id) continue;
     const name =
       typeof map.name === 'string' && map.name.trim() ? map.name.trim() : id;
+    const pricing = parseElevenLabsCatalogPricing(map);
     models.push({
       id,
       name,
       supportedVoices: [],
       supportedFormats: ['mp3'],
+      ...(pricing ? { pricing } : {}),
     });
   }
   return models;
@@ -628,8 +688,26 @@ export async function loadModels(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<TtsModel[]> {
-  if (providerId === 'elevenlabs') return elevenLabsModels(apiKey, fetchImpl);
-  if (providerId === 'openrouter') return openRouterModels(apiKey, fetchImpl);
+  if (providerId === 'elevenlabs') {
+    const models = await elevenLabsModels(apiKey, fetchImpl);
+    return models.map((model) => {
+      if (model.pricing) return model;
+      const pricing = elevenLabsListPricing(model);
+      return pricing ? { ...model, pricing } : model;
+    });
+  }
+  if (providerId === 'openrouter') {
+    const [models, prices] = await Promise.all([
+      openRouterModels(apiKey, fetchImpl),
+      openRouterSpeechPricing(apiKey, fetchImpl).catch(() => null),
+    ]);
+    if (!prices) return models;
+    return models.map((model) => {
+      if (model.pricing) return model;
+      const pricing = prices[model.id];
+      return pricing ? { ...model, pricing } : model;
+    });
+  }
   return [];
 }
 

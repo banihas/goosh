@@ -149,8 +149,13 @@ Cloud narration is bring-your-own-key. Providers are catalog-driven: run Test
 connection in Settings → Narration to load models/voices for OpenRouter or
 ElevenLabs; catalogs are kept in memory and refreshed on demand, while selected
 provider/model/voice/speed/pitch/pause/pronunciations sync as `ttsJson` (never
-keys). Cached clips live in IndexedDB (`audioCache`) with per-book size, clear,
-and orphan cleanup. Offline audio download pre-synthesizes selected books or
+keys). The selected cloud voice can be previewed from Model & voice (and the
+alternate Voice cast voice from its picker). Model pickers show estimated costs
+with source/unit/billing caveats: OpenRouter pricing comes from its speech
+pricing catalog, and ElevenLabs uses a dated published list-price table with
+credit differences (catalogs are not a billing guarantee).
+Cached clips live in IndexedDB (`audioCache`) with per-book size, clear, and
+orphan cleanup. Offline audio download pre-synthesizes selected books or
 chapters after a network/cost confirmation; playback never calls a cloud
 provider while offline.
 

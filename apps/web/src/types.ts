@@ -232,6 +232,42 @@ export interface TtsVoice {
   name: string;
 }
 
+export type TtsModelPricing =
+  | {
+      kind: 'per-character';
+      /** Estimated USD per 1,000 input characters. */
+      usdPer1000Characters: number;
+      /** Provider credits consumed per character when documented. */
+      creditsPerCharacter?: number;
+      source: 'catalog' | 'list-price';
+      provider: TtsProviderId;
+      asOf?: string;
+    }
+  | {
+      kind: 'per-second';
+      /** USD per second of generated audio. */
+      usdPerSecond: number;
+      source: 'catalog' | 'list-price';
+      provider: TtsProviderId;
+      asOf?: string;
+    }
+  | {
+      kind: 'per-token';
+      /** USD per 1,000,000 input text tokens. */
+      usdPer1MInputTokens: number;
+      /** USD per 1,000,000 output audio tokens. */
+      usdPer1MOutputTokens: number;
+      source: 'catalog' | 'list-price';
+      provider: TtsProviderId;
+      asOf?: string;
+    }
+  | {
+      kind: 'free';
+      source: 'catalog' | 'list-price';
+      provider: TtsProviderId;
+      asOf?: string;
+    };
+
 export interface TtsModel {
   id: string;
   name: string;
@@ -239,6 +275,7 @@ export interface TtsModel {
   supportedFormats: string[];
   minSpeed?: number;
   maxSpeed?: number;
+  pricing?: TtsModelPricing;
 }
 
 export type NarrationPauseMode = 'off' | 'short' | 'medium' | 'long';

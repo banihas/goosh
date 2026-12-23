@@ -8,6 +8,23 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Cloud voice preview and model costs:** Settings → Narration previews the
+  selected OpenRouter or ElevenLabs model voice (the alternate Voice cast
+  voice preview also works for both providers), and shows each speech model's
+  estimated price with its source, unit, and billing caveat. OpenRouter prices
+  come from its speech pricing catalog; ElevenLabs uses a dated published list
+  price table with credit differences.
+
+### Fixed
+
+- **PDF import latency:** imports no longer stall for 2.5 seconds per PDF.js
+  image object that resolves in the document-wide object store, and page text
+  extraction now runs with bounded concurrency. Scanned PDFs are rejected
+  before image/cover work, covers are JPEG-encoded off the main thread, and
+  IndexedDB book-detail writes are pipelined in one transaction.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

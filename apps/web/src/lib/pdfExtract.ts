@@ -44,6 +44,7 @@ interface PdfTextContent {
 }
 
 const { OPS, Util } = pdfjsLib;
+const PAGE_EXTRACTION_CONCURRENCY = 4;
 
 export class ImportError extends Error {
   readonly info: ImportErrorInfo;
@@ -94,6 +95,8 @@ interface PageData {
   height: number;
   fragments: TextFragment[];
   images: RawImage[];
+  /** Kept open between the text pass and the post-validation figure pass. */
+  page?: PDFPageProxy;
 }
 
 function cleanMetaString(value: unknown): string {
@@ -115,6 +118,49 @@ function checkAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw new DOMException('Import cancelled', 'AbortError');
   }
+}
+
+/** Bounded worker pool for independent PDF.js page reads. */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  signal: AbortSignal | undefined,
+  worker: (item: T, index: number) => Promise<R>,
+  onComplete?: (completed: number, total: number) => void,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let completed = 0;
+  let failure: unknown = null;
+  const run = async () => {
+    while (failure === null) {
+      try {
+        checkAborted(signal);
+      } catch (error) {
+        failure = error;
+        return;
+      }
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (error) {
+        failure ??= error;
+        return;
+      }
+      completed += 1;
+      onComplete?.(completed, items.length);
+    }
+  };
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(concurrency, items.length)) },
+    () => run(),
+  );
+  await Promise.all(workers);
+  if (failure !== null) throw failure;
+  return results;
 }
 
 function textFragmentsFromPage(
@@ -165,10 +211,49 @@ interface PdfImageData {
   close?: () => void;
 }
 
+interface PdfObjectStore {
+  has?: (id: string) => boolean;
+  get: (
+    id: string,
+    callback?: (data: PdfImageData) => void,
+  ) => PdfImageData | null | undefined;
+}
+
+/**
+ * PDF.js splits decoded image objects between the page store (`objs`) and the
+ * document-wide `commonObjs` store. Large images are commonly resolved into
+ * commonObjs during getOperatorList(); checking only page.objs made those
+ * objects wait for the full timeout on every page.
+ */
 function resolvePageObject(
   page: PDFPageProxy,
   objId: string,
 ): Promise<PdfImageData | null> {
+  const stores: PdfObjectStore[] = [];
+  const pageObjects = page.objs as unknown as PdfObjectStore;
+  if (pageObjects && typeof pageObjects.get === 'function') {
+    stores.push(pageObjects);
+  }
+  const internals = page as unknown as { commonObjs?: PdfObjectStore };
+  const commonObjects = internals.commonObjs;
+  if (
+    commonObjects &&
+    typeof commonObjects.get === 'function' &&
+    commonObjects !== pageObjects
+  ) {
+    stores.push(commonObjects);
+  }
+  for (const store of stores) {
+    try {
+      if (store.has?.(objId)) {
+        const data = store.get(objId);
+        if (data) return Promise.resolve(data);
+      }
+    } catch {
+      // Fall through to the callback path.
+    }
+  }
+
   const { promise, resolve } = Promise.withResolvers<PdfImageData | null>();
   let settled = false;
   const finish = (value: PdfImageData | null) => {
@@ -178,21 +263,64 @@ function resolvePageObject(
     resolve(value);
   };
   const timer = setTimeout(() => finish(null), 2500);
-  const objects = page.objs as unknown as {
-    get: (
-      id: string,
-      callback?: (data: PdfImageData) => void,
-    ) => PdfImageData | undefined;
-  };
-  try {
-    objects.get(objId, (data) => finish(data ?? null));
-  } catch {
-    finish(null);
+  for (const store of stores) {
+    try {
+      store.get(objId, (data) => {
+        if (data) finish(data);
+      });
+    } catch {
+      // Try the remaining store or let the timeout settle.
+    }
   }
+  if (stores.length === 0) finish(null);
   return promise;
 }
 
-function drawToDataUrl(source: CanvasImageSource, w: number, h: number): string | null {
+/**
+ * Encodes JPEG asynchronously where possible so large covers and figures do
+ * not block the main thread in canvas.toDataURL().
+ */
+async function encodeCanvasJpeg(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<string | null> {
+  if (
+    typeof canvas.toBlob === 'function' &&
+    typeof FileReader !== 'undefined'
+  ) {
+    const blobResult = Promise.withResolvers<Blob | null>();
+    try {
+      canvas.toBlob((result) => blobResult.resolve(result), 'image/jpeg', quality);
+    } catch {
+      blobResult.resolve(null);
+    }
+    const blob = await blobResult.promise;
+    if (blob) {
+      try {
+        const readResult = Promise.withResolvers<string>();
+        const reader = new FileReader();
+        reader.onload = () =>
+          readResult.resolve(
+            typeof reader.result === 'string' ? reader.result : '',
+          );
+        reader.onerror = () =>
+          readResult.reject(reader.error ?? new Error('read failed'));
+        reader.readAsDataURL(blob);
+        const dataUrl = await readResult.promise;
+        if (dataUrl.startsWith('data:image/')) return dataUrl;
+      } catch {
+        // Fall back to the synchronous encoder below.
+      }
+    }
+  }
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+async function drawToDataUrl(
+  source: CanvasImageSource,
+  w: number,
+  h: number,
+): Promise<string | null> {
   if (w < 48 || h < 48) return null;
   const aspect = w / h;
   if (aspect > 12 || aspect < 1 / 12) return null;
@@ -212,7 +340,7 @@ function drawToDataUrl(source: CanvasImageSource, w: number, h: number): string 
   } catch {
     return null;
   }
-  return canvas.toDataURL('image/jpeg', 0.84);
+  return encodeCanvasJpeg(canvas, 0.84);
 }
 
 async function imageObjectToDataUrl(
@@ -225,7 +353,11 @@ async function imageObjectToDataUrl(
 
   // ImageBitmap / canvas-like decoded image.
   if (typeof image.close === 'function' && image.data === undefined) {
-    const dataUrl = drawToDataUrl(image as unknown as CanvasImageSource, w, h);
+    const dataUrl = await drawToDataUrl(
+      image as unknown as CanvasImageSource,
+      w,
+      h,
+    );
     return dataUrl ? { dataUrl, width: w, height: h } : null;
   }
 
@@ -250,7 +382,7 @@ async function imageObjectToDataUrl(
         type: isJpeg ? 'image/jpeg' : 'image/png',
       });
       const bitmap = await createImageBitmap(blob);
-      const dataUrl = drawToDataUrl(bitmap, bitmap.width, bitmap.height);
+      const dataUrl = await drawToDataUrl(bitmap, bitmap.width, bitmap.height);
       bitmap.close();
       return dataUrl
         ? { dataUrl, width: bitmap.width, height: bitmap.height }
@@ -302,7 +434,7 @@ async function imageObjectToDataUrl(
   } catch {
     return null;
   }
-  const dataUrl = drawToDataUrl(canvas, w, h);
+  const dataUrl = await drawToDataUrl(canvas, w, h);
   return dataUrl ? { dataUrl, width: w, height: h } : null;
 }
 
@@ -356,7 +488,7 @@ async function renderCover(page: PDFPageProxy): Promise<string | null> {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    return canvas.toDataURL('image/jpeg', 0.82);
+    return await encodeCanvasJpeg(canvas, 0.82);
   } catch {
     return null;
   }
@@ -501,44 +633,48 @@ export async function extractPdfDocument(
     const outline = await flattenOutline(doc);
     checkAborted(options.signal);
 
-    const pageDataList: PageData[] = [];
-    let cover: string | null = null;
+    const pageNumbers = Array.from({ length: pageCount }, (_, i) => i + 1);
+    const pageDataList: PageData[] = await mapWithConcurrency(
+      pageNumbers,
+      PAGE_EXTRACTION_CONCURRENCY,
+      options.signal,
+      async (pageNumber) => {
+        checkAborted(options.signal);
+        const page = await doc.getPage(pageNumber);
+        try {
+          const viewport = page.getViewport({ scale: 1 });
+          const textContent = await page.getTextContent();
+          checkAborted(options.signal);
+          return {
+            pageNumber,
+            width: viewport.width,
+            height: viewport.height,
+            fragments: textFragmentsFromPage(page, textContent, viewport),
+            images: [] as RawImage[],
+            page,
+          };
+        } catch (error) {
+          page.cleanup();
+          throw error;
+        }
+      },
+      (completed) => {
+        onProgress?.({
+          stage: 'Extracting text',
+          current: completed,
+          total: pageCount,
+        });
+      },
+    );
     let totalTextChars = 0;
     let textPages = 0;
-    const perPageImageBudget = 4;
-    let totalImages = 0;
-
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
-      checkAborted(options.signal);
-      onProgress?.({
-        stage: 'Extracting text',
-        current: pageNumber,
-        total: pageCount,
-      });
-      const page = await doc.getPage(pageNumber);
-      const viewport = page.getViewport({ scale: 1 });
-      const textContent = await page.getTextContent();
-      const fragments = textFragmentsFromPage(page, textContent, viewport);
-      const pageChars = fragments.reduce(
+    for (const page of pageDataList) {
+      const pageChars = page.fragments.reduce(
         (sum, f) => sum + f.text.trim().length,
         0,
       );
       totalTextChars += pageChars;
       if (pageChars >= 12) textPages++;
-      if (pageNumber === 1) cover = await renderCover(page);
-      const images = await extractPageImages(
-        page,
-        Math.min(perPageImageBudget, 24 - totalImages),
-      );
-      totalImages += images.length;
-      pageDataList.push({
-        pageNumber,
-        width: viewport.width,
-        height: viewport.height,
-        fragments,
-        images,
-      });
-      page.cleanup();
     }
 
     if (
@@ -558,6 +694,39 @@ export async function extractPdfDocument(
     }
 
     checkAborted(options.signal);
+
+    // Extract figures only after the scanned-PDF check succeeds: rejected
+    // image-only imports no longer pay for operator-list/image work on every
+    // page, and the cover is rendered only for books that are kept.
+    const perPageImageBudget = 4;
+    let totalImages = 0;
+    let cover: string | null = null;
+    for (const pageRecord of pageDataList) {
+      const pageNumber = pageRecord.pageNumber;
+      const limit = Math.min(perPageImageBudget, 24 - totalImages);
+      if (pageNumber !== 1 && limit <= 0) continue;
+      checkAborted(options.signal);
+      onProgress?.({
+        stage: 'Extracting figures',
+        current: pageNumber,
+        total: pageCount,
+      });
+      const page = pageRecord.page;
+      if (!page) continue;
+      try {
+        if (pageNumber === 1) cover = await renderCover(page);
+        if (limit > 0) {
+          const images = await extractPageImages(page, limit);
+          totalImages += images.length;
+          pageRecord.images = images;
+        }
+      } finally {
+        pageRecord.page = undefined;
+        page.cleanup();
+      }
+    }
+    checkAborted(options.signal);
+
     onProgress?.({ stage: 'Building chapters', current: pageCount, total: pageCount });
 
     const rawLinesByPage = new Map<number, LayoutLine[]>();
