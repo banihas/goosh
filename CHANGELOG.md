@@ -8,6 +8,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - **Chapter Check hands-on coding (web and desktop):** chapters whose material
