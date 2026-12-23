@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { SpeechSettings } from '../components/SpeechSettings';
+import { StudySettings } from '../components/StudySettings';
 import { SyncSettings } from '../components/SyncSettings';
 import { AccountBilling } from '../components/AccountBilling';
 import { DataSettings } from '../components/DataSettings';
@@ -16,6 +17,7 @@ type SectionKey =
   | 'sync'
   | 'account'
   | 'narration'
+  | 'study'
   | 'appearance'
   | 'filter'
   | 'data'
@@ -25,6 +27,7 @@ const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }> = [
   { key: 'sync', label: 'Sync & Account', icon: 'refresh' },
   { key: 'account', label: 'Account & Billing', icon: 'user' },
   { key: 'narration', label: 'Narration', icon: 'headphones' },
+  { key: 'study', label: 'Study', icon: 'check' },
   { key: 'appearance', label: 'Appearance', icon: 'type' },
   { key: 'filter', label: 'Text Filter & Margins', icon: 'filter' },
   { key: 'data', label: 'Data', icon: 'file-text' },
@@ -128,6 +131,8 @@ export function SettingsPage() {
         {section === 'account' && hostedCloud ? <AccountBilling /> : null}
 
         {section === 'narration' ? <SpeechSettings /> : null}
+
+        {section === 'study' ? <StudySettings /> : null}
 
         {section === 'appearance' ? (
           <div className="settings-grid">

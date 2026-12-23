@@ -287,6 +287,60 @@ fn db_delete_reading_queue(state: State<'_, AppState>, book_id: String) -> Resul
     })
 }
 
+/* ---------- Chapter checks ---------- */
+
+#[tauri::command]
+fn db_put_assessment(state: State<'_, AppState>, assessment: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_assessment(&assessment))
+}
+
+#[tauri::command]
+fn db_get_assessment(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_assessment(&id))
+}
+
+#[tauri::command]
+fn db_list_assessments(
+    state: State<'_, AppState>,
+    book_id: Option<String>,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_assessments(book_id.as_deref()))
+}
+
+#[tauri::command]
+fn db_delete_assessment(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    with_db(&state, |db| db.delete_assessment(&id))
+}
+
+#[tauri::command]
+fn db_put_assessment_attempt(state: State<'_, AppState>, attempt: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_assessment_attempt(&attempt))
+}
+
+#[tauri::command]
+fn db_get_assessment_attempt(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_assessment_attempt(&id))
+}
+
+#[tauri::command]
+fn db_list_assessment_attempts(
+    state: State<'_, AppState>,
+    book_id: String,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_assessment_attempts(&book_id))
+}
+
+#[tauri::command]
+fn db_list_attempts_for_assessment(
+    state: State<'_, AppState>,
+    assessment_id: String,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_attempts_for_assessment(&assessment_id))
+}
+
 #[tauri::command]
 fn db_remove_all_local_data(state: State<'_, AppState>) -> Result<(), String> {
     with_db(&state, |db| db.remove_all())?;
@@ -563,6 +617,14 @@ pub fn run() {
             db_list_reading_queue,
             db_save_reading_queue,
             db_delete_reading_queue,
+            db_put_assessment,
+            db_get_assessment,
+            db_list_assessments,
+            db_delete_assessment,
+            db_put_assessment_attempt,
+            db_get_assessment_attempt,
+            db_list_assessment_attempts,
+            db_list_attempts_for_assessment,
             db_remove_all_local_data,
             db_schema_version,
             app_data_paths,

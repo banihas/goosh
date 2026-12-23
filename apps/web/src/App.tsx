@@ -14,6 +14,7 @@ import { ImportPage } from './pages/ImportPage';
 import { ReaderPage } from './pages/ReaderPage';
 import { AskPage } from './pages/AskPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { StudyPage } from './pages/StudyPage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
@@ -220,6 +221,7 @@ export default function App() {
             <Route path="/library" element={<LibraryPage />} />
             <Route path="/import" element={<ImportPage />} />
             <Route path="/reader/:bookId" element={<ReaderPage />} />
+            <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

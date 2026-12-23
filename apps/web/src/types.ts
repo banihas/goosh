@@ -334,6 +334,126 @@ export type SleepTimerMode =
 
 export type NarrationRepeatMode = 'off' | 'sentence' | 'paragraph' | 'chapter';
 
+export const DEFAULT_STUDY_PROVIDER_BASE_URL = 'https://openrouter.ai/api/v1';
+
+export interface StudySettings {
+  providerBaseUrl: string;
+  model: string;
+}
+
+export const DEFAULT_STUDY_SETTINGS: StudySettings = {
+  providerBaseUrl: DEFAULT_STUDY_PROVIDER_BASE_URL,
+  model: '',
+};
+
+export type StudyScope = 'chapter' | 'upToChapter';
+
+export type StudyQuestionType =
+  | 'multiple-choice'
+  | 'true-false'
+  | 'short-answer';
+
+export interface StudySourceAnchor {
+  chapterId: string;
+  chapterTitle: string;
+  paragraphId: string;
+  excerpt: string;
+  page?: number;
+}
+
+interface StudyQuestionBase {
+  id: string;
+  type: StudyQuestionType;
+  prompt: string;
+  explanation: string;
+  commonMistake?: string;
+  sourceAnchor: StudySourceAnchor;
+}
+
+export interface StudyMultipleChoiceQuestion extends StudyQuestionBase {
+  type: 'multiple-choice';
+  options: string[];
+  correctOptionIndex: number;
+}
+
+export interface StudyTrueFalseQuestion extends StudyQuestionBase {
+  type: 'true-false';
+  correctAnswer: boolean;
+}
+
+export interface StudyShortAnswerQuestion extends StudyQuestionBase {
+  type: 'short-answer';
+  referenceAnswer: string;
+  keyPoints: string[];
+}
+
+export type StudyQuestion =
+  | StudyMultipleChoiceQuestion
+  | StudyTrueFalseQuestion
+  | StudyShortAnswerQuestion;
+
+export interface StudyContextSummary {
+  /** Character budget for cumulative checks; null when the whole chapter is sent. */
+  charBudget: number | null;
+  includedCharacters: number;
+  includedChapterIds: string[];
+  omittedChapterIds: string[];
+  omittedEarlierMaterial: boolean;
+  truncated: boolean;
+}
+
+export interface StudyAssessment {
+  id: string;
+  bookId: string;
+  contentHash: string;
+  scope: StudyScope;
+  targetChapterId: string;
+  targetChapterTitle: string;
+  questions: StudyQuestion[];
+  generator: {
+    providerBaseUrl: string;
+    model: string;
+  };
+  generatorVersion: string;
+  contextSummary: StudyContextSummary;
+  createdAt: number;
+}
+
+export interface StudyAnswerDraft {
+  questionId: string;
+  selectedOptionIndex: number | null;
+  trueFalseAnswer: boolean | null;
+  shortAnswerText: string;
+}
+
+export type StudyFeedbackVerdict = 'strong' | 'partial' | 'weak';
+
+export interface StudyShortAnswerFeedback {
+  questionId: string;
+  requestedText: string;
+  verdict: StudyFeedbackVerdict;
+  feedback: string;
+  criteriaMet: string[];
+  criteriaMissed: string[];
+  referenceAnswer: string;
+  createdAt: number;
+}
+
+export interface StudyAttempt {
+  id: string;
+  assessmentId: string;
+  bookId: string;
+  answers: Record<string, StudyAnswerDraft>;
+  status: 'in-progress' | 'submitted';
+  objectiveScore: number;
+  objectiveTotal: number;
+  objectiveAnswered: number;
+  feedback: StudyShortAnswerFeedback[];
+  createdAt: number;
+  updatedAt: number;
+  submittedAt: number | null;
+}
+
 export interface AppSettings {
   chromeTheme: ChromeTheme;
   sidebarCollapsed: boolean;
@@ -343,6 +463,7 @@ export interface AppSettings {
   reader: ReaderSettings;
   textFilter: TextFilterSettings;
   tts: TtsSettings;
+  study: StudySettings;
   syncDirty?: boolean;
 }
 
@@ -355,6 +476,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   reader: DEFAULT_READER_SETTINGS,
   textFilter: DEFAULT_TEXT_FILTER,
   tts: DEFAULT_TTS_SETTINGS,
+  study: DEFAULT_STUDY_SETTINGS,
   syncDirty: false,
 };
 

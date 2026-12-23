@@ -16,6 +16,8 @@ import type {
   ReadingPosition,
   ReadingQueueItem,
   StoredChapter,
+  StudyAssessment,
+  StudyAttempt,
   SyncState,
 } from '../types';
 import type { DeletedBookSnapshot } from './storage';
@@ -350,6 +352,60 @@ export async function moveReadingQueueItem(
   await saveReadingQueue(next);
 }
 
+/* ---------- Chapter checks ---------- */
+
+export async function putAssessment(assessment: StudyAssessment): Promise<void> {
+  await invoke('db_put_assessment', { assessment });
+}
+
+export async function getAssessment(
+  id: string,
+): Promise<StudyAssessment | undefined> {
+  const row = await invoke<StudyAssessment | null>('db_get_assessment', { id });
+  return row ?? undefined;
+}
+
+export async function listAssessments(
+  bookId?: string,
+): Promise<StudyAssessment[]> {
+  return invoke<StudyAssessment[]>('db_list_assessments', {
+    bookId: bookId ?? null,
+  });
+}
+
+export async function deleteAssessment(id: string): Promise<void> {
+  await invoke('db_delete_assessment', { id });
+}
+
+export async function putAssessmentAttempt(
+  attempt: StudyAttempt,
+): Promise<void> {
+  await invoke('db_put_assessment_attempt', { attempt });
+}
+
+export async function getAssessmentAttempt(
+  id: string,
+): Promise<StudyAttempt | undefined> {
+  const row = await invoke<StudyAttempt | null>('db_get_assessment_attempt', {
+    id,
+  });
+  return row ?? undefined;
+}
+
+export async function listAssessmentAttempts(
+  bookId: string,
+): Promise<StudyAttempt[]> {
+  return invoke<StudyAttempt[]>('db_list_assessment_attempts', { bookId });
+}
+
+export async function listAttemptsForAssessment(
+  assessmentId: string,
+): Promise<StudyAttempt[]> {
+  return invoke<StudyAttempt[]>('db_list_attempts_for_assessment', {
+    assessmentId,
+  });
+}
+
 /* ---------- Sync state & full wipe ---------- */
 
 export async function getSyncState(): Promise<SyncState> {
@@ -379,7 +435,9 @@ type StoreName =
   | 'highlights'
   | 'collections'
   | 'collectionBooks'
-  | 'readingQueue';
+  | 'readingQueue'
+  | 'assessments'
+  | 'assessmentAttempts';
 
 type Row = Record<string, unknown>;
 
@@ -468,15 +526,16 @@ export async function openTauriDbShim(): Promise<unknown> {
         });
       },
       index(name: string) {
-        if (name !== 'byBook') {
+        if (name !== 'byBook' && name !== 'byAssessment') {
           throw new Error(`Unsupported index: ${name}`);
         }
+        const indexField = name === 'byBook' ? 'bookId' : 'assessmentId';
         return {
           getAll(key: string) {
             return track(async () => {
               const map = await loadStore(store);
               return [...map.values()]
-                .filter((row) => row.bookId === key)
+                .filter((row) => row[indexField] === key)
                 .map((row) => structuredClone(row));
             });
           },

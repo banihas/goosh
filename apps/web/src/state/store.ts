@@ -66,6 +66,7 @@ import { storeImportedPdf } from '../lib/platform';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { normalizeTextFilter } from '../lib/textFilter';
+import { normalizeStudySettings } from '../lib/study/settings';
 import { buildNarrationUnits } from '../lib/core';
 import { NarrationEngine, type NarrationLocation } from '../lib/tts/engine';
 import {
@@ -321,6 +322,7 @@ interface AppState {
   removeHighlight: (id: string) => Promise<void>;
   startListening: (bookId: string, chapterId?: string) => Promise<void>;
   togglePlay: () => Promise<void>;
+  pauseNarration: () => void;
   nextSentence: () => void;
   prevSentence: () => void;
   setRate: (rate: number) => Promise<void>;
@@ -583,6 +585,7 @@ function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
       ...(source.textFilter ?? {}),
     }),
     tts: normalizeSpeechSettings(source.tts ?? DEFAULT_APP_SETTINGS.tts),
+    study: normalizeStudySettings(source.study),
     syncDirty: source.syncDirty === true,
   };
 }
@@ -883,6 +886,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? normalizeTextFilter({ ...current.textFilter, ...patch.textFilter })
         : current.textFilter,
       tts: patch.tts ? normalizeSpeechSettings(patch.tts) : current.tts,
+      study: patch.study ? normalizeStudySettings(patch.study) : current.study,
       syncDirty:
         patch.syncDirty !== undefined
           ? patch.syncDirty
@@ -2288,6 +2292,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const targetId = state.settings.activeBookId ?? state.selectedBookId ?? state.books[0]?.id;
     if (targetId) await state.startListening(targetId);
+  },
+
+  pauseNarration() {
+    const engine = getEngine();
+    const status = engine.state().status;
+    if (status === 'playing' || status === 'buffering') engine.pause();
   },
 
   nextSentence() {

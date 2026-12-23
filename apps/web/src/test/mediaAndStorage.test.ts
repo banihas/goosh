@@ -229,14 +229,16 @@ describe('IndexedDB v1 -> v2 migration', () => {
     });
     v1.close();
 
-    expect(DB_VERSION).toBe(2);
+    expect(DB_VERSION).toBe(3);
     const db = await openGooshDb();
-    expect(db.version).toBe(2);
+    expect(db.version).toBe(3);
     for (const store of [
       'audioCache',
       'collections',
       'collectionBooks',
       'readingQueue',
+      'assessments',
+      'assessmentAttempts',
     ] as const) {
       expect(db.objectStoreNames.contains(store)).toBe(true);
     }

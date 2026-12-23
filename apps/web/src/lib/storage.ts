@@ -12,11 +12,13 @@ import type {
   ReadingPosition,
   ReadingQueueItem,
   StoredChapter,
+  StudyAssessment,
+  StudyAttempt,
   SyncState,
 } from '../types';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 interface GooshDbSchema extends DBSchema {
   books: { key: string; value: Book };
@@ -58,6 +60,16 @@ interface GooshDbSchema extends DBSchema {
     indexes: { byBook: string; byCollection: string };
   };
   readingQueue: { key: string; value: ReadingQueueItem };
+  assessments: {
+    key: string;
+    value: StudyAssessment;
+    indexes: { byBook: string };
+  };
+  assessmentAttempts: {
+    key: string;
+    value: StudyAttempt;
+    indexes: { byBook: string; byAssessment: string };
+  };
 }
 
 export type GooshDb = IDBPDatabase<GooshDbSchema>;
@@ -113,6 +125,17 @@ export function openGooshDb(): Promise<GooshDb> {
         }
         if (!db.objectStoreNames.contains('readingQueue')) {
           db.createObjectStore('readingQueue', { keyPath: 'bookId' });
+        }
+        if (!db.objectStoreNames.contains('assessments')) {
+          const store = db.createObjectStore('assessments', { keyPath: 'id' });
+          store.createIndex('byBook', 'bookId');
+        }
+        if (!db.objectStoreNames.contains('assessmentAttempts')) {
+          const store = db.createObjectStore('assessmentAttempts', {
+            keyPath: 'id',
+          });
+          store.createIndex('byBook', 'bookId');
+          store.createIndex('byAssessment', 'assessmentId');
         }
       },
     });
@@ -300,6 +323,8 @@ export interface DeletedBookSnapshot {
   positions: ReadingPosition[];
   bookmarks: Bookmark[];
   highlights: Highlight[];
+  assessments: StudyAssessment[];
+  assessmentAttempts: StudyAttempt[];
 }
 
 /** Deletes a book and all of its device-local data, returning a snapshot so
@@ -312,7 +337,16 @@ export async function deleteBookCascade(
   const book = await db.get('books', bookId);
   if (!book) return null;
   const tx = db.transaction(
-    ['books', 'chapters', 'figures', 'positions', 'bookmarks', 'highlights'],
+    [
+      'books',
+      'chapters',
+      'figures',
+      'positions',
+      'bookmarks',
+      'highlights',
+      'assessments',
+      'assessmentAttempts',
+    ],
     'readwrite',
   );
   const chapters = await tx.objectStore('chapters').index('byBook').getAll(bookId);
@@ -320,14 +354,32 @@ export async function deleteBookCascade(
   const positions = await tx.objectStore('positions').index('byBook').getAll(bookId);
   const bookmarks = await tx.objectStore('bookmarks').index('byBook').getAll(bookId);
   const highlights = await tx.objectStore('highlights').index('byBook').getAll(bookId);
+  const assessments = await tx.objectStore('assessments').index('byBook').getAll(bookId);
+  const assessmentAttempts = await tx
+    .objectStore('assessmentAttempts')
+    .index('byBook')
+    .getAll(bookId);
   await tx.objectStore('books').delete(bookId);
   for (const row of chapters) await tx.objectStore('chapters').delete(row.id);
   for (const row of figures) await tx.objectStore('figures').delete(row.id);
   for (const row of positions) await tx.objectStore('positions').delete(row.id);
   for (const row of bookmarks) await tx.objectStore('bookmarks').delete(row.id);
   for (const row of highlights) await tx.objectStore('highlights').delete(row.id);
+  for (const row of assessments) await tx.objectStore('assessments').delete(row.id);
+  for (const row of assessmentAttempts) {
+    await tx.objectStore('assessmentAttempts').delete(row.id);
+  }
   await tx.done;
-  return { book, chapters, figures, positions, bookmarks, highlights };
+  return {
+    book,
+    chapters,
+    figures,
+    positions,
+    bookmarks,
+    highlights,
+    assessments,
+    assessmentAttempts,
+  };
 }
 
 export async function restoreBookSnapshot(
@@ -336,7 +388,16 @@ export async function restoreBookSnapshot(
   if (isTauriRuntime()) { await tauriDb.restoreBookSnapshot(snapshot); return; }
   const db = await openGooshDb();
   const tx = db.transaction(
-    ['books', 'chapters', 'figures', 'positions', 'bookmarks', 'highlights'],
+    [
+      'books',
+      'chapters',
+      'figures',
+      'positions',
+      'bookmarks',
+      'highlights',
+      'assessments',
+      'assessmentAttempts',
+    ],
     'readwrite',
   );
   await tx.objectStore('books').put({
@@ -349,6 +410,12 @@ export async function restoreBookSnapshot(
   for (const row of snapshot.positions) await tx.objectStore('positions').put(row);
   for (const row of snapshot.bookmarks) await tx.objectStore('bookmarks').put(row);
   for (const row of snapshot.highlights) await tx.objectStore('highlights').put(row);
+  for (const row of snapshot.assessments ?? []) {
+    await tx.objectStore('assessments').put(row);
+  }
+  for (const row of snapshot.assessmentAttempts ?? []) {
+    await tx.objectStore('assessmentAttempts').put(row);
+  }
   await tx.done;
 }
 
@@ -624,6 +691,93 @@ export async function moveReadingQueueItem(
   await saveReadingQueue(next);
 }
 
+/* ---------- Chapter checks ---------- */
+
+export async function putAssessment(assessment: StudyAssessment): Promise<void> {
+  if (isTauriRuntime()) { await tauriDb.putAssessment(assessment); return; }
+  const db = await openGooshDb();
+  await db.put('assessments', assessment);
+}
+
+export async function getAssessment(
+  id: string,
+): Promise<StudyAssessment | undefined> {
+  if (isTauriRuntime()) { return tauriDb.getAssessment(id); }
+  const db = await openGooshDb();
+  return db.get('assessments', id);
+}
+
+export async function listAssessments(
+  bookId?: string,
+): Promise<StudyAssessment[]> {
+  if (isTauriRuntime()) { return tauriDb.listAssessments(bookId); }
+  const db = await openGooshDb();
+  const rows =
+    bookId === undefined
+      ? await db.getAll('assessments')
+      : await db.getAllFromIndex('assessments', 'byBook', bookId);
+  return rows.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function deleteAssessment(id: string): Promise<void> {
+  if (isTauriRuntime()) { await tauriDb.deleteAssessment(id); return; }
+  const db = await openGooshDb();
+  const tx = db.transaction(['assessments', 'assessmentAttempts'], 'readwrite');
+  const attempts = await tx
+    .objectStore('assessmentAttempts')
+    .index('byAssessment')
+    .getAll(id);
+  for (const attempt of attempts) {
+    await tx.objectStore('assessmentAttempts').delete(attempt.id);
+  }
+  await tx.objectStore('assessments').delete(id);
+  await tx.done;
+}
+
+export async function putAssessmentAttempt(
+  attempt: StudyAttempt,
+): Promise<void> {
+  if (isTauriRuntime()) { await tauriDb.putAssessmentAttempt(attempt); return; }
+  const db = await openGooshDb();
+  await db.put('assessmentAttempts', attempt);
+}
+
+export async function getAssessmentAttempt(
+  id: string,
+): Promise<StudyAttempt | undefined> {
+  if (isTauriRuntime()) { return tauriDb.getAssessmentAttempt(id); }
+  const db = await openGooshDb();
+  return db.get('assessmentAttempts', id);
+}
+
+export async function listAssessmentAttempts(
+  bookId: string,
+): Promise<StudyAttempt[]> {
+  if (isTauriRuntime()) { return tauriDb.listAssessmentAttempts(bookId); }
+  const db = await openGooshDb();
+  const rows = await db.getAllFromIndex('assessmentAttempts', 'byBook', bookId);
+  return rows.sort(
+    (a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt,
+  );
+}
+
+export async function listAttemptsForAssessment(
+  assessmentId: string,
+): Promise<StudyAttempt[]> {
+  if (isTauriRuntime()) {
+    return tauriDb.listAttemptsForAssessment(assessmentId);
+  }
+  const db = await openGooshDb();
+  const rows = await db.getAllFromIndex(
+    'assessmentAttempts',
+    'byAssessment',
+    assessmentId,
+  );
+  return rows.sort(
+    (a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt,
+  );
+}
+
 /* ---------- Sync state & full wipe ---------- */
 
 export async function getSyncState(): Promise<SyncState> {
@@ -656,6 +810,8 @@ export async function removeAllLocalData(): Promise<void> {
       'collections',
       'collectionBooks',
       'readingQueue',
+      'assessments',
+      'assessmentAttempts',
     ],
     'readwrite',
   );
@@ -671,6 +827,8 @@ export async function removeAllLocalData(): Promise<void> {
     'collections',
     'collectionBooks',
     'readingQueue',
+    'assessments',
+    'assessmentAttempts',
   ] as const) {
     await tx.objectStore(name).clear();
   }

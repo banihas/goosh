@@ -36,6 +36,7 @@ import { ReaderParagraph } from '../components/ReaderParagraph';
 import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { AnnotationExportDialog } from '../components/AnnotationExportDialog';
+import { StudyLauncher } from '../components/StudyLauncher';
 import { Icon } from '../components/Icons';
 import { ActionMenu, type MenuAction } from '../components/ui';
 import {
@@ -1581,6 +1582,15 @@ export function ReaderPage() {
               <div className="reader-sheet-inner">
                 {manualHeading}
                 {entries.map((entry, index) => renderEntry(entry, `c${index}`))}
+                {book && activeChapter ? (
+                  <StudyLauncher
+                    bookId={book.id}
+                    contentHash={book.contentHash}
+                    chapters={chapters}
+                    figures={figures}
+                    chapter={activeChapter}
+                  />
+                ) : null}
                 {nextChapter ? (
                   <div className="next-chapter-card">
                     <h3>{nextChapter.title}</h3>
@@ -1610,6 +1620,15 @@ export function ReaderPage() {
                     )}
                   </div>
                 </div>
+                {safePageIndex === pageCount - 1 && book && activeChapter ? (
+                  <StudyLauncher
+                    bookId={book.id}
+                    contentHash={book.contentHash}
+                    chapters={chapters}
+                    figures={figures}
+                    chapter={activeChapter}
+                  />
+                ) : null}
               </>
             ) : (
               <div className="reader-sheet-inner">
@@ -1621,6 +1640,15 @@ export function ReaderPage() {
                   <p className="reader-p">
                     This chapter has no extracted paragraphs.
                   </p>
+                ) : null}
+                {safePageIndex === pageCount - 1 && book && activeChapter ? (
+                  <StudyLauncher
+                    bookId={book.id}
+                    contentHash={book.contentHash}
+                    chapters={chapters}
+                    figures={figures}
+                    chapter={activeChapter}
+                  />
                 ) : null}
               </div>
             )}

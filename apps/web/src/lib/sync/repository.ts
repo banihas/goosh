@@ -28,6 +28,7 @@ import {
   setSyncState,
 } from '../storage';
 import { normalizeTextFilter } from '../textFilter';
+import { normalizeStudySettings } from '../study/settings';
 import { normalizeTtsSettings, ttsSettingsFromJson, ttsSettingsToJson } from '../tts/settings';
 import type {
   RemoteBook,
@@ -82,6 +83,7 @@ function mergeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
       ...(source.textFilter ?? {}),
     }),
     tts: normalizeTtsSettings(source.tts ?? DEFAULT_TTS_SETTINGS),
+    study: normalizeStudySettings(source.study),
   };
 }
 
