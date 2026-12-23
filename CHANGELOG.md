@@ -8,6 +8,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-23
+
 ### Added
 
 - **Study from Contents (web and desktop):** every contents entry now has an
