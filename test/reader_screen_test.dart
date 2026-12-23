@@ -164,6 +164,28 @@ void main() {
           jsonDecode(settingsRow.readerJson) as Map<String, dynamic>;
       expect(decoded['theme'], 'rose-pine-moon');
       expect(settingsRow.dirty, isTrue);
+      // Rosé Pine Moon keeps dark chrome; Rosé Pine Dawn switches the whole
+      // app chrome (not just the reading sheet) to light.
+      expect(
+        Theme.of(
+          tester.element(find.byKey(const Key('theme-rosePineDawn'))),
+        ).brightness,
+        Brightness.dark,
+      );
+      await tester.tap(find.byKey(const Key('theme-rosePineDawn')));
+      await tester.pumpAndSettle();
+      await _settleDb(tester);
+      expect(
+        Theme.of(
+          tester.element(find.byKey(const Key('theme-rosePineDawn'))),
+        ).brightness,
+        Brightness.light,
+      );
+      final dawnRow = await harness.repository.getSettings();
+      expect(
+        (jsonDecode(dawnRow.readerJson) as Map<String, dynamic>)['theme'],
+        'rose-pine-dawn',
+      );
       // Dismiss the modal sheet.
       await tester.tapAt(const Offset(8, 8));
       await tester.pumpAndSettle();
