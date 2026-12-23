@@ -19,6 +19,7 @@ stay unchanged when `window.__TAURI_INTERNALS__` is absent.
   - `keychain.rs` — `keyring` wrapper (`com.goosh.app` service) with account validation; `#[ignore]` real keychain roundtrip test.
   - `files.rs` — native open/save dialogs via `tauri-plugin-dialog`, file reads/writes, PDF app-data store (`pdf_store_from_path`, `pdf_store_bytes`, `pdf_load`, `pdf_delete`) and drag-drop path helpers.
   - `tts.rs` — native TTS bridge: macOS `say` WAVE clips, Windows `System.Speech` SAPI WAVE clips, identical `tts_list_voices` / `tts_synthesize` command surface.
+  - `coding.rs` — restricted local Go/Rust runner for Chapter Check coding exercises: `coding_detect_toolchains`, `coding_run`, and `coding_cancel`.
   - `core_bridge.rs` — calls into the shared `crates/goosh-core` crate for text filtering, speech chunking, narration cache keys, SHA-256 content hashes, search, annotation export and backup validation.
   - `lib.rs` — Tauri command registration and state setup.
 
@@ -59,6 +60,40 @@ and would add a vendored binary dependency for Windows builds. Keeping pdf.js
 preserves the existing extraction/OCR parity, offline assets and tests; the
 desktop backend stores the original PDF bytes and applies `goosh-core` hashing.
 The tradeoff is that native extraction is not faster than the webview path.
+
+## Native coding runner (Go and Rust)
+
+Browser builds run JavaScript, TypeScript, Python, and SQL in Web Workers; Go
+and Rust require the desktop app and locally installed toolchains:
+
+- Go 1.20+ (`go` on `PATH`, `/usr/local/go/bin`, or `~/go/bin`)
+- Rust with `rustc` 1.80+ (rustup's default toolchain; `~/.cargo/bin` is also
+  probed when `PATH` is minimal for a GUI launch)
+
+Settings → Study and the Chapter Check setup sheet show which languages are
+available. Missing toolchains exclude that language from generated exercises
+and display an install hint.
+
+Commands:
+
+- `coding_detect_toolchains() -> { go: { available, version?, hint? }, rust: { available, version?, hint? } }`
+- `coding_run({ request: { language: "go" | "rust", runId, code, tests: [{ testId, input }] } }) -> { language, compileError?, results, cancelled, error? }`
+- `coding_cancel({ runId })` — marks an active run cancelled so its process is killed.
+
+The command accepts only the fixed `go`/`rust` allowlist and never invokes a
+shell or a user-chosen path. Sources are written into a unique temporary
+directory per call; compilers run with a cleared environment (only `PATH`,
+temporary `HOME`/`TMPDIR`, and on Windows the system variables needed by the
+linker), offline flags such as `GOPROXY=off`, `GOSUMDB=off`,
+`GOTOOLCHAIN=local`, `GOENV=off`, and temp Go caches. Compile errors are
+reported separately from per-test results. Each process has a 20-second compile
+limit and a 5-second per-test wall timeout, kills the child on timeout or
+cancellation, caps stdout/stderr at 64 KB with a truncation flag, and always
+removes the temporary directory. This is a local learning aid, not an
+adversarial sandbox. Unit tests in `coding.rs` cover probing, real Go/Rust runs
+(skipped only when a toolchain is absent), compile errors, missing toolchains,
+timeouts, output caps, cancellation and cleanup. Notebook cells for Go/Rust
+run as independent single-cell programs.
 
 ## Native TTS command contract
 

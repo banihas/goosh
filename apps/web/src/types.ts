@@ -388,7 +388,25 @@ export type StudyScope = 'chapter' | 'upToChapter';
 export type StudyQuestionType =
   | 'multiple-choice'
   | 'true-false'
-  | 'short-answer';
+  | 'short-answer'
+  | 'coding';
+
+export type StudyCodingLanguage =
+  | 'javascript'
+  | 'typescript'
+  | 'python'
+  | 'go'
+  | 'rust'
+  | 'sql';
+
+export const STUDY_CODING_LANGUAGES: StudyCodingLanguage[] = [
+  'javascript',
+  'typescript',
+  'python',
+  'go',
+  'rust',
+  'sql',
+];
 
 export interface StudySourceAnchor {
   chapterId: string;
@@ -424,10 +442,38 @@ export interface StudyShortAnswerQuestion extends StudyQuestionBase {
   keyPoints: string[];
 }
 
+export interface StudyCodingTest {
+  id: string;
+  name: string;
+  hidden: boolean;
+  /** Standard input for programming-language tests. */
+  input?: string;
+  /** Expected standard output for programming-language tests. */
+  expectedOutput?: string;
+}
+
+export interface StudyCodingSqlDetails {
+  /** Schema and seed SQL used to create a fresh in-memory database. */
+  schemaSql: string;
+  /** Reference query used to compute the expected rows deterministically. */
+  referenceQuery: string;
+}
+
+export interface StudyCodingQuestion extends StudyQuestionBase {
+  type: 'coding';
+  language: StudyCodingLanguage;
+  title: string;
+  starterCode: string;
+  referenceSolution: string;
+  tests: StudyCodingTest[];
+  sql?: StudyCodingSqlDetails;
+}
+
 export type StudyQuestion =
   | StudyMultipleChoiceQuestion
   | StudyTrueFalseQuestion
-  | StudyShortAnswerQuestion;
+  | StudyShortAnswerQuestion
+  | StudyCodingQuestion;
 
 export interface StudyContextSummary {
   /** Character budget for cumulative checks; null when the whole chapter is sent. */
@@ -456,11 +502,64 @@ export interface StudyAssessment {
   createdAt: number;
 }
 
+export interface StudyNotebookCell {
+  id: string;
+  kind: 'code' | 'markdown';
+  content: string;
+}
+
 export interface StudyAnswerDraft {
   questionId: string;
   selectedOptionIndex: number | null;
   trueFalseAnswer: boolean | null;
   shortAnswerText: string;
+  /** Latest editor code for a coding question. */
+  codeText?: string;
+  /** Scratchpad notebook cells for a coding question. */
+  notebookCells?: StudyNotebookCell[];
+}
+
+export interface StudyCodingTestOutcome {
+  testId: string;
+  name: string;
+  hidden: boolean;
+  passed: boolean;
+  stdout: string;
+  stderr: string;
+  input?: string;
+  expectedOutput?: string;
+  error?: string;
+  timedOut?: boolean;
+  truncated?: boolean;
+  durationMs: number;
+  /** SQL result rows (capped) and column names. */
+  columns?: string[];
+  rows?: unknown[][];
+  rowsTruncated?: boolean;
+}
+
+export interface StudyCodingResult {
+  questionId: string;
+  language: StudyCodingLanguage;
+  passed: boolean;
+  compileError?: string;
+  error?: string;
+  results: StudyCodingTestOutcome[];
+  ranAt: number;
+  /** True for public sample runs made before we finalize a submission. */
+  publicOnly?: boolean;
+}
+
+export interface StudyCodingReview {
+  questionId: string;
+  code: string;
+  verdict: StudyFeedbackVerdict;
+  feedback: string;
+  whatWorks: string[];
+  whatToFix: string[];
+  approach?: string;
+  complexity?: string;
+  createdAt: number;
 }
 
 export type StudyFeedbackVerdict = 'strong' | 'partial' | 'weak';
@@ -486,6 +585,14 @@ export interface StudyAttempt {
   objectiveTotal: number;
   objectiveAnswered: number;
   feedback: StudyShortAnswerFeedback[];
+  /** Public sample runs, kept so a resumed quiz shows its latest sample results. */
+  codingPreviews?: Record<string, StudyCodingResult>;
+  /** Final graded coding runs, recorded during submission. */
+  codingResults?: Record<string, StudyCodingResult>;
+  /** Opt-in AI reviews of submitted coding answers. */
+  codingReviews?: StudyCodingReview[];
+  codingTotal?: number;
+  codingSolved?: number;
   createdAt: number;
   updatedAt: number;
   submittedAt: number | null;

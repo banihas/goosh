@@ -5,6 +5,7 @@
 //! (`keychain_*`), native text-to-speech (`tts_*`) and shared `goosh-core`
 //! transforms (`core_*`).
 
+mod coding;
 mod core_bridge;
 mod db;
 mod files;
@@ -501,6 +502,32 @@ async fn tts_synthesize(
     .map_err(|e| format!("Speech synthesis task failed: {e}"))?
 }
 
+/* ---------- Local coding runner commands ---------- */
+
+#[tauri::command]
+fn coding_detect_toolchains() -> coding::ToolchainStatus {
+    coding::detect_toolchains()
+}
+
+#[tauri::command]
+fn coding_cancel(run_id: String) {
+    coding::cancel_run(&run_id);
+}
+
+#[tauri::command]
+async fn coding_run(request: coding::CodingRunRequest) -> coding::CodingRunResponse {
+    let language = request.language.clone();
+    tauri::async_runtime::spawn_blocking(move || coding::run_code(&request))
+        .await
+        .unwrap_or_else(|error| coding::CodingRunResponse {
+            language,
+            compile_error: None,
+            results: Vec::new(),
+            cancelled: false,
+            error: Some(format!("The local code runner task failed: {error}")),
+        })
+}
+
 /* ---------- Shared goosh-core bridge ---------- */
 
 #[tauri::command]
@@ -646,6 +673,9 @@ pub fn run() {
             keychain_delete,
             tts_list_voices,
             tts_synthesize,
+            coding_detect_toolchains,
+            coding_cancel,
+            coding_run,
             core_filter_text,
             core_chunk_speech,
             core_narration_cache_key,
@@ -656,4 +686,78 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Goosh desktop");
+}
+
+#[cfg(test)]
+mod coding_command_tests {
+    use super::*;
+
+    #[test]
+    fn toolchain_status_command_reports_availability_and_hints() {
+        let status = coding_detect_toolchains();
+        for info in [&status.go, &status.rust_lang] {
+            if info.available {
+                assert!(info.version.as_deref().unwrap_or("").len() > 3);
+                assert!(info.hint.is_none());
+            } else {
+                assert!(info.version.is_none());
+                assert!(info.hint.as_deref().unwrap_or("").contains("not found"));
+            }
+        }
+    }
+
+    #[test]
+    fn coding_run_command_executes_go_and_rust_when_installed() {
+        let status = coding_detect_toolchains();
+        if status.go.available {
+            let response = tauri::async_runtime::block_on(coding_run(coding::CodingRunRequest {
+                language: "go".to_string(),
+                run_id: "cmd-go".to_string(),
+                code: "package main\nimport \"fmt\"\nfunc main(){ fmt.Println(\"go-ok\") }\n"
+                    .to_string(),
+                tests: vec![coding::CodingTestRequest {
+                    test_id: "t1".to_string(),
+                    input: String::new(),
+                }],
+            }));
+            assert!(
+                response.compile_error.is_none(),
+                "{:?}",
+                response.compile_error
+            );
+            assert_eq!(response.results.len(), 1);
+            assert_eq!(response.results[0].stdout.trim(), "go-ok");
+            assert!(!response.results[0].timed_out);
+        }
+        if status.rust_lang.available {
+            let response = tauri::async_runtime::block_on(coding_run(coding::CodingRunRequest {
+                language: "rust".to_string(),
+                run_id: "cmd-rust".to_string(),
+                code: "fn main(){ println!(\"rust-ok\"); }\n".to_string(),
+                tests: vec![coding::CodingTestRequest {
+                    test_id: "t1".to_string(),
+                    input: String::new(),
+                }],
+            }));
+            assert!(
+                response.compile_error.is_none(),
+                "{:?}",
+                response.compile_error
+            );
+            assert_eq!(response.results.len(), 1);
+            assert_eq!(response.results[0].stdout.trim(), "rust-ok");
+        }
+    }
+
+    #[test]
+    fn coding_run_command_rejects_unsupported_language() {
+        let response = tauri::async_runtime::block_on(coding_run(coding::CodingRunRequest {
+            language: "javascript".to_string(),
+            run_id: "cmd-bad".to_string(),
+            code: "console.log(1)".to_string(),
+            tests: Vec::new(),
+        }));
+        assert!(response.error.is_some());
+        assert!(response.results.is_empty());
+    }
 }

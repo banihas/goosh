@@ -4,18 +4,22 @@ import type {
   StudyAnswerDraft,
   StudyAssessment,
   StudyAttempt,
+  StudyCodingQuestion,
+  StudyCodingResult,
   StudyQuestion,
   StudyShortAnswerFeedback,
   StudyShortAnswerQuestion,
-  StudySourceAnchor,
 } from '../types';
 import {
+  codingCodeForQuestion,
+  codingPreviewForQuestion,
+  codingResultForQuestion,
+  createStudyAttempt,
   emptyStudyAnswerDraft,
   feedbackForQuestion,
   gradeStudyAttempt,
   isObjectiveQuestion,
   latestStudyAttempt,
-  createStudyAttempt,
   requestShortAnswerFeedback,
   studyAnswerDraft,
   studyQuestionCorrectAnswerText,
@@ -23,13 +27,26 @@ import {
   submitStudyAttempt,
   updateStudyAttemptAnswer,
   upsertShortAnswerFeedback,
-  type StudyQuestionResultStatus,
+  withCodingPreview,
+  withCodingResults,
 } from '../lib/study/grading';
 import { useAppStore } from '../state/store';
 import { getStudyApiKey } from '../lib/study/credentials';
-import { studyVerdictLabel, studyScopeLabel } from '../lib/study/labels';
+import { studyScopeLabel, studyVerdictLabel } from '../lib/study/labels';
 import { studySetupIssue } from '../lib/study/settings';
 import { StudyError, studyErrorMessage } from '../lib/study/provider';
+import { createStudyCodeRunner } from '../lib/study/coding/runner';
+import {
+  codingResultFromOutcome,
+  defaultNotebookCells,
+  failedCodingResult,
+  type StudyCodeRunner,
+} from '../lib/study/coding/protocol';
+import {
+  codingReviewForQuestion,
+  requestCodingReview,
+  upsertCodingReview,
+} from '../lib/study/coding/review';
 import {
   getAssessment,
   getBook,
@@ -38,43 +55,24 @@ import {
   putAssessmentAttempt,
 } from '../lib/storage';
 import { Icon } from '../components/Icons';
+import { StudySourceLink } from '../components/StudySourceLink';
+import { StudyCodingWorkspace } from '../components/StudyCodingWorkspace';
+import { StudyCodingResultDetails } from '../components/StudyCodingResultDetails';
+import {
+  StudyCodingReviewPanel,
+  type StudyCodingReviewError,
+} from '../components/StudyCodingReviewPanel';
 
 interface FeedbackErrorState {
   message: string;
   settingsLink: boolean;
 }
 
-function statusLabel(status: StudyQuestionResultStatus): string {
+function statusLabel(status: string): string {
   if (status === 'correct') return 'Correct';
   if (status === 'incorrect') return 'Not quite';
   if (status === 'self-review') return 'Review yourself';
   return 'Not answered';
-}
-
-function SourceLink({
-  bookId,
-  anchor,
-}: {
-  bookId: string;
-  anchor: StudySourceAnchor;
-}) {
-  const to = `/reader/${encodeURIComponent(bookId)}?chapter=${encodeURIComponent(
-    anchor.chapterId,
-  )}&paragraph=${encodeURIComponent(anchor.paragraphId)}`;
-  return (
-    <div className="study-source">
-      <p className="study-source-excerpt">
-        <span className="study-source-label">
-          From the book{typeof anchor.page === 'number' ? `, page ${anchor.page}` : ''}
-        </span>
-        “{anchor.excerpt}”
-      </p>
-      <Link to={to} className="btn btn-ghost btn-sm">
-        Open this passage
-        <Icon name="arrow-right" size={16} />
-      </Link>
-    </div>
-  );
 }
 
 function ShortAnswerReview({
@@ -190,7 +188,7 @@ function ShortAnswerReview({
               </ul>
             </>
           ) : null}
-          <SourceLink bookId={bookId} anchor={question.sourceAnchor} />
+          <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
         </div>
       ) : referenceShown ? (
         <div id={referenceId} className="study-reference">
@@ -210,12 +208,23 @@ function ShortAnswerReview({
           <p>
             <strong>Why:</strong> {question.explanation}
           </p>
-          <SourceLink bookId={bookId} anchor={question.sourceAnchor} />
+          <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
         </div>
       ) : null}
     </div>
   );
 }
+
+type DraftPatch = Partial<
+  Pick<
+    StudyAnswerDraft,
+    | 'selectedOptionIndex'
+    | 'trueFalseAnswer'
+    | 'shortAnswerText'
+    | 'codeText'
+    | 'notebookCells'
+  >
+>;
 
 export function StudyPage() {
   const { assessmentId } = useParams<{ assessmentId: string }>();
@@ -230,12 +239,27 @@ export function StudyPage() {
   const [referenceShown, setReferenceShown] = useState<Record<string, boolean>>({});
   const [feedbackLoading, setFeedbackLoading] = useState<string | null>(null);
   const [feedbackErrors, setFeedbackErrors] = useState<Record<string, FeedbackErrorState>>({});
+  const [codingRunning, setCodingRunning] = useState<Record<string, boolean>>({});
+  const [codingProgress, setCodingProgress] = useState<Record<string, string | null>>({});
+  const [codingErrors, setCodingErrors] = useState<Record<string, string | null>>({});
+  const [reviewLoading, setReviewLoading] = useState<string | null>(null);
+  const [reviewErrors, setReviewErrors] = useState<Record<string, StudyCodingReviewError>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const attemptRef = useRef<StudyAttempt | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const previewControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const reviewControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const submitControllerRef = useRef<AbortController | null>(null);
+  const runnerRef = useRef<StudyCodeRunner | null>(null);
   const mountedRef = useRef(true);
+
+  const getRunner = useCallback((): StudyCodeRunner => {
+    if (!runnerRef.current) runnerRef.current = createStudyCodeRunner();
+    return runnerRef.current;
+  }, []);
 
   const persistAttempt = useCallback(
     (next: StudyAttempt, immediate = false) => {
@@ -276,15 +300,27 @@ export function StudyPage() {
         const latest = attemptRef.current;
         if (latest) void putAssessmentAttempt(latest);
       }
-      for (const controller of feedbackControllersRef.current.values()) {
-        controller.abort();
-      }
+      for (const controller of feedbackControllersRef.current.values()) controller.abort();
+      for (const controller of previewControllersRef.current.values()) controller.abort();
+      for (const controller of reviewControllersRef.current.values()) controller.abort();
+      submitControllerRef.current?.abort();
       feedbackControllersRef.current.clear();
+      previewControllersRef.current.clear();
+      reviewControllersRef.current.clear();
+      runnerRef.current?.dispose();
+      runnerRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    for (const controller of feedbackControllersRef.current.values()) controller.abort();
+    for (const controller of previewControllersRef.current.values()) controller.abort();
+    for (const controller of reviewControllersRef.current.values()) controller.abort();
+    submitControllerRef.current?.abort();
+    feedbackControllersRef.current.clear();
+    previewControllersRef.current.clear();
+    reviewControllersRef.current.clear();
     setLoading(true);
     setLoadError(null);
     setAssessment(null);
@@ -297,7 +333,13 @@ export function StudyPage() {
     setReferenceShown({});
     setFeedbackLoading(null);
     setFeedbackErrors({});
+    setCodingRunning({});
+    setCodingProgress({});
+    setCodingErrors({});
+    setReviewLoading(null);
+    setReviewErrors({});
     setSubmitting(false);
+    setSubmitError(null);
 
     if (!assessmentId) {
       setLoadError('This chapter check is not available.');
@@ -381,6 +423,9 @@ export function StudyPage() {
   const shortAnswerCount = assessment.questions.filter(
     (question) => question.type === 'short-answer',
   ).length;
+  const codingCount = assessment.questions.filter(
+    (question) => question.type === 'coding',
+  ).length;
   const readerChapterPath = `/reader/${encodeURIComponent(
     assessment.bookId,
   )}?chapter=${encodeURIComponent(assessment.targetChapterId)}`;
@@ -398,11 +443,7 @@ export function StudyPage() {
     ? studyAnswerDraft(attempt, question.id)
     : undefined;
 
-  const updateCurrentAnswer = (
-    patch: Partial<
-      Pick<StudyAnswerDraft, 'selectedOptionIndex' | 'trueFalseAnswer' | 'shortAnswerText'>
-    >,
-  ) => {
+  const updateCurrentAnswer = (patch: DraftPatch) => {
     if (!question || !attemptRef.current) return;
     const existing =
       attemptRef.current.answers[question.id] ?? emptyStudyAnswerDraft(question.id);
@@ -426,25 +467,173 @@ export function StudyPage() {
     );
   };
 
+  const handleRunSample = async (codingQuestion: StudyCodingQuestion) => {
+    const currentAttempt = attemptRef.current;
+    if (!currentAttempt || !mountedRef.current) return;
+    const questionId = codingQuestion.id;
+    previewControllersRef.current.get(questionId)?.abort();
+    const controller = new AbortController();
+    previewControllersRef.current.set(questionId, controller);
+    setCodingErrors((previous) => ({ ...previous, [questionId]: null }));
+    setCodingRunning((previous) => ({ ...previous, [questionId]: true }));
+    setCodingProgress((previous) => ({
+      ...previous,
+      [questionId]: 'Starting the local runner…',
+    }));
+    try {
+      const draftForRun = studyAnswerDraft(currentAttempt, questionId);
+      const code = codingCodeForQuestion(codingQuestion, draftForRun);
+      const publicTests = codingQuestion.tests.filter((test) => !test.hidden);
+      const outcome = await getRunner().run(
+        {
+          language: codingQuestion.language,
+          code,
+          tests: publicTests,
+          ...(codingQuestion.sql ? { sql: codingQuestion.sql } : {}),
+        },
+        {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!mountedRef.current || controller.signal.aborted) return;
+            setCodingProgress((previous) => ({
+              ...previous,
+              [questionId]: progress.message,
+            }));
+          },
+        },
+      );
+      if (controller.signal.aborted || !mountedRef.current) return;
+      const result = codingResultFromOutcome(codingQuestion, outcome, true);
+      if (attemptRef.current) {
+        persistAttempt(withCodingPreview(attemptRef.current, result));
+      }
+    } catch (caught) {
+      if (caught instanceof StudyError && caught.code === 'cancelled') return;
+      if (!mountedRef.current || controller.signal.aborted) return;
+      setCodingErrors((previous) => ({
+        ...previous,
+        [questionId]: studyErrorMessage(caught),
+      }));
+    } finally {
+      if (previewControllersRef.current.get(questionId) === controller) {
+        previewControllersRef.current.delete(questionId);
+      }
+      if (mountedRef.current) {
+        setCodingRunning((previous) => ({ ...previous, [questionId]: false }));
+        setCodingProgress((previous) => ({ ...previous, [questionId]: null }));
+      }
+    }
+  };
+
+  const handleCancelSample = (questionId: string) => {
+    previewControllersRef.current.get(questionId)?.abort();
+  };
+
   const handleSubmit = async () => {
     if (!attemptRef.current || submitting) return;
     setSubmitting(true);
+    setSubmitError(null);
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    const submittedAttempt = submitStudyAttempt(
-      assessment,
-      attemptRef.current,
-      Date.now(),
+    for (const controller of previewControllersRef.current.values()) controller.abort();
+    previewControllersRef.current.clear();
+    const controller = new AbortController();
+    submitControllerRef.current = controller;
+    let working = attemptRef.current;
+    const codingQuestions = assessment.questions.filter(
+      (item): item is StudyCodingQuestion => item.type === 'coding',
     );
-    attemptRef.current = submittedAttempt;
-    setAttemptState(submittedAttempt);
     try {
-      await putAssessmentAttempt(submittedAttempt);
+      if (codingQuestions.length > 0) {
+        const runner = getRunner();
+        const results: Record<string, StudyCodingResult> = {};
+        for (const codingQuestion of codingQuestions) {
+          if (controller.signal.aborted) {
+            throw new StudyError('cancelled', 'Submission cancelled.');
+          }
+          const questionId = codingQuestion.id;
+          const questionDraft = studyAnswerDraft(working, questionId);
+          const code = codingCodeForQuestion(codingQuestion, questionDraft);
+          setCodingRunning((previous) => ({ ...previous, [questionId]: true }));
+          setCodingProgress((previous) => ({
+            ...previous,
+            [questionId]: 'Running all tests…',
+          }));
+          setCodingErrors((previous) => ({ ...previous, [questionId]: null }));
+          try {
+            const outcome = await runner.run(
+              {
+                language: codingQuestion.language,
+                code,
+                tests: codingQuestion.tests,
+                ...(codingQuestion.sql ? { sql: codingQuestion.sql } : {}),
+              },
+              {
+                signal: controller.signal,
+                onProgress: (progress) => {
+                  if (!mountedRef.current || controller.signal.aborted) return;
+                  setCodingProgress((previous) => ({
+                    ...previous,
+                    [questionId]: progress.message,
+                  }));
+                },
+              },
+            );
+            results[questionId] = codingResultFromOutcome(
+              codingQuestion,
+              outcome,
+              false,
+            );
+          } catch (caught) {
+            if (caught instanceof StudyError && caught.code === 'cancelled') {
+              throw caught;
+            }
+            results[questionId] = failedCodingResult(
+              codingQuestion,
+              studyErrorMessage(caught),
+            );
+          } finally {
+            if (mountedRef.current) {
+              setCodingRunning((previous) => ({ ...previous, [questionId]: false }));
+              setCodingProgress((previous) => ({ ...previous, [questionId]: null }));
+            }
+          }
+        }
+        if (controller.signal.aborted) {
+          throw new StudyError('cancelled', 'Submission cancelled.');
+        }
+        working = withCodingResults(working, results, Date.now());
+      }
+      const submittedAttempt = submitStudyAttempt(assessment, working, Date.now());
+      attemptRef.current = submittedAttempt;
+      setAttemptState(submittedAttempt);
+      try {
+        await putAssessmentAttempt(submittedAttempt);
+      } catch {
+        if (mountedRef.current) {
+          setSubmitError('Your answers were graded but could not be saved. Try again.');
+        }
+      }
+      if (mountedRef.current) {
+        setRevealed({});
+        setReferenceShown({});
+        setQuestionIndex(0);
+      }
+    } catch (caught) {
+      if (caught instanceof StudyError && caught.code === 'cancelled') {
+        if (mountedRef.current) {
+          setSubmitError('Submission cancelled. Your answers are still here.');
+        }
+      } else if (mountedRef.current) {
+        setSubmitError(studyErrorMessage(caught));
+      }
     } finally {
-      setSubmitting(false);
-      setQuestionIndex(0);
+      if (submitControllerRef.current === controller) {
+        submitControllerRef.current = null;
+      }
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 
@@ -514,12 +703,95 @@ export function StudyPage() {
     }
   };
 
+  const handleRequestReview = async (codingQuestion: StudyCodingQuestion) => {
+    if (!attemptRef.current) return;
+    const questionId = codingQuestion.id;
+    setReviewErrors((previous) => {
+      const next = { ...previous };
+      delete next[questionId];
+      return next;
+    });
+    const currentDraft = studyAnswerDraft(attemptRef.current, questionId);
+    const userCode = codingCodeForQuestion(codingQuestion, currentDraft);
+    if (!userCode.trim()) {
+      setReviewErrors((previous) => ({
+        ...previous,
+        [questionId]: {
+          message: 'Write some code before asking for a review.',
+          settingsLink: false,
+        },
+      }));
+      return;
+    }
+    const settings = useAppStore.getState().settings.study;
+    const apiKey = await getStudyApiKey();
+    const issue = studySetupIssue(settings, Boolean(apiKey));
+    if (!apiKey || issue) {
+      setReviewErrors((previous) => ({
+        ...previous,
+        [questionId]: {
+          message:
+            issue ?? 'Add an API key in Settings → Study to review your solution.',
+          settingsLink: true,
+        },
+      }));
+      return;
+    }
+    const controller = new AbortController();
+    reviewControllersRef.current.get(questionId)?.abort();
+    reviewControllersRef.current.set(questionId, controller);
+    setReviewLoading(questionId);
+    try {
+      const review = await requestCodingReview({
+        question: codingQuestion,
+        userCode,
+        settings,
+        apiKey,
+        signal: controller.signal,
+      });
+      if (!mountedRef.current) return;
+      const latestAttempt = attemptRef.current;
+      if (!latestAttempt) return;
+      const next = upsertCodingReview(latestAttempt, review);
+      attemptRef.current = next;
+      setAttemptState(next);
+      await putAssessmentAttempt(next);
+    } catch (caught) {
+      if (caught instanceof StudyError && caught.code === 'cancelled') return;
+      if (!mountedRef.current) return;
+      const settingsLink =
+        caught instanceof StudyError &&
+        (caught.code === 'missing-key' ||
+          caught.code === 'invalid-config' ||
+          caught.code === 'unauthorized');
+      setReviewErrors((previous) => ({
+        ...previous,
+        [questionId]: {
+          message: studyErrorMessage(caught),
+          settingsLink,
+        },
+      }));
+    } finally {
+      if (reviewControllersRef.current.get(questionId) === controller) {
+        reviewControllersRef.current.delete(questionId);
+      }
+      if (mountedRef.current) {
+        setReviewLoading((current) => (current === questionId ? null : current));
+      }
+    }
+  };
+
   const handleRetake = async () => {
     if (!assessment) return;
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    for (const controller of previewControllersRef.current.values()) controller.abort();
+    for (const controller of reviewControllersRef.current.values()) controller.abort();
+    submitControllerRef.current?.abort();
+    previewControllersRef.current.clear();
+    reviewControllersRef.current.clear();
     const fresh = createStudyAttempt(assessment, { now: Date.now() });
     attemptRef.current = fresh;
     setAttemptState(fresh);
@@ -528,6 +800,12 @@ export function StudyPage() {
     setReferenceShown({});
     setFeedbackErrors({});
     setFeedbackLoading(null);
+    setCodingRunning({});
+    setCodingProgress({});
+    setCodingErrors({});
+    setReviewLoading(null);
+    setReviewErrors({});
+    setSubmitError(null);
     await putAssessmentAttempt(fresh);
   };
 
@@ -551,7 +829,10 @@ export function StudyPage() {
       {contextNote ? <p className="study-context-note">{contextNote}</p> : null}
 
       {!submitted && question && draft ? (
-        <section className="study-quiz" aria-label="Chapter check questions">
+        <section
+          className={`study-quiz${question.type === 'coding' ? ' is-coding' : ''}`}
+          aria-label="Chapter check questions"
+        >
           <div className="study-quiz-top">
             <p className="study-progress" role="status" aria-live="polite">
               Question {questionIndex + 1} of {assessment.questions.length}
@@ -565,7 +846,24 @@ export function StudyPage() {
             </div>
           </div>
 
-          {question.type === 'short-answer' ? (
+          {question.type === 'coding' ? (
+            <StudyCodingWorkspace
+              key={question.id}
+              question={question}
+              codeText={codingCodeForQuestion(question, draft)}
+              notebookCells={draft.notebookCells ?? defaultNotebookCells(question.starterCode)}
+              onChangeCode={(code) => updateCurrentAnswer({ codeText: code })}
+              onChangeNotebookCells={(cells) => updateCurrentAnswer({ notebookCells: cells })}
+              preview={codingPreviewForQuestion(attempt, question.id)}
+              running={Boolean(codingRunning[question.id])}
+              progressMessage={codingProgress[question.id] ?? null}
+              runError={codingErrors[question.id] ?? null}
+              onRunSample={() => void handleRunSample(question)}
+              onCancelRun={() => handleCancelSample(question.id)}
+              runner={getRunner()}
+              disabled={submitting}
+            />
+          ) : question.type === 'short-answer' ? (
             <div className="study-question">
               <label
                 className="study-question-prompt"
@@ -620,26 +918,28 @@ export function StudyPage() {
                         </label>
                       );
                     })
-                  : question.options.map((option, index) => {
-                      const checked = draft.selectedOptionIndex === index;
-                      return (
-                        <label
-                          key={`${question.id}-${index}`}
-                          className={`study-option${checked ? ' is-selected' : ''}`}
-                        >
-                          <input
-                            type="radio"
-                            name={`study-answer-${question.id}`}
-                            value={String(index)}
-                            checked={checked}
-                            onChange={() =>
-                              updateCurrentAnswer({ selectedOptionIndex: index })
-                            }
-                          />
-                          <span>{option}</span>
-                        </label>
-                      );
-                    })}
+                  : question.type === 'multiple-choice'
+                    ? question.options.map((option, index) => {
+                        const checked = draft.selectedOptionIndex === index;
+                        return (
+                          <label
+                            key={`${question.id}-${index}`}
+                            className={`study-option${checked ? ' is-selected' : ''}`}
+                          >
+                            <input
+                              type="radio"
+                              name={`study-answer-${question.id}`}
+                              value={String(index)}
+                              checked={checked}
+                              onChange={() =>
+                                updateCurrentAnswer({ selectedOptionIndex: index })
+                              }
+                            />
+                            <span>{option}</span>
+                          </label>
+                        );
+                      })
+                    : null}
               </div>
             </fieldset>
           )}
@@ -648,34 +948,53 @@ export function StudyPage() {
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              disabled={questionIndex === 0}
+              disabled={questionIndex === 0 || submitting}
               onClick={() => void goToQuestion(questionIndex - 1)}
             >
               <Icon name="back" size={16} />
               Back
             </button>
-            {questionIndex === assessment.questions.length - 1 ? (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={submitting}
-                onClick={() => void handleSubmit()}
-              >
-                {submitting ? 'Submitting…' : 'Submit answers'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-tonal btn-sm"
-                onClick={() => void goToQuestion(questionIndex + 1)}
-              >
-                Next
-                <Icon name="forward" size={16} />
-              </button>
-            )}
+            <div className="study-quiz-nav-actions">
+              {submitting && codingCount > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => submitControllerRef.current?.abort()}
+                >
+                  Cancel
+                </button>
+              ) : null}
+              {questionIndex === assessment.questions.length - 1 ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={submitting}
+                  onClick={() => void handleSubmit()}
+                >
+                  {submitting ? 'Running tests…' : 'Submit answers'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-tonal btn-sm"
+                  disabled={submitting}
+                  onClick={() => void goToQuestion(questionIndex + 1)}
+                >
+                  Next
+                  <Icon name="forward" size={16} />
+                </button>
+              )}
+            </div>
           </div>
+          {submitError ? (
+            <div className="study-error" role="alert">
+              <p>{submitError}</p>
+            </div>
+          ) : null}
           <p className="muted small study-quiz-hint">
-            You can move back and change any answer before submitting.
+            {codingCount > 0
+              ? 'You can move back and change any answer before submitting. Coding answers run all tests, including hidden tests, when you submit.'
+              : 'You can move back and change any answer before submitting.'}
           </p>
         </section>
       ) : null}
@@ -684,11 +1003,17 @@ export function StudyPage() {
         <section className="study-results" aria-labelledby="study-results-title">
           <div className="study-score-card">
             <h2 id="study-results-title">Your check</h2>
-            <p className="study-score" role="status">
-              {grade.objectiveTotal > 0
-                ? `You got ${grade.objectiveScore} of ${grade.objectiveTotal} multiple-choice and true/false questions right.`
-                : 'This check has short-answer questions to review.'}
-            </p>
+            {grade.objectiveTotal > 0 ? (
+              <p className="study-score" role="status">
+                You got {grade.objectiveScore} of {grade.objectiveTotal}{' '}
+                multiple-choice and true/false questions right.
+              </p>
+            ) : null}
+            {grade.codingTotal > 0 ? (
+              <p className="study-score">
+                {grade.codingSolved} of {grade.codingTotal} hands-on solved.
+              </p>
+            ) : null}
             {grade.objectiveTotal > 0 &&
             grade.objectiveAnswered < grade.objectiveTotal ? (
               <p className="muted small">
@@ -707,6 +1032,11 @@ export function StudyPage() {
                   : `${shortAnswerCount} short answers are ready to review yourself.`}
               </p>
             ) : null}
+            {grade.objectiveTotal === 0 && shortAnswerCount === 0 && codingCount > 0 ? (
+              <p className="muted small">
+                Hands-on exercises are checked by their public and hidden tests.
+              </p>
+            ) : null}
           </div>
 
           <ol className="study-result-list">
@@ -717,7 +1047,7 @@ export function StudyPage() {
               return (
                 <li key={item.id}>
                   <article
-                    className="study-result-card"
+                    className={`study-result-card${item.type === 'coding' ? ' is-coding' : ''}`}
                     aria-labelledby={`study-result-${item.id}`}
                   >
                     <div className="study-result-head">
@@ -733,69 +1063,112 @@ export function StudyPage() {
                       id={`study-result-${item.id}`}
                       className="study-result-prompt"
                     >
-                      {item.prompt}
+                      {item.type === 'coding' ? item.title : item.prompt}
                     </h3>
-                    <div className="study-answer-review">
-                      <span className="study-answer-label">Your answer</span>
-                      <p>{studyUserAnswerText(item, attempt.answers[item.id])}</p>
-                    </div>
-                    {isObjectiveQuestion(item) ? (
-                      <div className="study-review-block">
-                        <button
-                          type="button"
-                          className="btn btn-tonal btn-sm"
-                          aria-expanded={Boolean(revealed[item.id])}
-                          aria-controls={`study-explain-${item.id}`}
-                          onClick={() =>
-                            setRevealed((previous) => ({
+                    {item.type === 'coding' ? (
+                      <>
+                        <div className="study-answer-review">
+                          <span className="study-answer-label">Your code</span>
+                          <pre className="study-code-block">
+                            <code>
+                              {studyUserAnswerText(item, attempt.answers[item.id])}
+                            </code>
+                          </pre>
+                        </div>
+                        {(() => {
+                          const codingResult = codingResultForQuestion(attempt, item.id);
+                          return codingResult ? (
+                            <StudyCodingResultDetails
+                              result={codingResult}
+                              mode="final"
+                            />
+                          ) : (
+                            <p className="muted small">
+                              No test results were recorded for this exercise.
+                            </p>
+                          );
+                        })()}
+                        <StudyCodingReviewPanel
+                          question={item}
+                          bookId={assessment.bookId}
+                          review={codingReviewForQuestion(attempt, item.id)}
+                          loading={reviewLoading === item.id}
+                          error={reviewErrors[item.id]}
+                          referenceShown={Boolean(referenceShown[item.id])}
+                          onToggleReference={() =>
+                            setReferenceShown((previous) => ({
                               ...previous,
                               [item.id]: !previous[item.id],
                             }))
                           }
-                        >
-                          {revealed[item.id] ? 'Hide explanation' : 'Explain answer'}
-                        </button>
-                        {revealed[item.id] ? (
-                          <div
-                            id={`study-explain-${item.id}`}
-                            className="study-explanation"
-                          >
-                            <p>
-                              <strong>Correct answer:</strong>{' '}
-                              {studyQuestionCorrectAnswerText(item)}
-                            </p>
-                            <p>
-                              <strong>Why:</strong> {item.explanation}
-                            </p>
-                            {item.commonMistake ? (
-                              <p>
-                                <strong>Common mistake:</strong> {item.commonMistake}
-                              </p>
-                            ) : null}
-                            <SourceLink
-                              bookId={assessment.bookId}
-                              anchor={item.sourceAnchor}
-                            />
-                          </div>
-                        ) : null}
-                      </div>
+                          onRequestReview={() => void handleRequestReview(item)}
+                        />
+                      </>
                     ) : (
-                      <ShortAnswerReview
-                        question={item}
-                        attempt={attempt}
-                        bookId={assessment.bookId}
-                        feedback={feedback}
-                        loading={feedbackLoading === item.id}
-                        error={feedbackErrors[item.id]}
-                        referenceShown={Boolean(referenceShown[item.id])}
-                        onRequestFeedback={() => void handleRequestFeedback(item)}
-                        onToggleReference={() =>
-                          setReferenceShown((previous) => ({
-                            ...previous,
-                            [item.id]: !previous[item.id],
-                          }))
-                        }
-                      />
+                      <>
+                        <div className="study-answer-review">
+                          <span className="study-answer-label">Your answer</span>
+                          <p>{studyUserAnswerText(item, attempt.answers[item.id])}</p>
+                        </div>
+                        {isObjectiveQuestion(item) ? (
+                          <div className="study-review-block">
+                            <button
+                              type="button"
+                              className="btn btn-tonal btn-sm"
+                              aria-expanded={Boolean(revealed[item.id])}
+                              aria-controls={`study-explain-${item.id}`}
+                              onClick={() =>
+                                setRevealed((previous) => ({
+                                  ...previous,
+                                  [item.id]: !previous[item.id],
+                                }))
+                              }
+                            >
+                              {revealed[item.id] ? 'Hide explanation' : 'Explain answer'}
+                            </button>
+                            {revealed[item.id] ? (
+                              <div
+                                id={`study-explain-${item.id}`}
+                                className="study-explanation"
+                              >
+                                <p>
+                                  <strong>Correct answer:</strong>{' '}
+                                  {studyQuestionCorrectAnswerText(item)}
+                                </p>
+                                <p>
+                                  <strong>Why:</strong> {item.explanation}
+                                </p>
+                                {item.commonMistake ? (
+                                  <p>
+                                    <strong>Common mistake:</strong> {item.commonMistake}
+                                  </p>
+                                ) : null}
+                                <StudySourceLink
+                                  bookId={assessment.bookId}
+                                  anchor={item.sourceAnchor}
+                                />
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <ShortAnswerReview
+                            question={item}
+                            attempt={attempt}
+                            bookId={assessment.bookId}
+                            feedback={feedback}
+                            loading={feedbackLoading === item.id}
+                            error={feedbackErrors[item.id]}
+                            referenceShown={Boolean(referenceShown[item.id])}
+                            onRequestFeedback={() => void handleRequestFeedback(item)}
+                            onToggleReference={() =>
+                              setReferenceShown((previous) => ({
+                                ...previous,
+                                [item.id]: !previous[item.id],
+                              }))
+                            }
+                          />
+                        )}
+                      </>
                     )}
                   </article>
                 </li>

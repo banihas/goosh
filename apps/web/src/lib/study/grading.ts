@@ -2,6 +2,8 @@ import type {
   StudyAnswerDraft,
   StudyAssessment,
   StudyAttempt,
+  StudyCodingQuestion,
+  StudyCodingResult,
   StudyFeedbackVerdict,
   StudyMultipleChoiceQuestion,
   StudyQuestion,
@@ -56,6 +58,9 @@ export function isQuestionAnswered(
   }
   if (question.type === 'true-false') {
     return typeof draft.trueFalseAnswer === 'boolean';
+  }
+  if (question.type === 'coding') {
+    return typeof draft.codeText === 'string' && draft.codeText.trim().length > 0;
   }
   return draft.shortAnswerText.trim().length > 0;
 }
@@ -124,6 +129,9 @@ export interface StudyAttemptGrade {
   objectiveScore: number;
   objectiveTotal: number;
   objectiveAnswered: number;
+  codingTotal: number;
+  codingSolved: number;
+  codingAttempted: number;
   results: StudyQuestionResult[];
 }
 
@@ -134,6 +142,9 @@ export function gradeStudyAttempt(
   let objectiveScore = 0;
   let objectiveTotal = 0;
   let objectiveAnswered = 0;
+  let codingTotal = 0;
+  let codingSolved = 0;
+  let codingAttempted = 0;
   const results: StudyQuestionResult[] = [];
   for (const question of assessment.questions) {
     const draft = attempt.answers[question.id];
@@ -160,6 +171,28 @@ export function gradeStudyAttempt(
       });
       continue;
     }
+    if (question.type === 'coding') {
+      codingTotal += 1;
+      const codingResult = attempt.codingResults?.[question.id];
+      if (codingResult) {
+        codingAttempted += 1;
+        if (codingResult.passed) codingSolved += 1;
+        results.push({
+          questionId: question.id,
+          type: question.type,
+          status: codingResult.passed ? 'correct' : 'incorrect',
+          answered: true,
+        });
+        continue;
+      }
+      results.push({
+        questionId: question.id,
+        type: question.type,
+        status: 'unanswered',
+        answered: false,
+      });
+      continue;
+    }
     results.push({
       questionId: question.id,
       type: question.type,
@@ -167,7 +200,15 @@ export function gradeStudyAttempt(
       answered,
     });
   }
-  return { objectiveScore, objectiveTotal, objectiveAnswered, results };
+  return {
+    objectiveScore,
+    objectiveTotal,
+    objectiveAnswered,
+    codingTotal,
+    codingSolved,
+    codingAttempted,
+    results,
+  };
 }
 
 export function submitStudyAttempt(
@@ -182,6 +223,8 @@ export function submitStudyAttempt(
     objectiveScore: grade.objectiveScore,
     objectiveTotal: grade.objectiveTotal,
     objectiveAnswered: grade.objectiveAnswered,
+    codingTotal: grade.codingTotal,
+    codingSolved: grade.codingSolved,
     updatedAt: now,
     submittedAt: now,
   };
@@ -200,6 +243,9 @@ export function studyQuestionCorrectAnswerText(question: StudyQuestion): string 
   }
   if (question.type === 'true-false') {
     return question.correctAnswer ? 'True' : 'False';
+  }
+  if (question.type === 'coding') {
+    return question.referenceSolution;
   }
   return question.referenceAnswer;
 }
@@ -221,6 +267,10 @@ export function studyUserAnswerText(
       return draft.trueFalseAnswer ? 'True' : 'False';
     }
     return 'No answer';
+  }
+  if (question.type === 'coding') {
+    const code = draft.codeText ?? '';
+    return code.trim() ? code : 'No answer';
   }
   const text = draft.shortAnswerText.trim();
   return text || 'No answer';
@@ -369,6 +419,56 @@ export async function requestShortAnswerFeedback(
     referenceAnswer: input.question.referenceAnswer,
     createdAt: input.now ?? Date.now(),
   };
+}
+
+export function codingCodeForQuestion(
+  question: StudyCodingQuestion,
+  draft: StudyAnswerDraft | undefined,
+): string {
+  return draft?.codeText ?? question.starterCode;
+}
+
+export function withCodingPreview(
+  attempt: StudyAttempt,
+  result: StudyCodingResult,
+): StudyAttempt {
+  return {
+    ...attempt,
+    codingPreviews: {
+      ...(attempt.codingPreviews ?? {}),
+      [result.questionId]: result,
+    },
+    updatedAt: result.ranAt,
+  };
+}
+
+export function withCodingResults(
+  attempt: StudyAttempt,
+  results: Record<string, StudyCodingResult>,
+  now = Date.now(),
+): StudyAttempt {
+  return {
+    ...attempt,
+    codingResults: {
+      ...(attempt.codingResults ?? {}),
+      ...results,
+    },
+    updatedAt: now,
+  };
+}
+
+export function codingResultForQuestion(
+  attempt: StudyAttempt,
+  questionId: string,
+): StudyCodingResult | null {
+  return attempt.codingResults?.[questionId] ?? null;
+}
+
+export function codingPreviewForQuestion(
+  attempt: StudyAttempt,
+  questionId: string,
+): StudyCodingResult | null {
+  return attempt.codingPreviews?.[questionId] ?? null;
 }
 
 export function upsertShortAnswerFeedback(

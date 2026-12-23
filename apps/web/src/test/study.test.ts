@@ -982,7 +982,7 @@ describe('study generation and response validation', () => {
         providerBaseUrl: 'https://provider.test/v1',
         model: 'test-model',
       },
-      generatorVersion: 'study-foundation-1',
+      generatorVersion: 'study-foundation-2',
       createdAt: 1234,
       contextSummary: {
         charBudget: null,

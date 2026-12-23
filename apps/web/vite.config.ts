@@ -68,16 +68,19 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: [
-          '**/*.{js,mjs,css,html,png,svg,ico,ttf,woff2,pdf,webmanifest,wasm,gz}',
+          '**/*.{js,mjs,css,html,png,svg,ico,ttf,woff2,pdf,webmanifest,wasm,gz,zip,json}',
         ],
         navigateFallback: '/index.html',
-        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
       },
     }),
   ],
+  worker: {
+    format: 'es',
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1600,

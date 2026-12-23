@@ -131,6 +131,43 @@ provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
   `public/ocr/` (`tesseract.min.js`, `worker.min.js`,
   `tesseract-core-lstm.wasm.js` + wasm, `eng.traineddata.gz`).
 
+## Chapter Check coding exercises and local runtimes
+
+When a chapter contains code or programming instruction, Chapter Check can mix
+a small number of hands-on coding exercises into the objective questions
+(1 for a 5-question check, up to 2 for 8/10). Settings → Study holds the single
+provider URL/model/API key; the provider is only called to write questions,
+explain answers, and review a submitted solution when explicitly requested.
+
+- **Runners:** JavaScript, TypeScript, Python, and SQL run locally in disposable
+  Web Workers. Go and Rust are unavailable in a plain browser and only run in
+  the desktop app through the restricted `coding_run` command (see
+  `apps/desktop/README.md`). User code never runs in the app main thread and
+  never receives the Study API key.
+- **Vendored runtime assets:** `scripts/vendor-study-runtimes.mjs` copies the
+  pinned Pyodide and sql.js WASM assets from `node_modules` into
+  `public/study-runtimes/` during `pnpm dev`/`pnpm build` (and
+  `pnpm vendor:runtimes`). The folder is gitignored and must not be committed.
+  The PWA precache includes these files so offline use works once cached; the
+  TypeScript compiler is a separate lazy chunk loaded only for TypeScript.
+- **CodeMirror 6** is dynamically imported when a coding exercise first opens;
+  a plain textarea remains available as an explicit and automatic fallback.
+- **Safety limits:** each run gets a fresh namespace/database, a 5-second
+  per-test timeout that terminates the worker (the desktop command kills the
+  process), bounded stdout/stderr and SQL rows with truncation notices,
+  cancellation, and cleanup on navigation. Network/storage browser APIs are
+  disabled inside the worker before user code runs. This is a local learning
+  aid, not an adversarial proctored sandbox.
+- **SQL rule:** a user query runs in a freshly seeded in-memory SQLite database
+  and is compared with the reference query result. Columns are matched
+  case-insensitively and rows as a multiset unless the reference query has a
+  top-level `ORDER BY`, in which case row order is compared directly.
+- **Notebook scratchpad:** cells share one namespace for JS/TS/Python or one
+  in-memory SQLite database for SQL; reactive mode reruns cells top-to-bottom
+  after a short debounce and cancels stale runs. Go/Rust cells compile and run
+  independently, with a note in the UI. Notebooks are not graded and are never
+  sent to the provider.
+
 ## OCR bundle size and behavior
 
 OCR uses Tesseract.js with all runtime assets served locally (no CDN/network).

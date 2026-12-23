@@ -13,6 +13,11 @@ import {
   normalizeStudySettings,
   validateStudyBaseUrl,
 } from '../lib/study/settings';
+import {
+  getStudyRuntimeCapabilities,
+  STUDY_CODING_LANGUAGE_META,
+  type StudyRuntimeCapabilities,
+} from '../lib/study/coding/languages';
 
 type KeyState = 'checking' | 'saved' | 'none';
 
@@ -32,6 +37,10 @@ export function StudySettings() {
     tone: 'error' | 'status';
     text: string;
   } | null>(null);
+  const [capabilities, setCapabilities] = useState<StudyRuntimeCapabilities | null>(
+    null,
+  );
+  const [capabilitiesFailed, setCapabilitiesFailed] = useState(false);
 
   useEffect(() => {
     setBaseUrlDraft(study.providerBaseUrl);
@@ -46,6 +55,20 @@ export function StudySettings() {
       })
       .catch(() => {
         if (!cancelled) setKeyState('none');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getStudyRuntimeCapabilities()
+      .then((result) => {
+        if (!cancelled) setCapabilities(result);
+      })
+      .catch(() => {
+        if (!cancelled) setCapabilitiesFailed(true);
       });
     return () => {
       cancelled = true;
@@ -266,13 +289,79 @@ export function StudySettings() {
         ) : null}
       </section>
 
+      <section className="settings-section" aria-labelledby="study-runners-title">
+        <div className="context-section-head">
+          <h2 id="study-runners-title">Code runners</h2>
+          <span className="tag">
+            {capabilities
+              ? capabilities.platform === 'desktop'
+                ? 'Desktop build'
+                : 'Browser build'
+              : 'Checking…'}
+          </span>
+        </div>
+        <p>
+          Hands-on coding exercises run locally on this device. The provider above
+          is used only to write questions, explain answers, and review code when
+          you explicitly ask. No API key is sent to a code runner.
+        </p>
+        {capabilities ? (
+          <>
+            <p className="muted small">{capabilities.note}</p>
+            <ul className="study-runner-list">
+              {Object.values(capabilities.languages).map((status) => {
+                const meta = STUDY_CODING_LANGUAGE_META[status.language];
+                return (
+                  <li key={status.language} className="study-runner-item">
+                    <div className="study-runner-head">
+                      <span className="study-runner-name">{meta.label}</span>
+                      <span
+                        className="study-status-badge"
+                        data-status={status.available ? 'correct' : 'unanswered'}
+                      >
+                        {status.available
+                          ? status.version
+                            ? status.version
+                            : 'Ready'
+                          : 'Unavailable'}
+                      </span>
+                    </div>
+                    {!status.available ? (
+                      <p className="muted small">
+                        {status.reason}
+                        {status.installHint && status.installHint !== status.reason
+                          ? ` ${status.installHint}`
+                          : ''}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : capabilitiesFailed ? (
+          <p className="muted small" role="alert">
+            Could not check which code runners are available in this build.
+          </p>
+        ) : (
+          <p className="muted small" role="status">
+            Checking which code runners are available…
+          </p>
+        )}
+        <p className="muted small">
+          These runners are a local learning aid, not an adversarial proctored
+          sandbox. A plain browser cannot run Go or Rust; the desktop app uses
+          locally installed toolchains for those languages.
+        </p>
+      </section>
+
       <section className="settings-section" aria-labelledby="study-privacy-title">
         <h2 id="study-privacy-title">What gets sent</h2>
         <p>
           Chapter text is sent to the provider you configure only when you start
-          a check or ask for feedback. An API key is required. Questions,
-          answers, and feedback stay on this device and are not included in
-          backups or sync.
+          a check, ask for feedback, or request a code review. An API key is
+          required. Questions, answers, run results, and feedback stay on this
+          device and are not included in backups or sync.
         </p>
       </section>
     </div>

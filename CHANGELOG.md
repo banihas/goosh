@@ -10,6 +10,20 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ### Added
 
+- **Chapter Check hands-on coding (web and desktop):** chapters whose material
+  contains code can mix in LeetCode-style coding exercises in JavaScript,
+  TypeScript, Python, Go, Rust, or SQL. Each exercise opens a split workspace
+  with a lazy-loaded CodeMirror 6 editor, public sample tests, a Marimo-like
+  notebook scratchpad (shared JS/TS/Python namespace or one in-memory SQLite
+  database, optional reactive reruns), and persisted drafts that survive
+  reload. Reference solutions are validated locally before an exercise is shown;
+  failed references get one model repair and are otherwise replaced by an
+  objective question. Submission runs public and hidden tests locally, records
+  per-question results, and offers opt-in explanations and AI reviews. Browser
+  builds run JS/TS/Python/SQL in disposable Web Workers with vendored Pyodide
+  and sql.js assets; desktop builds add Go/Rust through a restricted local
+  toolchain command. Settings → Study shows runner availability, and none of the
+  runners receive the Study API key.
 - **Cloud voice preview and model costs:** Settings → Narration previews the
   selected OpenRouter or ElevenLabs model voice (the alternate Voice cast
   voice preview also works for both providers), and shows each speech model's
