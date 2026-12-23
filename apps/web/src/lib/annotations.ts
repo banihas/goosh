@@ -411,7 +411,7 @@ export function buildAnnotationHtml(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} — Goosh annotations</title>
-<style>body{font-family:Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#1d1d1f;background:#faf8f3}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.2}blockquote{margin:.5rem 0;padding-left:1rem;border-left:3px solid #a8341c}li{margin:.35rem 0}small{color:#5a5f66}</style>
+<style>body{font-family:Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#464261;background:#faf4ed}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.2}blockquote{margin:.5rem 0;padding-left:1rem;border-left:3px solid #286983}li{margin:.35rem 0}small{color:#6f6189}</style>
 </head>
 <body>
 <h1>${title}</h1>`);

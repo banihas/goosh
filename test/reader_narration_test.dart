@@ -538,7 +538,7 @@ void main() {
   testWidgets('ReaderSliceText splits spans for the active narration range', (
     tester,
   ) async {
-    const palette = PageVoiceTheme.readerPaper;
+    const palette = PageVoiceTheme.readerRosePineDawn;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

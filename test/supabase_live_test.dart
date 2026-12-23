@@ -177,7 +177,7 @@ void main() {
           endOffset: 6,
         );
         final readerJsonA = const ReaderSettings()
-            .copyWith(theme: ReaderThemeKind.sepia)
+            .copyWith(theme: ReaderThemeKind.rosePineDawn)
             .encode();
         final ttsJsonA = const TtsSettings(
           providerId: 'openrouter',
@@ -267,7 +267,7 @@ void main() {
           finished: true,
         );
         final readerJsonB = const ReaderSettings()
-            .copyWith(theme: ReaderThemeKind.night)
+            .copyWith(theme: ReaderThemeKind.rosePine)
             .encode();
         final ttsJsonB = const TtsSettings(
           providerId: 'elevenlabs',

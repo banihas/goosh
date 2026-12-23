@@ -1,4 +1,4 @@
-/* Goosh site — Margin identity (Ink & Chalk). Plain CSS, bundled fonts only. */
+/* Goosh site — Margin identity (Rosé Pine). Plain CSS, bundled fonts only. */
 
 @font-face {
   font-family: "Literata";
@@ -59,33 +59,33 @@
 :root {
   color-scheme: light dark;
 
-  /* Ink & Chalk brand constants: dark specimens and chrome stay Ink & Chalk */
-  --brand-ink: #1B2430;
-  --brand-chalk: #F0F1EC;
-  --brand-hairline: #D5DAD2;
+  /* Rosé Pine brand constants: dark specimens and chrome use main tokens */
+  --brand-ink: #1F1D2E;
+  --brand-chalk: #E0DEF4;
+  --brand-hairline: #403D52;
 
-  /* Page tokens: light defaults, overridden below for dark mode */
-  --bg: #F0F1EC;
-  --text: #1B2430;
-  --surface: #F9FAF7;
-  --accent: #A8341C;
-  --accent-fill: #B83C22;
-  --accent-bright: #D4532E;
-  --muted: #5A5F66;
-  --success: #2F6F6A;
-  --hairline: #D5DAD2;
-  --tint: #F1E3DD;
-  --white: #FFFFFF;
+  /* Page tokens: Rosé Pine Dawn light defaults, overridden for dark mode */
+  --bg: #FAF4ED;
+  --text: #464261;
+  --surface: #FFFAF3;
+  --accent: #286983;
+  --accent-fill: #286983;
+  --accent-bright: #B4637A;
+  --muted: #6F6189;
+  --success: #286983;
+  --hairline: #DFDAD9;
+  --tint: #F2E9E1;
+  --white: #FFFAF3;
 
-  /* Reading theme: Paper, and ink-side helpers */
-  --paper: #FAF8F3;
-  --paper-ink: #1D1D1F;
-  --paper-muted: #6E6A62;
-  --paper-hairline: #D5DAD2;
-  --paper-tint: #F1E3DD;
-  --on-ink-muted: #B4BBC4;
-  --on-ink-accent: #E39A62;
-  --on-ink-hairline: #34404E;
+  /* Reading theme sample: Rosé Pine Dawn, plus dark-plate helpers */
+  --paper: #FAF4ED;
+  --paper-ink: #464261;
+  --paper-muted: #6F6189;
+  --paper-hairline: #DFDAD9;
+  --paper-tint: #F2E9E1;
+  --on-ink-muted: #B8B5CD;
+  --on-ink-accent: #EBBCBA;
+  --on-ink-hairline: #403D52;
 
   /* Type */
   --font-display: "Literata", serif;
@@ -103,31 +103,33 @@
 /* Fallback for browsers without light-dark(); refined below when supported. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111417;
-    --text: #F0F1EC;
-    --surface: #171C22;
-    --accent: #E39A62;
-    --accent-fill: #B83C22;
-    --accent-bright: #D4532E;
-    --muted: #B4BBC4;
-    --success: #8FD0C8;
-    --hairline: #34404E;
-    --tint: #3A2A22;
+    --bg: #191724;
+    --text: #E0DEF4;
+    --surface: #1F1D2E;
+    --accent: #EBBCBA;
+    --accent-fill: #EBBCBA;
+    --accent-bright: #EB6F92;
+    --muted: #B8B5CD;
+    --success: #9CCFD8;
+    --hairline: #403D52;
+    --tint: #302D45;
+    --white: #191724;
   }
 }
 
 @supports (color: light-dark(#000, #fff)) {
   :root {
-    --bg: light-dark(#F0F1EC, #111417);
-    --text: light-dark(#1B2430, #F0F1EC);
-    --surface: light-dark(#F9FAF7, #171C22);
-    --accent: light-dark(#A8341C, #E39A62);
-    --accent-fill: light-dark(#B83C22, #B83C22);
-    --accent-bright: light-dark(#D4532E, #D4532E);
-    --muted: light-dark(#5A5F66, #B4BBC4);
-    --success: light-dark(#2F6F6A, #8FD0C8);
-    --hairline: light-dark(#D5DAD2, #34404E);
-    --tint: light-dark(#F1E3DD, #3A2A22);
+    --bg: light-dark(#FAF4ED, #191724);
+    --text: light-dark(#464261, #E0DEF4);
+    --surface: light-dark(#FFFAF3, #1F1D2E);
+    --accent: light-dark(#286983, #EBBCBA);
+    --accent-fill: light-dark(#286983, #EBBCBA);
+    --accent-bright: light-dark(#B4637A, #EB6F92);
+    --muted: light-dark(#6F6189, #B8B5CD);
+    --success: light-dark(#286983, #9CCFD8);
+    --hairline: light-dark(#DFDAD9, #403D52);
+    --tint: light-dark(#F2E9E1, #302D45);
+    --white: light-dark(#FFFAF3, #191724);
   }
 }
 
@@ -725,26 +727,25 @@ section[id] {
   line-height: 1.4;
 }
 
-.swatch-ink {
-  background: var(--brand-ink);
-  color: var(--brand-chalk);
+.swatch-base {
+  background: #191724;
+  color: #E0DEF4;
 }
 
-.swatch-chalk {
-  border: 1px solid var(--brand-hairline);
-  background: var(--brand-chalk);
-  color: var(--brand-ink);
+.swatch-text {
+  background: #E0DEF4;
+  color: #191724;
 }
 
-.swatch-vermilion {
-  background: var(--accent-fill);
-  color: var(--white);
+.swatch-rose {
+  background: #EBBCBA;
+  color: #191724;
 }
 
-.swatch-paper {
-  border: 1px solid var(--brand-hairline);
-  background: var(--paper);
-  color: var(--paper-ink);
+.swatch-dawn {
+  border: 1px solid #DFDAD9;
+  background: #FAF4ED;
+  color: #464261;
 }
 
 /* Features */

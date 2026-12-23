@@ -29,6 +29,7 @@ import {
 } from '../storage';
 import { normalizeTextFilter } from '../textFilter';
 import { normalizeStudySettings } from '../study/settings';
+import { normalizeReaderTheme, parseReaderTheme } from '../theme';
 import { normalizeTtsSettings, ttsSettingsFromJson, ttsSettingsToJson } from '../tts/settings';
 import type {
   RemoteBook,
@@ -73,17 +74,23 @@ export function localBookIdForHash(hash: string): string {
 }
 
 function mergeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
-  const source = raw ?? {};
+  const source = { ...(raw ?? {}) } as Record<string, unknown>;
+  delete source.chromeTheme;
+  const patch = source as Partial<AppSettings>;
   return {
     ...DEFAULT_APP_SETTINGS,
-    ...source,
-    reader: { ...DEFAULT_READER_SETTINGS, ...(source.reader ?? {}) },
+    ...patch,
+    reader: {
+      ...DEFAULT_READER_SETTINGS,
+      ...(patch.reader ?? {}),
+      theme: normalizeReaderTheme(patch.reader?.theme),
+    },
     textFilter: normalizeTextFilter({
       ...DEFAULT_TEXT_FILTER,
-      ...(source.textFilter ?? {}),
+      ...(patch.textFilter ?? {}),
     }),
-    tts: normalizeTtsSettings(source.tts ?? DEFAULT_TTS_SETTINGS),
-    study: normalizeStudySettings(source.study),
+    tts: normalizeTtsSettings(patch.tts ?? DEFAULT_TTS_SETTINGS),
+    study: normalizeStudySettings(patch.study),
   };
 }
 
@@ -109,10 +116,9 @@ export function mergeLocalReaderSettings(
   } catch {
     remote = {};
   }
-  const theme =
-    remote.theme === 'paper' || remote.theme === 'sepia' || remote.theme === 'night'
-      ? remote.theme
-      : local.theme;
+  // Legacy synced values (night/paper/sepia) migrate on pull; invalid or
+  // missing values keep this device's current theme.
+  const theme = parseReaderTheme(remote.theme) ?? local.theme;
   const fontSize =
     typeof remote.fontSize === 'number' && Number.isFinite(remote.fontSize)
       ? Math.min(34, Math.max(14, remote.fontSize))

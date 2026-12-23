@@ -60,7 +60,7 @@ export function BookCover({
   size?: CoverSize;
   className?: string;
 }) {
-  const palette = fnv1a32(bookId) % 2 === 0 ? 'chalk' : 'ink';
+  const palette = fnv1a32(bookId) % 2 === 0 ? 'dawn' : 'main';
   return (
     <div className={`cover ${SIZE_CLASS[size]} ${className ?? ''}`}>
       {coverDataUrl ? (

@@ -226,9 +226,12 @@ describe('repositories', () => {
   });
 
   it('persists settings as typed values', async () => {
-    await setSetting('appSettings', { chromeTheme: 'light', count: 3 });
+    await setSetting('appSettings', {
+      reader: { theme: 'rose-pine-dawn' },
+      count: 3,
+    });
     expect(await getSetting('appSettings', null)).toEqual({
-      chromeTheme: 'light',
+      reader: { theme: 'rose-pine-dawn' },
       count: 3,
     });
     expect(await getSetting('missing', 'fallback')).toBe('fallback');

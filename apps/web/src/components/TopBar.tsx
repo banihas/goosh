@@ -51,8 +51,6 @@ export function TopBar({
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useAppStore((s) => s.toast);
-  const chromeTheme = useAppStore((s) => s.settings.chromeTheme);
-  const setChromeTheme = useAppStore((s) => s.setChromeTheme);
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
   const updateSupported = useUpdatesStore((s) => s.supported);
   const updateStatus = useUpdatesStore((s) => s.status);
@@ -144,17 +142,6 @@ export function TopBar({
       label: 'Settings',
       icon: 'settings' as const,
       onSelect: () => navigate('/settings'),
-    },
-    {
-      key: 'theme',
-      label:
-        chromeTheme === 'dark'
-          ? 'Switch to light chrome'
-          : 'Switch to dark chrome',
-      icon: 'type' as const,
-      onSelect: () => {
-        void setChromeTheme(chromeTheme === 'dark' ? 'light' : 'dark');
-      },
     },
     {
       key: 'import',

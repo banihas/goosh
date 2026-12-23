@@ -111,7 +111,7 @@ web
 ### Platform details
 
 - **Web (lead):** React + TypeScript + Vite PWA in `apps/web`. Spotify-style
-  desktop shell around the Ink & Chalk reading room with an opaque spine rail
+  desktop shell around the Rosé Pine reading room with an opaque spine rail
   at wide widths, instant Home/Library/Settings switching, drag-and-drop
   import feedback, keyboard reading, and a persistent bottom narration
   transport. Client-side IndexedDB storage, pdf.js extraction, Tesseract.js
@@ -153,9 +153,11 @@ web
 
 ## Brand Commitments
 
-- **Margin — the private reading room:** Ink & Chalk chrome around warm
-  Paper/Sepia/Night reading themes; flat editorial surfaces, no texture behind
-  running text, no glassmorphism, no mascots.
+- **Margin — the private reading room:** official Rosé Pine tokens across
+  chrome and the Rosé Pine, Rosé Pine Moon, and Rosé Pine Dawn reading themes
+  (the selected theme styles both page and chrome); flat editorial surfaces, no
+  gradients, no heavy shadows, no texture behind running text, no glassmorphism,
+  no mascots.
 - **One graphic system:** the voice ribbon paired with a bookplate page and
   monogram; rendered page-1 covers stay preferred when present.
 - **Bundled type:** Literata for display, Atkinson Hyperlegible for UI,

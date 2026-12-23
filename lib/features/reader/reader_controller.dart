@@ -11,6 +11,7 @@ import '../../ui/theme.dart';
 import '../extraction/extraction_types.dart';
 import '../extraction/paragraph_layout.dart';
 import '../import/import_service.dart';
+import '../settings/reading_defaults_controller.dart';
 import '../tts/narration_engine.dart';
 import '../tts/sentence_bounds.dart';
 import '../tts/tts_chunker.dart';
@@ -1384,6 +1385,11 @@ class ReaderController extends Notifier<ReaderState> {
       return;
     }
     if (normalized == state.settings) return;
+    // The selected Rosé Pine theme also drives app chrome; keep the shared
+    // defaults provider (watched by MaterialApp) in step immediately.
+    ref
+        .read(readingDefaultsProvider.notifier)
+        .syncFromReader(normalized);
     final anchor = _currentAnchor();
     final previousPageIndex = state.pageIndex;
     if (normalized.pageLayout == ReaderPageLayout.single) {

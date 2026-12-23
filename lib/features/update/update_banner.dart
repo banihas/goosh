@@ -47,7 +47,7 @@ class UpdateBanner extends ConsumerWidget {
                       style: PageVoiceType.ui(
                         size: PageVoiceType.label,
                         weight: FontWeight.w600,
-                        color: tokens.ink,
+                        color: tokens.text,
                       ),
                     ),
                   ),

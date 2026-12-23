@@ -20,18 +20,50 @@ List<String> pageVoiceFontFallback(String primary) => <String>[
   if (primary != kCodeFontFamily) kCodeFontFamily,
 ];
 
+/// The three official Rosé Pine themes. The selected theme styles both the
+/// reading surface and the app chrome: Rosé Pine and Moon are dark, Dawn light.
 enum ReaderThemeKind {
-  paper('Paper'),
-  sepia('Sepia'),
-  night('Night');
+  rosePine('Rosé Pine', 'rose-pine'),
+  rosePineMoon('Rosé Pine Moon', 'rose-pine-moon'),
+  rosePineDawn('Rosé Pine Dawn', 'rose-pine-dawn');
 
-  const ReaderThemeKind(this.label);
+  const ReaderThemeKind(this.label, this.storageKey);
+
   final String label;
+
+  /// Canonical persisted/synced spelling shared with the web client.
+  final String storageKey;
+
+  bool get usesDarkChrome => this != rosePineDawn;
+
+  /// Accepts current keys (and Flutter enum names) plus legacy Paper, Sepia
+  /// and Night values from older settings, backups and synced rows:
+  /// night -> Rosé Pine, paper/sepia -> Rosé Pine Dawn.
+  static ReaderThemeKind? fromStorage(Object? value) {
+    if (value is! String) return null;
+    switch (value.trim()) {
+      case 'rose-pine':
+      case 'rosePine':
+        return rosePine;
+      case 'rose-pine-moon':
+      case 'rosePineMoon':
+        return rosePineMoon;
+      case 'rose-pine-dawn':
+      case 'rosePineDawn':
+        return rosePineDawn;
+      case 'night':
+        return rosePine;
+      case 'paper':
+      case 'sepia':
+        return rosePineDawn;
+      default:
+        return null;
+    }
+  }
 }
 
-/// Reading surfaces. Warm palettes remain first-class and functionally
-/// separate from the Ink & Chalk brand chrome; every text/background pair is
-/// WCAG AA (4.5:1 normal, 3:1 large).
+/// Reading surfaces. Every text/background pair is WCAG AA (4.5:1 normal,
+/// 3:1 large) and the palette follows the selected Rosé Pine theme.
 @immutable
 class ReaderPalette {
   const ReaderPalette({
@@ -66,8 +98,8 @@ class ReaderPalette {
   final Color onSuccess;
 }
 
-/// Deterministic typographic bookplate palette (ink or chalk seeded by book
-/// id). Both variants are readable in light and dark app themes.
+/// Deterministic typographic bookplate palette (Rosé Pine Main or Dawn seeded
+/// by book id). Both variants are readable in light and dark app themes.
 @immutable
 class PageVoiceBookplatePalette {
   const PageVoiceBookplatePalette({
@@ -86,18 +118,18 @@ class PageVoiceBookplatePalette {
 class PageVoiceBookplates {
   const PageVoiceBookplates._();
 
-  static const chalk = PageVoiceBookplatePalette(
-    background: PageVoiceBrand.chalk,
-    ink: PageVoiceBrand.ink,
-    accent: PageVoiceBrand.vermilionDeep,
-    ribbon: PageVoiceBrand.vermilionBright,
+  static const dawn = PageVoiceBookplatePalette(
+    background: PageVoiceBrand.dawnBase,
+    ink: PageVoiceBrand.dawnText,
+    accent: PageVoiceBrand.dawnPine,
+    ribbon: PageVoiceBrand.dawnLove,
   );
 
-  static const ink = PageVoiceBookplatePalette(
-    background: PageVoiceBrand.ink,
-    ink: PageVoiceBrand.chalk,
-    accent: PageVoiceBrand.nightAccent,
-    ribbon: PageVoiceBrand.vermilionBright,
+  static const main = PageVoiceBookplatePalette(
+    background: PageVoiceBrand.surface,
+    ink: PageVoiceBrand.text,
+    accent: PageVoiceBrand.rose,
+    ribbon: PageVoiceBrand.love,
   );
 
   /// Stable FNV-1a 32-bit seed from the book id.
@@ -111,35 +143,57 @@ class PageVoiceBookplates {
   }
 
   static PageVoiceBookplatePalette forBook(String id) {
-    return seedFor(id).isEven ? chalk : ink;
+    return seedFor(id).isEven ? dawn : main;
   }
 }
 
-/// Raw Margin brand constants. Widgets use semantic [PageVoiceTokens] instead
-/// of referencing these directly.
+/// Official Rosé Pine palette constants. Widgets use semantic
+/// [PageVoiceTokens] or [ReaderPalette] instead of referencing these directly.
 class PageVoiceBrand {
   const PageVoiceBrand._();
 
-  static const Color ink = Color(0xFF1B2430);
-  static const Color chalk = Color(0xFFF0F1EC);
-  static const Color vermilion = Color(0xFFB83C22);
-  static const Color vermilionDeep = Color(0xFFA8341C);
-  static const Color vermilionBright = Color(0xFFD4532E);
-  static const Color libraryGreen = Color(0xFF2F6F6A);
-  static const Color graphite = Color(0xFF5A5F66);
-  static const Color night = Color(0xFF111214);
-  static const Color chalkMuted = Color(0xFFB4BBC4);
-  static const Color nightAccent = Color(0xFFE39A62);
+  // Rosé Pine (main)
+  static const Color base = Color(0xFF191724);
+  static const Color surface = Color(0xFF1F1D2E);
+  static const Color overlay = Color(0xFF26233A);
+  static const Color muted = Color(0xFF6E6A86);
+  static const Color subtle = Color(0xFF908CAA);
+  static const Color text = Color(0xFFE0DEF4);
+  static const Color love = Color(0xFFEB6F92);
+  static const Color gold = Color(0xFFF6C177);
+  static const Color rose = Color(0xFFEBBCBA);
+  static const Color pine = Color(0xFF31748F);
+  static const Color foam = Color(0xFF9CCFD8);
+  static const Color iris = Color(0xFFC4A7E7);
+  static const Color highlightLow = Color(0xFF21202E);
+  static const Color highlightMed = Color(0xFF403D52);
+  static const Color highlightHigh = Color(0xFF524F67);
+
+  // Rosé Pine Dawn
+  static const Color dawnBase = Color(0xFFFAF4ED);
+  static const Color dawnSurface = Color(0xFFFFFAF3);
+  static const Color dawnOverlay = Color(0xFFF2E9E1);
+  static const Color dawnMuted = Color(0xFF9893A5);
+  static const Color dawnSubtle = Color(0xFF797593);
+  static const Color dawnText = Color(0xFF464261);
+  static const Color dawnLove = Color(0xFFB4637A);
+  static const Color dawnGold = Color(0xFFEA9D34);
+  static const Color dawnRose = Color(0xFFD7827E);
+  static const Color dawnPine = Color(0xFF286983);
+  static const Color dawnFoam = Color(0xFF56949F);
+  static const Color dawnIris = Color(0xFF907AA9);
+  static const Color dawnHighlightLow = Color(0xFFF4EDE8);
+  static const Color dawnHighlightMed = Color(0xFFDFDAD9);
+  static const Color dawnHighlightHigh = Color(0xFFCECACD);
 }
 
-/// Semantic brand-chrome tokens attached to every app [ThemeData]. Reading
+/// Semantic Rosé Pine tokens attached to every app [ThemeData]. Reading
 /// widgets use [ReaderPalette] instead; everything else uses these.
 @immutable
 class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
   const PageVoiceTokens({
     required this.brightness,
-    required this.ink,
-    required this.chalk,
+    required this.text,
     required this.accentText,
     required this.accentFill,
     required this.onAccentFill,
@@ -150,12 +204,15 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
     required this.selectedBackground,
     required this.success,
     required this.onSuccess,
+    required this.warning,
+    required this.danger,
+    required this.info,
+    required this.focusRing,
     required this.scrim,
   });
 
   final Brightness brightness;
-  final Color ink;
-  final Color chalk;
+  final Color text;
 
   /// Text/icon accent for actions and selected states (>=4.5:1 on surfaces and
   /// selected tints).
@@ -165,7 +222,7 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
   final Color accentFill;
   final Color onAccentFill;
 
-  /// Brighter vermilion reserved for large/bold text and non-text fills only.
+  /// Strong accent reserved for large/bold text and non-text fills only.
   final Color accentBright;
   final Color mutedText;
   final Color hairline;
@@ -175,53 +232,82 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
   final Color selectedBackground;
   final Color success;
   final Color onSuccess;
+  final Color warning;
+  final Color danger;
+  final Color info;
+  final Color focusRing;
   final Color scrim;
 
-  static const light = PageVoiceTokens(
+  static const rosePineDawn = PageVoiceTokens(
     brightness: Brightness.light,
-    ink: PageVoiceBrand.ink,
-    chalk: PageVoiceBrand.chalk,
-    accentText: PageVoiceBrand.vermilionDeep,
-    accentFill: PageVoiceBrand.vermilion,
-    onAccentFill: Color(0xFFFFFFFF),
-    accentBright: PageVoiceBrand.vermilionBright,
-    mutedText: PageVoiceBrand.graphite,
-    hairline: Color(0xFFD5DAD2),
-    spine: PageVoiceBrand.chalk,
-    selectedBackground: Color(0xFFF1E3DD),
-    success: PageVoiceBrand.libraryGreen,
-    onSuccess: Color(0xFFFFFFFF),
-    scrim: Color(0x66000000),
+    text: Color(0xFF464261),
+    accentText: Color(0xFF79586B),
+    accentFill: Color(0xFF79586B),
+    onAccentFill: Color(0xFFFFFAF3),
+    accentBright: Color(0xFFB4637A),
+    mutedText: Color(0xFF6F6189),
+    hairline: Color(0xFFDFDAD9),
+    spine: Color(0xFFFFFAF3),
+    selectedBackground: Color(0xFFF2E9E1),
+    success: Color(0xFF286983),
+    onSuccess: Color(0xFFFFFAF3),
+    warning: Color(0xFF775D53),
+    danger: Color(0xFF78516C),
+    info: Color(0xFF286983),
+    focusRing: Color(0xFF6F6189),
+    scrim: Color(0x61464261),
   );
 
-  static const dark = PageVoiceTokens(
+  static const rosePine = PageVoiceTokens(
     brightness: Brightness.dark,
-    ink: PageVoiceBrand.ink,
-    chalk: PageVoiceBrand.chalk,
-    accentText: PageVoiceBrand.nightAccent,
-    accentFill: PageVoiceBrand.nightAccent,
-    onAccentFill: PageVoiceBrand.ink,
-    accentBright: PageVoiceBrand.vermilionBright,
-    mutedText: PageVoiceBrand.chalkMuted,
-    hairline: Color(0xFF34404E),
-    spine: PageVoiceBrand.ink,
-    selectedBackground: Color(0xFF3B3738),
-    success: Color(0xFF7CC4BC),
-    onSuccess: Color(0xFF10211F),
-    scrim: Color(0x99000000),
+    text: Color(0xFFE0DEF4),
+    accentText: Color(0xFFEBBCBA),
+    accentFill: Color(0xFFEBBCBA),
+    onAccentFill: Color(0xFF191724),
+    accentBright: Color(0xFFEBBCBA),
+    mutedText: Color(0xFFB8B5CD),
+    hairline: Color(0xFF403D52),
+    spine: Color(0xFF1F1D2E),
+    selectedBackground: Color(0xFF302D45),
+    success: Color(0xFF9CCFD8),
+    onSuccess: Color(0xFF191724),
+    warning: Color(0xFFF6C177),
+    danger: Color(0xFFEB6F92),
+    info: Color(0xFF9CCFD8),
+    focusRing: Color(0xFFC4A7E7),
+    scrim: Color(0xB8191724),
+  );
+
+  static const rosePineMoon = PageVoiceTokens(
+    brightness: Brightness.dark,
+    text: Color(0xFFE0DEF4),
+    accentText: Color(0xFFEA9A97),
+    accentFill: Color(0xFFEA9A97),
+    onAccentFill: Color(0xFF232136),
+    accentBright: Color(0xFFEA9A97),
+    mutedText: Color(0xFFB8B5CD),
+    hairline: Color(0xFF44415A),
+    spine: Color(0xFF2A273F),
+    selectedBackground: Color(0xFF3A3751),
+    success: Color(0xFF9CCFD8),
+    onSuccess: Color(0xFF232136),
+    warning: Color(0xFFF6C177),
+    danger: Color(0xFFF091AD),
+    info: Color(0xFF9CCFD8),
+    focusRing: Color(0xFFC4A7E7),
+    scrim: Color(0xB8232136),
   );
 
   static PageVoiceTokens of(BuildContext context) {
     final theme = Theme.of(context);
     return theme.extension<PageVoiceTokens>() ??
-        (theme.brightness == Brightness.dark ? dark : light);
+        (theme.brightness == Brightness.dark ? rosePine : rosePineDawn);
   }
 
   @override
   PageVoiceTokens copyWith({
     Brightness? brightness,
-    Color? ink,
-    Color? chalk,
+    Color? text,
     Color? accentText,
     Color? accentFill,
     Color? onAccentFill,
@@ -232,12 +318,15 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
     Color? selectedBackground,
     Color? success,
     Color? onSuccess,
+    Color? warning,
+    Color? danger,
+    Color? info,
+    Color? focusRing,
     Color? scrim,
   }) {
     return PageVoiceTokens(
       brightness: brightness ?? this.brightness,
-      ink: ink ?? this.ink,
-      chalk: chalk ?? this.chalk,
+      text: text ?? this.text,
       accentText: accentText ?? this.accentText,
       accentFill: accentFill ?? this.accentFill,
       onAccentFill: onAccentFill ?? this.onAccentFill,
@@ -248,6 +337,10 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
       selectedBackground: selectedBackground ?? this.selectedBackground,
       success: success ?? this.success,
       onSuccess: onSuccess ?? this.onSuccess,
+      warning: warning ?? this.warning,
+      danger: danger ?? this.danger,
+      info: info ?? this.info,
+      focusRing: focusRing ?? this.focusRing,
       scrim: scrim ?? this.scrim,
     );
   }
@@ -257,8 +350,7 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
     if (other == null) return this;
     return PageVoiceTokens(
       brightness: t < 0.5 ? brightness : other.brightness,
-      ink: Color.lerp(ink, other.ink, t)!,
-      chalk: Color.lerp(chalk, other.chalk, t)!,
+      text: Color.lerp(text, other.text, t)!,
       accentText: Color.lerp(accentText, other.accentText, t)!,
       accentFill: Color.lerp(accentFill, other.accentFill, t)!,
       onAccentFill: Color.lerp(onAccentFill, other.onAccentFill, t)!,
@@ -273,6 +365,10 @@ class PageVoiceTokens extends ThemeExtension<PageVoiceTokens> {
       )!,
       success: Color.lerp(success, other.success, t)!,
       onSuccess: Color.lerp(onSuccess, other.onSuccess, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
+      info: Color.lerp(info, other.info, t)!,
+      focusRing: Color.lerp(focusRing, other.focusRing, t)!,
       scrim: Color.lerp(scrim, other.scrim, t)!,
     );
   }
@@ -416,43 +512,43 @@ class PageVoiceTargets {
 class PageVoiceTheme {
   const PageVoiceTheme._();
 
-  static const readerPaper = ReaderPalette(
-    background: Color(0xFFFAF8F3),
-    ink: Color(0xFF1D1D1F),
-    surface: Color(0xFFFFFFFF),
-    divider: Color(0xFFE5E1D8),
-    accent: Color(0xFFA8341C),
-    onAccent: Color(0xFFFFFFFF),
-    mutedInk: Color(0xFF6E6A62),
-    highlight: Color(0x66F2C14E),
-    success: Color(0xFF2F6F6A),
-    onSuccess: Color(0xFFFFFFFF),
+  static const readerRosePine = ReaderPalette(
+    background: Color(0xFF191724),
+    ink: Color(0xFFE0DEF4),
+    surface: Color(0xFF1F1D2E),
+    divider: Color(0xFF403D52),
+    accent: Color(0xFFEBBCBA),
+    onAccent: Color(0xFF191724),
+    mutedInk: Color(0xFF908CAA),
+    highlight: Color(0x61F6C177),
+    success: Color(0xFF9CCFD8),
+    onSuccess: Color(0xFF191724),
   );
 
-  static const readerSepia = ReaderPalette(
-    background: Color(0xFFF3EAD8),
-    ink: Color(0xFF3A2F24),
-    surface: Color(0xFFFBF3E4),
-    divider: Color(0xFFE0D2B8),
-    accent: Color(0xFF964016),
-    onAccent: Color(0xFFFFFFFF),
-    mutedInk: Color(0xFF655543),
-    highlight: Color(0x66E8B54A),
-    success: Color(0xFF2F6F6A),
-    onSuccess: Color(0xFFFFFFFF),
+  static const readerRosePineMoon = ReaderPalette(
+    background: Color(0xFF232136),
+    ink: Color(0xFFE0DEF4),
+    surface: Color(0xFF2A273F),
+    divider: Color(0xFF44415A),
+    accent: Color(0xFFEA9A97),
+    onAccent: Color(0xFF232136),
+    mutedInk: Color(0xFFB8B5CD),
+    highlight: Color(0x61F6C177),
+    success: Color(0xFF9CCFD8),
+    onSuccess: Color(0xFF232136),
   );
 
-  static const readerNight = ReaderPalette(
-    background: Color(0xFF111214),
-    ink: Color(0xFFE8E6E1),
-    surface: Color(0xFF1B1D21),
-    divider: Color(0xFF2B2D31),
-    accent: Color(0xFFE39A62),
-    onAccent: Color(0xFF1B2430),
-    mutedInk: Color(0xFF9A9892),
-    highlight: Color(0x66C99A3E),
-    success: Color(0xFF7CC4BC),
-    onSuccess: Color(0xFF10211F),
+  static const readerRosePineDawn = ReaderPalette(
+    background: Color(0xFFFAF4ED),
+    ink: Color(0xFF464261),
+    surface: Color(0xFFFFFAF3),
+    divider: Color(0xFFDFDAD9),
+    accent: Color(0xFF286983),
+    onAccent: Color(0xFFFFFAF3),
+    mutedInk: Color(0xFF6F6189),
+    highlight: Color(0x61F6C177),
+    success: Color(0xFF286983),
+    onSuccess: Color(0xFFFFFAF3),
   );
 
   /// Tonal action style (soft accent-tinted fill). Material's
@@ -465,8 +561,8 @@ class PageVoiceTheme {
     final tokens =
         theme.extension<PageVoiceTokens>() ??
         (theme.brightness == Brightness.dark
-            ? PageVoiceTokens.dark
-            : PageVoiceTokens.light);
+            ? PageVoiceTokens.rosePine
+            : PageVoiceTokens.rosePineDawn);
     final minTarget = isWebTarget ? 44.0 : 48.0;
     final base = FilledButton.styleFrom(
       backgroundColor: scheme.primaryContainer,
@@ -497,7 +593,7 @@ class PageVoiceTheme {
       }),
       side: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.focused)) {
-          return BorderSide(color: tokens.accentText, width: 2);
+          return BorderSide(color: tokens.focusRing, width: 2);
         }
         return BorderSide.none;
       }),
@@ -505,8 +601,7 @@ class PageVoiceTheme {
   }
 
   /// System bar style matching a reading palette so status/navigation icons
-  /// keep contrast when the reader theme differs from the app chrome theme
-  /// (for example Paper reading while Android is in dark mode).
+  /// keep contrast when the reader theme differs from the app chrome theme.
   static SystemUiOverlayStyle readerSystemOverlayStyle(ReaderPalette palette) {
     final dark =
         ThemeData.estimateBrightnessForColor(palette.background) ==
@@ -527,104 +622,144 @@ class PageVoiceTheme {
 
   static ReaderPalette readerPalette(ReaderThemeKind kind) {
     switch (kind) {
-      case ReaderThemeKind.paper:
-        return readerPaper;
-      case ReaderThemeKind.sepia:
-        return readerSepia;
-      case ReaderThemeKind.night:
-        return readerNight;
+      case ReaderThemeKind.rosePine:
+        return readerRosePine;
+      case ReaderThemeKind.rosePineMoon:
+        return readerRosePineMoon;
+      case ReaderThemeKind.rosePineDawn:
+        return readerRosePineDawn;
     }
   }
 
-  static ThemeData libraryLight() {
-    final scheme =
-        ColorScheme.fromSeed(
-          seedColor: PageVoiceBrand.vermilion,
-          brightness: Brightness.light,
-        ).copyWith(
-          primary: PageVoiceBrand.vermilion,
-          onPrimary: const Color(0xFFFFFFFF),
-          primaryContainer: const Color(0xFFF6DDD5),
-          onPrimaryContainer: const Color(0xFF5A1B0D),
-          secondary: PageVoiceBrand.libraryGreen,
-          onSecondary: const Color(0xFFFFFFFF),
-          secondaryContainer: const Color(0xFFD5E9E7),
-          onSecondaryContainer: const Color(0xFF123634),
-          tertiary: PageVoiceBrand.vermilionBright,
-          onTertiary: PageVoiceBrand.ink,
-          error: const Color(0xFFB3261E),
-          onError: const Color(0xFFFFFFFF),
-          errorContainer: const Color(0xFFF9DEDC),
-          onErrorContainer: const Color(0xFF410E0B),
-          surface: const Color(0xFFF9FAF7),
-          onSurface: PageVoiceBrand.ink,
-          onSurfaceVariant: PageVoiceBrand.graphite,
-          surfaceContainerLowest: const Color(0xFFFFFFFF),
-          surfaceContainerLow: const Color(0xFFF5F6F2),
-          surfaceContainer: const Color(0xFFECEEE9),
-          surfaceContainerHigh: const Color(0xFFE5E8E2),
-          surfaceContainerHighest: const Color(0xFFDEE2DA),
-          // Component boundaries meet WCAG 1.4.11 non-text contrast (>=3:1 on
-          // surface, scaffold, and selected tint).
-          outline: const Color(0xFF7A8279),
-          outlineVariant: const Color(0xFFD5DAD2),
-          inverseSurface: PageVoiceBrand.ink,
-          onInverseSurface: PageVoiceBrand.chalk,
-          inversePrimary: PageVoiceBrand.nightAccent,
-          scrim: const Color(0xFF000000),
-          shadow: const Color(0xFF000000),
-          surfaceTint: Colors.transparent,
-        );
+  static ThemeData rosePineDawn() {
+    final scheme = const ColorScheme(
+      brightness: Brightness.light,
+      primary: Color(0xFF79586B),
+      onPrimary: Color(0xFFFFFAF3),
+      primaryContainer: Color(0xFFF2E9E1),
+      onPrimaryContainer: Color(0xFF464261),
+      secondary: Color(0xFF286983),
+      onSecondary: Color(0xFFFFFAF3),
+      secondaryContainer: Color(0xFFD4E5E4),
+      onSecondaryContainer: Color(0xFF1E4B5F),
+      tertiary: Color(0xFF6F6189),
+      onTertiary: Color(0xFFFFFAF3),
+      tertiaryContainer: Color(0xFFE9E0EE),
+      onTertiaryContainer: Color(0xFF4A4064),
+      error: Color(0xFF78516C),
+      onError: Color(0xFFFFFAF3),
+      errorContainer: Color(0xFFE9DFDD),
+      onErrorContainer: Color(0xFF5A3348),
+      surface: Color(0xFFFFFAF3),
+      onSurface: Color(0xFF464261),
+      onSurfaceVariant: Color(0xFF6F6189),
+      surfaceContainerLowest: Color(0xFFFFFAF3),
+      surfaceContainerLow: Color(0xFFF4EDE8),
+      surfaceContainer: Color(0xFFF2E9E1),
+      surfaceContainerHigh: Color(0xFFF2E9E1),
+      surfaceContainerHighest: Color(0xFFEFE6DE),
+      outline: Color(0xFF797593),
+      outlineVariant: Color(0xFFDFDAD9),
+      inverseSurface: Color(0xFF464261),
+      onInverseSurface: Color(0xFFFFFAF3),
+      inversePrimary: Color(0xFFEBBCBA),
+      scrim: Color(0xFF464261),
+      shadow: Color(0xFF464261),
+      surfaceTint: Colors.transparent,
+    );
     return _base(
       scheme: scheme,
-      scaffoldBackground: PageVoiceBrand.chalk,
-      divider: const Color(0xFFD5DAD2),
-      tokens: PageVoiceTokens.light,
+      scaffoldBackground: PageVoiceBrand.dawnBase,
+      divider: const Color(0xFFDFDAD9),
+      tokens: PageVoiceTokens.rosePineDawn,
     );
   }
 
-  static ThemeData libraryDark() {
-    final scheme =
-        ColorScheme.fromSeed(
-          seedColor: PageVoiceBrand.nightAccent,
-          brightness: Brightness.dark,
-        ).copyWith(
-          primary: PageVoiceBrand.nightAccent,
-          onPrimary: PageVoiceBrand.ink,
-          primaryContainer: const Color(0xFF4A2B1E),
-          onPrimaryContainer: const Color(0xFFF7D8C6),
-          secondary: const Color(0xFF7CC4BC),
-          onSecondary: const Color(0xFF10211F),
-          secondaryContainer: const Color(0xFF1E4744),
-          onSecondaryContainer: const Color(0xFFD0EFEA),
-          tertiary: PageVoiceBrand.nightAccent,
-          onTertiary: PageVoiceBrand.ink,
-          error: const Color(0xFFF2B8B5),
-          onError: const Color(0xFF601410),
-          errorContainer: const Color(0xFF8C1D18),
-          onErrorContainer: const Color(0xFFF9DEDC),
-          surface: PageVoiceBrand.ink,
-          onSurface: PageVoiceBrand.chalk,
-          onSurfaceVariant: PageVoiceBrand.chalkMuted,
-          surfaceContainerLowest: const Color(0xFF111214),
-          surfaceContainerLow: const Color(0xFF151C26),
-          surfaceContainer: const Color(0xFF1B2430),
-          surfaceContainerHigh: const Color(0xFF232E3C),
-          surfaceContainerHighest: const Color(0xFF2C3949),
-          outline: const Color(0xFF76879C),
-          outlineVariant: const Color(0xFF34404E),
-          inverseSurface: PageVoiceBrand.chalk,
-          onInverseSurface: PageVoiceBrand.ink,
-          inversePrimary: PageVoiceBrand.vermilion,
-          scrim: const Color(0xFF000000),
-          shadow: const Color(0xFF000000),
-          surfaceTint: Colors.transparent,
-        );
+  static ThemeData rosePine() {
+    final scheme = const ColorScheme(
+      brightness: Brightness.dark,
+      primary: Color(0xFFEBBCBA),
+      onPrimary: Color(0xFF191724),
+      primaryContainer: Color(0xFF403D52),
+      onPrimaryContainer: Color(0xFFE0DEF4),
+      secondary: Color(0xFF9CCFD8),
+      onSecondary: Color(0xFF191724),
+      secondaryContainer: Color(0xFF2A3B44),
+      onSecondaryContainer: Color(0xFFD6EEF2),
+      tertiary: Color(0xFFC4A7E7),
+      onTertiary: Color(0xFF191724),
+      tertiaryContainer: Color(0xFF3A3352),
+      onTertiaryContainer: Color(0xFFE8DFF8),
+      error: Color(0xFFEB6F92),
+      onError: Color(0xFF191724),
+      errorContainer: Color(0xFF3B2536),
+      onErrorContainer: Color(0xFFF7D7E0),
+      surface: Color(0xFF1F1D2E),
+      onSurface: Color(0xFFE0DEF4),
+      onSurfaceVariant: Color(0xFFB8B5CD),
+      surfaceContainerLowest: Color(0xFF191724),
+      surfaceContainerLow: Color(0xFF1F1D2E),
+      surfaceContainer: Color(0xFF26233A),
+      surfaceContainerHigh: Color(0xFF2C2940),
+      surfaceContainerHighest: Color(0xFF302D45),
+      outline: Color(0xFF908CAA),
+      outlineVariant: Color(0xFF403D52),
+      inverseSurface: Color(0xFFE0DEF4),
+      onInverseSurface: Color(0xFF191724),
+      inversePrimary: Color(0xFF78516C),
+      scrim: Color(0xFF000000),
+      shadow: Color(0xFF000000),
+      surfaceTint: Colors.transparent,
+    );
     return _base(
       scheme: scheme,
-      scaffoldBackground: PageVoiceBrand.night,
-      divider: const Color(0xFF34404E),
-      tokens: PageVoiceTokens.dark,
+      scaffoldBackground: PageVoiceBrand.base,
+      divider: const Color(0xFF403D52),
+      tokens: PageVoiceTokens.rosePine,
+    );
+  }
+
+  static ThemeData rosePineMoon() {
+    final scheme = const ColorScheme(
+      brightness: Brightness.dark,
+      primary: Color(0xFFEA9A97),
+      onPrimary: Color(0xFF232136),
+      primaryContainer: Color(0xFF44415A),
+      onPrimaryContainer: Color(0xFFE0DEF4),
+      secondary: Color(0xFF9CCFD8),
+      onSecondary: Color(0xFF232136),
+      secondaryContainer: Color(0xFF2D4048),
+      onSecondaryContainer: Color(0xFFD8EEF2),
+      tertiary: Color(0xFFC4A7E7),
+      onTertiary: Color(0xFF232136),
+      tertiaryContainer: Color(0xFF3E3755),
+      onTertiaryContainer: Color(0xFFE9E1F8),
+      error: Color(0xFFF091AD),
+      onError: Color(0xFF232136),
+      errorContainer: Color(0xFF3B2A41),
+      onErrorContainer: Color(0xFFF5D8E2),
+      surface: Color(0xFF2A273F),
+      onSurface: Color(0xFFE0DEF4),
+      onSurfaceVariant: Color(0xFFB8B5CD),
+      surfaceContainerLowest: Color(0xFF232136),
+      surfaceContainerLow: Color(0xFF2A273F),
+      surfaceContainer: Color(0xFF393552),
+      surfaceContainerHigh: Color(0xFF35324C),
+      surfaceContainerHighest: Color(0xFF3A3751),
+      outline: Color(0xFF908CAA),
+      outlineVariant: Color(0xFF44415A),
+      inverseSurface: Color(0xFFE0DEF4),
+      onInverseSurface: Color(0xFF232136),
+      inversePrimary: Color(0xFF78516C),
+      scrim: Color(0xFF000000),
+      shadow: Color(0xFF000000),
+      surfaceTint: Colors.transparent,
+    );
+    return _base(
+      scheme: scheme,
+      scaffoldBackground: PageVoiceBrand.base,
+      divider: const Color(0xFF44415A),
+      tokens: PageVoiceTokens.rosePineMoon,
     );
   }
 
@@ -722,7 +857,7 @@ class PageVoiceTheme {
       dividerColor: divider,
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      focusColor: scheme.primary.withValues(alpha: 0.18),
+      focusColor: tokens.focusRing.withValues(alpha: 0.18),
       hoverColor: scheme.primary.withValues(alpha: 0.08),
       extensions: [tokens],
     );
@@ -813,7 +948,7 @@ class PageVoiceTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(PageVoiceRadii.md),
-          borderSide: BorderSide(color: scheme.primary, width: 2),
+          borderSide: BorderSide(color: tokens.focusRing, width: 2),
         ),
         labelStyle: PageVoiceType.ui(
           size: PageVoiceType.label,
@@ -903,7 +1038,7 @@ class PageVoiceTheme {
               }),
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
-                  return BorderSide(color: tokens.accentText, width: 2);
+                  return BorderSide(color: tokens.focusRing, width: 2);
                 }
                 return BorderSide(color: scheme.outline);
               }),
@@ -931,7 +1066,7 @@ class PageVoiceTheme {
               }),
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
-                  return BorderSide(color: tokens.accentText, width: 2);
+                  return BorderSide(color: tokens.focusRing, width: 2);
                 }
                 return BorderSide.none;
               }),
@@ -946,7 +1081,7 @@ class PageVoiceTheme {
             ).copyWith(
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
-                  return BorderSide(color: tokens.accentText, width: 2);
+                  return BorderSide(color: tokens.focusRing, width: 2);
                 }
                 return BorderSide.none;
               }),

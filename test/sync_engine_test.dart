@@ -68,7 +68,7 @@ void main() {
     await harness.repository.saveReaderSettingsJson(
       const ReaderSettings()
           .copyWith(
-            theme: ReaderThemeKind.sepia,
+            theme: ReaderThemeKind.rosePineDawn,
             fontSize: 20,
             pageLayout: ReaderPageLayout.single,
             orientation: ReaderOrientation.vertical,
@@ -83,14 +83,14 @@ void main() {
     expect(pushed, isNot(contains('orientation')));
     expect(pushed, isNot(contains('fixedToc')));
     final pushedDecoded = ReaderSettings.decode(pushed);
-    expect(pushedDecoded.theme, ReaderThemeKind.sepia);
+    expect(pushedDecoded.theme, ReaderThemeKind.rosePineDawn);
     expect(pushedDecoded.fontSize, 20);
     expect(pushedDecoded.pageLayout, ReaderPageLayout.auto);
 
     // Remote synced settings apply while local-only layout prefs survive.
     gateway.remoteSettings = RemoteSettings(
       readerJson: const ReaderSettings()
-          .copyWith(fontSize: 21, theme: ReaderThemeKind.night)
+          .copyWith(fontSize: 21, theme: ReaderThemeKind.rosePine)
           .encode(),
       ttsJson: const TtsSettings().encode(),
       updatedAt: now,
@@ -100,7 +100,7 @@ void main() {
     final local = await harness.repository.getSettings();
     final decoded = ReaderSettings.decode(local.readerJson);
     expect(decoded.fontSize, 21);
-    expect(decoded.theme, ReaderThemeKind.night);
+    expect(decoded.theme, ReaderThemeKind.rosePine);
     expect(decoded.pageLayout, ReaderPageLayout.single);
     expect(decoded.orientation, ReaderOrientation.vertical);
     expect(decoded.fixedToc, isTrue);

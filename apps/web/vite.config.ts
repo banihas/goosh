@@ -30,8 +30,8 @@ export default defineConfig({
         short_name: 'Goosh',
         description:
           'A local-first PDF reading room with reflowed chapters, highlights and device narration.',
-        theme_color: '#111214',
-        background_color: '#111214',
+        theme_color: '#191724',
+        background_color: '#191724',
         display: 'standalone',
         start_url: '/',
         scope: '/',

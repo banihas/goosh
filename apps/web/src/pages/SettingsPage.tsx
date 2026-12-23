@@ -52,8 +52,6 @@ export function SettingsPage() {
     }
     return paramSection;
   });
-  const chromeTheme = useAppStore((s) => s.settings.chromeTheme);
-  const setChromeTheme = useAppStore((s) => s.setChromeTheme);
   const narration = useAppStore((s) => s.narration);
   const importSample = useAppStore((s) => s.importSample);
   const importUi = useAppStore((s) => s.importUi);
@@ -136,43 +134,14 @@ export function SettingsPage() {
 
         {section === 'appearance' ? (
           <div className="settings-grid">
-            <section className="settings-section" aria-labelledby="chrome-theme-title">
-              <h2 id="chrome-theme-title">Chrome theme</h2>
-              <p>
-                Ink &amp; Chalk brand chrome around the reading room. Dark is the
-                default.
-              </p>
-              <div className="settings-choice">
-                <div className="settings-row-label">
-                  <strong>Brand chrome</strong>
-                  <span>Both palettes meet WCAG 2.2 AA contrast.</span>
-                </div>
-                <div className="segmented" role="group" aria-label="Brand chrome theme">
-                  <button
-                    type="button"
-                    aria-pressed={chromeTheme === 'dark'}
-                    onClick={() => void setChromeTheme('dark')}
-                  >
-                    <Icon name="type" size={16} />
-                    Dark — Ink
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={chromeTheme === 'light'}
-                    onClick={() => void setChromeTheme('light')}
-                  >
-                    <Icon name="type" size={16} />
-                    Light — Chalk
-                  </button>
-                </div>
-              </div>
-            </section>
-            <section className="settings-section" aria-labelledby="reading-title">
+            <section className="settings-section settings-single" aria-labelledby="reading-title">
               <h2 id="reading-title">Reading defaults</h2>
               <p>
-                Paper, Sepia and Night reading palettes, typography, layout and
-                workspace toggles apply to every book. Device-local layout
-                preferences stay on this device when syncing.
+                Rosé Pine, Rosé Pine Moon, and Rosé Pine Dawn style both the
+                reading surface and the app chrome. Rosé Pine and Moon are dark;
+                Dawn is light. Typography, layout, and workspace toggles apply to
+                every book. Device-local layout preferences stay on this device
+                when syncing.
               </p>
               <ReaderSettingsControls />
             </section>
@@ -197,7 +166,7 @@ export function SettingsPage() {
             <section className="settings-section" aria-labelledby="about-title">
               <h2 id="about-title">About Goosh web</h2>
               <p>
-                Margin — Ink &amp; Chalk reading room. Goosh is a local-first PDF
+                Margin — Rosé Pine reading room. Goosh is a local-first PDF
                 reading room with reflowed chapters, highlights, and text-synced
                 narration. This React + TypeScript app is the web lead; the
                 Flutter app remains the Android client.

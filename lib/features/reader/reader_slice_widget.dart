@@ -221,7 +221,7 @@ class ReaderSliceText extends StatelessWidget {
         // so it remains distinct from the sentence tint, user highlights
         // (yellow), search (success underline), and bookmarks (dashed).
         spanStyle = (spanStyle ?? const TextStyle()).copyWith(
-          backgroundColor: palette.accent.withValues(alpha: 0.46),
+          backgroundColor: palette.accent.withValues(alpha: 0.36),
           decoration: TextDecoration.underline,
           decorationStyle: TextDecorationStyle.solid,
           decorationColor: palette.accent,

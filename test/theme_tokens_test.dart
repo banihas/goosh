@@ -30,196 +30,235 @@ void expectContrast(
   );
 }
 
+class _ThemeCase {
+  const _ThemeCase(this.label, this.theme, this.tokens);
+  final String label;
+  final ThemeData theme;
+  final PageVoiceTokens tokens;
+}
+
+List<_ThemeCase> get _themeCases => [
+  _ThemeCase('Rosé Pine Dawn', PageVoiceTheme.rosePineDawn(), PageVoiceTokens.rosePineDawn),
+  _ThemeCase('Rosé Pine', PageVoiceTheme.rosePine(), PageVoiceTokens.rosePine),
+  _ThemeCase('Rosé Pine Moon', PageVoiceTheme.rosePineMoon(), PageVoiceTokens.rosePineMoon),
+];
+
 void main() {
-  group('Ink & Chalk brand tokens meet WCAG AA', () {
-    test('light chrome pairs', () {
-      const t = PageVoiceTokens.light;
-      const surface = Color(0xFFF9FAF7);
-      const scaffold = PageVoiceBrand.chalk;
-      expectContrast(t.ink, scaffold, 4.5, label: 'ink on chalk');
-      expectContrast(t.ink, surface, 4.5, label: 'ink on surface');
-      expectContrast(
-        t.accentText,
-        scaffold,
-        4.5,
-        label: 'accent text on chalk',
-      );
-      expectContrast(
-        t.accentText,
-        surface,
-        4.5,
-        label: 'accent text on surface',
-      );
-      expectContrast(
-        t.accentText,
-        t.selectedBackground,
-        4.5,
-        label: 'accent text on selected tint',
-      );
-      expectContrast(
-        t.accentFill,
-        scaffold,
-        4.5,
-        label: 'accent fill text on chalk',
-      );
-      expectContrast(
-        t.onAccentFill,
-        t.accentFill,
-        4.5,
-        label: 'onPrimary on primary fill',
-      );
-      expectContrast(
-        t.accentBright,
-        scaffold,
-        3.0,
-        label: 'bright vermilion non-text on chalk',
-      );
-      expectContrast(t.mutedText, scaffold, 4.5, label: 'muted on chalk');
-      expectContrast(t.mutedText, surface, 4.5, label: 'muted on surface');
-      expectContrast(
-        t.mutedText,
-        t.selectedBackground,
-        4.5,
-        label: 'muted on selected tint',
-      );
-      expectContrast(t.success, scaffold, 4.5, label: 'success on chalk');
-      expectContrast(t.success, surface, 4.5, label: 'success on surface');
-      expectContrast(
-        t.onSuccess,
-        t.success,
-        4.5,
-        label: 'onSuccess on success',
-      );
-    });
-
-    test('dark chrome pairs', () {
-      const t = PageVoiceTokens.dark;
-      const scaffold = PageVoiceBrand.night;
-      const surface = PageVoiceBrand.ink;
-      final high =
-          PageVoiceTheme.libraryDark().colorScheme.surfaceContainerHigh;
-      expectContrast(t.chalk, scaffold, 4.5, label: 'chalk on night');
-      expectContrast(t.chalk, surface, 4.5, label: 'chalk on ink surface');
-      expectContrast(t.accentText, scaffold, 4.5, label: 'accent on night');
-      expectContrast(
-        t.accentText,
-        surface,
-        4.5,
-        label: 'accent on ink surface',
-      );
-      expectContrast(
-        t.accentText,
-        t.selectedBackground,
-        4.5,
-        label: 'accent on selected tint',
-      );
-      expectContrast(
-        t.onAccentFill,
-        t.accentFill,
-        4.5,
-        label: 'onPrimary on primary fill',
-      );
-      expectContrast(t.mutedText, scaffold, 4.5, label: 'muted on night');
-      expectContrast(t.mutedText, surface, 4.5, label: 'muted on ink surface');
-      expectContrast(t.mutedText, high, 4.5, label: 'muted on high surface');
-      expectContrast(t.success, scaffold, 4.5, label: 'success on night');
-      expectContrast(t.success, surface, 4.5, label: 'success on ink surface');
-      expectContrast(
-        t.onSuccess,
-        t.success,
-        4.5,
-        label: 'onSuccess on success',
-      );
-    });
-
-    test(
-      'non-text component boundaries, tracks and focus indicators meet 3:1',
-      () {
-        for (final entry in [
-          (PageVoiceTheme.libraryLight(), 'light'),
-          (PageVoiceTheme.libraryDark(), 'dark'),
-        ]) {
-          final theme = entry.$1;
-          final label = entry.$2;
-          final scheme = theme.colorScheme;
-          final tokens = theme.extension<PageVoiceTokens>()!;
-          final scaffold = theme.scaffoldBackgroundColor;
+  group('Rosé Pine brand tokens meet WCAG AA', () {
+    test('chrome pairs pass in every theme', () {
+      for (final entry in _themeCases) {
+        final t = entry.tokens;
+        final label = entry.label;
+        final scheme = entry.theme.colorScheme;
+        final scaffold = entry.theme.scaffoldBackgroundColor;
+        final surfaces = <String, Color>{
+          'scaffold': scaffold,
+          'surface': scheme.surface,
+          'selected tint': t.selectedBackground,
+          'panel high': scheme.surfaceContainerHigh,
+          'panel highest': scheme.surfaceContainerHighest,
+        };
+        for (final surface in surfaces.entries) {
           expectContrast(
-            scheme.outline,
-            scheme.surface,
-            3.0,
-            label: '$label outline on surface',
+            t.text,
+            surface.value,
+            4.5,
+            label: '$label text on ${surface.key}',
           );
           expectContrast(
-            scheme.outline,
-            scaffold,
-            3.0,
-            label: '$label outline on scaffold',
+            t.mutedText,
+            surface.value,
+            4.5,
+            label: '$label muted on ${surface.key}',
           );
           expectContrast(
-            scheme.outline,
-            tokens.selectedBackground,
-            3.0,
-            label: '$label outline on selected tint',
+            t.accentText,
+            surface.value,
+            4.5,
+            label: '$label accent text on ${surface.key}',
           );
           expectContrast(
-            scheme.primary,
-            scheme.surface,
-            3.0,
-            label: '$label primary track/thumb on surface',
+            t.danger,
+            surface.value,
+            4.5,
+            label: '$label danger on ${surface.key}',
           );
           expectContrast(
-            tokens.accentText,
-            scheme.surface,
-            3.0,
-            label: '$label focus ring on surface',
+            t.warning,
+            surface.value,
+            4.5,
+            label: '$label warning on ${surface.key}',
           );
           expectContrast(
-            tokens.accentText,
-            tokens.selectedBackground,
-            3.0,
-            label: '$label focus ring on selected tint',
+            t.success,
+            surface.value,
+            4.5,
+            label: '$label success on ${surface.key}',
           );
           expectContrast(
-            tokens.onAccentFill,
-            tokens.accentFill,
+            t.focusRing,
+            surface.value,
             3.0,
-            label: '$label selected switch thumb on track',
+            label: '$label focus ring on ${surface.key}',
           );
         }
-      },
-    );
-
-    test('resolved theme onPrimary matches token and passes AA', () {
-      for (final theme in [
-        PageVoiceTheme.libraryLight(),
-        PageVoiceTheme.libraryDark(),
-      ]) {
-        final scheme = theme.colorScheme;
+        expectContrast(
+          t.onAccentFill,
+          t.accentFill,
+          4.5,
+          label: '$label onAccent on accent fill',
+        );
+        expectContrast(
+          t.onSuccess,
+          t.success,
+          4.5,
+          label: '$label onSuccess on success',
+        );
+        expectContrast(
+          t.accentBright,
+          scaffold,
+          3.0,
+          label: '$label bright accent non-text on scaffold',
+        );
+        expectContrast(
+          t.focusRing,
+          scheme.surface,
+          3.0,
+          label: '$label focus ring on surface',
+        );
+        expectContrast(
+          scheme.outline,
+          scheme.surface,
+          3.0,
+          label: '$label outline on surface',
+        );
+        expectContrast(
+          scheme.outline,
+          scaffold,
+          3.0,
+          label: '$label outline on scaffold',
+        );
+        expectContrast(
+          scheme.outline,
+          t.selectedBackground,
+          3.0,
+          label: '$label outline on selected tint',
+        );
+        expectContrast(
+          scheme.primary,
+          scheme.surface,
+          3.0,
+          label: '$label primary track/thumb on surface',
+        );
         expectContrast(
           scheme.onPrimary,
           scheme.primary,
           4.5,
-          label: 'resolved onPrimary on primary (${scheme.brightness.name})',
+          label: '$label onPrimary on primary',
+        );
+        expectContrast(
+          scheme.onPrimaryContainer,
+          scheme.primaryContainer,
+          4.5,
+          label: '$label onPrimaryContainer on primaryContainer',
+        );
+        expectContrast(
+          scheme.onSecondary,
+          scheme.secondary,
+          4.5,
+          label: '$label onSecondary on secondary',
+        );
+        expectContrast(
+          scheme.onSecondaryContainer,
+          scheme.secondaryContainer,
+          4.5,
+          label: '$label onSecondaryContainer on secondaryContainer',
+        );
+        expectContrast(
+          scheme.onTertiary,
+          scheme.tertiary,
+          4.5,
+          label: '$label onTertiary on tertiary',
+        );
+        expectContrast(
+          scheme.onTertiaryContainer,
+          scheme.tertiaryContainer,
+          4.5,
+          label: '$label onTertiaryContainer on tertiaryContainer',
+        );
+        expectContrast(
+          scheme.onError,
+          scheme.error,
+          4.5,
+          label: '$label onError on error',
+        );
+        expectContrast(
+          scheme.onErrorContainer,
+          scheme.errorContainer,
+          4.5,
+          label: '$label onErrorContainer on errorContainer',
         );
         expectContrast(
           scheme.onSurface,
-          theme.scaffoldBackgroundColor,
+          scheme.surface,
           4.5,
-          label: 'onSurface on scaffold (${scheme.brightness.name})',
+          label: '$label onSurface on surface',
         );
         expectContrast(
           scheme.onSurfaceVariant,
           scheme.surface,
           4.5,
-          label: 'onSurfaceVariant on surface (${scheme.brightness.name})',
+          label: '$label onSurfaceVariant on surface',
         );
-        expect(theme.extension<PageVoiceTokens>(), isNotNull);
+        expectContrast(
+          scheme.onInverseSurface,
+          scheme.inverseSurface,
+          4.5,
+          label: '$label onInverseSurface on inverseSurface',
+        );
+        expectContrast(
+          scheme.inversePrimary,
+          scheme.inverseSurface,
+          4.5,
+          label: '$label inversePrimary on inverseSurface',
+        );
+        for (final container in <String, Color>{
+          'lowest': scheme.surfaceContainerLowest,
+          'low': scheme.surfaceContainerLow,
+          'container': scheme.surfaceContainer,
+          'high': scheme.surfaceContainerHigh,
+          'highest': scheme.surfaceContainerHighest,
+        }.entries) {
+          expectContrast(
+            scheme.onSurface,
+            container.value,
+            4.5,
+            label: '$label onSurface on surfaceContainer ${container.key}',
+          );
+          expectContrast(
+            scheme.onSurfaceVariant,
+            container.value,
+            4.5,
+            label: '$label onSurfaceVariant on surfaceContainer ${container.key}',
+          );
+        }
+        expect(entry.theme.extension<PageVoiceTokens>(), isNotNull);
+      }
+    });
+
+    test('resolved FilledButton paints onPrimary on primary', () {
+      for (final entry in _themeCases) {
+        final resolved = entry.theme.filledButtonTheme.style!;
+        final states = <WidgetState>{};
+        final background = resolved.backgroundColor!.resolve(states);
+        final foreground = resolved.foregroundColor!.resolve(states);
+        expect(foreground, entry.theme.colorScheme.onPrimary);
+        expect(background, entry.theme.colorScheme.primary);
       }
     });
   });
 
-  group('Reading palettes meet WCAG AA across theme/state pairs', () {
+  group('Rosé Pine reading palettes meet WCAG AA across theme/state pairs', () {
     for (final kind in ReaderThemeKind.values) {
       test('${kind.label} palette', () {
         final p = PageVoiceTheme.readerPalette(kind);
@@ -291,9 +330,15 @@ void main() {
         );
         expectContrast(
           p.ink,
-          tint(p.accent, p.background, 0.46),
+          tint(p.accent, p.background, 0.36),
           4.5,
           label: '${kind.label} ink on word narration highlight',
+        );
+        expectContrast(
+          p.ink,
+          tint(p.success, p.background, 0.30),
+          4.5,
+          label: '${kind.label} ink on search highlight',
         );
         expectContrast(
           p.success,
@@ -306,12 +351,6 @@ void main() {
           p.success,
           4.5,
           label: '${kind.label} onSuccess on success',
-        );
-        expectContrast(
-          p.ink,
-          tint(p.success, p.background, 0.30),
-          4.5,
-          label: '${kind.label} ink on search highlight',
         );
         expectContrast(
           p.accent,
@@ -336,8 +375,8 @@ void main() {
         PageVoiceBookplates.forBook('same-id'),
       );
       for (final palette in [
-        PageVoiceBookplates.chalk,
-        PageVoiceBookplates.ink,
+        PageVoiceBookplates.dawn,
+        PageVoiceBookplates.main,
       ]) {
         expectContrast(
           palette.ink,
@@ -351,6 +390,12 @@ void main() {
           4.5,
           label: 'bookplate accent',
         );
+        expectContrast(
+          palette.ribbon,
+          palette.background,
+          3.0,
+          label: 'bookplate ribbon',
+        );
       }
       final variants = {
         for (var i = 0; i < 20; i++) PageVoiceBookplates.forBook('book-$i'),
@@ -358,7 +403,7 @@ void main() {
       expect(
         variants,
         hasLength(2),
-        reason: 'id seeds select both ink and chalk plates',
+        reason: 'id seeds select both Rosé Pine Dawn and main plates',
       );
     });
 
@@ -384,11 +429,8 @@ void main() {
     });
 
     test('theme text theme maps to type roles and minimums', () {
-      for (final theme in [
-        PageVoiceTheme.libraryLight(),
-        PageVoiceTheme.libraryDark(),
-      ]) {
-        final tt = theme.textTheme;
+      for (final entry in _themeCases) {
+        final tt = entry.theme.textTheme;
         expect(tt.labelSmall!.fontSize, PageVoiceType.labelSmall);
         expect(tt.labelLarge!.fontSize, PageVoiceType.label);
         expect(tt.bodyMedium!.fontSize, PageVoiceType.body);
@@ -403,12 +445,32 @@ void main() {
     });
   });
 
+  group('ReaderThemeKind storage migration', () {
+    test('migrates legacy Night/Paper/Sepia values to Rosé Pine themes', () {
+      expect(ReaderThemeKind.rosePine.storageKey, 'rose-pine');
+      expect(ReaderThemeKind.rosePineMoon.storageKey, 'rose-pine-moon');
+      expect(ReaderThemeKind.rosePineDawn.storageKey, 'rose-pine-dawn');
+      expect(ReaderThemeKind.fromStorage('night'), ReaderThemeKind.rosePine);
+      expect(ReaderThemeKind.fromStorage('paper'), ReaderThemeKind.rosePineDawn);
+      expect(ReaderThemeKind.fromStorage('sepia'), ReaderThemeKind.rosePineDawn);
+      expect(
+        ReaderThemeKind.fromStorage('rose-pine-moon'),
+        ReaderThemeKind.rosePineMoon,
+      );
+      expect(ReaderThemeKind.fromStorage('unknown'), isNull);
+      expect(ReaderThemeKind.rosePine.usesDarkChrome, isTrue);
+      expect(ReaderThemeKind.rosePineMoon.usesDarkChrome, isTrue);
+      expect(ReaderThemeKind.rosePineDawn.usesDarkChrome, isFalse);
+    });
+  });
+
   testWidgets('resolved onPrimary is actually painted by FilledButton', (
     tester,
   ) async {
     for (final theme in [
-      PageVoiceTheme.libraryLight(),
-      PageVoiceTheme.libraryDark(),
+      PageVoiceTheme.rosePineDawn(),
+      PageVoiceTheme.rosePine(),
+      PageVoiceTheme.rosePineMoon(),
     ]) {
       await tester.pumpWidget(
         MaterialApp(

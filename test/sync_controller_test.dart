@@ -276,7 +276,7 @@ void main() {
     final controller = container.read(syncControllerProvider.notifier);
     await controller.initialize();
     await harness.repository.saveReaderSettingsJson(
-      const ReaderSettings().copyWith(theme: ReaderThemeKind.sepia).encode(),
+      const ReaderSettings().copyWith(theme: ReaderThemeKind.rosePineDawn).encode(),
     );
     await Future<void>.delayed(const Duration(milliseconds: 180));
     expect(gateway.callLog, isEmpty);
@@ -294,7 +294,7 @@ void main() {
     expect((await harness.repository.getSettings()).dirty, isFalse);
     expect(
       gateway.pushedSettingsRows.single.readerJson,
-      const ReaderSettings().copyWith(theme: ReaderThemeKind.sepia).encode(),
+      const ReaderSettings().copyWith(theme: ReaderThemeKind.rosePineDawn).encode(),
     );
   });
 
@@ -323,7 +323,7 @@ void main() {
 
     // Two quick mutations collapse into one debounced sync.
     await harness.repository.saveReaderSettingsJson(
-      const ReaderSettings().copyWith(theme: ReaderThemeKind.night).encode(),
+      const ReaderSettings().copyWith(theme: ReaderThemeKind.rosePine).encode(),
     );
     await Future<void>.delayed(const Duration(milliseconds: 60));
     await harness.repository.saveReaderSettingsJson(

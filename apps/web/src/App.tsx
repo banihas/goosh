@@ -22,10 +22,12 @@ import {
   onNativePdfDrop,
   stashPendingPdfDrop,
 } from './lib/platform';
+import { chromeThemeFor, themeColorFor } from './lib/theme';
 
 export default function App() {
   const ready = useAppStore((s) => s.ready);
-  const chromeTheme = useAppStore((s) => s.settings.chromeTheme);
+  const readerTheme = useAppStore((s) => s.settings.reader.theme);
+  const chromeTheme = chromeThemeFor(readerTheme);
   const sidebarCollapsed = useAppStore((s) => s.settings.sidebarCollapsed);
   const init = useAppStore((s) => s.init);
   const initUpdates = useUpdatesStore((s) => s.init);
@@ -50,12 +52,11 @@ export default function App() {
   }, [initUpdates]);
 
   useEffect(() => {
+    document.documentElement.dataset.appTheme = readerTheme;
     document.documentElement.dataset.chromeTheme = chromeTheme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.setAttribute('content', chromeTheme === 'dark' ? '#111214' : '#F0F1EC');
-    }
-  }, [chromeTheme]);
+    if (meta) meta.setAttribute('content', themeColorFor(readerTheme));
+  }, [readerTheme, chromeTheme]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
@@ -194,6 +195,7 @@ export default function App() {
   return (
     <div
       className="app"
+      data-app-theme={readerTheme}
       data-chrome-theme={chromeTheme}
       data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
     >

@@ -10,7 +10,8 @@ import { getReaderCommandHandlers } from '../lib/readerCommands';
 import { askNavigationVisible } from '../lib/rag/citations';
 import { downloadTextFile } from '../lib/annotations';
 import { LIBRARY_FILTER_LABELS, LIBRARY_SORT_LABELS } from '../lib/library';
-import type { LibraryFilterKey, LibrarySortKey, ReaderTheme, ReaderLayout } from '../types';
+import { READER_THEMES } from '../lib/theme';
+import type { LibraryFilterKey, LibrarySortKey, ReaderLayout } from '../types';
 import { Icon } from './Icons';
 import { Modal } from './ui';
 import { AnnotationExportDialog } from './AnnotationExportDialog';
@@ -76,7 +77,6 @@ export function CommandPalette({
   const location = useLocation();
   const books = useAppStore((s) => s.books);
   const settings = useAppStore((s) => s.settings);
-  const setChromeTheme = useAppStore((s) => s.setChromeTheme);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const setLibraryPrefs = useAppStore((s) => s.setLibraryPrefs);
@@ -161,18 +161,6 @@ export function CommandPalette({
         label: 'Storage & data',
         keywords: ['backup', 'restore', 'clear cache', 'remove all', 'delete'],
         onRun: () => navigate('/settings?section=data'),
-      },
-      {
-        id: 'toggle-theme',
-        group: 'Go to',
-        label:
-          settings.chromeTheme === 'dark'
-            ? 'Switch to light chrome'
-            : 'Switch to dark chrome',
-        keywords: ['theme', 'appearance', 'ink', 'chalk'],
-        onRun: () => {
-          void setChromeTheme(settings.chromeTheme === 'dark' ? 'light' : 'dark');
-        },
       },
       {
         id: 'toggle-sidebar',
@@ -300,28 +288,23 @@ export function CommandPalette({
         },
       );
     }
+    for (const theme of READER_THEMES) {
+      items.push({
+        id: `theme-${theme.key}`,
+        group: 'Reader',
+        label: `Theme: ${theme.label}`,
+        subtitle: theme.description,
+        keywords: [
+          'appearance',
+          'theme',
+          'palette',
+          theme.key,
+          theme.chrome === 'dark' ? 'dark' : 'light',
+        ],
+        onRun: () => void updateReaderSettings({ theme: theme.key }),
+      });
+    }
     items.push(
-      {
-        id: 'reader-theme-paper',
-        group: 'Reader',
-        label: 'Reader theme: Paper',
-        keywords: ['appearance', 'warm', 'cream'],
-        onRun: () => void updateReaderSettings({ theme: 'paper' as ReaderTheme }),
-      },
-      {
-        id: 'reader-theme-sepia',
-        group: 'Reader',
-        label: 'Reader theme: Sepia',
-        keywords: ['appearance', 'warm'],
-        onRun: () => void updateReaderSettings({ theme: 'sepia' as ReaderTheme }),
-      },
-      {
-        id: 'reader-theme-night',
-        group: 'Reader',
-        label: 'Reader theme: Night',
-        keywords: ['appearance', 'dark'],
-        onRun: () => void updateReaderSettings({ theme: 'night' as ReaderTheme }),
-      },
       {
         id: 'reader-layout-single',
         group: 'Reader',
@@ -486,9 +469,7 @@ export function CommandPalette({
     location.pathname,
     navigate,
     onOpenShortcuts,
-    settings.chromeTheme,
     settings.sidebarCollapsed,
-    setChromeTheme,
     setLibraryPrefs,
     toggleSidebar,
     toast,

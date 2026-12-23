@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'features/commands/command_palette_host.dart';
 import 'features/library/library_screens.dart';
 import 'features/reader/reader_screen.dart';
+import 'features/settings/reading_defaults_controller.dart';
 import 'features/settings/reading_settings_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/settings/storage_settings_screen.dart';
@@ -88,14 +89,21 @@ class PageVoiceApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = routerConfig ?? appRouter;
+    final readerTheme = ref.watch(readingDefaultsProvider).theme;
     return UpdateLifecycleObserver(
       child: SyncLifecycleObserver(
         child: MaterialApp.router(
           title: 'Goosh',
           debugShowCheckedModeBanner: false,
-          theme: PageVoiceTheme.libraryLight(),
-          darkTheme: PageVoiceTheme.libraryDark(),
-          themeMode: ThemeMode.system,
+          // The selected Rosé Pine theme styles both the reading surface and
+          // the app chrome: Rosé Pine / Moon are dark, Dawn is light.
+          theme: PageVoiceTheme.rosePineDawn(),
+          darkTheme: readerTheme == ReaderThemeKind.rosePineMoon
+              ? PageVoiceTheme.rosePineMoon()
+              : PageVoiceTheme.rosePine(),
+          themeMode: readerTheme.usesDarkChrome
+              ? ThemeMode.dark
+              : ThemeMode.light,
           routerConfig: router,
           builder: (context, child) {
             final direction = forcedTextDirection ?? Directionality.of(context);

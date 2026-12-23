@@ -282,8 +282,8 @@ class _AnnotationExportSheetState extends ConsumerState<AnnotationExportSheet> {
     final palette = widget.theme != null
         ? PageVoiceTheme.readerPalette(widget.theme!)
         : Theme.of(context).brightness == Brightness.dark
-        ? PageVoiceTheme.readerNight
-        : PageVoiceTheme.readerPaper;
+        ? PageVoiceTheme.readerRosePine
+        : PageVoiceTheme.readerRosePineDawn;
     if (_loadingData || _loadError != null) {
       return Material(
         color: palette.surface,

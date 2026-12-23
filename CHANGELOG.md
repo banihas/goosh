@@ -16,6 +16,17 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
   the target chapter and scope already selected, without navigating away from
   the current page; the chapter-end Check yourself card still works.
 
+### Changed
+
+- **Rosé Pine themes:** Goosh now ships the three official Rosé Pine themes —
+  Rosé Pine (default), Rosé Pine Moon, and Rosé Pine Dawn — across the reading
+  surface and app chrome (web, desktop shell, and Flutter client). The separate
+  dark/light chrome toggle is removed because the selected theme now styles
+  both. Legacy persisted, synced, backup, and imported values migrate
+  gracefully (`night` → Rosé Pine; `paper`/`sepia` → Rosé Pine Dawn) without
+  losing reading positions or other settings, and every theme pairing is
+  covered by WCAG AA contrast checks.
+
 ### Fixed
 
 - **Long Chapter Check scopes:** "Everything up to here" now samples every

@@ -552,7 +552,7 @@ void main() {
   testWidgets(
     'ReaderSliceText renders a bookmark cue distinct from highlights',
     (tester) async {
-      const palette = PageVoiceTheme.readerPaper;
+      const palette = PageVoiceTheme.readerRosePineDawn;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

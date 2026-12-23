@@ -229,14 +229,14 @@ void main() {
           fontFamily: kUiFontFamily,
           fontSize: 23,
           lineHeight: 1.8,
-          theme: ReaderThemeKind.sepia,
+          theme: ReaderThemeKind.rosePineDawn,
         ),
       );
       await _flush();
       final after = container.read(readerControllerProvider('book-settings'));
       expect(after.settings.fontSize, 23);
       expect(after.settings.fontFamily, kUiFontFamily);
-      expect(after.settings.theme, ReaderThemeKind.sepia);
+      expect(after.settings.theme, ReaderThemeKind.rosePineDawn);
       expect(after.pageCount, greaterThan(0));
       expect(after.pageCount, isNot(lessThan(1)));
       expect(pagesBefore, greaterThan(0));
@@ -263,7 +263,7 @@ void main() {
 
       final row = await harness.repository.getSettings();
       expect(row.readerJson, contains('"fontSize":23.0'));
-      expect(row.readerJson, contains('"theme":"sepia"'));
+      expect(row.readerJson, contains('"theme":"rose-pine-dawn"'));
       expect(row.dirty, isTrue);
     },
   );
@@ -386,7 +386,20 @@ void main() {
     expect(settings.fontFamily, 'Literata');
     expect(settings.fontSize, ReaderSettings.maxFontSize);
     expect(settings.lineHeight, ReaderSettings.minLineHeight);
-    expect(settings.theme, ReaderThemeKind.night);
+    // Legacy Night migrates to Rosé Pine; Paper/Sepia to Rosé Pine Dawn.
+    expect(settings.theme, ReaderThemeKind.rosePine);
+    expect(
+      ReaderSettings.fromJson({'theme': 'paper'}).theme,
+      ReaderThemeKind.rosePineDawn,
+    );
+    expect(
+      ReaderSettings.fromJson({'theme': 'sepia'}).theme,
+      ReaderThemeKind.rosePineDawn,
+    );
+    expect(
+      ReaderSettings.fromJson({'theme': 'rose-pine-moon'}).theme,
+      ReaderThemeKind.rosePineMoon,
+    );
     expect(ReaderSettings.decode(settings.encode()), settings);
     expect(ReaderSettings.decode('not json'), ReaderSettings.defaults);
   });
@@ -403,7 +416,7 @@ void main() {
       fontFamily: kUiFontFamily,
       fontSize: 20,
       lineHeight: 1.6,
-      theme: ReaderThemeKind.sepia,
+      theme: ReaderThemeKind.rosePineDawn,
       pageLayout: ReaderPageLayout.twoPage,
       orientation: ReaderOrientation.vertical,
       fixedToc: true,
@@ -446,13 +459,13 @@ void main() {
     // Pulling remote synced settings keeps this device's local layout prefs.
     final merged = mergeLocalReaderSettings(
       remoteJson: const ReaderSettings()
-          .copyWith(fontSize: 22, theme: ReaderThemeKind.night)
+          .copyWith(fontSize: 22, theme: ReaderThemeKind.rosePine)
           .encode(),
       localJson: encoded,
     );
     final mergedDecoded = ReaderSettings.decode(merged);
     expect(mergedDecoded.fontSize, 22);
-    expect(mergedDecoded.theme, ReaderThemeKind.night);
+    expect(mergedDecoded.theme, ReaderThemeKind.rosePine);
     expect(mergedDecoded.pageLayout, ReaderPageLayout.twoPage);
     expect(mergedDecoded.orientation, ReaderOrientation.vertical);
     expect(mergedDecoded.fixedToc, isTrue);

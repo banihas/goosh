@@ -132,7 +132,7 @@ describe('backup export and validation', () => {
     await saveReadingQueue([{ bookId: book.id, position: 0, addedAt: 10 }]);
     const settings: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
-      reader: { ...DEFAULT_APP_SETTINGS.reader, theme: 'sepia', fontSize: 21 },
+      reader: { ...DEFAULT_APP_SETTINGS.reader, theme: 'rose-pine-dawn', fontSize: 21 },
       tts: {
         ...DEFAULT_APP_SETTINGS.tts,
         providerId: 'openrouter',
@@ -158,6 +158,9 @@ describe('backup export and validation', () => {
       highlightId: 'hl1',
     });
     expect((data.settings as Record<string, string>).ttsJson).toContain('openrouter');
+    expect(
+      JSON.parse((data.settings as Record<string, string>).readerJson).theme,
+    ).toBe('rose-pine-dawn');
     expect(backupFileName(new Date(2026, 0, 2, 3, 4, 5))).toBe(
       'goosh-backup-20260102-030405.json',
     );
@@ -295,13 +298,15 @@ describe('backup export and validation', () => {
 
 describe('backup restore', () => {
   it('restores metadata-only books, annotations, collections, queue and settings', async () => {
-    const exported = await exportBackupJson(
-      {
-        ...DEFAULT_APP_SETTINGS,
-        reader: { ...DEFAULT_APP_SETTINGS.reader, theme: 'night' },
-      },
-      { sort: 'title', filter: 'reading', collectionId: null },
-    );
+    const exported = (
+      await exportBackupJson(
+        {
+          ...DEFAULT_APP_SETTINGS,
+          reader: { ...DEFAULT_APP_SETTINGS.reader, theme: 'rose-pine-dawn' },
+        },
+        { sort: 'title', filter: 'reading', collectionId: null },
+      )
+    ).replace('rose-pine-dawn', 'night');
     await resetGooshDb();
     const parsed = parseBackupJson(exported);
     expect(parsed.ok).toBe(true);
@@ -425,7 +430,8 @@ describe('backup restore', () => {
     expect(bookmarks[0]).toMatchObject({ label: 'Saved spot', chapterTitle: 'Chapter 1' });
     expect((await listCollections())[0].name).toBe('Research');
     expect((await listReadingQueue())[0].bookId).toBe(books[0].id);
-    expect(result.settings?.reader?.theme).toBe('night');
+    // Legacy Night in the backup migrates to Rosé Pine while keeping settings.
+    expect(result.settings?.reader?.theme).toBe('rose-pine');
     expect(result.libraryPrefs?.sort).toBe('title');
   });
 

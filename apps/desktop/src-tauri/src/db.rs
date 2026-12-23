@@ -1487,11 +1487,11 @@ mod tests {
     #[test]
     fn settings_positions_bookmarks_highlights_roundtrip() {
         let db = Db::open_in_memory().unwrap();
-        db.set_setting("appSettings", &json!({"theme": "night", "n": 2}))
+        db.set_setting("appSettings", &json!({"theme": "rose-pine", "n": 2}))
             .unwrap();
         assert_eq!(
             db.get_setting("appSettings").unwrap().unwrap()["theme"],
-            "night"
+            "rose-pine"
         );
         assert!(db.get_setting("missing").unwrap().is_none());
 

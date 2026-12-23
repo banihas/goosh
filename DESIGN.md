@@ -2,12 +2,15 @@
 
 ## Direction
 
-**Margin — the private reading room.** Paper belongs to the reader; ink belongs
-to the tool. Brand chrome is an editorial Ink & Chalk surface, while the three
-reading themes stay warm and functional. One graphic system: the **voice
-ribbon** (a 3 px bookmark ribbon with a notched end) paired with a bookplate
-page and monogram. No mascots, no glassmorphism, no texture behind running
-text.
+**Margin — the private reading room.** The page belongs to the reader; the
+tool stays quiet around it. Goosh uses the official **Rosé Pine** palette
+(`rosepinetheme.com/palette`) across both reading surfaces and app chrome. The
+three selectable themes are **Rosé Pine** (default, dark), **Rosé Pine Moon**
+(soft dark), and **Rosé Pine Dawn** (warm light); the selected theme styles the
+reading page and the surrounding chrome together. One graphic system: the
+**voice ribbon** (a 3 px bookmark ribbon with a notched end) paired with a
+bookplate page and monogram. No mascots, no glassmorphism, no gradients, no
+neon glow, no heavy shadows, no texture behind running text.
 
 **Web shell.** Three quiet panels on the chrome backdrop: the library rail
 (280 px, collapses to 72 px), the main reading/library surface, and a compact
@@ -30,55 +33,89 @@ The Flutter client's tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`,
 `apps/web/src/styles/tokens.css` and adds the web type scale (`--text-xs`
 through `--text-3xl`) and shell geometry (`--topbar-h`, `--player-h`,
 `--sidebar-w`, `--right-w`). The Tauri desktop app embeds the React web build
-and shares those tokens. Widgets/components use the semantic roles; raw color
-literals and ad-hoc font sizes belong nowhere else.
+and shares those tokens (including the window background). Widgets/components
+use the semantic roles; raw color literals and ad-hoc font sizes belong
+nowhere else.
 
 Goosh was formerly PageVoice: internal Dart class names (`PageVoice*`) are kept
 to avoid churning the Flutter client and tests; user-visible names are Goosh.
 See the technical identity table in `README.md`.
 
-### Color — brand chrome (Ink & Chalk)
+### Color — official Rosé Pine palette
 
-| Role | Light | Dark |
-| --- | --- | --- |
-| Ink (text/brand) | `#1B2430` | `#F0F1EC` (chalk on ink) |
-| Scaffold | `#F0F1EC` (chalk) | `#111214` |
-| Surface | `#F9FAF7` | `#1B2430` (ink) |
-| Accent text / selected | `#A8341C` | `#E39A62` |
-| Accent fill / `onPrimary` | `#B83C22` / `#FFFFFF` | `#E39A62` / `#1B2430` |
-| Bright vermilion (large/bold/non-text fills only) | `#D4532E` | `#D4532E` |
-| Muted text | `#5A5F66` | `#B4BBC4` |
-| Success / offline | `#2F6F6A` | `#7CC4BC` |
-| Hairline / divider | `#D5DAD2` | `#34404E` |
-| Selected tint | `#F1E3DD` | `#3B3738` |
-| Spine rail | `#F0F1EC` | `#1B2430` |
+| Token | Rosé Pine (main) | Rosé Pine Moon | Rosé Pine Dawn |
+| --- | --- | --- | --- |
+| base | `#191724` | `#232136` | `#FAF4ED` |
+| surface | `#1F1D2E` | `#2A273F` | `#FFFAF3` |
+| overlay | `#26233A` | `#393552` | `#F2E9E1` |
+| muted | `#6E6A86` | `#6E6A86` | `#9893A5` |
+| subtle | `#908CAA` | `#908CAA` | `#797593` |
+| text | `#E0DEF4` | `#E0DEF4` | `#464261` |
+| love | `#EB6F92` | `#EB6F92` | `#B4637A` |
+| gold | `#F6C177` | `#F6C177` | `#EA9D34` |
+| rose | `#EBBCBA` | `#EA9A97` | `#D7827E` |
+| pine | `#31748F` | `#3E8FB0` | `#286983` |
+| foam | `#9CCFD8` | `#9CCFD8` | `#56949F` |
+| iris | `#C4A7E7` | `#C4A7E7` | `#907AA9` |
+| highlight-low | `#21202E` | `#2A283E` | `#F4EDE8` |
+| highlight-med | `#403D52` | `#44415A` | `#DFDAD9` |
+| highlight-high | `#524F67` | `#56526E` | `#CECACD` |
 
-`#B83C22` passes 4.5:1 on chalk/surface and white `onPrimary` passes on it;
-selected/tinted rows use the deeper `#A8341C` (or dark `#E39A62`) so normal
-text stays above 4.5:1. State is never conveyed by color alone: selected rows
-and current items use the tinted selected surface with weight, a check glyph
-or accent icon, and `aria-current`/`aria-pressed` plus `Semantics.selected`;
-no one-sided stripe is used as a selection marker.
+Semantic roles are deliberate: **love = danger**, **gold = warning**,
+**rose = accent**, **pine/foam = success/info** (foam in the dark themes, pine
+in Dawn for AA), and **iris = focus**. Because several official Dawn accents
+fall below 4.5:1 as normal text on its light ground, Dawn derives accessible
+text/fill roles by mixing official rose/love/gold/iris toward its text color
+(`#79586B`, `#78516C`, `#775D53`, `#6F6189`); Moon lightens love to `#F091AD`
+so danger text passes on its overlay. Dark chrome muted text derives from
+subtle/text (`#B8B5CD`), and selected/hover surfaces stay dark enough for
+danger/love text. Every derived value is asserted in the contrast audits.
+
+### Color — brand chrome (paired with the reading theme)
+
+| Role | Rosé Pine Dawn (light) | Rosé Pine (dark) | Rosé Pine Moon (dark) |
+| --- | --- | --- | --- |
+| Scaffold / spine | `#FAF4ED` / `#FFFAF3` | `#191724` / `#1F1D2E` | `#232136` / `#2A273F` |
+| Panel / panel-high | `#FFFAF3` / `#F2E9E1` | `#1F1D2E` / `#26233A` | `#2A273F` / `#393552` |
+| Hover / selected | `#EFE6DE` / `#F2E9E1` | `#302D45` / `#302D45` | `#2F2C44` / `#3A3751` |
+| Text / muted | `#464261` / `#6F6189` | `#E0DEF4` / `#B8B5CD` | `#E0DEF4` / `#B8B5CD` |
+| Accent text & fill / on-accent | `#79586B` / `#FFFAF3` | `#EBBCBA` / `#191724` | `#EA9A97` / `#232136` |
+| Danger / danger-bg | `#78516C` / `#E9DFDD` | `#EB6F92` / `#3B2536` | `#F091AD` / `#3B2A41` |
+| Warning | `#775D53` | `#F6C177` | `#F6C177` |
+| Success & info | `#286983` | `#9CCFD8` | `#9CCFD8` |
+| Focus ring | `#6F6189` | `#C4A7E7` | `#C4A7E7` |
+| Outline / hairline | `#797593` / `#DFDAD9` | `#908CAA` / `#403D52` | `#908CAA` / `#44415A` |
+
+The separate dark/light chrome toggle is gone: Rosé Pine and Moon use dark
+chrome, Dawn uses light chrome, and the reading page switches with it. State is
+never conveyed by color alone: selected rows and current items use the tinted
+selected surface with weight, a check glyph or accent icon, and
+`aria-current`/`aria-pressed` plus `Semantics.selected`; no one-sided stripe is
+used as a selection marker.
 
 ### Color — reading themes
 
-| Theme | Background | Ink | Surface | Accent | onAccent | Muted | Success |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Paper | `#FAF8F3` | `#1D1D1F` | `#FFFFFF` | `#A8341C` | `#FFFFFF` | `#6E6A62` | `#2F6F6A` |
-| Sepia | `#F3EAD8` | `#3A2F24` | `#FBF3E4` | `#964016` | `#FFFFFF` | `#655543` | `#2F6F6A` |
-| Night | `#111214` | `#E8E6E1` | `#1B1D21` | `#E39A62` | `#1B2430` | `#9A9892` | `#7CC4BC` |
+| Theme | Background | Ink | Surface | Divider | Accent | onAccent | Muted | Success | Highlight | Narration |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Rosé Pine | `#191724` | `#E0DEF4` | `#1F1D2E` | `#403D52` | `#EBBCBA` | `#191724` | `#908CAA` | `#9CCFD8` | gold `#F6C177` @ 38% | iris `#C4A7E7` @ 18% |
+| Rosé Pine Moon | `#232136` | `#E0DEF4` | `#2A273F` | `#44415A` | `#EA9A97` | `#232136` | `#B8B5CD` | `#9CCFD8` | gold `#F6C177` @ 38% | iris `#C4A7E7` @ 18% |
+| Rosé Pine Dawn | `#FAF4ED` | `#464261` | `#FFFAF3` | `#DFDAD9` | `#286983` | `#FFFAF3` | `#6F6189` | `#286983` | gold `#F6C177` @ 38% | pine `#286983` @ 18% |
 
-Every ink/muted/accent/onAccent pair, plus active TOC text on an
-accent-tinted row, highlight backgrounds, and narration highlights, is
-asserted at >= 4.5:1 in `test/theme_tokens_test.dart`.
+The reading ruler uses the active theme's accent at low alpha with a 1 px
+accent edge; user highlight swatches use gold, love, foam, and iris. Every
+ink/muted/accent/onAccent pair, chrome role pair, focus ring, outline,
+highlight, word narration, and search highlight is asserted at >= 4.5:1 (3:1
+for non-text) in `apps/web/src/test/contrast.test.ts` and
+`test/theme_tokens_test.dart`.
 
 ### Bookplates
 
 Missing covers use `BookplateCover`: deterministic FNV-1a seed from the book id
-selects a chalk (`#F0F1EC`/`#1B2430`) or ink (`#1B2430`/`#F0F1EC`) plate with a
-Literata monogram, title, author, accent rule, and the voice ribbon on the
-end edge (RTL-ready). Both palettes pass 4.5:1 in light and dark app themes.
-Rendered page-1 covers remain preferred.
+selects a Rosé Pine Dawn (`#FAF4ED` ground, `#464261` ink, `#286983` accent) or
+Rosé Pine main (`#1F1D2E` ground, `#E0DEF4` ink, `#EBBCBA` accent) plate with a
+Literata monogram, title, author, accent rule, and the voice ribbon
+(`#B4637A` / `#EB6F92`) on the end edge (RTL-ready). Both palettes pass 4.5:1
+for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
 
 ### Typography
 
@@ -104,11 +141,12 @@ Rendered page-1 covers remain preferred.
 - Spacing: 2, 4, 8, 12, 16, 24, 32, 48 (`PageVoiceSpace`).
 - Radii: 6 (covers/thumbnails), 8 (controls/rows), 12 (panels/cards), 16
   (dialogs), pill (`PageVoiceRadii`).
-- Surface style: flat paper surfaces with one level of elevation — panels and
-  cards use a 1 px hairline with no wide shadow; popovers, menus, and toasts
-  carry `--shadow-pop`; covers carry `--cover-shadow`. No hairline-border +
+- Surface style: flat Rosé Pine surfaces with one level of elevation — panels
+  and cards use a 1 px hairline with no wide shadow; popovers, menus, and toasts
+  carry a restrained `--shadow-pop`; covers carry `--cover-shadow`. No
+  gradients, neon glow, or heavy shadows. No hairline-border +
   wide-shadow cliché and no card inside a card. The desktop sidebar is an
-  opaque spine rail (ink or chalk by theme) separated by a 1 px hairline; no
+  opaque spine rail (Rosé Pine panel token) separated by a 1 px hairline; no
   `BackdropFilter`; it collapses to a 72 px icon rail whose toggle is
   keyboard-focusable, 44 pt, subtle at rest, emphasized on hover/focus, and
   labelled (`Collapse sidebar` / `Expand sidebar`).
@@ -179,9 +217,9 @@ Rendered page-1 covers remain preferred.
 - Library book tiles mark the current reading/listening book with an accent
   edge, `Current · N% read` label, and list-item semantics, and expose a
   per-item listen/resume control beside the book actions menu.
-- Reader surfaces set system bar icon brightness from the active reading
-  palette so Android status/navigation icons stay legible when Paper/Sepia
-  reading differs from the app's dark chrome.
+- Reader surfaces set system bar icon brightness from the active Rosé Pine
+  theme. The selected theme also drives app chrome (Rosé Pine and Moon dark;
+  Dawn light), so reading surfaces and shell stay consistent.
 - Unsupported options (Two-page spread on Android/narrow web, or while
   Original page is visible) are disabled in place with an explanation.
 - Start/end directional spacing, positioning, text alignment, timeline
@@ -192,8 +230,8 @@ Rendered page-1 covers remain preferred.
 
 - **Word-level progress:** when cached alignment sidecars or platform boundary
   events provide reliable timing, the active sentence keeps its accent 0.26
-  tint while the active word adds an accent 0.46 tint plus a solid accent
-  underline (contrast asserted at >= 4.5:1 for Paper/Sepia/Night in
+  tint while the active word adds an accent 0.36 tint plus a solid accent
+  underline (contrast asserted at >= 4.5:1 for Rosé Pine/Moon/Dawn in
   `test/theme_tokens_test.dart`). Providers with missing, partial, or malformed
   timings fall back to the sentence-range/whole-segment highlight; user
   highlights stay yellow, search stays success-tinted with a solid underline,
@@ -249,13 +287,13 @@ central safe zone.
   `apps/web/src/test/` (contrast/tokens, storage, extraction, TTS, sync,
   backup, OCR helpers, and export); runtime checks are captured in the ship's
   Chrome and emulator proof. Placeholders use `--muted` (never UA gray) so
-  every input passes 4.5:1 in Ink and Chalk chrome.
+  every input passes 4.5:1 in Rosé Pine chrome.
 - Web reader toolbar: one row at wide widths with Contents, Appearance,
   Search, Bookmark, Listen, and a More tools menu (Text Filter, Original page,
   Reading ruler); labels appear when the reader pane is at least 1080 px wide
   and icon-only tools keep tooltips, 44 px targets, and `aria-pressed` state.
   The reading sheet and its next-section divider inherit the active reader
   theme tokens.
-- The static docs site (`site/`) follows the same Ink & Chalk palette, bundled
+- The static docs site (`site/`) follows the same Rosé Pine palette, bundled
   Literata/Atkinson Hyperlegible fonts, 44 px targets, visible focus rings, and
   reduced-motion handling, with no external requests or scripts.

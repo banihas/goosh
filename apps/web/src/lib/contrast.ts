@@ -56,152 +56,271 @@ export function blend(foreground: string, alpha: number, background: string): Rg
 
 export interface AuditPair {
   label: string;
-  foreground: string;
-  background: string;
+  foreground: string | Rgb;
+  background: string | Rgb;
   minRatio: number;
 }
 
-// Brand chrome pairs from DESIGN.md / lib/ui/theme.dart (Ink & Chalk).
-export const BRAND_LIGHT = {
-  ink: '#1B2430',
-  chalk: '#F0F1EC',
-  surface: '#F9FAF7',
-  accentText: '#A8341C',
-  accentFill: '#B83C22',
-  onAccentFill: '#FFFFFF',
-  muted: '#5A5F66',
-  hairline: '#D5DAD2',
-  selected: '#F1E3DD',
-  panelHigh: '#ECEEE9',
-  success: '#2F6F6A',
-  onSuccess: '#FFFFFF',
-  outline: '#7A8279',
-} as const;
-
-export const BRAND_DARK = {
-  ink: '#F0F1EC',
-  chalk: '#1B2430',
-  surface: '#1B2430',
-  scaffold: '#111214',
-  panelLow: '#151C26',
-  panelHigh: '#232E3C',
-  accentText: '#E39A62',
-  accentFill: '#E39A62',
-  onAccentFill: '#1B2430',
-  brightFill: '#D4532E',
-  muted: '#B4BBC4',
-  hairline: '#34404E',
-  selected: '#3B3738',
-  success: '#7CC4BC',
-  onSuccess: '#10211F',
-  outline: '#76879C',
+// Brand chrome pairs from DESIGN.md / lib/ui/theme.dart (Rosé Pine).
+export const BRAND_PALETTES = {
+  'rose-pine': {
+    bg: '#191724',
+    panel: '#1F1D2E',
+    panelLow: '#191724',
+    panelHigh: '#26233A',
+    panelHover: '#302D45',
+    selected: '#302D45',
+    text: '#E0DEF4',
+    muted: '#B8B5CD',
+    accentText: '#EBBCBA',
+    accentFill: '#EBBCBA',
+    onAccentFill: '#191724',
+    accentBright: '#EBBCBA',
+    success: '#9CCFD8',
+    onSuccess: '#191724',
+    info: '#9CCFD8',
+    warning: '#F6C177',
+    focusRing: '#C4A7E7',
+    danger: '#EB6F92',
+    dangerBg: '#3B2536',
+    outline: '#908CAA',
+    chipBg: '#26233A',
+    chipActiveBg: '#EBBCBA',
+    chipActiveText: '#191724',
+    codeBg: '#191724',
+  },
+  'rose-pine-moon': {
+    bg: '#232136',
+    panel: '#2A273F',
+    panelLow: '#232136',
+    panelHigh: '#393552',
+    panelHover: '#2F2C44',
+    selected: '#3A3751',
+    text: '#E0DEF4',
+    muted: '#B8B5CD',
+    accentText: '#EA9A97',
+    accentFill: '#EA9A97',
+    onAccentFill: '#232136',
+    accentBright: '#EA9A97',
+    success: '#9CCFD8',
+    onSuccess: '#232136',
+    info: '#9CCFD8',
+    warning: '#F6C177',
+    focusRing: '#C4A7E7',
+    danger: '#F091AD',
+    dangerBg: '#3B2A41',
+    outline: '#908CAA',
+    chipBg: '#393552',
+    chipActiveBg: '#EA9A97',
+    chipActiveText: '#232136',
+    codeBg: '#232136',
+  },
+  'rose-pine-dawn': {
+    bg: '#FAF4ED',
+    panel: '#FFFAF3',
+    panelLow: '#F4EDE8',
+    panelHigh: '#F2E9E1',
+    panelHover: '#EFE6DE',
+    selected: '#F2E9E1',
+    text: '#464261',
+    muted: '#6F6189',
+    accentText: '#79586B',
+    accentFill: '#79586B',
+    onAccentFill: '#FFFAF3',
+    accentBright: '#B4637A',
+    success: '#286983',
+    onSuccess: '#FFFAF3',
+    info: '#286983',
+    warning: '#775D53',
+    focusRing: '#6F6189',
+    danger: '#78516C',
+    dangerBg: '#E9DFDD',
+    outline: '#797593',
+    chipBg: '#F2E9E1',
+    chipActiveBg: '#79586B',
+    chipActiveText: '#FFFAF3',
+    codeBg: '#F4EDE8',
+  },
 } as const;
 
 export const READER_PALETTES = {
-  paper: {
-    background: '#FAF8F3',
-    ink: '#1D1D1F',
-    surface: '#FFFFFF',
-    divider: '#E5E1D8',
-    accent: '#A8341C',
-    onAccent: '#FFFFFF',
-    muted: '#6E6A62',
-    success: '#2F6F6A',
-    onSuccess: '#FFFFFF',
+  'rose-pine': {
+    background: '#191724',
+    ink: '#E0DEF4',
+    surface: '#1F1D2E',
+    divider: '#403D52',
+    accent: '#EBBCBA',
+    onAccent: '#191724',
+    muted: '#908CAA',
+    success: '#9CCFD8',
+    onSuccess: '#191724',
+    highlight: '#F6C177',
+    narration: '#C4A7E7',
+    ruler: '#EBBCBA',
   },
-  sepia: {
-    background: '#F3EAD8',
-    ink: '#3A2F24',
-    surface: '#FBF3E4',
-    divider: '#E0D2B8',
-    accent: '#964016',
-    onAccent: '#FFFFFF',
-    muted: '#655543',
-    success: '#2F6F6A',
-    onSuccess: '#FFFFFF',
+  'rose-pine-moon': {
+    background: '#232136',
+    ink: '#E0DEF4',
+    surface: '#2A273F',
+    divider: '#44415A',
+    accent: '#EA9A97',
+    onAccent: '#232136',
+    muted: '#B8B5CD',
+    success: '#9CCFD8',
+    onSuccess: '#232136',
+    highlight: '#F6C177',
+    narration: '#C4A7E7',
+    ruler: '#EA9A97',
   },
-  night: {
-    background: '#111214',
-    ink: '#E8E6E1',
-    surface: '#1B1D21',
-    divider: '#2B2D31',
-    accent: '#E39A62',
-    onAccent: '#1B2430',
-    muted: '#9A9892',
-    success: '#7CC4BC',
-    onSuccess: '#10211F',
+  'rose-pine-dawn': {
+    background: '#FAF4ED',
+    ink: '#464261',
+    surface: '#FFFAF3',
+    divider: '#DFDAD9',
+    accent: '#286983',
+    onAccent: '#FFFAF3',
+    muted: '#6F6189',
+    success: '#286983',
+    onSuccess: '#FFFAF3',
+    highlight: '#F6C177',
+    narration: '#286983',
+    ruler: '#286983',
   },
 } as const;
 
 export const BOOKPLATE_PALETTES = {
-  chalk: {
-    background: '#F0F1EC',
-    ink: '#1B2430',
-    accent: '#A8341C',
-    ribbon: '#D4532E',
+  dawn: {
+    background: '#FAF4ED',
+    ink: '#464261',
+    accent: '#286983',
+    ribbon: '#B4637A',
   },
-  ink: {
-    background: '#1B2430',
-    ink: '#F0F1EC',
-    accent: '#E39A62',
-    ribbon: '#D4532E',
+  main: {
+    background: '#1F1D2E',
+    ink: '#E0DEF4',
+    accent: '#EBBCBA',
+    ribbon: '#EB6F92',
   },
 } as const;
+
+export const HIGHLIGHT_ALPHA = 0.38;
+export const NARRATION_ALPHA = 0.18;
+export const WORD_ALPHA = 0.38;
+export const SEARCH_ALPHA = 0.28;
 
 const AA = 4.5;
 const NON_TEXT = 3;
 
+type BrandPalette = (typeof BRAND_PALETTES)[keyof typeof BRAND_PALETTES];
+
+function brandPairs(name: string, p: BrandPalette): AuditPair[] {
+  const pairs: AuditPair[] = [];
+  const textSurfaces: Array<[string, string]> = [
+    ['bg', p.bg],
+    ['panel', p.panel],
+    ['panel low', p.panelLow],
+    ['panel high', p.panelHigh],
+    ['panel hover', p.panelHover],
+    ['selected', p.selected],
+    ['code', p.codeBg],
+    ['chip', p.chipBg],
+  ];
+  for (const [surface, color] of textSurfaces) {
+    pairs.push(
+      { label: `${name} text on ${surface}`, foreground: p.text, background: color, minRatio: AA },
+      { label: `${name} muted on ${surface}`, foreground: p.muted, background: color, minRatio: AA },
+    );
+  }
+  for (const [surface, color] of textSurfaces) {
+    if (surface === 'code' || surface === 'chip') continue;
+    pairs.push({
+      label: `${name} accent text on ${surface}`,
+      foreground: p.accentText,
+      background: color,
+      minRatio: AA,
+    });
+    pairs.push({
+      label: `${name} success on ${surface}`,
+      foreground: p.success,
+      background: color,
+      minRatio: AA,
+    });
+    pairs.push({
+      label: `${name} warning on ${surface}`,
+      foreground: p.warning,
+      background: color,
+      minRatio: AA,
+    });
+    pairs.push({
+      label: `${name} danger on ${surface}`,
+      foreground: p.danger,
+      background: color,
+      minRatio: AA,
+    });
+    pairs.push({
+      label: `${name} info on ${surface}`,
+      foreground: p.info,
+      background: color,
+      minRatio: AA,
+    });
+  }
+  pairs.push(
+    { label: `${name} onAccent on accentFill`, foreground: p.onAccentFill, background: p.accentFill, minRatio: AA },
+    { label: `${name} onSuccess on success`, foreground: p.onSuccess, background: p.success, minRatio: AA },
+    { label: `${name} danger on dangerBg`, foreground: p.danger, background: p.dangerBg, minRatio: AA },
+    { label: `${name} chipActiveText on chipActiveBg`, foreground: p.chipActiveText, background: p.chipActiveBg, minRatio: AA },
+    { label: `${name} accentBright non-text on bg`, foreground: p.accentBright, background: p.bg, minRatio: NON_TEXT },
+    { label: `${name} warning non-text on panel`, foreground: p.warning, background: p.panel, minRatio: NON_TEXT },
+  );
+  for (const [surface, color] of [
+    ['bg', p.bg],
+    ['panel', p.panel],
+    ['panel high', p.panelHigh],
+    ['selected', p.selected],
+  ] as Array<[string, string]>) {
+    pairs.push(
+      { label: `${name} focusRing on ${surface} (non-text)`, foreground: p.focusRing, background: color, minRatio: NON_TEXT },
+      { label: `${name} outline on ${surface} (non-text)`, foreground: p.outline, background: color, minRatio: NON_TEXT },
+    );
+  }
+  return pairs;
+}
+
 export const AUDIT_PAIRS: AuditPair[] = [
-  // Light brand chrome
-  { label: 'light text on scaffold', foreground: BRAND_LIGHT.ink, background: BRAND_LIGHT.chalk, minRatio: AA },
-  { label: 'light text on surface', foreground: BRAND_LIGHT.ink, background: BRAND_LIGHT.surface, minRatio: AA },
-  { label: 'light accent text on scaffold', foreground: BRAND_LIGHT.accentText, background: BRAND_LIGHT.chalk, minRatio: AA },
-  { label: 'light accent text on surface', foreground: BRAND_LIGHT.accentText, background: BRAND_LIGHT.surface, minRatio: AA },
-  { label: 'light accent text on selected', foreground: BRAND_LIGHT.accentText, background: BRAND_LIGHT.selected, minRatio: AA },
-  { label: 'light text on panel high', foreground: BRAND_LIGHT.ink, background: BRAND_LIGHT.panelHigh, minRatio: AA },
-  { label: 'light muted on panel high', foreground: BRAND_LIGHT.muted, background: BRAND_LIGHT.panelHigh, minRatio: AA },
-  { label: 'light accent text on panel high', foreground: BRAND_LIGHT.accentText, background: BRAND_LIGHT.panelHigh, minRatio: AA },
-  { label: 'light on-accent on accent fill', foreground: BRAND_LIGHT.onAccentFill, background: BRAND_LIGHT.accentFill, minRatio: AA },
-  { label: 'light muted on scaffold', foreground: BRAND_LIGHT.muted, background: BRAND_LIGHT.chalk, minRatio: AA },
-  { label: 'light muted on surface', foreground: BRAND_LIGHT.muted, background: BRAND_LIGHT.surface, minRatio: AA },
-  { label: 'light success on scaffold', foreground: BRAND_LIGHT.success, background: BRAND_LIGHT.chalk, minRatio: AA },
-  { label: 'light on-success on success', foreground: BRAND_LIGHT.onSuccess, background: BRAND_LIGHT.success, minRatio: AA },
-  { label: 'light outline on surface (non-text)', foreground: BRAND_LIGHT.outline, background: BRAND_LIGHT.surface, minRatio: NON_TEXT },
-  // Dark brand chrome
-  { label: 'dark text on scaffold', foreground: BRAND_DARK.ink, background: BRAND_DARK.scaffold, minRatio: AA },
-  { label: 'dark text on panel', foreground: BRAND_DARK.ink, background: BRAND_DARK.surface, minRatio: AA },
-  { label: 'dark text on panel low', foreground: BRAND_DARK.ink, background: BRAND_DARK.panelLow, minRatio: AA },
-  { label: 'dark text on panel high', foreground: BRAND_DARK.ink, background: BRAND_DARK.panelHigh, minRatio: AA },
-  { label: 'dark accent text on scaffold', foreground: BRAND_DARK.accentText, background: BRAND_DARK.scaffold, minRatio: AA },
-  { label: 'dark accent text on panel', foreground: BRAND_DARK.accentText, background: BRAND_DARK.surface, minRatio: AA },
-  { label: 'dark accent text on panel high', foreground: BRAND_DARK.accentText, background: BRAND_DARK.panelHigh, minRatio: AA },
-  { label: 'dark accent text on panel low', foreground: BRAND_DARK.accentText, background: BRAND_DARK.panelLow, minRatio: AA },
-  { label: 'dark muted on panel low', foreground: BRAND_DARK.muted, background: BRAND_DARK.panelLow, minRatio: AA },
-  { label: 'dark accent text on selected', foreground: BRAND_DARK.accentText, background: BRAND_DARK.selected, minRatio: AA },
-  { label: 'dark on-accent on accent fill', foreground: BRAND_DARK.onAccentFill, background: BRAND_DARK.accentFill, minRatio: AA },
-  { label: 'dark muted on scaffold', foreground: BRAND_DARK.muted, background: BRAND_DARK.scaffold, minRatio: AA },
-  { label: 'dark muted on panel', foreground: BRAND_DARK.muted, background: BRAND_DARK.surface, minRatio: AA },
-  { label: 'dark muted on panel high', foreground: BRAND_DARK.muted, background: BRAND_DARK.panelHigh, minRatio: AA },
-  { label: 'dark success on scaffold', foreground: BRAND_DARK.success, background: BRAND_DARK.scaffold, minRatio: AA },
-  { label: 'dark on-success on success', foreground: BRAND_DARK.onSuccess, background: BRAND_DARK.success, minRatio: AA },
-  { label: 'dark outline on panel (non-text)', foreground: BRAND_DARK.outline, background: BRAND_DARK.surface, minRatio: NON_TEXT },
+  ...Object.entries(BRAND_PALETTES).flatMap(([name, p]) => brandPairs(name, p)),
   // Reading themes
-  ...Object.entries(READER_PALETTES).flatMap(([name, p]): AuditPair[] => [
-    { label: `${name} ink on background`, foreground: p.ink, background: p.background, minRatio: AA },
-    { label: `${name} ink on surface`, foreground: p.ink, background: p.surface, minRatio: AA },
-    { label: `${name} muted on background`, foreground: p.muted, background: p.background, minRatio: AA },
-    { label: `${name} muted on surface`, foreground: p.muted, background: p.surface, minRatio: AA },
-    { label: `${name} accent on background`, foreground: p.accent, background: p.background, minRatio: AA },
-    { label: `${name} accent on surface`, foreground: p.accent, background: p.surface, minRatio: AA },
-    { label: `${name} on-accent on accent`, foreground: p.onAccent, background: p.accent, minRatio: AA },
-    { label: `${name} success on background`, foreground: p.success, background: p.background, minRatio: AA },
-    { label: `${name} on-success on success`, foreground: p.onSuccess, background: p.success, minRatio: AA },
-  ]),
+  ...Object.entries(READER_PALETTES).flatMap(([name, p]): AuditPair[] => {
+    const highlight = blend(p.highlight, HIGHLIGHT_ALPHA, p.background);
+    const narration = blend(p.narration, NARRATION_ALPHA, p.background);
+    const word = blend(p.accent, WORD_ALPHA, p.background);
+    const search = blend(p.success, SEARCH_ALPHA, p.background);
+    return [
+      { label: `${name} ink on background`, foreground: p.ink, background: p.background, minRatio: AA },
+      { label: `${name} ink on surface`, foreground: p.ink, background: p.surface, minRatio: AA },
+      { label: `${name} muted on background`, foreground: p.muted, background: p.background, minRatio: AA },
+      { label: `${name} muted on surface`, foreground: p.muted, background: p.surface, minRatio: AA },
+      { label: `${name} accent on background`, foreground: p.accent, background: p.background, minRatio: AA },
+      { label: `${name} accent on surface`, foreground: p.accent, background: p.surface, minRatio: AA },
+      { label: `${name} accent on selected tint`, foreground: p.accent, background: blend(p.accent, 0.12, p.background), minRatio: AA },
+      { label: `${name} accent on selected surface tint`, foreground: p.accent, background: blend(p.accent, 0.12, p.surface), minRatio: AA },
+      { label: `${name} on-accent on accent`, foreground: p.onAccent, background: p.accent, minRatio: AA },
+      { label: `${name} success on background`, foreground: p.success, background: p.background, minRatio: AA },
+      { label: `${name} success on surface`, foreground: p.success, background: p.surface, minRatio: AA },
+      { label: `${name} on-success on success`, foreground: p.onSuccess, background: p.success, minRatio: AA },
+      { label: `${name} ink on highlight`, foreground: p.ink, background: highlight, minRatio: AA },
+      { label: `${name} ink on narration highlight`, foreground: p.ink, background: narration, minRatio: AA },
+      { label: `${name} ink on word narration highlight`, foreground: p.ink, background: word, minRatio: AA },
+      { label: `${name} ink on search highlight`, foreground: p.ink, background: search, minRatio: AA },
+      { label: `${name} accent focus ring on background (non-text)`, foreground: p.accent, background: p.background, minRatio: NON_TEXT },
+      { label: `${name} muted control track on surface (non-text)`, foreground: p.muted, background: p.surface, minRatio: NON_TEXT },
+    ];
+  }),
   // Bookplates
-  { label: 'bookplate chalk ink on background', foreground: BOOKPLATE_PALETTES.chalk.ink, background: BOOKPLATE_PALETTES.chalk.background, minRatio: AA },
-  { label: 'bookplate chalk accent on background', foreground: BOOKPLATE_PALETTES.chalk.accent, background: BOOKPLATE_PALETTES.chalk.background, minRatio: AA },
-  { label: 'bookplate ink ink on background', foreground: BOOKPLATE_PALETTES.ink.ink, background: BOOKPLATE_PALETTES.ink.background, minRatio: AA },
-  { label: 'bookplate ink accent on background', foreground: BOOKPLATE_PALETTES.ink.accent, background: BOOKPLATE_PALETTES.ink.background, minRatio: AA },
+  ...Object.entries(BOOKPLATE_PALETTES).flatMap(([name, p]): AuditPair[] => [
+    { label: `bookplate ${name} ink on background`, foreground: p.ink, background: p.background, minRatio: AA },
+    { label: `bookplate ${name} accent on background`, foreground: p.accent, background: p.background, minRatio: AA },
+    { label: `bookplate ${name} ribbon on background (non-text)`, foreground: p.ribbon, background: p.background, minRatio: NON_TEXT },
+  ]),
 ];
 
 export function runContrastAudit(): Array<AuditPair & { ratio: number; pass: boolean }> {

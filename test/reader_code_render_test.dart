@@ -305,7 +305,7 @@ void main() {
   testWidgets('narration ranges inside code blocks keep code styles and offsets', (
     tester,
   ) async {
-    final palette = PageVoiceTheme.readerPaper;
+    final palette = PageVoiceTheme.readerRosePineDawn;
     final codeSlice = PageSlice(
       paragraphId: 'c1',
       text: _codeText,

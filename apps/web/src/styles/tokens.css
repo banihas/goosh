@@ -1,5 +1,5 @@
-/* Goosh "Margin" design tokens — Ink & Chalk chrome + Paper/Sepia/Night
-   reading themes. Ported from DESIGN.md and lib/ui/theme.dart. */
+/* Goosh "Margin" design tokens — Rosé Pine chrome + reading themes.
+   Ported from DESIGN.md, rosepinetheme.com/palette and lib/ui/theme.dart. */
 
 @font-face {
   font-family: 'Atkinson Hyperlegible';
@@ -118,138 +118,237 @@
   --right-w: 304px;
   --right-collapsed-w: 56px;
 
-  /* Surface roles (resolve against the active chrome theme) */
+  /* Surface roles (resolve against the active Rosé Pine theme) */
   --card-bg: var(--panel-low);
   --card-border: var(--hairline);
   --player-bg: var(--panel);
-  --row-hover: var(--panel-high);
+  --row-hover: var(--panel-hover);
 
-  /* Highlight swatches */
-  --highlight-amber: #f2c14e;
-  --highlight-rose: #e58c9b;
-  --highlight-teal: #5fb3aa;
-  --highlight-violet: #a99be0;
+  /* User highlight swatches (Rosé Pine gold / love / foam / iris) */
+  --highlight-amber: #f6c177;
+  --highlight-rose: #eb6f92;
+  --highlight-teal: #9ccfd8;
+  --highlight-violet: #c4a7e7;
 }
 
-/* Dark brand chrome (default, dark-first) */
+/* Rosé Pine (main) — the default dark theme. */
 :root,
-[data-chrome-theme='dark'] {
+[data-app-theme='rose-pine'] {
   color-scheme: dark;
-  --bg: #111214;
-  --panel: #1b2430;
-  --panel-low: #151c26;
-  --panel-high: #232e3c;
-  --panel-hover: #2a3648;
-  --text: #f0f1ec;
-  --muted: #b4bbc4;
-  --accent: #e39a62;
-  --accent-text: #e39a62;
-  --accent-fill: #e39a62;
-  --on-accent: #1b2430;
-  --accent-bright: #d4532e;
-  --success: #7cc4bc;
-  --on-success: #10211f;
-  --hairline: #34404e;
-  --selected: #3b3738;
-  --spine: #1b2430;
-  --outline: #76879c;
-  --scrim: rgba(0, 0, 0, 0.62);
-  --focus-ring: #e39a62;
-  --danger: #f2b8b5;
-  --danger-bg: #5a1d1a;
-  --chip-bg: #232e3c;
-  --chip-active-bg: #f0f1ec;
-  --chip-active-text: #1b2430;
-  --code-bg: #10151d;
-  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --cover-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
-  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.18);
+  /* Official Rosé Pine palette values. */
+  --rp-base: #191724;
+  --rp-surface: #1f1d2e;
+  --rp-overlay: #26233a;
+  --rp-muted: #6e6a86;
+  --rp-subtle: #908caa;
+  --rp-text: #e0def4;
+  --rp-love: #eb6f92;
+  --rp-gold: #f6c177;
+  --rp-rose: #ebbcba;
+  --rp-pine: #31748f;
+  --rp-foam: #9ccfd8;
+  --rp-iris: #c4a7e7;
+  --rp-highlight-low: #21202e;
+  --rp-highlight-med: #403d52;
+  --rp-highlight-high: #524f67;
+
+  /* Semantic roles: love=danger, gold=warning, rose=accent, foam=success/info,
+     iris=focus. --muted and --selected are derived for AA text on all surfaces. */
+  --bg: #191724;
+  --panel: #1f1d2e;
+  --panel-low: #191724;
+  --panel-high: #26233a;
+  --panel-hover: #302d45;
+  --text: #e0def4;
+  --muted: #b8b5cd;
+  --accent: #ebbcba;
+  --accent-text: #ebbcba;
+  --accent-fill: #ebbcba;
+  --on-accent: #191724;
+  --accent-bright: #ebbcba;
+  --success: #9ccfd8;
+  --on-success: #191724;
+  --info: #9ccfd8;
+  --warning: #f6c177;
+  --focus-ring: #c4a7e7;
+  --danger: #eb6f92;
+  --danger-bg: #3b2536;
+  --hairline: #403d52;
+  --selected: #302d45;
+  --spine: #1f1d2e;
+  --outline: #908caa;
+  --scrim: rgba(25, 23, 36, 0.72);
+  --chip-bg: #26233a;
+  --chip-active-bg: #ebbcba;
+  --chip-active-text: #191724;
+  --code-bg: #191724;
+  --shadow-pop: 0 10px 26px rgba(0, 0, 0, 0.35);
+  --cover-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
-/* Light brand chrome */
-[data-chrome-theme='light'] {
-  color-scheme: light;
-  --bg: #f0f1ec;
-  --panel: #f9faf7;
-  --panel-low: #ffffff;
-  --panel-high: #eceee9;
-  --panel-hover: #e5e8e2;
-  --text: #1b2430;
-  --muted: #5a5f66;
-  --accent: #a8341c;
-  --accent-text: #a8341c;
-  --accent-fill: #b83c22;
-  --on-accent: #ffffff;
-  --accent-bright: #d4532e;
-  --success: #2f6f6a;
-  --on-success: #ffffff;
-  --hairline: #d5dad2;
-  --selected: #f1e3dd;
-  --spine: #f0f1ec;
-  --outline: #7a8279;
-  --scrim: rgba(0, 0, 0, 0.42);
-  --focus-ring: #a8341c;
-  --danger: #b3261e;
-  --danger-bg: #f9dedc;
-  --chip-bg: #e5e8e2;
-  --chip-active-bg: #1b2430;
-  --chip-active-text: #f0f1ec;
-  --code-bg: #f1f3ef;
-  --shadow-pop: 0 12px 32px rgba(27, 36, 48, 0.18);
-  --cover-shadow: 0 10px 24px rgba(27, 36, 48, 0.18);
-  --elevation-1: 0 1px 2px rgba(27, 36, 48, 0.08);
-}
-
-/* Reading themes (ReaderPalette) */
-[data-reader-theme='paper'] {
-  color-scheme: light;
-  --reader-bg: #faf8f3;
-  --reader-ink: #1d1d1f;
-  --reader-surface: #ffffff;
-  --reader-divider: #e5e1d8;
-  --reader-accent: #a8341c;
-  --reader-on-accent: #ffffff;
-  --reader-muted: #6e6a62;
-  --reader-success: #2f6f6a;
-  --reader-on-success: #ffffff;
-  --reader-highlight: rgba(242, 193, 78, 0.4);
-  --reader-narration: rgba(168, 52, 28, 0.16);
-  --reader-ruler: rgba(168, 52, 28, 0.12);
-  --reader-ruler-edge: #a8341c;
-}
-
-[data-reader-theme='sepia'] {
-  color-scheme: light;
-  --reader-bg: #f3ead8;
-  --reader-ink: #3a2f24;
-  --reader-surface: #fbf3e4;
-  --reader-divider: #e0d2b8;
-  --reader-accent: #964016;
-  --reader-on-accent: #ffffff;
-  --reader-muted: #655543;
-  --reader-success: #2f6f6a;
-  --reader-on-success: #ffffff;
-  --reader-highlight: rgba(232, 181, 74, 0.42);
-  --reader-narration: rgba(150, 64, 22, 0.16);
-  --reader-ruler: rgba(150, 64, 22, 0.12);
-  --reader-ruler-edge: #964016;
-}
-
-[data-reader-theme='night'] {
+/* Rosé Pine Moon — the softer, moonlit dark theme. */
+[data-app-theme='rose-pine-moon'] {
   color-scheme: dark;
-  --reader-bg: #111214;
-  --reader-ink: #e8e6e1;
-  --reader-surface: #1b1d21;
-  --reader-divider: #2b2d31;
-  --reader-accent: #e39a62;
-  --reader-on-accent: #1b2430;
-  --reader-muted: #9a9892;
-  --reader-success: #7cc4bc;
-  --reader-on-success: #10211f;
-  --reader-highlight: rgba(201, 154, 62, 0.38);
-  --reader-narration: rgba(227, 154, 98, 0.18);
-  --reader-ruler: rgba(227, 154, 98, 0.12);
-  --reader-ruler-edge: #e39a62;
+  --rp-base: #232136;
+  --rp-surface: #2a273f;
+  --rp-overlay: #393552;
+  --rp-muted: #6e6a86;
+  --rp-subtle: #908caa;
+  --rp-text: #e0def4;
+  --rp-love: #eb6f92;
+  --rp-gold: #f6c177;
+  --rp-rose: #ea9a97;
+  --rp-pine: #3e8fb0;
+  --rp-foam: #9ccfd8;
+  --rp-iris: #c4a7e7;
+  --rp-highlight-low: #2a283e;
+  --rp-highlight-med: #44415a;
+  --rp-highlight-high: #56526e;
+
+  /* Moon's official love is 4.0:1 on overlay; #f091ad is love lightened with
+     the palette text so danger text passes AA on every Moon surface. */
+  --bg: #232136;
+  --panel: #2a273f;
+  --panel-low: #232136;
+  --panel-high: #393552;
+  --panel-hover: #2f2c44;
+  --text: #e0def4;
+  --muted: #b8b5cd;
+  --accent: #ea9a97;
+  --accent-text: #ea9a97;
+  --accent-fill: #ea9a97;
+  --on-accent: #232136;
+  --accent-bright: #ea9a97;
+  --success: #9ccfd8;
+  --on-success: #232136;
+  --info: #9ccfd8;
+  --warning: #f6c177;
+  --focus-ring: #c4a7e7;
+  --danger: #f091ad;
+  --danger-bg: #3b2a41;
+  --hairline: #44415a;
+  --selected: #3a3751;
+  --spine: #2a273f;
+  --outline: #908caa;
+  --scrim: rgba(35, 33, 54, 0.72);
+  --chip-bg: #393552;
+  --chip-active-bg: #ea9a97;
+  --chip-active-text: #232136;
+  --code-bg: #232136;
+  --shadow-pop: 0 10px 26px rgba(0, 0, 0, 0.35);
+  --cover-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+/* Rosé Pine Dawn — the warm, light theme. Rose/love/gold are darkened toward
+   the Dawn text color where used as text so every role meets WCAG AA. */
+[data-app-theme='rose-pine-dawn'] {
+  color-scheme: light;
+  --rp-base: #faf4ed;
+  --rp-surface: #fffaf3;
+  --rp-overlay: #f2e9e1;
+  --rp-muted: #9893a5;
+  --rp-subtle: #797593;
+  --rp-text: #464261;
+  --rp-love: #b4637a;
+  --rp-gold: #ea9d34;
+  --rp-rose: #d7827e;
+  --rp-pine: #286983;
+  --rp-foam: #56949f;
+  --rp-iris: #907aa9;
+  --rp-highlight-low: #f4ede8;
+  --rp-highlight-med: #dfdad9;
+  --rp-highlight-high: #cecacd;
+
+  --bg: #faf4ed;
+  --panel: #fffaf3;
+  --panel-low: #f4ede8;
+  --panel-high: #f2e9e1;
+  --panel-hover: #efe6de;
+  --text: #464261;
+  --muted: #6f6189;
+  --accent: #79586b;
+  --accent-text: #79586b;
+  --accent-fill: #79586b;
+  --on-accent: #fffaf3;
+  --accent-bright: #b4637a;
+  --success: #286983;
+  --on-success: #fffaf3;
+  --info: #286983;
+  --warning: #775d53;
+  --focus-ring: #6f6189;
+  --danger: #78516c;
+  --danger-bg: #e9dfdd;
+  --hairline: #dfdad9;
+  --selected: #f2e9e1;
+  --spine: #fffaf3;
+  --outline: #797593;
+  --scrim: rgba(70, 66, 97, 0.38);
+  --chip-bg: #f2e9e1;
+  --chip-active-bg: #79586b;
+  --chip-active-text: #fffaf3;
+  --code-bg: #f4ede8;
+  --shadow-pop: 0 10px 26px rgba(70, 66, 97, 0.16);
+  --cover-shadow: 0 8px 20px rgba(70, 66, 97, 0.14);
+  --elevation-1: 0 1px 2px rgba(70, 66, 97, 0.08);
+}
+
+/* Legacy compatibility alias: older HTML/tests use --error for inline errors. */
+:root {
+  --error: var(--danger);
+}
+
+/* Reading themes (ReaderPalette) — aligned with the active Rosé Pine theme. */
+[data-reader-theme='rose-pine'] {
+  color-scheme: dark;
+  --reader-bg: #191724;
+  --reader-ink: #e0def4;
+  --reader-surface: #1f1d2e;
+  --reader-divider: #403d52;
+  --reader-accent: #ebbcba;
+  --reader-on-accent: #191724;
+  --reader-muted: #908caa;
+  --reader-success: #9ccfd8;
+  --reader-on-success: #191724;
+  --reader-highlight: rgba(246, 193, 119, 0.38);
+  --reader-narration: rgba(196, 167, 231, 0.18);
+  --reader-ruler: rgba(235, 188, 186, 0.14);
+  --reader-ruler-edge: #ebbcba;
+}
+
+[data-reader-theme='rose-pine-moon'] {
+  color-scheme: dark;
+  --reader-bg: #232136;
+  --reader-ink: #e0def4;
+  --reader-surface: #2a273f;
+  --reader-divider: #44415a;
+  --reader-accent: #ea9a97;
+  --reader-on-accent: #232136;
+  --reader-muted: #b8b5cd;
+  --reader-success: #9ccfd8;
+  --reader-on-success: #232136;
+  --reader-highlight: rgba(246, 193, 119, 0.38);
+  --reader-narration: rgba(196, 167, 231, 0.18);
+  --reader-ruler: rgba(234, 154, 151, 0.14);
+  --reader-ruler-edge: #ea9a97;
+}
+
+[data-reader-theme='rose-pine-dawn'] {
+  color-scheme: light;
+  --reader-bg: #faf4ed;
+  --reader-ink: #464261;
+  --reader-surface: #fffaf3;
+  --reader-divider: #dfdad9;
+  --reader-accent: #286983;
+  --reader-on-accent: #fffaf3;
+  --reader-muted: #6f6189;
+  --reader-success: #286983;
+  --reader-on-success: #fffaf3;
+  --reader-highlight: rgba(246, 193, 119, 0.38);
+  --reader-narration: rgba(40, 105, 131, 0.18);
+  --reader-ruler: rgba(40, 105, 131, 0.12);
+  --reader-ruler-edge: #286983;
 }
 
 @media (prefers-reduced-motion: reduce) {

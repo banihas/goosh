@@ -41,6 +41,15 @@ class ReadingDefaultsController extends Notifier<ReaderSettings> {
       // Keep the optimistic value; the next save persists it.
     }
   }
+
+  /// Keeps app chrome (which follows [ReaderSettings.theme]) in step when a
+  /// reader updates the shared settings row directly.
+  void syncFromReader(ReaderSettings next) {
+    final normalized = next.normalized();
+    if (normalized == state) return;
+    _edited = true;
+    state = normalized;
+  }
 }
 
 final readingDefaultsProvider =

@@ -787,7 +787,7 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--hairline);
 }
 
 .color-swatch[aria-pressed='true'] {
@@ -885,9 +885,9 @@
   position: fixed;
   z-index: 15;
   pointer-events: none;
-  background: var(--reader-ruler, rgba(168, 52, 28, 0.12));
-  border-top: 1px solid var(--reader-ruler-edge, #a8341c);
-  border-bottom: 1px solid var(--reader-ruler-edge, #a8341c);
+  background: var(--reader-ruler, rgba(235, 188, 186, 0.14));
+  border-top: 1px solid var(--reader-ruler-edge, #ebbcba);
+  border-bottom: 1px solid var(--reader-ruler-edge, #ebbcba);
   border-radius: 2px;
 }
 
@@ -932,7 +932,7 @@
   height: auto;
   border-radius: 4px;
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 16px rgba(25, 23, 36, 0.28);
 }
 
 .original-status {

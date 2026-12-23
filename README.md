@@ -123,8 +123,8 @@ documented in [`docs/releasing.md`](docs/releasing.md).
 ## Features
 
 - **In-browser reading** with reflowed chapters, figures, paginated or
-  continuous scroll, original-page view, page thumbnails, and Paper/Sepia/Night
-  reading themes.
+  continuous scroll, original-page view, page thumbnails, and the three Rosé
+  Pine themes: Rosé Pine (default), Rosé Pine Moon, and Rosé Pine Dawn.
 - **PDF import** by picker or drag-and-drop, in-book search, and coverage
   indicators.
 - **Text Filter and margins** — per-book rules to skip brackets, URLs,

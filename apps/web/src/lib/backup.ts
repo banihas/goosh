@@ -22,6 +22,7 @@ import {
   getPosition,
 } from './storage';
 import { decodeLibraryPrefs, encodeLibraryPrefs } from './library';
+import { normalizeReaderTheme, parseReaderTheme } from './theme';
 import { normalizeTextFilter } from './textFilter';
 import { normalizeTtsSettings, ttsSettingsFromJson, ttsSettingsToJson } from './tts/settings';
 
@@ -999,7 +1000,16 @@ export function parseBackupJson(raw: string): BackupParseResult {
           ctx.add(`settings.${key} must be a JSON object.`);
           continue;
         }
-        settings[key] = JSON.stringify(stripSensitiveKeys(decoded));
+        let normalized = stripSensitiveKeys(decoded) as Record<string, unknown>;
+        if (key === 'readerJson') {
+          // Validate and migrate legacy night/paper/sepia theme keys while
+          // preserving every other reader preference and reading position.
+          normalized = {
+            ...normalized,
+            theme: normalizeReaderTheme(normalized.theme),
+          };
+        }
+        settings[key] = JSON.stringify(normalized);
       }
     }
   }
@@ -1043,10 +1053,9 @@ function parseReaderSettingsString(raw: string | null): ReaderSettings | null {
   if (!raw) return null;
   try {
     const map = JSON.parse(raw) as Record<string, unknown>;
-    const theme =
-      map.theme === 'paper' || map.theme === 'sepia' || map.theme === 'night'
-        ? map.theme
-        : DEFAULT_READER_SETTINGS.theme;
+    // Legacy night/paper/sepia values migrate to Rosé Pine themes; missing or
+    // unknown values fall back to the default main theme.
+    const theme = parseReaderTheme(map.theme) ?? DEFAULT_READER_SETTINGS.theme;
     const layoutRaw = map.readingMode ?? map.pageLayout ?? map.layout;
     const layout =
       layoutRaw === 'single' || layoutRaw === 'two-page' || layoutRaw === 'continuous'

@@ -315,12 +315,12 @@ void main() {
 
       await tester.tap(find.byKey(const Key('appearance-toggle')));
       await tester.pumpAndSettle();
-      final paper = find.bySemanticsLabel('Paper theme');
-      expect(paper, findsOneWidget);
+      final rosePine = find.bySemanticsLabel('Rosé Pine theme');
+      expect(rosePine, findsOneWidget);
       expect(
-        tester.getSemantics(paper),
+        tester.getSemantics(rosePine),
         matchesSemantics(
-          label: 'Paper theme',
+          label: 'Rosé Pine theme',
           value: 'Selected',
           isButton: true,
           isSelected: true,
@@ -399,7 +399,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('appearance-toggle')));
     await tester.pumpAndSettle();
-    for (final key in const ['theme-paper', 'segment-literata']) {
+    for (final key in const ['theme-rosePine', 'segment-literata']) {
       final size = tester.getSize(find.byKey(Key(key)));
       expect(
         size.height,
@@ -523,8 +523,9 @@ void main() {
     await tester.pump();
     expect(FocusManager.instance.primaryFocus, isNot(initialFocus));
     for (final theme in [
-      PageVoiceTheme.libraryLight(),
-      PageVoiceTheme.libraryDark(),
+      PageVoiceTheme.rosePineDawn(),
+      PageVoiceTheme.rosePine(),
+      PageVoiceTheme.rosePineMoon(),
     ]) {
       expect(theme.focusColor.a, greaterThan(0));
       expect(theme.focusColor, isNot(theme.scaffoldBackgroundColor));

@@ -1,7 +1,7 @@
 # Goosh web (`apps/web`)
 
 The TypeScript + React web lead for Goosh: a Spotify-style desktop shell around
-Goosh's Ink & Chalk ("Margin") reading room. Local-first storage, reflowed PDF
+Goosh's Rosé Pine ("Margin") reading room. Local-first storage, reflowed PDF
 chapters, highlights, bookmarks/notes, Text Filter, collections and reading
 queue, in-book search, on-device OCR, and text-synced narration run in the
 browser. The Flutter app at the repository root remains the Android client and
@@ -100,8 +100,9 @@ provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
 ## What is inside
 
 - `src/styles/tokens.css` — Margin tokens ported from `DESIGN.md` and
-  `lib/ui/theme.dart`: Ink & Chalk light/dark brand chrome, Paper/Sepia/Night
-  reading palettes, spacing, radii, motion (reduced-motion aware), 44 px targets.
+  `lib/ui/theme.dart`: official Rosé Pine palette for Rosé Pine, Rosé Pine Moon,
+  and Rosé Pine Dawn reading surfaces and app chrome, spacing, radii, motion
+  (reduced-motion aware), 44 px targets.
 - `src/lib/` — IndexedDB v2 persistence (`storage.ts`, migrating v1 stores),
   pdf.js extraction and structural analysis, code detection, Text Filter,
   narration units, device/browser speech and cloud TTS (`tts/`), Supabase sync

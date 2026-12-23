@@ -158,7 +158,7 @@ export interface Bookmark {
   createdAt: number;
 }
 
-export type ReaderTheme = 'paper' | 'sepia' | 'night';
+export type ReaderTheme = 'rose-pine' | 'rose-pine-moon' | 'rose-pine-dawn';
 export type ReaderLayout = 'single' | 'two-page' | 'continuous';
 export type ReaderOrientation = 'auto' | 'portrait' | 'landscape';
 export type ChromeTheme = 'dark' | 'light';
@@ -214,7 +214,7 @@ export const DEFAULT_TEXT_FILTER: TextFilterSettings = {
 };
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
-  theme: 'paper',
+  theme: 'rose-pine',
   fontSize: 19,
   lineHeight: 1.65,
   measure: 66,
@@ -599,7 +599,6 @@ export interface StudyAttempt {
 }
 
 export interface AppSettings {
-  chromeTheme: ChromeTheme;
   sidebarCollapsed: boolean;
   sampleSeeded: boolean;
   sampleBypassed: boolean;
@@ -612,7 +611,6 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  chromeTheme: 'dark',
   sidebarCollapsed: false,
   sampleSeeded: false,
   sampleBypassed: false,

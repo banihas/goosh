@@ -1,15 +1,10 @@
 import { useId } from 'react';
-import type { ReaderLayout, ReaderOrientation, ReaderTheme } from '../types';
+import type { ReaderLayout, ReaderOrientation } from '../types';
 import { READER_PALETTES } from '../lib/contrast';
+import { READER_THEMES } from '../lib/theme';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { useAppStore } from '../state/store';
 import { Switch } from './ui';
-
-const THEMES: Array<{ key: ReaderTheme; label: string }> = [
-  { key: 'paper', label: 'Paper' },
-  { key: 'sepia', label: 'Sepia' },
-  { key: 'night', label: 'Night' },
-];
 
 const LAYOUTS: Array<{ key: ReaderLayout; label: string }> = [
   { key: 'single', label: 'Single' },
@@ -38,9 +33,13 @@ export function ReaderSettingsControls() {
   return (
     <div>
       <section className="reader-panel-section">
-        <h3>Reading theme</h3>
-        <div className="theme-swatches" role="group" aria-label="Reading theme">
-          {THEMES.map((theme) => {
+        <h3>Rosé Pine theme</h3>
+        <p className="panel-note">
+          Rosé Pine and Rosé Pine Moon use a dark app chrome; Rosé Pine Dawn uses
+          a light one. The reading page and chrome switch together.
+        </p>
+        <div className="theme-swatches" role="group" aria-label="Rosé Pine theme">
+          {READER_THEMES.map((theme) => {
             const palette = READER_PALETTES[theme.key];
             return (
               <button
@@ -48,6 +47,7 @@ export function ReaderSettingsControls() {
                 type="button"
                 className="theme-swatch"
                 aria-pressed={reader.theme === theme.key}
+                title={theme.description}
                 onClick={() => void update({ theme: theme.key })}
               >
                 <span

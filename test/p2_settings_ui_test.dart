@@ -162,12 +162,15 @@ void main() {
     await _tapVisible(tester, find.byKey(const Key('settings-reading-tile')));
     expect(find.text('Reading defaults'), findsWidgets);
     expect(find.byKey(const Key('reading-defaults-hint')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('theme-sepia')));
+    await tester.tap(find.byKey(const Key('theme-rosePineMoon')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('font-family-segment')));
     await tester.pumpAndSettle();
     final row = await harness.repository.getSettings();
-    expect(ReaderSettings.decode(row.readerJson).theme, ReaderThemeKind.sepia);
+    expect(
+      ReaderSettings.decode(row.readerJson).theme,
+      ReaderThemeKind.rosePineMoon,
+    );
     await tester.tap(find.byKey(const Key('reading-settings-back')));
     await tester.pumpAndSettle();
 

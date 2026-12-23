@@ -153,16 +153,16 @@ void main() {
       expect(find.byKey(const Key('font-family-segment')), findsOneWidget);
       expect(find.byKey(const Key('font-size-slider')), findsOneWidget);
       expect(find.byKey(const Key('line-height-slider')), findsOneWidget);
-      expect(find.byKey(const Key('theme-paper')), findsOneWidget);
-      expect(find.byKey(const Key('theme-sepia')), findsOneWidget);
-      expect(find.byKey(const Key('theme-night')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('theme-sepia')));
+      expect(find.byKey(const Key('theme-rosePine')), findsOneWidget);
+      expect(find.byKey(const Key('theme-rosePineMoon')), findsOneWidget);
+      expect(find.byKey(const Key('theme-rosePineDawn')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('theme-rosePineMoon')));
       await tester.pumpAndSettle();
       await _settleDb(tester);
       final settingsRow = await harness.repository.getSettings();
       final decoded =
           jsonDecode(settingsRow.readerJson) as Map<String, dynamic>;
-      expect(decoded['theme'], 'sepia');
+      expect(decoded['theme'], 'rose-pine-moon');
       expect(settingsRow.dirty, isTrue);
       // Dismiss the modal sheet.
       await tester.tapAt(const Offset(8, 8));

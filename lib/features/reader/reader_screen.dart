@@ -1512,7 +1512,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   Widget _buildErrorView(String message) {
-    const palette = PageVoiceTheme.readerPaper;
+    const palette = PageVoiceTheme.readerRosePineDawn;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: PageVoiceTheme.readerSystemOverlayStyle(palette),
       child: Scaffold(
@@ -2658,7 +2658,7 @@ class _ReaderLoadingSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const palette = PageVoiceTheme.readerPaper;
+    const palette = PageVoiceTheme.readerRosePineDawn;
     final fill = palette.ink.withValues(alpha: 0.08);
     Widget line(double widthFactor) => FractionallySizedBox(
       widthFactor: widthFactor,

@@ -249,7 +249,7 @@ void main() {
     await repo.addBookToCollection(collection.id, 'backup-book');
     await repo.addToReadingQueue('backup-book');
     await repo.saveReaderSettingsJson(
-      const ReaderSettings().copyWith(theme: ReaderThemeKind.sepia).encode(),
+      const ReaderSettings().copyWith(theme: ReaderThemeKind.rosePineDawn).encode(),
     );
     await repo.saveTtsSettingsJson(
       '{"providerId":"openrouter","modelId":"m","voiceId":"v","speed":1.25,'
@@ -306,7 +306,7 @@ void main() {
     final settings = await repo.getSettings();
     expect(
       ReaderSettings.decode(settings.readerJson).theme,
-      ReaderThemeKind.sepia,
+      ReaderThemeKind.rosePineDawn,
     );
     expect(settings.ttsJson, isNot(contains('sk-should-not-leave')));
   });

@@ -118,7 +118,7 @@ void main() {
       letterSpacing: 0.12,
       wordSpacing: 0.16,
     );
-    final style = paginationStyleFor(settings, PageVoiceTheme.readerPaper);
+    final style = paginationStyleFor(settings, PageVoiceTheme.readerRosePineDawn);
     expect(style.bodyStyle.letterSpacing, closeTo(2.4, 0.001));
     expect(style.bodyStyle.wordSpacing, closeTo(3.2, 0.001));
     expect(style.paragraphSpacing, closeTo(30, 0.001));

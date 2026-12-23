@@ -357,7 +357,7 @@ void main() {
   testWidgets('ReaderSliceText renders distinct word, sentence and user highlights', (
     tester,
   ) async {
-    const palette = PageVoiceTheme.readerPaper;
+    const palette = PageVoiceTheme.readerRosePineDawn;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -392,7 +392,7 @@ void main() {
     expect(spans[0].text, 'Hello ');
     expect(spans[1].text, 'world');
     final sentenceBg = palette.accent.withValues(alpha: 0.26);
-    final wordBg = palette.accent.withValues(alpha: 0.46);
+    final wordBg = palette.accent.withValues(alpha: 0.36);
     expect(spans[0].style?.backgroundColor, sentenceBg);
     expect(spans[1].style?.backgroundColor, wordBg);
     expect(spans[1].style?.backgroundColor, isNot(sentenceBg));

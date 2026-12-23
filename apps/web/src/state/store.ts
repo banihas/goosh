@@ -8,7 +8,6 @@ import {
   type Book,
   type BookDetails,
   type Bookmark,
-  type ChromeTheme,
   type Collection,
   type CollectionBook,
   type Highlight,
@@ -67,6 +66,7 @@ import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { normalizeTextFilter } from '../lib/textFilter';
 import { normalizeStudySettings } from '../lib/study/settings';
+import { normalizeReaderTheme } from '../lib/theme';
 import { buildNarrationUnits } from '../lib/core';
 import { NarrationEngine, type NarrationLocation } from '../lib/tts/engine';
 import {
@@ -243,7 +243,6 @@ interface AppState {
   selectedBookId: string | null;
   init: () => Promise<void>;
   applySettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  setChromeTheme: (theme: ChromeTheme) => Promise<void>;
   toggleSidebar: () => Promise<void>;
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>;
   updateReaderSettings: (patch: Partial<ReaderSettings>) => Promise<void>;
@@ -575,18 +574,26 @@ const speechCatalogs: Record<
 };
 
 function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
-  const source = stored ?? {};
+  const source = { ...(stored ?? {}) } as Record<string, unknown>;
+  // The old separate chrome theme toggle was removed; chrome now follows the
+  // selected Rosé Pine reading theme. Drop any legacy stored key.
+  delete source.chromeTheme;
+  const patch = source as Partial<AppSettings>;
   return {
     ...DEFAULT_APP_SETTINGS,
-    ...source,
-    reader: { ...DEFAULT_READER_SETTINGS, ...(source.reader ?? {}) },
+    ...patch,
+    reader: {
+      ...DEFAULT_READER_SETTINGS,
+      ...(patch.reader ?? {}),
+      theme: normalizeReaderTheme(patch.reader?.theme),
+    },
     textFilter: normalizeTextFilter({
       ...DEFAULT_TEXT_FILTER,
-      ...(source.textFilter ?? {}),
+      ...(patch.textFilter ?? {}),
     }),
-    tts: normalizeSpeechSettings(source.tts ?? DEFAULT_APP_SETTINGS.tts),
-    study: normalizeStudySettings(source.study),
-    syncDirty: source.syncDirty === true,
+    tts: normalizeSpeechSettings(patch.tts ?? DEFAULT_APP_SETTINGS.tts),
+    study: normalizeStudySettings(patch.study),
+    syncDirty: patch.syncDirty === true,
   };
 }
 
@@ -881,7 +888,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const next: AppSettings = {
       ...current,
       ...patch,
-      reader: patch.reader ? { ...current.reader, ...patch.reader } : current.reader,
+      reader: patch.reader
+        ? {
+            ...current.reader,
+            ...patch.reader,
+            ...(patch.reader.theme !== undefined
+              ? { theme: normalizeReaderTheme(patch.reader.theme) }
+              : {}),
+          }
+        : current.reader,
       textFilter: patch.textFilter
         ? normalizeTextFilter({ ...current.textFilter, ...patch.textFilter })
         : current.textFilter,
@@ -898,10 +913,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     await setSetting('appSettings', next);
     if (touchesSync) get().noteLocalMutation();
     return next;
-  },
-
-  async setChromeTheme(theme) {
-    await get().applySettings({ chromeTheme: theme });
   },
 
   async toggleSidebar() {

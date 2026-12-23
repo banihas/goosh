@@ -2,21 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// Margin brand mark: a chalk/ink bookplate page with a vermilion voice
-/// ribbon (notched bookmark end). Rendered in vector so the wordmark, welcome
+/// Rosé Pine brand mark: a dark bookplate page with the rose voice ribbon
+/// (notched bookmark end). Rendered in vector so the wordmark, welcome
 /// bookplate, and app chrome share the same mark as the launcher/PWA icons.
 class PageVoiceMark extends StatelessWidget {
   const PageVoiceMark({
     super.key,
     this.size = 24,
-    this.ink,
-    this.chalk,
+    this.background,
+    this.page,
     this.ribbon,
   });
 
   final double size;
-  final Color? ink;
-  final Color? chalk;
+  final Color? background;
+  final Color? page;
   final Color? ribbon;
 
   @override
@@ -29,10 +29,10 @@ class PageVoiceMark extends StatelessWidget {
         height: size,
         child: CustomPaint(
           painter: _MarkPainter(
-            background: ink ?? tokens.ink,
-            page: chalk ?? tokens.chalk,
-            ribbon: ribbon ?? tokens.accentBright,
-            outline: isDark ? tokens.chalk.withValues(alpha: 0.14) : null,
+            background: background ?? PageVoiceBrand.base,
+            page: page ?? PageVoiceBrand.text,
+            ribbon: ribbon ?? PageVoiceBrand.love,
+            outline: isDark ? PageVoiceBrand.overlay : null,
           ),
         ),
       ),
@@ -103,7 +103,7 @@ class _MarkPainter extends CustomPainter {
 }
 
 /// Wordmark: bookplate mark + Literata product name. Uses the current theme's
-/// ink/chalk tokens so it reads on the spine, app bar, and welcome surface.
+/// text token so it reads on the spine, app bar, and welcome surface.
 class PageVoiceWordmark extends StatelessWidget {
   const PageVoiceWordmark({super.key, this.compact = false});
 
@@ -112,9 +112,6 @@ class PageVoiceWordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PageVoiceTokens.of(context);
-    final color = Theme.of(context).brightness == Brightness.dark
-        ? tokens.chalk
-        : tokens.ink;
     return Semantics(
       label: 'Goosh',
       header: true,
@@ -130,9 +127,11 @@ class PageVoiceWordmark extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: PageVoiceType.displayStyle(
-                size: compact ? PageVoiceType.titleLarge : PageVoiceType.titleLarge,
+                size: compact
+                    ? PageVoiceType.titleLarge
+                    : PageVoiceType.titleLarge,
                 weight: FontWeight.w600,
-                color: color,
+                color: tokens.text,
                 letterSpacing: -0.2,
               ),
             ),

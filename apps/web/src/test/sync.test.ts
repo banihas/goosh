@@ -535,7 +535,8 @@ describe('sync repository apply-remote conflict rules', () => {
       }),
     ).toBe(true);
     const merged = await getSetting<AppSettings>('appSettings', DEFAULT_APP_SETTINGS);
-    expect(merged.reader.theme).toBe('sepia');
+    // Legacy Sepia migrates to Rosé Pine Dawn; local layout prefs are kept.
+    expect(merged.reader.theme).toBe('rose-pine-dawn');
     expect(merged.reader.fontSize).toBe(21);
     expect(merged.reader.layout).toBe('two-page');
     expect(merged.reader.ruler).toBe(true);

@@ -33,14 +33,7 @@
 .skeleton-bar {
   display: block;
   border-radius: var(--radius-pill);
-  background: linear-gradient(
-    90deg,
-    var(--panel-low) 25%,
-    var(--panel-high) 50%,
-    var(--panel-low) 75%
-  );
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  background: var(--panel-high);
 }
 
 .skeleton-search {
@@ -114,15 +107,6 @@
   height: var(--player-h);
   border-top: 1px solid var(--hairline);
   background: var(--panel);
-}
-
-@keyframes skeleton-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
 }
 
 @media (max-width: 1199px) {
@@ -581,12 +565,7 @@
   gap: 0;
   padding-inline-start: 20px;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0,
-    var(--panel-high) 20px,
-    var(--panel-high) 100%
-  );
+  background: var(--panel-high);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--motion-fast) var(--ease-settle);
@@ -594,12 +573,7 @@
 }
 
 .book-row.is-current .book-row-actions {
-  background: linear-gradient(
-    90deg,
-    transparent 0,
-    var(--selected) 20px,
-    var(--selected) 100%
-  );
+  background: var(--selected);
 }
 
 .book-row:hover .book-row-actions,
@@ -689,14 +663,14 @@
   text-align: start;
 }
 
-.bookplate[data-palette='chalk'] {
-  background: #f0f1ec;
-  color: #1b2430;
+.bookplate[data-palette='dawn'] {
+  background: #faf4ed;
+  color: #464261;
 }
 
-.bookplate[data-palette='ink'] {
-  background: #1b2430;
-  color: #f0f1ec;
+.bookplate[data-palette='main'] {
+  background: #1f1d2e;
+  color: #e0def4;
 }
 
 .bookplate-ribbon {
@@ -706,12 +680,12 @@
   width: 6%;
   min-width: 4px;
   height: 26%;
-  background: #d4532e;
+  background: #eb6f92;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
 }
 
-.bookplate[data-palette='chalk'] .bookplate-ribbon {
-  background: #a8341c;
+.bookplate[data-palette='dawn'] .bookplate-ribbon {
+  background: #b4637a;
 }
 
 .bookplate-monogram {
@@ -1583,10 +1557,10 @@
 .transport-scrubber::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(
-    90deg,
-    var(--accent-fill) 0 var(--progress, 0%),
-    var(--hairline) var(--progress, 0%) 100%
+  background: color-mix(
+    in srgb,
+    var(--accent-fill) var(--progress, 0%),
+    var(--hairline)
   );
 }
 

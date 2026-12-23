@@ -54,7 +54,7 @@ class ReaderSettings {
     this.fontFamily = 'Literata',
     this.fontSize = 18,
     this.lineHeight = 1.55,
-    this.theme = ReaderThemeKind.paper,
+    this.theme = ReaderThemeKind.rosePine,
     this.pageLayout = ReaderPageLayout.auto,
     this.orientation = ReaderOrientation.horizontal,
     this.fixedToc = false,
@@ -185,7 +185,8 @@ class ReaderSettings {
     'fontFamily': fontFamily,
     'fontSize': fontSize,
     'lineHeight': lineHeight,
-    'theme': theme.name,
+    // Canonical hyphenated key is shared with the web backup/sync format.
+    'theme': theme.storageKey,
     // Device-local layout preferences are omitted at their defaults so the
     // synced readerJson shape stays unchanged for existing installs.
     if (pageLayout != defaults.pageLayout) 'pageLayout': pageLayout.name,
@@ -206,11 +207,10 @@ class ReaderSettings {
     final font = json['fontFamily'];
     final size = json['fontSize'];
     final line = json['lineHeight'];
-    final themeName = json['theme'];
-    final theme = ReaderThemeKind.values.firstWhere(
-      (t) => t.name == themeName,
-      orElse: () => defaults.theme,
-    );
+    // Accepts current Rosé Pine keys plus legacy Paper/Sepia/Night values:
+    // night -> Rosé Pine, paper/sepia -> Rosé Pine Dawn.
+    final theme =
+        ReaderThemeKind.fromStorage(json['theme']) ?? defaults.theme;
     final pageLayout = ReaderPageLayout.values.firstWhere(
       (layout) => layout.name == json['pageLayout'],
       orElse: () => defaults.pageLayout,
