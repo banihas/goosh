@@ -839,6 +839,16 @@ export async function listAttemptsForAssessment(
   );
 }
 
+/** Every stored attempt across books, for library-wide progress selectors. */
+export async function listAllAssessmentAttempts(): Promise<StudyAttempt[]> {
+  if (isTauriRuntime()) { return tauriDb.listAllAssessmentAttempts(); }
+  const db = await openGooshDb();
+  const rows = await db.getAll('assessmentAttempts');
+  return rows.sort(
+    (a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt,
+  );
+}
+
 /* ---------- Spaced review ---------- */
 
 export interface ReviewCardFilter {

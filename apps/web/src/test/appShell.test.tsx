@@ -78,4 +78,13 @@ describe('App shell without the right-hand Book drawer', () => {
     const view = mount(true, true, '/reader/b1');
     expect(view.querySelector('.app')?.getAttribute('data-zen')).toBe('true');
   });
+
+  it('adds a Progress entry to the sidebar navigation', () => {
+    const view = mount(true, false, '/library');
+    const link = view.querySelector<HTMLAnchorElement>(
+      'nav[aria-label="Primary"] a[href="/progress"]',
+    );
+    expect(link?.textContent).toContain('Progress');
+    expect(link?.getAttribute('aria-label')).toBe('Progress');
+  });
 });

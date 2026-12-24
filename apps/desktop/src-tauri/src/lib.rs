@@ -343,6 +343,13 @@ fn db_list_attempts_for_assessment(
 }
 
 #[tauri::command]
+fn db_list_all_assessment_attempts(
+    state: State<'_, AppState>,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_all_assessment_attempts())
+}
+
+#[tauri::command]
 fn db_put_review_card(state: State<'_, AppState>, card: Value) -> Result<(), String> {
     with_db(&state, |db| db.put_review_card(&card))
 }
@@ -704,6 +711,7 @@ pub fn run() {
             db_get_assessment_attempt,
             db_list_assessment_attempts,
             db_list_attempts_for_assessment,
+            db_list_all_assessment_attempts,
             db_put_review_card,
             db_get_review_card,
             db_list_review_cards,

@@ -412,6 +412,10 @@ export async function listAttemptsForAssessment(
   });
 }
 
+export async function listAllAssessmentAttempts(): Promise<StudyAttempt[]> {
+  return invoke<StudyAttempt[]>('db_list_all_assessment_attempts');
+}
+
 /* ---------- Spaced review ---------- */
 
 export async function listReviewCards(

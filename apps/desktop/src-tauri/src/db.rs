@@ -1340,6 +1340,13 @@ impl Db {
         )
     }
 
+    pub fn list_all_assessment_attempts(&self) -> Result<Vec<Value>, String> {
+        query_all_values(
+            &self.conn,
+            "SELECT data FROM assessment_attempts ORDER BY created_at DESC, updated_at DESC",
+        )
+    }
+
     /* ---------- Spaced review ---------- */
 
     pub fn put_review_card(&self, card: &Value) -> Result<(), String> {
@@ -1962,6 +1969,10 @@ mod tests {
         .unwrap();
         assert_eq!(db.load_store_rows("assessments").unwrap().len(), 2);
         assert_eq!(db.load_store_rows("assessmentAttempts").unwrap().len(), 2);
+        let all_attempts = db.list_all_assessment_attempts().unwrap();
+        assert_eq!(all_attempts.len(), 2);
+        assert_eq!(all_attempts[0]["id"], "attempt-2");
+        assert_eq!(all_attempts[1]["id"], "attempt-1");
 
         let snapshot = db.delete_book_cascade("b1").unwrap().unwrap();
         assert_eq!(snapshot["assessments"].as_array().unwrap().len(), 1);

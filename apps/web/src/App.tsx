@@ -15,6 +15,7 @@ import { AskPage } from './pages/AskPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StudyPage } from './pages/StudyPage';
 import { ReviewPage } from './pages/ReviewPage';
+import { ProgressPage } from './pages/ProgressPage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
@@ -216,6 +217,7 @@ export default function App() {
             <Route path="/reader/:bookId" element={<ReaderPage />} />
             <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/review" element={<ReviewPage />} />
+            <Route path="/progress" element={<ProgressPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

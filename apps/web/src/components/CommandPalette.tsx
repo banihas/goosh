@@ -120,6 +120,22 @@ export function CommandPalette({
         onRun: () => navigate('/review'),
       },
       {
+        id: 'go-progress',
+        group: 'Go to',
+        label: 'Study progress',
+        keywords: [
+          'progress',
+          'streak',
+          'heatmap',
+          'skills',
+          'milestones',
+          'xp',
+          'profile',
+        ],
+        icon: 'grid',
+        onRun: () => navigate('/progress'),
+      },
+      {
         id: 'go-settings',
         group: 'Go to',
         label: 'Go to Settings',
