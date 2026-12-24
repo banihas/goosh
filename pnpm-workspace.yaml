@@ -3,3 +3,5 @@ packages:
 allowBuilds:
   esbuild: true
   tesseract.js: false
+minimumReleaseAgeExclude:
+  - effect@4.2.2

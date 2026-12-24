@@ -30,6 +30,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "@wasm-fmt/ruff_fmt": "^0.17.7",
     "codemirror": "^6.0.2",
+    "effect": "4.2.2",
     "idb": "^8.0.1",
     "pdfjs-dist": "^4.10.38",
     "prettier": "^3.10.3",
