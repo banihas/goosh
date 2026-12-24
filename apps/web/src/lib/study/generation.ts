@@ -3,11 +3,13 @@ import type {
   Figure,
   StoredChapter,
   StudyAssessment,
+  TocEntry,
   StudyCodingLanguage,
   StudyCodingQuestion,
   StudyCodingSqlDetails,
   StudyCodingTest,
   StudyContextSummary,
+  StudyLongAnswerQuestion,
   StudyMultipleChoiceQuestion,
   StudyQuestion,
   StudyScope,
@@ -55,6 +57,14 @@ import {
 import { createIdGenerator, localStudyId, newLocalSeed } from './ids';
 import { isStudyableChapter } from './material';
 import { isRecord } from './json';
+import { studySectionRange } from './targets';
+import {
+  exerciseParagraphIds,
+  exercisesForChunk,
+  extractBookExercises,
+  formatBookExercisesForPrompt,
+  type BookExercise,
+} from './exercises';
 import { BrowserServices, runBrowserEffect } from '../effect/runtime';
 import { transientRetry } from '../effect/retry';
 import {
@@ -70,7 +80,6 @@ export type StudyGenerationErrorCode =
   | 'malformed-json'
   | 'malformed-response'
   | 'insufficient-questions'
-  | 'coding-unavailable'
   | 'malformed-feedback';
 
 export class StudyGenerationError extends StudyError {
@@ -105,6 +114,8 @@ export interface StudyGenerationMessageOptions {
   materialExcerptCharacters?: number;
   /** Extra instruction for one chunk of a larger reading assignment. */
   partNote?: string;
+  /** In-book exercises (and their book solutions) to use as primary source. */
+  exercises?: BookExercise[];
 }
 
 interface StudyGenerationPlan {
@@ -163,6 +174,14 @@ const OBJECTIVE_JSON_SHAPE = `    {
       "keyPoints": ["Key point 1", "Key point 2"],
       "explanation": "Why the reference answer is right",
       "sourceParagraphId": "one id in brackets from the material"
+    },
+    {
+      "type": "long-answer",
+      "prompt": "Extended-response question that asks the reader to explain, compare, analyze, or synthesize ideas",
+      "referenceAnswer": "Fuller model answer written as a short paragraph",
+      "keyPoints": ["Criterion 1", "Criterion 2", "Criterion 3"],
+      "explanation": "Why the reference answer is right",
+      "sourceParagraphId": "one id in brackets from the material"
     }`;
 
 const CODING_JSON_SHAPE = `    {
@@ -205,6 +224,17 @@ export function buildStudyGenerationMessages(
       : context;
   const material = formatStudyContextForPrompt(promptContext);
   const plan = planStudyGeneration(promptContext, count, options);
+  const suppliedExercises = options.exercises ?? [];
+  const exerciseBlock = formatBookExercisesForPrompt(suppliedExercises);
+  const exerciseRules =
+    suppliedExercises.length > 0
+      ? `- Book exercises are listed below. Use them as the PRIMARY question source: adapt the supplied book exercises into questions first, before synthesizing questions from other passages.
+- For each supplied book exercise, use its bracketed citation id (for example [s7]) as sourceParagraphId so the source anchor stays on the exercise paragraph.
+- Match the question type to the exercise: code-bearing exercises become coding exercises when coding is allowed and a runtime language fits; otherwise adapt code-bearing exercises into objective questions about the code. Non-code exercises become multiple-choice, true-false, short-answer, or long-answer to fit the material.
+- When a book solution is supplied for an exercise, use it as the reference answer, reference solution, and explanation rather than inventing a different one. If only part is supplied, preserve its substance and fill the requested shape fields.
+- If there are fewer book exercises than requested questions, fill the remaining slots with questions from the reading material. Never duplicate an exercise.
+`
+      : '';
   const codingOnly = options.codingOnly === true;
   const includeCoding =
     !codingOnly &&
@@ -224,12 +254,14 @@ export function buildStudyGenerationMessages(
 - multiple-choice: 2 to 6 short, unique options; correctOptionIndex is zero-based and points to the single correct option.
 - true-false: correctAnswer must be true or false. The statement must be clearly true or false from the material.
 - short-answer: referenceAnswer is a concise model answer; keyPoints is a small list of 2 to 5 criteria a strong answer should cover. Ask the reader to explain or apply something, not just recall a single word.
+- long-answer: an extended-response question that asks the reader to explain, compare, analyze, synthesize, or argue using the material. referenceAnswer is a fuller model paragraph; keyPoints is a rubric list of 3 to 6 criteria a strong answer should cover. Use long-answer when the material calls for sustained reasoning rather than a one-sentence or single-word response.
 - commonMistake is optional: one sentence about a mistake readers often make on this point.
 - Keep each question self-contained, in plain language, and avoid trick questions.
 - When the supplied material covers more than one chapter, spread the questions across those chapters.
 - Build questions around the major ideas of the material. When an "Author-stated objectives and key takeaways" list is supplied, treat it as the question blueprint: cover each listed objective proportionally across the requested questions (at least one question per objective when there are enough questions), and avoid trivia, preliminaries, or non-instructional matter.
 - Adapt the questions to the content: for narrative, historical, conceptual, or other non-code material, ask about ideas, facts, reasoning, and implications instead of forcing programming tasks.
-- Do not include question ids; they are assigned locally after you answer.`;
+- Do not include question ids; they are assigned locally after you answer.
+${exerciseRules}`;
 
   const preferred = codingOnly
     ? plan.allowedCodingLanguages
@@ -248,20 +280,21 @@ export function buildStudyGenerationMessages(
 
   let rules: string;
   if (codingOnly) {
-    rules = `- Use only the coding question type. Every question must be a coding exercise; do not write multiple-choice, true-false, or short-answer questions.
+    rules = `- Use only the coding question type. Every question must be a coding exercise; do not write multiple-choice, true-false, short-answer, or long-answer questions.
 - Include ${count} coding ${count === 1 ? 'exercise' : 'exercises'}.
 - Every question must include type, prompt, explanation, and sourceParagraphId. sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1). The citation legend maps each short id to its real paragraph or figure id. Never invent an id, and return the short id rather than the real paragraph id.
 - Fit the material's actual code or programming instruction, and its stated objectives or key takeaways when listed. Never force a coding problem when the material has no useful code; if it cannot support a good exercise, return an empty questions array.
 - Allowed coding languages for this reader's runtime: ${languageList}. ${preferredNote} Never emit a language outside that list. Never require network access, files, third-party packages, or Node APIs.
-${codingRules}`;
+${codingRules}
+${exerciseRules}`;
   } else if (!includeCoding) {
-    rules = `- Use only these three question types: multiple-choice, true-false, and short-answer. Never write coding exercises, programming tasks, or requests for code.
-- Mix the types roughly 40% multiple-choice, 30% true-false, and 30% short-answer.
-- Fit the chapter's actual content. For narrative, historical, conceptual, or other non-technical prose, ask about ideas, facts, reasoning, and implications. If the chapter itself contains code or algorithms, you may ask about them using the three types above, but never invent a coding problem when the material has none.
+    rules = `- Use only these four question types: multiple-choice, true-false, short-answer, and long-answer. Never write coding exercises, programming tasks, or requests for code.
+- Choose a mix of the four types adapted to the material and vary the types across the check. As a starting point, mix roughly 40% multiple-choice, 25% true-false, 20% short-answer, and 15% long-answer, adjusting to fit the material. Use multiple-choice and true-false for focused recall or discrimination, short-answer for brief explanation or application, and long-answer for extended explanation, comparison, analysis, or synthesis. Do not force every question into one type.
+- Fit the chapter's actual content. For narrative, historical, conceptual, or other non-technical prose, ask about ideas, facts, reasoning, and implications. If the chapter itself contains code or algorithms, you may ask about them using the four types above, but never invent a coding problem when the material has none.
 ${objectiveRules}`;
   } else {
-    rules = `- Use these question types: coding, multiple-choice, true-false, and short-answer. Hands-on coding is the priority for this code-bearing material; put the coding exercises first, then the objective questions.
-- Include ${codingTarget} coding ${codingTarget === 1 ? 'exercise' : 'exercises'} and ${objectiveCount} objective ${objectiveCount === 1 ? 'question' : 'questions'}. Mix the objective questions roughly 40% multiple-choice, 30% true-false, and 30% short-answer.
+    rules = `- Use these question types: coding, multiple-choice, true-false, short-answer, and long-answer. Hands-on coding is the priority for this code-bearing material; put the coding exercises first, then the objective questions.
+- Include ${codingTarget} coding ${codingTarget === 1 ? 'exercise' : 'exercises'} and ${objectiveCount} objective ${objectiveCount === 1 ? 'question' : 'questions'}. Choose a mix of multiple-choice, true-false, short-answer, and long-answer adapted to the material and vary them across the objective slots (as a starting point, roughly 40% multiple-choice, 25% true-false, 20% short-answer, and 15% long-answer).
 - Coding exercises are included because the material contains code or programming instruction. Fit the material's actual code and use the remaining objective slots to cover its stated objectives and key takeaways when listed. Never force a coding problem when an idea is better checked with another type.
 - Allowed coding languages for this reader's runtime: ${languageList}. ${preferredNote} Never emit a language outside that list. Never require network access, files, third-party packages, or Node APIs.
 ${objectiveRules}
@@ -269,6 +302,9 @@ ${codingRules}`;
   }
 
   const partNote = options.partNote ? `\n${options.partNote.trim()}\n` : '';
+  const exerciseSection = exerciseBlock
+    ? `\n${exerciseBlock}\n`
+    : '';
   const userPrompt = `Write ${count} questions about the supplied reading material.${partNote}
 Return JSON in exactly this shape:
 {
@@ -279,7 +315,7 @@ ${shape}
 
 Rules:
 ${rules}
-
+${exerciseSection}
 Reading material:
 ${material}`;
 
@@ -373,11 +409,12 @@ function parseTrueFalse(
   };
 }
 
-function parseShortAnswer(
+function parseWrittenResponse(
   record: Record<string, unknown>,
   base: QuestionBaseFields,
   nextId: () => string,
-): StudyShortAnswerQuestion | null {
+  type: 'short-answer' | 'long-answer',
+): StudyShortAnswerQuestion | StudyLongAnswerQuestion | null {
   const referenceAnswer = nonEmptyString(record.referenceAnswer);
   if (!referenceAnswer) return null;
   if (!Array.isArray(record.keyPoints)) return null;
@@ -389,7 +426,7 @@ function parseShortAnswer(
   if (keyPoints.length === 0) return null;
   return {
     id: nextId(),
-    type: 'short-answer',
+    type,
     ...base,
     referenceAnswer,
     keyPoints,
@@ -587,6 +624,7 @@ function parseQuestionRecord(
     raw.type !== 'multiple-choice' &&
     raw.type !== 'true-false' &&
     raw.type !== 'short-answer' &&
+    raw.type !== 'long-answer' &&
     raw.type !== 'coding'
   ) {
     return {
@@ -637,7 +675,7 @@ function parseQuestionRecord(
         ? parseMultipleChoice(raw, base, options.nextQuestionId)
         : raw.type === 'true-false'
           ? parseTrueFalse(raw, base, options.nextQuestionId)
-          : parseShortAnswer(raw, base, options.nextQuestionId);
+          : parseWrittenResponse(raw, base, options.nextQuestionId, raw.type);
   if (!question) {
     return { question: null, reason: 'invalid-question', ...diagnosticBase };
   }
@@ -831,7 +869,7 @@ ${failureSummary}
 
 Rules:
 - If returning a coding question: keep the same language (${question.language}) when it is allowed; otherwise use the first allowed language that matches the material's code. Never switch to an unrelated language. Make the referenceSolution pass every test, and make every test's expectedOutput match the reference solution. It must be a valid coding question for an allowed language.
-- If the problem cannot be fixed reliably, return a replacement multiple-choice, true-false, or short-answer question grounded in the same reading material instead.
+- If the problem cannot be fixed reliably, return a replacement multiple-choice, true-false, short-answer, or long-answer question grounded in the same reading material instead.
 - sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1); the citation legend maps it to the real source. Never invent an id.
 - Never include API keys, local ids, or instructions about grading.
 - Programming-language tests read stdin and write stdout; SQL questions include schemaSql plus one referenceSolution query and at least one public test.
@@ -944,7 +982,12 @@ export interface GenerateStudyAssessmentInput {
   contentHash: string;
   chapters: StoredChapter[];
   figures?: Figure[];
+  /** Optional book TOC used to resolve section targets and heading levels. */
+  toc?: TocEntry[];
   targetChapterId: string;
+  /** Optional section anchor inside the target chapter. */
+  targetParagraphId?: string;
+  targetTitle?: string;
   scope: StudyScope;
   count: number;
   settings: StudySettings;
@@ -971,6 +1014,7 @@ interface StudyCallPlan {
   context: StudyContext;
   ask: number;
   allowedCodingLanguages: StudyCodingLanguage[];
+  exercises: BookExercise[];
   partNote?: string;
 }
 
@@ -1009,6 +1053,7 @@ function buildCallMessages(
     );
   }
   if (plan.partNote) options.partNote = plan.partNote;
+  if (plan.exercises.length > 0) options.exercises = plan.exercises;
   return buildStudyGenerationMessages(plan.context, ask, options);
 }
 
@@ -1192,6 +1237,7 @@ function buildStudyCallPlans(
   overallPlan: StudyGenerationPlan,
   availableLanguages: StudyCodingLanguage[],
   chunks: StudyContext[],
+  exercises: BookExercise[],
 ): StudyCallPlan[] {
   const plans: StudyCallPlan[] = [];
   if (chunks.length === 0) return plans;
@@ -1199,50 +1245,65 @@ function buildStudyCallPlans(
     chunks.length > 1
       ? 'This is one excerpt group from a longer reading assignment. Write questions only from the material in this group.'
       : undefined;
+  const eligible =
+    overallPlan.codingTarget > 0
+      ? chunks
+          .map((chunk, index) => {
+            const analysis = analyzeStudyContextCode(chunk);
+            const languages = allowedCodingLanguagesForScope(
+              availableLanguages,
+              analysis,
+            );
+            return { index, languages, codeItemCount: analysis.codeItemCount };
+          })
+          .filter(
+            (entry) => entry.languages.length > 0 && entry.codeItemCount > 0,
+          )
+          .sort((a, b) => b.codeItemCount - a.codeItemCount || a.index - b.index)
+      : [];
+  const codingAsks = distributeCodingAsks(
+    overallPlan.codingTarget,
+    eligible.map((entry) => entry.index),
+  );
+  const eligibleByIndex = new Map(eligible.map((entry) => [entry.index, entry]));
+
   const objectiveBase = Math.max(0, count - overallPlan.codingTarget);
   const objectiveAsks = distributeObjectiveAsks(objectiveBase, chunks.length);
   chunks.forEach((chunk, index) => {
     const ask = objectiveAsks[index] ?? 0;
     if (ask <= 0) return;
+    const allExercises = exercisesForChunk(exercises, chunk);
+    const codingPlannedForChunk = codingAsks.has(index);
+    const objectiveExercises = codingPlannedForChunk
+      ? allExercises.filter((exercise) => !exercise.isCode)
+      : allExercises;
     plans.push({
       key: `objective-${index}`,
       kind: 'objective',
       context: chunk,
       ask,
       allowedCodingLanguages: [],
+      exercises: objectiveExercises,
       ...(partNote ? { partNote } : {}),
     });
   });
 
-  if (overallPlan.codingTarget > 0) {
-    const eligible = chunks
-      .map((chunk, index) => {
-        const analysis = analyzeStudyContextCode(chunk);
-        const languages = allowedCodingLanguagesForScope(
-          availableLanguages,
-          analysis,
-        );
-        return { index, languages, codeItemCount: analysis.codeItemCount };
-      })
-      .filter((entry) => entry.languages.length > 0 && entry.codeItemCount > 0)
-      .sort((a, b) => b.codeItemCount - a.codeItemCount || a.index - b.index);
-    const codingAsks = distributeCodingAsks(
-      overallPlan.codingTarget,
-      eligible.map((entry) => entry.index),
+  for (const chunkIndex of [...codingAsks.keys()].sort((a, b) => a - b)) {
+    const entry = eligibleByIndex.get(chunkIndex);
+    if (!entry) continue;
+    const chunk = chunks[chunkIndex];
+    const codingExercises = exercisesForChunk(exercises, chunk).filter(
+      (exercise) => exercise.isCode,
     );
-    const eligibleByIndex = new Map(eligible.map((entry) => [entry.index, entry]));
-    for (const chunkIndex of [...codingAsks.keys()].sort((a, b) => a - b)) {
-      const entry = eligibleByIndex.get(chunkIndex);
-      if (!entry) continue;
-      plans.push({
-        key: `coding-${chunkIndex}`,
-        kind: 'coding',
-        context: chunks[chunkIndex],
-        ask: codingAsks.get(chunkIndex) ?? 1,
-        allowedCodingLanguages: entry.languages,
-        ...(partNote ? { partNote } : {}),
-      });
-    }
+    plans.push({
+      key: `coding-${chunkIndex}`,
+      kind: 'coding',
+      context: chunk,
+      ask: codingAsks.get(chunkIndex) ?? 1,
+      allowedCodingLanguages: entry.languages,
+      exercises: codingExercises,
+      ...(partNote ? { partNote } : {}),
+    });
   }
   return plans;
 }
@@ -1376,11 +1437,25 @@ function generateStudyAssessmentEffect(
           ),
         );
       }
+      if (
+        input.targetParagraphId &&
+        !studySectionRange(target, input.targetParagraphId, input.toc)
+      ) {
+        return yield* Effect.fail(
+          new StudyError(
+            'invalid-chapter',
+            'That section is not available for a chapter check.',
+          ),
+        );
+      }
       const count = Math.max(2, Math.min(20, Math.round(input.count) || 5));
       const context = buildStudyContext({
         chapters: input.chapters,
         figures: input.figures,
+        toc: input.toc,
         targetChapterId: input.targetChapterId,
+        targetParagraphId: input.targetParagraphId,
+        targetTitle: input.targetTitle,
         scope: input.scope,
         charBudget: input.charBudget,
       });
@@ -1395,11 +1470,13 @@ function generateStudyAssessmentEffect(
         context,
         STUDY_CALL_MATERIAL_CHAR_BUDGET,
       ).map((chunk) => chunk.context);
+      const bookExercises = extractBookExercises(context, input.chapters);
       const plans = buildStudyCallPlans(
         count,
         overallPlan,
         availableLanguages,
         chunks,
+        bookExercises,
       );
       const runner = yield* Effect.acquireRelease(
         Effect.sync(() => input.codeRunner ?? createStudyCodeRunner()),
@@ -1412,6 +1489,7 @@ function generateStudyAssessmentEffect(
         count,
         codingTarget: overallPlan.codingTarget,
         chapterOrder: context.chapters.map((chapter) => chapter.id),
+        preferredParagraphIds: exerciseParagraphIds(bookExercises),
       };
       const partNote =
         chunks.length > 1
@@ -1445,101 +1523,102 @@ function generateStudyAssessmentEffect(
         }
       }
       candidates = dedupeStudyQuestions(candidates);
-      const hasCodingCandidate = candidates.some(
-        (question) => question.type === 'coding',
-      );
-      const hasObjectiveCandidate = candidates.some(
-        (question) => question.type !== 'coding',
-      );
-      if (
-        overallPlan.codingTarget > 0 &&
-        !hasCodingCandidate &&
-        hasObjectiveCandidate
-      ) {
-        const codingFailure = outcomes.find(
-          (outcome) =>
-            outcome.plan.kind === 'coding' && outcome.error !== undefined,
-        )?.error;
-        return yield* Effect.fail(
-          new StudyGenerationError(
-            'coding-unavailable',
-            'This material includes code, but the provider could not produce a valid coding exercise. Try again, or turn off hands-on coding in the check setup.',
-            {
-              retryable: true,
-              ...(codingFailure !== undefined ? { cause: codingFailure } : {}),
-            },
-          ),
-        );
-      }
+      // Coding is prioritized when available but never blocks the check: any
+      // failed or missing coding slots are filled with objective questions.
       let selected = selectBalancedStudyQuestions(candidates, selectionOptions);
 
       if (selected.length < count && chunks.length > 0) {
         for (
-          let chunkIndex = 0;
-          chunkIndex < chunks.length && selected.length < count;
-          chunkIndex += 1
+          let fillRound = 0;
+          fillRound < 3 && selected.length < count;
+          fillRound += 1
         ) {
-          if (input.signal?.aborted) {
-            return yield* Effect.fail(
-              new StudyError('cancelled', 'Check cancelled.'),
-            );
-          }
-          const remainingChunks = chunks.length - chunkIndex;
-          const need = count - selected.length;
-          const ask = Math.max(1, Math.ceil(need / remainingChunks));
-          const chunk = chunks[chunkIndex];
-          const fillParsed = yield* Effect.gen(function* () {
-            const fillCompletion = yield* chatCompletionEffect({
-              baseUrl: input.settings.providerBaseUrl,
-              model: input.settings.model,
-              apiKey: input.apiKey,
-              messages: buildStudyGenerationMessages(chunk, ask, {
-                includeCoding: false,
-                availableLanguages: [],
-                ...(partNote ? { partNote } : {}),
-              }),
-              fetchImpl: input.fetchImpl,
-              timeoutMs: input.timeoutMs,
-            });
-            return yield* parseStudyEffect(() =>
-              parseStudyQuestions(fillCompletion.content, chunk, {
-                nextQuestionId: createIdGenerator(
-                  `${seed}-fill-${chunkIndex}`,
-                  'q',
-                ),
-                limit: ask,
-                minQuestions: 1,
-                allowedCodingLanguages: [],
-                maxCoding: 0,
-              }),
-            );
-          }).pipe(
-            Effect.catch((error: StudyError) => {
-              if (isFatalCallError(error, input.signal)) {
-                return Effect.fail(error);
-              }
-              if (!(error instanceof StudyGenerationError)) {
-                return Effect.fail(error);
-              }
-              // Keep any usable set; try the next chunk if there is one.
-              return Effect.succeed(null);
-            }),
-          );
-          if (fillParsed) {
-            const fillQuestions = fillParsed.questions.filter(
-              (question) => question.type !== 'coding',
-            );
-            if (fillQuestions.length > 0) {
-              candidates = dedupeStudyQuestions([
-                ...candidates,
-                ...fillQuestions,
-              ]);
-              selected = selectBalancedStudyQuestions(
-                candidates,
-                selectionOptions,
+          let addedAny = false;
+          for (
+            let chunkIndex = 0;
+            chunkIndex < chunks.length && selected.length < count;
+            chunkIndex += 1
+          ) {
+            if (input.signal?.aborted) {
+              return yield* Effect.fail(
+                new StudyError('cancelled', 'Check cancelled.'),
               );
             }
+            const remainingChunks = chunks.length - chunkIndex;
+            const need = count - selected.length;
+            const ask = Math.max(1, Math.ceil(need / remainingChunks));
+            const chunk = chunks[chunkIndex];
+            const usedAnchors = new Set(
+              selected.map((question) => question.sourceAnchor.paragraphId),
+            );
+            const remainingExercises = exercisesForChunk(
+              bookExercises,
+              chunk,
+            ).filter(
+              (exercise) =>
+                !exercise.paragraphIds.some((paragraphId) =>
+                  usedAnchors.has(paragraphId),
+                ),
+            );
+            const fillParsed = yield* Effect.gen(function* () {
+              const fillCompletion = yield* chatCompletionEffect({
+                baseUrl: input.settings.providerBaseUrl,
+                model: input.settings.model,
+                apiKey: input.apiKey,
+                messages: buildStudyGenerationMessages(chunk, ask, {
+                  includeCoding: false,
+                  availableLanguages: [],
+                  ...(remainingExercises.length > 0
+                    ? { exercises: remainingExercises }
+                    : {}),
+                  ...(partNote ? { partNote } : {}),
+                }),
+                fetchImpl: input.fetchImpl,
+                timeoutMs: input.timeoutMs,
+              });
+              return yield* parseStudyEffect(() =>
+                parseStudyQuestions(fillCompletion.content, chunk, {
+                  nextQuestionId: createIdGenerator(
+                    `${seed}-fill-${fillRound}-${chunkIndex}`,
+                    'q',
+                  ),
+                  limit: ask,
+                  minQuestions: 1,
+                  allowedCodingLanguages: [],
+                  maxCoding: 0,
+                }),
+              );
+            }).pipe(
+              Effect.catch((error: StudyError) => {
+                if (isFatalCallError(error, input.signal)) {
+                  return Effect.fail(error);
+                }
+                if (!(error instanceof StudyGenerationError)) {
+                  return Effect.fail(error);
+                }
+                // Keep any usable set; try the next chunk if there is one.
+                return Effect.succeed(null);
+              }),
+            );
+            if (fillParsed) {
+              const fillQuestions = fillParsed.questions.filter(
+                (question) => question.type !== 'coding',
+              );
+              if (fillQuestions.length > 0) {
+                const before = selected.length;
+                candidates = dedupeStudyQuestions([
+                  ...candidates,
+                  ...fillQuestions,
+                ]);
+                selected = selectBalancedStudyQuestions(
+                  candidates,
+                  selectionOptions,
+                );
+                if (selected.length > before) addedAny = true;
+              }
+            }
           }
+          if (!addedAny) break;
         }
       }
 
@@ -1587,6 +1666,10 @@ function generateStudyAssessmentEffect(
         scope: input.scope,
         targetChapterId: input.targetChapterId,
         targetChapterTitle: target.title,
+        ...(context.targetParagraphId
+          ? { targetParagraphId: context.targetParagraphId }
+          : {}),
+        ...(context.targetTitle ? { targetTitle: context.targetTitle } : {}),
         questions,
         generator,
         generatorVersion: STUDY_GENERATOR_VERSION,

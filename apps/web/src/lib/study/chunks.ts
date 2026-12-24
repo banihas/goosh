@@ -158,12 +158,15 @@ export interface StudyQuestionSelectionOptions {
   count: number;
   codingTarget: number;
   chapterOrder: string[];
+  /** Anchor paragraphs of in-book exercises; questions citing them sort first. */
+  preferredParagraphIds?: string[];
 }
 
 const OBJECTIVE_TYPE_WEIGHT: Record<string, number> = {
   'multiple-choice': 0.4,
   'true-false': 0.3,
   'short-answer': 0.3,
+  'long-answer': 0.2,
 };
 
 /**
@@ -181,6 +184,12 @@ export function selectBalancedStudyQuestions(
   const candidateIndex = new Map(
     candidates.map((question, index) => [question, index]),
   );
+  const preferredParagraphs = new Set(options.preferredParagraphIds ?? []);
+  const isPreferred = (question: StudyQuestion) =>
+    preferredParagraphs.has(question.sourceAnchor.paragraphId);
+  const byPreferenceThenIndex = (a: StudyQuestion, b: StudyQuestion) =>
+    Number(isPreferred(b)) - Number(isPreferred(a)) ||
+    (candidateIndex.get(a) ?? 0) - (candidateIndex.get(b) ?? 0);
   const rankFor = (question: StudyQuestion) =>
     chapterRank.get(question.sourceAnchor.chapterId) ??
     options.chapterOrder.length;
@@ -201,6 +210,12 @@ export function selectBalancedStudyQuestions(
       bucket.push(question);
       objectiveBuckets.set(chapterId, bucket);
     }
+  }
+  for (const bucket of codingBuckets.values()) {
+    bucket.sort(byPreferenceThenIndex);
+  }
+  for (const bucket of objectiveBuckets.values()) {
+    bucket.sort(byPreferenceThenIndex);
   }
 
   const selectedCoding: StudyQuestion[] = [];
@@ -252,7 +267,9 @@ export function selectBalancedStudyQuestions(
     let bestScore = Infinity;
     for (let index = 0; index < bucket.length; index += 1) {
       const weight = OBJECTIVE_TYPE_WEIGHT[bucket[index].type] ?? 0.25;
-      const score = (typeCounts[bucket[index].type] ?? 0) / weight;
+      const preferencePenalty = isPreferred(bucket[index]) ? 0 : 1_000;
+      const score =
+        preferencePenalty + (typeCounts[bucket[index].type] ?? 0) / weight;
       if (score < bestScore) {
         bestScore = score;
         bestIndex = index;

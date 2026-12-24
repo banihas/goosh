@@ -1460,6 +1460,29 @@
   cursor: not-allowed;
 }
 
+.study-target-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.study-target-select {
+  width: 100%;
+  min-height: var(--target);
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.study-target-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .study-length-row {
   display: flex;
   flex-wrap: wrap;
@@ -1641,17 +1664,23 @@
   outline-offset: 2px;
 }
 
-.study-short-answer-field {
+.study-short-answer-field,
+.study-long-answer-field {
   align-items: stretch;
   padding: 6px 12px;
 }
 
-.study-short-answer-field textarea {
+.study-short-answer-field textarea,
+.study-long-answer-field textarea {
   width: 100%;
   min-height: 120px;
   padding: 6px 0;
   line-height: 1.5;
   resize: vertical;
+}
+
+.study-long-answer-field textarea {
+  min-height: 240px;
 }
 
 .study-quiz-nav {

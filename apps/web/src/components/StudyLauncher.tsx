@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { Figure, StoredChapter, StudyScope } from '../types';
+import type { Figure, StoredChapter, StudyScope, TocEntry } from '../types';
 import { isStudyableChapter } from '../lib/study/material';
 import { StudySetupDialog } from './StudySetupDialog';
 
@@ -8,6 +8,7 @@ export interface StudyLauncherProps {
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
+  toc?: TocEntry[];
   chapter: StoredChapter;
 }
 
@@ -16,6 +17,7 @@ export function StudyLauncher({
   contentHash,
   chapters,
   figures,
+  toc,
   chapter,
 }: StudyLauncherProps) {
   const titleId = useId();
@@ -78,6 +80,7 @@ export function StudyLauncher({
         contentHash={contentHash}
         chapters={chapters}
         figures={figures}
+        toc={toc}
         chapter={chapter}
         initialScope={initialScope}
       />

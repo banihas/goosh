@@ -8,7 +8,7 @@ import type {
   StudyCodingResult,
   StudyQuestion,
   StudyShortAnswerFeedback,
-  StudyShortAnswerQuestion,
+  StudyWrittenResponseQuestion,
 } from '../types';
 import {
   clearCodingOutcome,
@@ -20,6 +20,7 @@ import {
   feedbackForQuestion,
   gradeStudyAttempt,
   isObjectiveQuestion,
+  isWrittenResponseQuestion,
   latestStudyAttempt,
   requestShortAnswerFeedback,
   studyAnswerDraft,
@@ -33,7 +34,11 @@ import {
 } from '../lib/study/grading';
 import { useAppStore } from '../state/store';
 import { getStudyApiKey } from '../lib/study/credentials';
-import { studyScopeLabel, studyVerdictLabel } from '../lib/study/labels';
+import {
+  studyQuestionTypeLabel,
+  studyScopeLabel,
+  studyVerdictLabel,
+} from '../lib/study/labels';
 import { studySetupIssue } from '../lib/study/settings';
 import { StudyError, studyErrorMessage } from '../lib/study/provider';
 import { createStudyCodeRunner } from '../lib/study/coding/runner';
@@ -84,7 +89,7 @@ function ShortAnswerReview({
   error,
   onRequestFeedback,
 }: {
-  question: StudyShortAnswerQuestion;
+  question: StudyWrittenResponseQuestion;
   attempt: StudyAttempt;
   bookId: string;
   feedback: StudyShortAnswerFeedback | null;
@@ -165,7 +170,11 @@ function ShortAnswerReview({
         </p>
         {question.keyPoints.length > 0 ? (
           <>
-            <p className="study-feedback-list-title">Key points</p>
+            <p className="study-feedback-list-title">
+              {question.type === 'long-answer'
+                ? 'Rubric / key points'
+                : 'Key points'}
+            </p>
             <ul className="study-feedback-list">
               {question.keyPoints.map((point) => (
                 <li key={point}>{point}</li>
@@ -392,6 +401,10 @@ export function StudyPage() {
   const shortAnswerCount = assessment.questions.filter(
     (question) => question.type === 'short-answer',
   ).length;
+  const longAnswerCount = assessment.questions.filter(
+    (question) => question.type === 'long-answer',
+  ).length;
+  const writtenAnswerCount = shortAnswerCount + longAnswerCount;
   const codingCount = assessment.questions.filter(
     (question) => question.type === 'coding',
   ).length;
@@ -687,7 +700,9 @@ export function StudyPage() {
     }
   };
 
-  const handleRequestFeedback = async (shortQuestion: StudyShortAnswerQuestion) => {
+  const handleRequestFeedback = async (
+    shortQuestion: StudyWrittenResponseQuestion,
+  ) => {
     if (!attemptRef.current) return;
     setFeedbackErrors((previous) => {
       const next = { ...previous };
@@ -864,10 +879,17 @@ export function StudyPage() {
     <div className="page study-page">
       <div className="page-head">
         <div>
-          <p className="study-eyebrow">{studyScopeLabel(assessment.scope)}</p>
+          <p className="study-eyebrow">
+            {studyScopeLabel(assessment.scope, {
+              section: Boolean(assessment.targetParagraphId),
+            })}
+          </p>
           <h1 className="page-title">Chapter check</h1>
           <p className="page-subtitle">
-            {assessment.targetChapterTitle}
+            {assessment.targetTitle &&
+            assessment.targetTitle !== assessment.targetChapterTitle
+              ? `${assessment.targetTitle} — ${assessment.targetChapterTitle}`
+              : assessment.targetChapterTitle}
             {bookTitle ? ` · ${bookTitle}` : ''}
           </p>
           <p className="muted small study-provider-note">
@@ -931,7 +953,7 @@ export function StudyPage() {
               onSubmitCheck={() => void handleSubmit()}
               checkSubmitting={submitting}
             />
-          ) : question.type === 'short-answer' ? (
+          ) : isWrittenResponseQuestion(question) ? (
             <div className="study-question">
               <label
                 className="study-question-prompt"
@@ -943,16 +965,27 @@ export function StudyPage() {
                 className="muted small"
                 id={`study-answer-hint-${question.id}`}
               >
-                Answer in your own words. You can ask for feedback after
-                submitting.
+                {question.type === 'long-answer'
+                  ? 'Write an extended response in your own words. You can ask for feedback after submitting.'
+                  : 'Answer in your own words. You can ask for feedback after submitting.'}
               </p>
-              <span className="field study-short-answer-field">
+              <span
+                className={`field ${
+                  question.type === 'long-answer'
+                    ? 'study-long-answer-field'
+                    : 'study-short-answer-field'
+                }`}
+              >
                 <textarea
                   id={`study-answer-${question.id}`}
                   name={`study-answer-${question.id}`}
-                  rows={5}
+                  rows={question.type === 'long-answer' ? 12 : 5}
                   value={draft.shortAnswerText}
-                  placeholder="Write your answer…"
+                  placeholder={
+                    question.type === 'long-answer'
+                      ? 'Write your response…'
+                      : 'Write your answer…'
+                  }
                   aria-describedby={`study-answer-hint-${question.id}`}
                   onChange={(event) =>
                     updateCurrentAnswer({ shortAnswerText: event.target.value })
@@ -1104,7 +1137,16 @@ export function StudyPage() {
                   : `${shortAnswerCount} short answers are ready to review yourself.`}
               </p>
             ) : null}
-            {grade.objectiveTotal === 0 && shortAnswerCount === 0 && codingCount > 0 ? (
+            {longAnswerCount > 0 ? (
+              <p className="muted small">
+                {longAnswerCount === 1
+                  ? 'One long answer is ready to review yourself.'
+                  : `${longAnswerCount} long answers are ready to review yourself.`}
+              </p>
+            ) : null}
+            {grade.objectiveTotal === 0 &&
+            writtenAnswerCount === 0 &&
+            codingCount > 0 ? (
               <p className="muted small">
                 Hands-on exercises are checked by their public and hidden tests.
               </p>
@@ -1124,6 +1166,9 @@ export function StudyPage() {
                   >
                     <div className="study-result-head">
                       <span className="study-result-index">Question {index + 1}</span>
+                      <span className="study-result-type muted small">
+                        {studyQuestionTypeLabel(item.type)}
+                      </span>
                       <span
                         className="study-status-badge"
                         data-status={status}
@@ -1199,7 +1244,7 @@ export function StudyPage() {
                               anchor={item.sourceAnchor}
                             />
                           </section>
-                        ) : (
+                        ) : isWrittenResponseQuestion(item) ? (
                           <ShortAnswerReview
                             question={item}
                             attempt={attempt}
@@ -1209,7 +1254,7 @@ export function StudyPage() {
                             error={feedbackErrors[item.id]}
                             onRequestFeedback={() => void handleRequestFeedback(item)}
                           />
-                        )}
+                        ) : null}
                       </>
                     )}
                   </article>

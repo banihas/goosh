@@ -1504,6 +1504,7 @@ export function ReaderPage() {
         contentHash={book?.contentHash ?? ''}
         chapters={chapters}
         figures={figures}
+        tocItems={tocItems}
         currentChapter={activeChapter}
       />
       <ContentsToc
@@ -1859,6 +1860,7 @@ export function ReaderPage() {
                     contentHash={book.contentHash}
                     chapters={chapters}
                     figures={figures}
+                    toc={tocItems}
                     chapter={activeChapter}
                   />
                 ) : null}
@@ -1897,6 +1899,7 @@ export function ReaderPage() {
                     contentHash={book.contentHash}
                     chapters={chapters}
                     figures={figures}
+                    toc={tocItems}
                     chapter={activeChapter}
                   />
                 ) : null}
@@ -1918,6 +1921,7 @@ export function ReaderPage() {
                     contentHash={book.contentHash}
                     chapters={chapters}
                     figures={figures}
+                    toc={tocItems}
                     chapter={activeChapter}
                   />
                 ) : null}

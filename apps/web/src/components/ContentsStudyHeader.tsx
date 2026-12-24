@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { Figure, StoredChapter } from '../types';
+import type { Figure, StoredChapter, TocEntry } from '../types';
 import { isStudyableChapter } from '../lib/study/material';
 import { StudySetupDialog } from './StudySetupDialog';
 import { Icon } from './Icons';
@@ -11,6 +11,7 @@ export interface ContentsStudyHeaderProps {
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
+  tocItems?: TocEntry[];
   currentChapter: StoredChapter | null;
 }
 
@@ -26,6 +27,7 @@ export function ContentsStudyHeader({
   contentHash,
   chapters,
   figures,
+  tocItems,
   currentChapter,
 }: ContentsStudyHeaderProps) {
   const noteId = useId();
@@ -77,6 +79,7 @@ export function ContentsStudyHeader({
           contentHash={contentHash}
           chapters={chapters}
           figures={figures}
+          toc={tocItems}
           chapter={currentChapter}
           initialScope="chapter"
         />

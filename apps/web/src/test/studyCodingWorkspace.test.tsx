@@ -8,6 +8,7 @@ import type {
   StudyAssessment,
   StudyCodingQuestion,
   StudyCodingResult,
+  StudyLongAnswerQuestion,
   StudyMultipleChoiceQuestion,
   StudyShortAnswerQuestion,
   StudyTrueFalseQuestion,
@@ -375,6 +376,159 @@ describe('StudyPage coding workspace', () => {
     expect(
       container.querySelectorAll('.study-solution-title').length,
     ).toBeGreaterThanOrEqual(4);
+  });
+
+  it('renders the extended-response editor for a long-answer question', async () => {
+    const longAnswer: StudyLongAnswerQuestion = {
+      id: 'q-long-editor',
+      type: 'long-answer',
+      prompt: 'Explain how evidence supports an argument and note one limitation.',
+      referenceAnswer:
+        'Evidence supports an argument when it is relevant, sufficient, and reliable.',
+      keyPoints: [
+        'States relevance',
+        'States sufficiency',
+        'Notes reliability',
+      ],
+      explanation: 'The chapter defines strong evidence through these criteria.',
+      sourceAnchor: {
+        chapterId: 'c1',
+        chapterTitle: 'Typed Functions',
+        paragraphId: 'c1p1',
+        excerpt: 'Typed records make function contracts explicit.',
+      },
+    };
+    const assessment: StudyAssessment = {
+      ...assessmentFixture(),
+      id: 'study-long-editor',
+      questions: [longAnswer],
+    };
+    await putAssessment(assessment);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    const mounted = createRoot(container);
+    root = mounted;
+    await act(async () => {
+      mounted.render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/study/study-long-editor'] },
+          createElement(
+            Routes,
+            null,
+            createElement(Route, {
+              path: '/study/:assessmentId',
+              element: createElement(StudyPage),
+            }),
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      if (container.querySelector('.study-question')) break;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '.study-question textarea',
+    );
+    expect(textarea).toBeTruthy();
+    expect(textarea?.getAttribute('rows')).toBe('12');
+    expect(textarea?.getAttribute('placeholder')).toBe('Write your response…');
+    expect(container.textContent).toContain(
+      'Write an extended response in your own words.',
+    );
+    expect(container.textContent).toContain(
+      'Explain how evidence supports an argument and note one limitation.',
+    );
+  });
+
+  it('shows the reference answer and rubric for a submitted long answer', async () => {
+    const longAnswer: StudyLongAnswerQuestion = {
+      id: 'q-long-results',
+      type: 'long-answer',
+      prompt: 'Explain how evidence supports an argument and note one limitation.',
+      referenceAnswer:
+        'Evidence supports an argument when it is relevant, sufficient, and reliable.',
+      keyPoints: [
+        'States relevance',
+        'States sufficiency',
+        'Notes reliability',
+        'Mentions counterexamples',
+      ],
+      explanation: 'The chapter defines strong evidence through these criteria.',
+      sourceAnchor: {
+        chapterId: 'c1',
+        chapterTitle: 'Typed Functions',
+        paragraphId: 'c1p1',
+        excerpt: 'Typed records make function contracts explicit.',
+      },
+    };
+    const assessment: StudyAssessment = {
+      ...assessmentFixture(),
+      id: 'study-long-results',
+      questions: [longAnswer],
+    };
+    let attempt = createStudyAttempt(assessment, { now: 1 });
+    attempt = updateStudyAttemptAnswer(
+      attempt,
+      {
+        questionId: longAnswer.id,
+        selectedOptionIndex: null,
+        trueFalseAnswer: null,
+        shortAnswerText:
+          'Relevant and reliable evidence supports the claim, while a counterexample limits it.',
+      },
+      2,
+    );
+    const submitted = submitStudyAttempt(assessment, attempt, 3);
+    await putAssessment(assessment);
+    await putAssessmentAttempt(submitted);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    const mounted = createRoot(container);
+    root = mounted;
+    await act(async () => {
+      mounted.render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/study/study-long-results'] },
+          createElement(
+            Routes,
+            null,
+            createElement(Route, {
+              path: '/study/:assessmentId',
+              element: createElement(StudyPage),
+            }),
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    for (let attemptIndex = 0; attemptIndex < 25; attemptIndex += 1) {
+      if (container.querySelector('.study-results')) break;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+    const text = container.textContent ?? '';
+    expect(container.querySelector('.study-results')).toBeTruthy();
+    expect(text).toContain('Long answer');
+    expect(text).toContain('One long answer is ready to review yourself.');
+    expect(text).toContain(
+      'Relevant and reliable evidence supports the claim, while a counterexample limits it.',
+    );
+    expect(text).toContain('Reference answer:');
+    expect(text).toContain(
+      'Evidence supports an argument when it is relevant, sufficient, and reliable.',
+    );
+    expect(text).toContain('Rubric / key points');
+    expect(text).toContain('Mentions counterexamples');
+    expect(text).toContain('Explanation:');
+    expect(text).toContain('Get feedback');
+    expect(text).toContain('Open this passage');
   });
 });
 

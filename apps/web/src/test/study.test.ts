@@ -1015,7 +1015,8 @@ describe('study generation and response validation', () => {
     expect(prompt).toContain('true-false');
     expect(prompt).toContain('short-answer');
     expect(prompt).toContain('Never write coding exercises');
-    expect(prompt).toContain('roughly 40% multiple-choice, 30% true-false, and 30% short-answer');
+    expect(prompt).toContain('long-answer');
+    expect(prompt).toContain('roughly 40% multiple-choice, 25% true-false, 20% short-answer, and 15% long-answer');
     expect(prompt).toContain('sourceParagraphId must be one of the short ids');
     expect(prompt).toContain('citation legend');
     expect(prompt).toContain('Fit the chapter');

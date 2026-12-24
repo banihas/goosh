@@ -815,12 +815,13 @@ describe('coding generation validation, repair, and fill', () => {
     expect(prompts.some((prompt) => prompt.includes('Never write coding exercises'))).toBe(true);
   });
 
-  it('surfaces an unrecoverable coding failure after repair retries instead of dropping it silently', async () => {
+  it('falls back to objective questions when coding stays unrecoverable', async () => {
     const { runner, run } = fakeRunner(() => false);
     const fixedButBroken = {
       ...validCodingRecord,
       referenceSolution: 'a, b = map(int, input().split())\nprint(a + b) # still broken',
     };
+    let objectiveCalls = 0;
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const prompt = generationPrompt(init);
       expect(prompt).not.toContain('sk-generation-secret');
@@ -831,23 +832,35 @@ describe('coding generation validation, repair, and fill', () => {
       if (prompt.includes('Use only the coding question type')) {
         return completion(JSON.stringify({ questions: [validCodingRecord] }));
       }
+      objectiveCalls += 1;
+      if (objectiveCalls === 1) {
+        return completion(
+          JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
+        );
+      }
       return completion(
-        JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
+        JSON.stringify({
+          questions: [
+            {
+              ...validTfRecord,
+              prompt: 'Fallback objective statement about functions.',
+            },
+          ],
+        }),
       );
     });
 
-    await expect(
-      generateStudyAssessment(
-        generationInput(fetchMock as unknown as typeof fetch, runner, {
-          count: 2,
-        }),
-      ),
-    ).rejects.toMatchObject({
-      code: 'coding-unavailable',
-      message: expect.stringContaining('could not produce a valid coding exercise'),
-    });
-    // One generation call plus two repair attempts for the broken reference.
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const assessment = await generateStudyAssessment(
+      generationInput(fetchMock as unknown as typeof fetch, runner, {
+        count: 2,
+      }),
+    );
+    expect(assessment.questions).toHaveLength(2);
+    expect(
+      assessment.questions.every((question) => question.type !== 'coding'),
+    ).toBe(true);
+    // One generation call, two repair attempts, plus objective fill.
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(run).toHaveBeenCalledTimes(3);
   });
 

@@ -4,6 +4,7 @@ import type {
   ParagraphKind,
   StoredChapter,
   StudyScope,
+  TocEntry,
 } from '../../types';
 import { textLooksLikeCode } from '../codeDetection';
 import {
@@ -11,6 +12,7 @@ import {
   studyableChapterParagraphs,
 } from './material';
 import { extractChapterObjectives, type StudyObjective } from './objectives';
+import { studySectionRange } from './targets';
 
 export const STUDY_DEFAULT_CHAR_BUDGET = 24_000;
 /** Upper bound for one paragraph or caption so a single item cannot dominate. */
@@ -45,6 +47,10 @@ export interface StudyContextChapter {
 export interface StudyContext {
   scope: StudyScope;
   targetChapterId: string;
+  /** Paragraph anchor when the scope targets one section rather than a chapter. */
+  targetParagraphId?: string;
+  /** Display title of the target section. */
+  targetTitle?: string;
   charBudget: number | null;
   includedCharacters: number;
   /** In chronological reading order: oldest chapter first, target chapter last. */
@@ -64,6 +70,10 @@ export interface StudyContextInput {
   chapters: StoredChapter[];
   figures?: Figure[];
   targetChapterId: string;
+  /** Optional section anchor inside the target chapter. */
+  targetParagraphId?: string;
+  targetTitle?: string;
+  toc?: TocEntry[];
   scope: StudyScope;
   charBudget?: number;
 }
@@ -88,6 +98,7 @@ type UnnumberedContextItem = Omit<StudyContextItem, 'id'>;
 function itemsForChapter(
   chapter: StoredChapter,
   figures: Figure[],
+  range?: { startIndex: number; endIndex: number },
 ): UnnumberedContextItem[] {
   if (!isStudyableChapter(chapter)) return [];
   const studyableIds = new Set(
@@ -110,8 +121,11 @@ function itemsForChapter(
     captionsByParagraph.set(anchorId, list);
   }
 
+  const startIndex = range?.startIndex ?? 0;
+  const endIndex = range?.endIndex ?? chapter.paragraphs.length;
   const items: UnnumberedContextItem[] = [];
   chapter.paragraphs.forEach((paragraph, index) => {
+    if (index < startIndex || index >= endIndex) return;
     if (studyableIds.has(paragraph.id) && isReadableParagraph(paragraph)) {
       const clamped = clampItemText(paragraph.text);
       items.push({
@@ -485,9 +499,49 @@ function selectBalancedByChapter(
   return selected;
 }
 
+function sectionTargetTitle(
+  chapter: StoredChapter,
+  targetParagraphId: string,
+  input: StudyContextInput,
+): string {
+  if (input.targetTitle?.trim()) return input.targetTitle.trim();
+  const tocTitle = input.toc?.find(
+    (entry) =>
+      entry.targetChapterId === chapter.id &&
+      entry.targetParagraphId === targetParagraphId,
+  )?.title;
+  if (tocTitle?.trim()) return tocTitle.trim();
+  const paragraph = chapter.paragraphs.find(
+    (item) => item.id === targetParagraphId,
+  );
+  if (paragraph?.kind === 'heading' && paragraph.text.trim()) {
+    return paragraph.text.trim();
+  }
+  return chapter.title;
+}
+
+function objectivesWithinRange(
+  chapter: StoredChapter,
+  range: { startIndex: number; endIndex: number },
+): StudyObjective[] {
+  const indexByParagraph = new Map(
+    chapter.paragraphs.map((paragraph, index) => [paragraph.id, index]),
+  );
+  return extractChapterObjectives(chapter).filter((objective) => {
+    const index = indexByParagraph.get(objective.paragraphId);
+    return (
+      index !== undefined &&
+      index >= range.startIndex &&
+      index < range.endIndex
+    );
+  });
+}
+
 /**
  * Builds the material sent to the model. `chapter` includes the full current
- * chapter. `upToChapter` distributes a deterministic character budget across
+ * chapter. With a `targetParagraphId` section target, only that section's
+ * paragraphs are included (or everything through that section for cumulative
+ * scopes). `upToChapter` distributes a deterministic character budget across
  * every in-scope chapter, weighting the current chapter more heavily and
  * sampling paragraphs evenly across each chapter. Material is emitted in
  * chronological reading order (oldest chapter first, current chapter last).
@@ -503,7 +557,17 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
   if (!isStudyableChapter(target)) {
     throw new Error('This section is not studyable. Open a chapter and try again.');
   }
-  const targetItems = itemsForChapter(target, figures);
+  const targetParagraphId = input.targetParagraphId;
+  const sectionRange = targetParagraphId
+    ? studySectionRange(target, targetParagraphId, input.toc)
+    : null;
+  if (targetParagraphId && !sectionRange) {
+    throw new Error('That section is not available for a chapter check.');
+  }
+  const targetTitle = targetParagraphId
+    ? sectionTargetTitle(target, targetParagraphId, input)
+    : undefined;
+  const targetItems = itemsForChapter(target, figures, sectionRange ?? undefined);
 
   if (scope === 'chapter') {
     const items = assignShortIds(targetItems);
@@ -512,10 +576,14 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
     return {
       scope,
       targetChapterId,
+      ...(targetParagraphId ? { targetParagraphId } : {}),
+      ...(targetTitle ? { targetTitle } : {}),
       charBudget: null,
       includedCharacters: characters,
       items,
-      objectives: extractChapterObjectives(target),
+      objectives: sectionRange
+        ? objectivesWithinRange(target, sectionRange)
+        : extractChapterObjectives(target),
       chapters: [
         {
           id: target.id,
@@ -541,7 +609,11 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
     .filter(isStudyableChapter);
   const itemsByChapter = new Map<string, UnnumberedContextItem[]>();
   for (const chapter of scopeChapters) {
-    itemsByChapter.set(chapter.id, itemsForChapter(chapter, figures));
+    const range =
+      chapter.id === target.id && sectionRange
+        ? { startIndex: 0, endIndex: sectionRange.endIndex }
+        : undefined;
+    itemsByChapter.set(chapter.id, itemsForChapter(chapter, figures, range));
   }
 
   const selectedByChapter = selectBalancedByChapter(
@@ -597,10 +669,19 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
   return {
     scope,
     targetChapterId,
+    ...(targetParagraphId ? { targetParagraphId } : {}),
+    ...(targetTitle ? { targetTitle } : {}),
     charBudget: budget,
     includedCharacters: sumCharacters(items),
     items,
-    objectives: scopeChapters.flatMap(extractChapterObjectives),
+    objectives: scopeChapters.flatMap((chapter) =>
+      chapter.id === target.id && sectionRange
+        ? objectivesWithinRange(chapter, {
+            startIndex: 0,
+            endIndex: sectionRange.endIndex,
+          })
+        : extractChapterObjectives(chapter),
+    ),
     chapters: chapterMeta,
     includedChapterIds,
     omittedChapterIds,
@@ -703,6 +784,16 @@ export function formatStudyContextForPrompt(context: StudyContext): string {
         ? ' [partly included]'
         : '';
     lines.push(`- ${chapter.title}${marker}${status}`);
+  }
+  if (context.targetParagraphId && context.targetTitle) {
+    const targetChapter = context.chapters.find(
+      (chapter) => chapter.id === context.targetChapterId,
+    );
+    lines.push(
+      context.scope === 'chapter'
+        ? `Target section: “${context.targetTitle}” in “${targetChapter?.title ?? ''}”. Only this section is in scope.`
+        : `Target section: “${context.targetTitle}” in “${targetChapter?.title ?? ''}”. Material is included from the start through the end of this section.`,
+    );
   }
   if (context.omittedEarlierMaterial) {
     lines.push(

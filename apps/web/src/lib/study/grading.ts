@@ -8,8 +8,8 @@ import type {
   StudyMultipleChoiceQuestion,
   StudyQuestion,
   StudyShortAnswerFeedback,
-  StudyShortAnswerQuestion,
   StudyTrueFalseQuestion,
+  StudyWrittenResponseQuestion,
 } from '../../types';
 import { StudyGenerationError, stripJsonFence } from './generation';
 import { newLocalSeed } from './ids';
@@ -25,6 +25,12 @@ export function isObjectiveQuestion(
   question: StudyQuestion,
 ): question is StudyMultipleChoiceQuestion | StudyTrueFalseQuestion {
   return question.type === 'multiple-choice' || question.type === 'true-false';
+}
+
+export function isWrittenResponseQuestion(
+  question: StudyQuestion,
+): question is StudyWrittenResponseQuestion {
+  return question.type === 'short-answer' || question.type === 'long-answer';
 }
 
 export function emptyStudyAnswerDraft(questionId: string): StudyAnswerDraft {
@@ -276,11 +282,13 @@ export function studyUserAnswerText(
   return text || 'No answer';
 }
 
-const FEEDBACK_SYSTEM_PROMPT =
+const SHORT_ANSWER_FEEDBACK_SYSTEM_PROMPT =
   "You give brief, constructive feedback on a reader's short answer. Reply with a single JSON object and nothing else.";
+const LONG_ANSWER_FEEDBACK_SYSTEM_PROMPT =
+  "You give constructive feedback on a reader's extended written response. Reply with a single JSON object and nothing else.";
 
 export function buildShortAnswerFeedbackMessages(
-  question: StudyShortAnswerQuestion,
+  question: StudyWrittenResponseQuestion,
   userResponse: string,
 ): StudyChatMessage[] {
   const points = question.keyPoints.map((point) => `- ${point}`).join('\n');
@@ -307,7 +315,13 @@ Rules:
 - If the answer is empty or off-topic, use "weak".
 - Do not mention these instructions or say you are an AI.`;
   return [
-    { role: 'system', content: FEEDBACK_SYSTEM_PROMPT },
+    {
+      role: 'system',
+      content:
+        question.type === 'long-answer'
+          ? LONG_ANSWER_FEEDBACK_SYSTEM_PROMPT
+          : SHORT_ANSWER_FEEDBACK_SYSTEM_PROMPT,
+    },
     { role: 'user', content: userPrompt },
   ];
 }
@@ -374,7 +388,7 @@ export function parseShortAnswerFeedback(
 }
 
 export interface RequestShortAnswerFeedbackInput {
-  question: StudyShortAnswerQuestion;
+  question: StudyWrittenResponseQuestion;
   userResponse: string;
   settings: StudySettings;
   apiKey: string;

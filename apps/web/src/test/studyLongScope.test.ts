@@ -563,7 +563,7 @@ describe('chunked generation reliability', () => {
     expect(retryQuestion?.sourceAnchor.paragraphId).toBe('c1p4');
   });
 
-  it('retries malformed coding output and surfaces the failure when it stays unrecoverable', async () => {
+  it('retries malformed coding output and falls back to objective questions', async () => {
     const chapters = [
       chapter('c1', 'Code Basics', 0, [
         para('c1', 'c1p1', 'Functions group reused work under one name.'),
@@ -577,6 +577,7 @@ describe('chunked generation reliability', () => {
       ]),
     ];
     const prompts: string[] = [];
+    let objectiveCalls = 0;
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const prompt = promptFromInit(init);
       prompts.push(prompt);
@@ -584,28 +585,40 @@ describe('chunked generation reliability', () => {
       if (prompt.includes('Use only the coding question type')) {
         return completionRaw('{"questions":[{"type":"coding"');
       }
+      objectiveCalls += 1;
+      if (objectiveCalls === 1) {
+        return completionContent([
+          mcRecord('Objective question one about functions', ids[0], 1),
+          mcRecord('Objective question two about code', ids[1], 2),
+        ]);
+      }
       return completionContent([
-        mcRecord('Objective question one about functions', ids[0], 1),
-        mcRecord('Objective question two about code', ids[1], 2),
+        mcRecord('Fallback objective question three', ids[0], 3),
+        mcRecord('Fallback objective question four', ids[1], 4),
       ]);
     }) as unknown as typeof fetch;
 
-    await expect(
-      generateStudyAssessment({
-        bookId: 'b1',
-        contentHash: 'hash-b1',
-        chapters,
-        targetChapterId: 'c1',
-        scope: 'chapter',
-        count: 4,
-        settings: settings(),
-        apiKey: 'sk-test',
-        availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
-        fetchImpl: fetchMock,
-        idSeed: 'isolation',
-      }),
-    ).rejects.toMatchObject({ code: 'coding-unavailable' });
+    const assessment = await generateStudyAssessment({
+      bookId: 'b1',
+      contentHash: 'hash-b1',
+      chapters,
+      targetChapterId: 'c1',
+      scope: 'chapter',
+      count: 4,
+      settings: settings(),
+      apiKey: 'sk-test',
+      availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
+      fetchImpl: fetchMock,
+      idSeed: 'isolation',
+    });
 
+    expect(assessment.questions).toHaveLength(4);
+    expect(
+      assessment.questions.every((question) => question.type !== 'coding'),
+    ).toBe(true);
+    expect(
+      assessment.questions.some((question) => question.type === 'long-answer'),
+    ).toBe(false);
     // Objective call once, then three coding attempts (full, compact, focused).
     expect(
       prompts.filter((prompt) =>
@@ -615,7 +628,7 @@ describe('chunked generation reliability', () => {
     expect(
       prompts.filter((prompt) => prompt.includes('Never write coding exercises'))
         .length,
-    ).toBe(1);
+    ).toBe(2);
     expect(prompts.every((prompt) => !prompt.includes('sk-test'))).toBe(true);
   });
 

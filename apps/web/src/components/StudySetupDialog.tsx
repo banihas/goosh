@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Figure, StoredChapter, StudyScope } from '../types';
+import type { Figure, StoredChapter, StudyScope, TocEntry } from '../types';
 import { useAppStore } from '../state/store';
 import { createStudyAttempt } from '../lib/study/grading';
 import { getStudyApiKey, hasStudyApiKey } from '../lib/study/credentials';
 import { generateStudyAssessment } from '../lib/study/generation';
 import { buildStudyContext } from '../lib/study/context';
-import { isStudyableChapter } from '../lib/study/material';
+import {
+  findStudyTarget,
+  hasPriorStudyMaterial,
+  listStudyTargets,
+  studyChapterTargetKey,
+  studySectionTargetKey,
+  type StudyTarget,
+} from '../lib/study/targets';
 import {
   analyzeStudyContextCode,
   allowedCodingLanguagesForScope,
@@ -30,6 +37,9 @@ export interface StudySetupDialogProps {
   chapters: StoredChapter[];
   figures: Figure[];
   chapter: StoredChapter;
+  toc?: TocEntry[];
+  /** Optional section anchor to select when the dialog opens. */
+  initialTargetParagraphId?: string;
   initialScope?: StudyScope;
 }
 
@@ -41,10 +51,17 @@ export function StudySetupDialog({
   chapters,
   figures,
   chapter,
+  toc,
+  initialTargetParagraphId,
   initialScope = 'chapter',
 }: StudySetupDialogProps) {
   const navigate = useNavigate();
   const [scope, setScope] = useState<StudyScope>(initialScope);
+  const [targetKey, setTargetKey] = useState<string>(() =>
+    initialTargetParagraphId
+      ? studySectionTargetKey(chapter.id, initialTargetParagraphId)
+      : studyChapterTargetKey(chapter.id),
+  );
   const [questionCount, setQuestionCount] = useState<number>(5);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,24 +75,53 @@ export function StudySetupDialog({
 
   const studySettings = useAppStore((s) => s.settings.study);
   const pauseNarration = useAppStore((s) => s.pauseNarration);
-  const chapterIndex = chapters.findIndex((item) => item.id === chapter.id);
-  const studyableChapter = isStudyableChapter(chapter);
-  const hasPriorChapters =
-    chapterIndex > 0 &&
-    chapters.slice(0, chapterIndex).some(isStudyableChapter);
+  const targets = useMemo(
+    () => listStudyTargets(chapters, toc),
+    [chapters, toc],
+  );
+  const chapterTargets = useMemo(
+    () => targets.filter((target) => target.kind === 'chapter'),
+    [targets],
+  );
+  const selectedTarget: StudyTarget | null =
+    targets.find((target) => target.key === targetKey) ??
+    findStudyTarget(
+      targets,
+      chapter.id,
+      initialTargetParagraphId,
+    ) ??
+    findStudyTarget(targets, chapter.id) ??
+    null;
+  const studyableChapter = selectedTarget !== null;
+  const isSectionTarget = selectedTarget?.kind === 'section';
+  const targetChapterTitle =
+    selectedTarget?.chapterTitle ?? chapter.title;
+  const targetTitle = selectedTarget?.title ?? chapter.title;
+  const hasPriorChapters = selectedTarget
+    ? hasPriorStudyMaterial(chapters, selectedTarget, toc)
+    : false;
   const codeAnalysis = useMemo(() => {
     try {
       const context = buildStudyContext({
         chapters,
         figures,
-        targetChapterId: chapter.id,
+        toc,
+        targetChapterId: selectedTarget?.chapterId ?? chapter.id,
+        targetParagraphId:
+          selectedTarget?.kind === 'section'
+            ? selectedTarget.paragraphId
+            : undefined,
+        targetTitle:
+          selectedTarget?.kind === 'section'
+            ? selectedTarget.title
+            : undefined,
         scope,
       });
       return analyzeStudyContextCode(context);
     } catch {
       return { hasCode: false, detectedLanguages: [], codeItemCount: 0 };
     }
-  }, [chapters, figures, chapter.id, scope]);
+  }, [chapters, figures, toc, chapter.id, selectedTarget, scope]);
   const scopeHasCode = codeAnalysis.hasCode;
   const allowedForScope = capabilities
     ? allowedCodingLanguagesForScope(
@@ -91,8 +137,15 @@ export function StudySetupDialog({
 
   useEffect(() => {
     if (!open) return;
+    const nextTargetKey = initialTargetParagraphId
+      ? studySectionTargetKey(chapter.id, initialTargetParagraphId)
+      : studyChapterTargetKey(chapter.id);
+    setTargetKey(nextTargetKey);
+    const nextTarget = targets.find((target) => target.key === nextTargetKey);
     setScope(
-      initialScope === 'upToChapter' && !hasPriorChapters
+      initialScope === 'upToChapter' &&
+        nextTarget &&
+        !hasPriorStudyMaterial(chapters, nextTarget, toc)
         ? 'chapter'
         : initialScope,
     );
@@ -101,7 +154,22 @@ export function StudySetupDialog({
     setError(null);
     setNeedsSettings(false);
     setStatusNote(null);
-  }, [open, initialScope, hasPriorChapters, chapter.id]);
+  }, [
+    open,
+    initialScope,
+    chapter.id,
+    initialTargetParagraphId,
+    chapters,
+    targets,
+    toc,
+  ]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (scope === 'upToChapter' && !hasPriorChapters) {
+      setScope('chapter');
+    }
+  }, [open, scope, hasPriorChapters, targetKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -161,7 +229,7 @@ export function StudySetupDialog({
 
   const startCheck = async () => {
     if (loading) return;
-    if (!studyableChapter) {
+    if (!studyableChapter || !selectedTarget) {
       setError(
         'Front matter is not studyable. Open a chapter to start a check.',
       );
@@ -203,7 +271,16 @@ export function StudySetupDialog({
         contentHash,
         chapters,
         figures,
-        targetChapterId: chapter.id,
+        toc,
+        targetChapterId: selectedTarget.chapterId,
+        targetParagraphId:
+          selectedTarget.kind === 'section'
+            ? selectedTarget.paragraphId
+            : undefined,
+        targetTitle:
+          selectedTarget.kind === 'section'
+            ? selectedTarget.title
+            : undefined,
         scope,
         count: questionCount,
         settings: currentSettings,
@@ -246,8 +323,12 @@ export function StudySetupDialog({
       <div className="study-setup">
         <p className="study-setup-summary">
           {scope === 'chapter'
-            ? `Questions on “${chapter.title}” only.`
-            : `Questions on every chapter up to and including “${chapter.title}”. Material is chosen from across those chapters to fit the length limit.`}
+            ? isSectionTarget
+              ? `Questions on the section “${targetTitle}” in “${targetChapterTitle}” only.`
+              : `Questions on “${targetTitle}” only.`
+            : isSectionTarget
+              ? `Questions on every chapter up to and including the section “${targetTitle}” in “${targetChapterTitle}”. Material is chosen from across those chapters to fit the length limit.`
+              : `Questions on every chapter up to and including “${targetTitle}”. Material is chosen from across those chapters to fit the length limit.`}
         </p>
         <p className="muted small study-setup-provider">
           Questions are written by your configured Study LLM provider
@@ -261,6 +342,41 @@ export function StudySetupDialog({
         ) : null}
 
         <fieldset className="study-setup-group" disabled={loading}>
+          <legend>Study target</legend>
+          <label className="study-target-field">
+            <span className="muted small">Chapter or section</span>
+            <select
+              className="study-target-select"
+              value={selectedTarget?.key ?? ''}
+              disabled={loading || targets.length === 0}
+              onChange={(event) => setTargetKey(event.target.value)}
+            >
+              {chapterTargets.map((chapterTarget) => (
+                <optgroup
+                  key={chapterTarget.chapterId}
+                  label={chapterTarget.chapterTitle}
+                >
+                  <option value={chapterTarget.key}>
+                    Whole chapter — {chapterTarget.title}
+                  </option>
+                  {targets
+                    .filter(
+                      (candidate) =>
+                        candidate.kind === 'section' &&
+                        candidate.chapterId === chapterTarget.chapterId,
+                    )
+                    .map((section) => (
+                      <option key={section.key} value={section.key}>
+                        {`${'— '.repeat(Math.min(section.depth, 4))}${section.title}`}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset className="study-setup-group" disabled={loading}>
           <legend>What should the questions cover?</legend>
           <div className="study-choice-row">
             <button
@@ -269,8 +385,14 @@ export function StudySetupDialog({
               aria-pressed={scope === 'chapter'}
               onClick={() => setScope('chapter')}
             >
-              <strong>This chapter</strong>
-              <span>Just “{chapter.title}”.</span>
+              <strong>
+                {isSectionTarget ? 'Just this section' : 'This chapter'}
+              </strong>
+              <span>
+                {isSectionTarget
+                  ? `Just the section “${targetTitle}” in “${targetChapterTitle}”.`
+                  : `Just “${targetTitle}”.`}
+              </span>
             </button>
             <button
               type="button"
@@ -282,7 +404,9 @@ export function StudySetupDialog({
               <strong>Everything up to here</strong>
               <span>
                 {hasPriorChapters
-                  ? `“${chapter.title}” and earlier study material.`
+                  ? isSectionTarget
+                    ? `Everything through “${targetTitle}” and earlier sections.`
+                    : `“${targetTitle}” and earlier study material.`
                   : 'No earlier study material yet.'}
               </span>
             </button>

@@ -389,6 +389,7 @@ export type StudyQuestionType =
   | 'multiple-choice'
   | 'true-false'
   | 'short-answer'
+  | 'long-answer'
   | 'coding';
 
 export type StudyCodingLanguage =
@@ -442,6 +443,17 @@ export interface StudyShortAnswerQuestion extends StudyQuestionBase {
   keyPoints: string[];
 }
 
+export interface StudyLongAnswerQuestion extends StudyQuestionBase {
+  type: 'long-answer';
+  referenceAnswer: string;
+  /** Rubric criteria / key points a strong extended response should cover. */
+  keyPoints: string[];
+}
+
+export type StudyWrittenResponseQuestion =
+  | StudyShortAnswerQuestion
+  | StudyLongAnswerQuestion;
+
 export interface StudyCodingTest {
   id: string;
   name: string;
@@ -473,6 +485,7 @@ export type StudyQuestion =
   | StudyMultipleChoiceQuestion
   | StudyTrueFalseQuestion
   | StudyShortAnswerQuestion
+  | StudyLongAnswerQuestion
   | StudyCodingQuestion;
 
 export interface StudyContextSummary {
@@ -492,6 +505,10 @@ export interface StudyAssessment {
   scope: StudyScope;
   targetChapterId: string;
   targetChapterTitle: string;
+  /** Paragraph anchor when the target is a section rather than a whole chapter. */
+  targetParagraphId?: string;
+  /** Display title of the selected section target, when narrower than its chapter. */
+  targetTitle?: string;
   questions: StudyQuestion[];
   generator: {
     providerBaseUrl: string;
