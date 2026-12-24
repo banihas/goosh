@@ -8,7 +8,17 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
-## [0.61.0] - 2026-12-23
+## [0.62.0] - 2026-12-23
+
+### Changed
+
+- **Rosé Pine Moon is the default theme.** Fresh installs now start with Rosé Pine Moon across the reading surface and app chrome; Rosé Pine and Rosé Pine Dawn remain selectable.
+- **Contents study entry:** replaced every per-entry Study/Up-to-here button with one Study action in the Contents header for the current chapter, opening the Chapter Check setup with This chapter or Everything up to here. Front matter keeps the action disabled with a clear explanation.
+
+### Fixed
+
+- **Library sidebar hover actions:** Play and More now sit in reserved trailing space so they no longer cover long titles, authors, or reading status, in expanded and collapsed states.
+- **Chapter Check material quality:** front matter and non-instructional sections no longer show a check card or contribute questions; author-stated learning objectives and key takeaways are prioritized; code-bearing material is sampled first, TypeScript is preferred over JavaScript when both are present, and coding exercises now reach the workspace reliably or report that coding is unavailable.
 
 ### Added
 
