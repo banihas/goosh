@@ -8,17 +8,25 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-24
+
 ### Added
 
 - **Zen mode:** distraction-free full-screen reading hides the app top bar, library rail, bottom player, reader toolbar, and page/chapter chrome across all Rosé Pine themes and widths. Enter from the reader toolbar or `F`; exit with Esc, the visible Exit Zen control, or the command palette. Keyboard, page-turn keys, horizontal wheel, and swipe navigation stay active.
+- **Chapter Check coding workspace:** each coding exercise is a single editor (no Code/Notebook tabs or plain-text toggle) with Run, Submit, Format, Reset, Previous/Next, visible expected output, an inline Your work / Solution toggle after submission, and a solved status that clears when the code changes. SQL exercises can preview tables, column types, row counts, and sample rows with the raw schema collapsed behind Show database schema. Format supports Prettier for JavaScript/TypeScript, sql-formatter for SQLite SQL, Ruff WASM for Python, and native gofmt/rustfmt on desktop.
+- **Effect service layer:** added `effect` 4.2.2 and a shared `src/lib/effect/` runtime with typed failures, Schema helpers, retry schedules, and abort/fiber adapters (documented in `docs/effect.md`). The Study provider, question generation, and coding runner/SQL-inspection/formatting services now run on Effect with scoped worker lifecycles, interruption, timeouts, and bounded concurrency, keeping existing promise APIs at the React boundary.
 
 ### Changed
 
 - **Book side drawer removed:** the persistent right-hand Book context panel and its reserved column are gone on every route, giving the reading and library surface the full width.
 - **Contents never covers the reading sheet:** Contents docks in-flow beside the page when the container is wide enough and opens as a dedicated full-width view on narrow widths. Pinned Contents stays coordinated with the in-flow panel, and bookmarks/highlights/export remain available in Contents.
+- **Python exercises on desktop use uv:** Python coding exercises run in a uv-managed environment in a sanitized temporary directory with timeouts, output caps, cancellation, and cleanup, falling back to the bundled Pyodide sandbox when uv is unavailable.
 
 ### Fixed
 
+- **Study exercise language:** coding exercises are only offered in languages evidenced by the chapter's code blocks (TypeScript preferred over JavaScript), so TypeScript material no longer receives Python exercises.
+- **Coding prioritization and solutions:** code-bearing chapters prioritize hands-on coding exercises (at least half of the check when requested), coding exercises appear first, and every submitted question now shows its solution — correct answer, explanation, common mistake, reference answer or reference solution, and source link.
+- **Study provider copy:** the Chapter Check launcher no longer claims questions stay on-device; the setup dialog names the configured Study LLM provider, model, and endpoint.
 - **Reader paged navigation:** horizontal wheel and touch swipe turn pages in single and two-page layouts without interrupting normal vertical reading.
 
 ## [0.62.0] - 2026-12-23
