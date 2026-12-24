@@ -515,6 +515,11 @@ fn coding_cancel(run_id: String) {
 }
 
 #[tauri::command]
+fn coding_format(language: String, code: String) -> Result<String, String> {
+    coding::format_code(&language, &code)
+}
+
+#[tauri::command]
 async fn coding_run(request: coding::CodingRunRequest) -> coding::CodingRunResponse {
     let language = request.language.clone();
     tauri::async_runtime::spawn_blocking(move || coding::run_code(&request))
@@ -676,6 +681,7 @@ pub fn run() {
             coding_detect_toolchains,
             coding_cancel,
             coding_run,
+            coding_format,
             core_filter_text,
             core_chunk_speech,
             core_narration_cache_key,
@@ -695,7 +701,7 @@ mod coding_command_tests {
     #[test]
     fn toolchain_status_command_reports_availability_and_hints() {
         let status = coding_detect_toolchains();
-        for info in [&status.go, &status.rust_lang] {
+        for info in [&status.go, &status.rust_lang, &status.uv] {
             if info.available {
                 assert!(info.version.as_deref().unwrap_or("").len() > 3);
                 assert!(info.hint.is_none());
@@ -747,6 +753,54 @@ mod coding_command_tests {
             assert_eq!(response.results.len(), 1);
             assert_eq!(response.results[0].stdout.trim(), "rust-ok");
         }
+    }
+
+    #[test]
+    fn coding_run_command_executes_python_with_uv_when_installed() {
+        let status = coding_detect_toolchains();
+        if !status.uv.available {
+            return;
+        }
+        let response = tauri::async_runtime::block_on(coding_run(coding::CodingRunRequest {
+            language: "python".to_string(),
+            run_id: "cmd-python".to_string(),
+            code: "print('python-ok')".to_string(),
+            tests: vec![coding::CodingTestRequest {
+                test_id: "t1".to_string(),
+                input: String::new(),
+            }],
+        }));
+        assert!(
+            response.compile_error.is_none(),
+            "{:?}",
+            response.compile_error
+        );
+        assert_eq!(response.results.len(), 1);
+        assert_eq!(response.results[0].stdout.trim(), "python-ok");
+    }
+
+    #[test]
+    fn coding_format_command_formats_go_and_rust_when_installed() {
+        let status = coding_detect_toolchains();
+        if status.go.available {
+            let formatted = coding_format(
+                "go".to_string(),
+                "package main\nfunc main(){ println(1) }\n".to_string(),
+            );
+            if let Ok(text) = formatted {
+                assert!(text.contains("func main()"));
+            }
+        }
+        if status.rust_lang.available {
+            let formatted = coding_format(
+                "rust".to_string(),
+                "fn main(){ println!(\"x\"); }\n".to_string(),
+            );
+            if let Ok(text) = formatted {
+                assert!(text.contains("fn main()"));
+            }
+        }
+        assert!(coding_format("python".to_string(), "x=1".to_string()).is_err());
     }
 
     #[test]

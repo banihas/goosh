@@ -13,9 +13,11 @@ import {
 import { errorMessage, truncateOutput } from './protocol';
 import {
   createSqlSessionDatabase,
+  inspectSqlDatabase,
   loadSqlEngine,
   runSqlScript,
   runSqlTestCase,
+  type SqlExerciseInspection,
 } from './sqlSandbox';
 import type { Database, SqlJsStatic } from 'sql.js';
 
@@ -48,6 +50,11 @@ type MainToWorker =
       id: number;
       language: StudyCodingLanguage;
       code: string;
+    }
+  | {
+      type: 'sql-inspect';
+      id: number;
+      sql: StudyCodingSqlDetails;
     };
 
 interface WorkerSqlRun {
@@ -71,7 +78,8 @@ export interface WorkerExecutionResult {
 type WorkerToMain =
   | { type: 'ready'; id: number }
   | { type: 'fatal'; id: number; error: string }
-  | { type: 'result'; id: number; result: WorkerExecutionResult };
+  | { type: 'result'; id: number; result: WorkerExecutionResult }
+  | { type: 'inspection'; id: number; inspection: SqlExerciseInspection };
 
 interface PyodideLike {
   runPython: (code: string) => unknown;
@@ -327,6 +335,16 @@ listen('message', (event) => {
       if (message.type === 'session-run') {
         const result = await runSession(message);
         sendToMain({ type: 'result', id: message.id, result });
+        return;
+      }
+      if (message.type === 'sql-inspect') {
+        if (!state.sql) {
+          state.sql = await loadSqlEngine((file) =>
+            studyAssetUrl(`study-runtimes/sql/${file}`),
+          );
+        }
+        const inspection = inspectSqlDatabase(state.sql, message.sql);
+        sendToMain({ type: 'inspection', id: message.id, inspection });
       }
     } catch (error) {
       sendToMain({

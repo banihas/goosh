@@ -333,6 +333,8 @@ export function StudySettings() {
                           ? ` ${status.installHint}`
                           : ''}
                       </p>
+                    ) : status.detail ? (
+                      <p className="muted small">{status.detail}</p>
                     ) : null}
                   </li>
                 );
@@ -351,7 +353,9 @@ export function StudySettings() {
         <p className="muted small">
           These runners are a local learning aid, not an adversarial proctored
           sandbox. A plain browser cannot run Go or Rust; the desktop app uses
-          locally installed toolchains for those languages.
+          locally installed toolchains for those languages. In the desktop app,
+          Python uses uv when it is installed and falls back to the built-in
+          Pyodide sandbox otherwise.
         </p>
       </section>
 

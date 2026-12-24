@@ -28,6 +28,37 @@ export interface SqlScriptRun {
   results: Array<{ columns: string[]; rows: unknown[][]; truncated: boolean }>;
 }
 
+export const SQL_PREVIEW_SAMPLE_ROWS = 5;
+
+export interface SqlPreviewColumn {
+  name: string;
+  type: string;
+}
+
+export interface SqlPreviewTable {
+  name: string;
+  columns: SqlPreviewColumn[];
+  rowCount: number;
+  sampleRows: unknown[][];
+  truncated: boolean;
+}
+
+export interface SqlDatabasePreview {
+  tables: SqlPreviewTable[];
+}
+
+export interface SqlReferenceResult {
+  columns: string[];
+  rows: unknown[][];
+  truncated: boolean;
+  error?: string;
+}
+
+export interface SqlExerciseInspection {
+  preview: SqlDatabasePreview;
+  expected: SqlReferenceResult;
+}
+
 export async function loadSqlEngine(
   locateFile: (file: string) => string,
 ): Promise<SqlJsStatic> {
@@ -69,6 +100,120 @@ function seededDatabase(SQL: SqlJsStatic, schemaSql: string): Database {
   const schema = schemaSql.trim();
   if (schema) db.run(schema);
   return db;
+}
+
+/**
+ * Quotes an SQLite identifier for interpolation into a PRAGMA or SELECT.
+ * Every identifier passed here must already come from SQLite's own catalog
+ * (`sqlite_master` / `PRAGMA table_info`), never from user input. Embedded
+ * double quotes are escaped; empty names and NUL bytes are rejected.
+ */
+export function quoteSqlIdentifier(identifier: string): string {
+  if (typeof identifier !== 'string' || identifier.length === 0) {
+    throw new Error('Invalid SQL identifier.');
+  }
+  if (identifier.includes('\0')) {
+    throw new Error('Invalid SQL identifier.');
+  }
+  return `"${identifier.replace(/"/g, '""')}"`;
+}
+
+function sqliteTableNames(db: Database): string[] {
+  const result = db.exec(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+  );
+  const rows = (result[0]?.values ?? []) as unknown[][];
+  return rows
+    .map((row) => (typeof row[0] === 'string' ? row[0] : ''))
+    .filter((name) => name.length > 0);
+}
+
+function sqliteTableColumns(db: Database, tableName: string): SqlPreviewColumn[] {
+  const result = db.exec(`PRAGMA table_info(${quoteSqlIdentifier(tableName)})`);
+  const rows = (result[0]?.values ?? []) as unknown[][];
+  return rows.map((row) => ({
+    name: String(row[1] ?? ''),
+    type: String(row[2] ?? ''),
+  }));
+}
+
+function sqliteRowCount(db: Database, tableName: string): number {
+  const result = db.exec(`SELECT COUNT(*) FROM ${quoteSqlIdentifier(tableName)}`);
+  const value = result[0]?.values?.[0]?.[0];
+  return typeof value === 'number' && Number.isFinite(value) ? value : Number(value) || 0;
+}
+
+/**
+ * Reads the seeded schema catalog and a small sample from each table. The
+ * database is always freshly created from `schemaSql` and closed afterwards.
+ * Table and column names come only from SQLite's catalog and are quoted with
+ * `quoteSqlIdentifier` before any PRAGMA or SELECT uses them.
+ */
+export function previewSqlDatabase(
+  SQL: SqlJsStatic,
+  schemaSql: string,
+  options: { sampleRows?: number } = {},
+): SqlDatabasePreview {
+  const sampleLimit = Math.max(1, Math.floor(options.sampleRows ?? SQL_PREVIEW_SAMPLE_ROWS));
+  const db = seededDatabase(SQL, schemaSql);
+  try {
+    const tables = sqliteTableNames(db).map((name) => {
+      const columns = sqliteTableColumns(db, name);
+      const rowCount = sqliteRowCount(db, name);
+      const sample = runSingleQuery(
+        db,
+        `SELECT * FROM ${quoteSqlIdentifier(name)} LIMIT ${sampleLimit}`,
+        sampleLimit,
+      );
+      return {
+        name,
+        columns,
+        rowCount,
+        sampleRows: sample.rows,
+        truncated: rowCount > sample.rows.length,
+      };
+    });
+    return { tables };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Computes the expected result of a SQL exercise from its reference query on
+ * a fresh in-memory copy of the seeded schema. Never throws for query errors;
+ * the returned `error` is rendered alongside the exercise.
+ */
+export function runSqlReference(
+  SQL: SqlJsStatic,
+  schemaSql: string,
+  referenceQuery: string,
+  rowLimit = STUDY_SQL_ROW_LIMIT,
+): SqlReferenceResult {
+  let db: Database | null = null;
+  try {
+    db = seededDatabase(SQL, schemaSql);
+    const run = runSingleQuery(db, referenceQuery, rowLimit);
+    if (run.columns.length === 0) {
+      throw new Error('The reference query did not return rows.');
+    }
+    return { columns: run.columns, rows: run.rows, truncated: run.truncated };
+  } catch (error) {
+    return { columns: [], rows: [], truncated: false, error: errorMessage(error) };
+  } finally {
+    db?.close();
+  }
+}
+
+/** Runs both SQL exercise inspection queries against fresh databases. */
+export function inspectSqlDatabase(
+  SQL: SqlJsStatic,
+  input: { schemaSql: string; referenceQuery: string },
+): SqlExerciseInspection {
+  return {
+    preview: previewSqlDatabase(SQL, input.schemaSql),
+    expected: runSqlReference(SQL, input.schemaSql, input.referenceQuery),
+  };
 }
 
 /**

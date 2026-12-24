@@ -46,7 +46,8 @@ export const STUDY_CODING_LANGUAGE_META: Record<
     shortLabel: 'Python',
     extension: 'py',
     browserSupported: true,
-    installHint: '',
+    installHint:
+      'Install uv (https://docs.astral.sh/uv/), make sure `uv` is on your PATH, then reopen Settings → Study. Without uv, Python still runs in the built-in sandbox.',
     editorHint:
       'Read standard input with `input()` or `sys.stdin`, and write output with `print`. Python standard library only.',
   },
@@ -94,6 +95,10 @@ export interface StudyLanguageAvailability {
   reason?: string;
   installHint?: string;
   version?: string;
+  /** Where this language runs in the current build. */
+  runtime?: 'worker' | 'native' | 'uv';
+  /** Short user-facing explanation of the selected runtime. */
+  detail?: string;
 }
 
 export interface StudyRuntimeCapabilities {
@@ -112,6 +117,7 @@ export interface NativeToolchainInfo {
 export interface NativeToolchainStatus {
   go?: NativeToolchainInfo;
   rust?: NativeToolchainInfo;
+  uv?: NativeToolchainInfo;
 }
 
 function browserAvailability(
@@ -119,12 +125,43 @@ function browserAvailability(
 ): StudyLanguageAvailability {
   const meta = STUDY_CODING_LANGUAGE_META[language];
   if (meta.browserSupported) {
-    return { language, available: true };
+    return {
+      language,
+      available: true,
+      runtime: 'worker',
+      detail:
+        language === 'python'
+          ? 'Runs in the built-in browser sandbox (Pyodide).'
+          : 'Runs locally in a Web Worker.',
+    };
   }
   return {
     language,
     available: false,
     reason: 'Available in the Goosh desktop app with the toolchain installed.',
+    installHint: meta.installHint,
+  };
+}
+
+function desktopPythonAvailability(
+  uv: NativeToolchainInfo | undefined,
+): StudyLanguageAvailability {
+  const meta = STUDY_CODING_LANGUAGE_META.python;
+  if (uv?.available) {
+    return {
+      language: 'python',
+      available: true,
+      runtime: 'uv',
+      ...(uv.version ? { version: uv.version } : {}),
+      detail: 'Runs locally with uv.',
+    };
+  }
+  return {
+    language: 'python',
+    available: true,
+    runtime: 'worker',
+    detail:
+      'Runs in the built-in Python sandbox because uv was not found. Install uv (https://docs.astral.sh/uv/) to run Python locally with uv.',
     installHint: meta.installHint,
   };
 }
@@ -139,6 +176,8 @@ function nativeAvailability(
     return {
       language,
       available: true,
+      runtime: 'native',
+      detail: 'Runs locally with the installed toolchain.',
       ...(info.version ? { version: info.version } : {}),
     };
   }
@@ -167,7 +206,7 @@ export async function getStudyRuntimeCapabilities(): Promise<StudyRuntimeCapabil
       platform: 'browser',
       languages,
       availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
-      note: 'In the browser and web app, JavaScript, TypeScript, Python, and SQL run locally in Web Workers. Go and Rust require the desktop app and a local toolchain.',
+      note: 'In the browser and web app, JavaScript, TypeScript, Python (Pyodide), and SQL run locally in Web Workers. Go and Rust require the desktop app and a local toolchain.',
     };
   }
 
@@ -176,7 +215,7 @@ export async function getStudyRuntimeCapabilities(): Promise<StudyRuntimeCapabil
   try {
     native = await invoke<NativeToolchainStatus>('coding_detect_toolchains');
   } catch {
-    probeError = 'Could not check the local Go and Rust toolchains in this build.';
+      probeError = 'Could not check the local toolchains in this build.';
   }
   return buildDesktopRuntimeCapabilities(native, probeError);
 }
@@ -192,8 +231,17 @@ export function buildDesktopRuntimeCapabilities(
 ): StudyRuntimeCapabilities {
   const languages = {} as Record<StudyCodingLanguage, StudyLanguageAvailability>;
   for (const language of Object.keys(STUDY_CODING_LANGUAGE_META) as StudyCodingLanguage[]) {
+    if (language === 'python') {
+      languages.python = desktopPythonAvailability(native?.uv);
+      continue;
+    }
     if (STUDY_CODING_LANGUAGE_META[language].browserSupported) {
-      languages[language] = { language, available: true };
+      languages[language] = {
+        language,
+        available: true,
+        runtime: 'worker',
+        detail: 'Runs locally in a Web Worker.',
+      };
       continue;
     }
     if (language === 'go') {
@@ -219,7 +267,7 @@ export function buildDesktopRuntimeCapabilities(
     availableLanguages: (Object.keys(languages) as StudyCodingLanguage[]).filter(
       (language) => languages[language].available,
     ),
-    note: 'JavaScript, TypeScript, Python, and SQL run locally in Web Workers; Go and Rust run locally through the desktop app using your installed toolchains.',
+    note: 'JavaScript, TypeScript, and SQL run locally in Web Workers. Go and Rust run locally through the desktop app using your installed toolchains. Python runs with uv when installed, and otherwise falls back to the built-in Pyodide sandbox.',
   };
 }
 

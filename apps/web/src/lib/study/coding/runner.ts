@@ -20,6 +20,7 @@ import {
   type StudyCodeRunRequest,
   type StudyCodeRunner,
 } from './protocol';
+import type { SqlExerciseInspection } from './sqlSandbox';
 
 export interface WorkerLike {
   postMessage: (message: unknown) => void;
@@ -37,6 +38,7 @@ export interface WorkerLike {
 export type WorkerMessage =
   | { type: 'ready'; id: number }
   | { type: 'fatal'; id: number; error: string }
+  | { type: 'inspection'; id: number; inspection: SqlExerciseInspection }
   | {
       type: 'result';
       id: number;
@@ -421,6 +423,40 @@ function nativeLanguage(language: StudyCodingLanguage): boolean {
   return language === 'go' || language === 'rust';
 }
 
+export interface SqlInspectionOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  createWorker?: () => WorkerLike;
+}
+
+/**
+ * Inspects a SQL exercise's seeded database (table catalog and sample rows)
+ * and computes the reference query's expected result. Uses a short-lived web
+ * worker and always terminates it afterwards.
+ */
+export async function inspectSqlExercise(
+  sql: StudyCodingSqlDetails,
+  options: SqlInspectionOptions = {},
+): Promise<SqlExerciseInspection> {
+  const createWorker = options.createWorker ?? defaultCreateWorker;
+  const worker = createWorker();
+  try {
+    const reply = await requestWorker(
+      worker,
+      { type: 'sql-inspect', id: nextRequestId++, sql },
+      {
+        timeoutMs: options.timeoutMs ?? STUDY_CODE_PREPARE_TIMEOUT_MS,
+        signal: options.signal,
+      },
+    );
+    if (reply.type === 'inspection') return reply.inspection;
+    if (reply.type === 'fatal') throw new Error(reply.error);
+    throw new Error('The SQL preview worker returned an unexpected reply.');
+  } finally {
+    worker.terminate();
+  }
+}
+
 function unavailableOutcome(
   language: StudyCodingLanguage,
   tests: StudyCodingTest[],
@@ -483,10 +519,10 @@ async function runNativeSuite(
     return unavailableOutcome(
       request.language,
       tests,
-      'Go and Rust run locally in the Goosh desktop app only.',
+      'Go, Rust, and uv-powered Python run locally in the Goosh desktop app only.',
     );
   }
-  if (!nativeLanguage(request.language)) {
+  if (!nativeLanguage(request.language) && request.language !== 'python') {
     return unavailableOutcome(
       request.language,
       tests,
@@ -496,7 +532,10 @@ async function runNativeSuite(
   options.onProgress?.({
     stage: 'preparing',
     language: request.language,
-    message: `Compiling ${request.language === 'go' ? 'Go' : 'Rust'} locally…`,
+    message:
+      request.language === 'python'
+        ? 'Preparing Python with uv…'
+        : `Compiling ${request.language === 'go' ? 'Go' : 'Rust'} locally…`,
   });
   let response: NativeRunResponse;
   try {
@@ -783,6 +822,19 @@ export function createStudyCodeRunner(
   const activeCancels = new Set<() => void>();
   const activeSessions = new Set<StudyCodeNotebookSession>();
   let disposed = false;
+  let uvAvailable: Promise<boolean> | null = null;
+
+  const hasNativeUv = (): Promise<boolean> => {
+    if (!useTauri()) return Promise.resolve(false);
+    if (!uvAvailable) {
+      uvAvailable = invoke<{ uv?: { available?: boolean } }>(
+        'coding_detect_toolchains',
+      )
+        .then((status) => status?.uv?.available === true)
+        .catch(() => false);
+    }
+    return uvAvailable;
+  };
 
   const runWithCancel = async <T>(
     signal: AbortSignal | undefined,
@@ -807,6 +859,13 @@ export function createStudyCodeRunner(
       if (disposed) throw new StudyError('cancelled', 'Run cancelled.');
       return runWithCancel(options.signal, async (localSignal) => {
         if (nativeLanguage(request.language)) {
+          return runNativeSuite(
+            request,
+            { ...options, signal: localSignal },
+            useTauri,
+          );
+        }
+        if (request.language === 'python' && (await hasNativeUv())) {
           return runNativeSuite(
             request,
             { ...options, signal: localSignal },

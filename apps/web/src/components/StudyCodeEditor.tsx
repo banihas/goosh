@@ -18,10 +18,9 @@ export interface StudyCodeEditorProps {
 }
 
 /**
- * Accessible editor wrapper. The plain textarea is rendered immediately and
- * stays available as an explicit fallback; the CodeMirror 6 implementation is
- * loaded only when the editor is first shown, keeping it out of the main
- * bundle.
+ * Accessible editor wrapper. The plain textarea renders immediately while the
+ * CodeMirror 6 implementation loads, and stays as an automatic fallback if
+ * the syntax editor fails; there is no manual editor-mode toggle.
  */
 export function StudyCodeEditor({
   value,
@@ -34,7 +33,6 @@ export function StudyCodeEditor({
   const [EditorComponent, setEditorComponent] =
     useState<ComponentType<StudyCodeMirrorEditorProps> | null>(null);
   const [failed, setFailed] = useState(false);
-  const [plainMode, setPlainMode] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -67,7 +65,7 @@ export function StudyCodeEditor({
     });
   };
 
-  if (plainMode || failed || !EditorComponent) {
+  if (failed || !EditorComponent) {
     return (
       <div className={`study-code-editor-field${compact ? ' is-compact' : ''}`}>
         <textarea
@@ -86,21 +84,10 @@ export function StudyCodeEditor({
           <p className="study-editor-note muted small">
             The syntax editor could not load; using a plain text editor instead.
           </p>
-        ) : !EditorComponent ? (
+        ) : (
           <p className="study-editor-note muted small" role="status">
             Loading the syntax editor… You can type in the plain editor meanwhile.
           </p>
-        ) : (
-          <div className="study-editor-toggle">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              aria-pressed={plainMode}
-              onClick={() => setPlainMode(false)}
-            >
-              Use syntax editor
-            </button>
-          </div>
         )}
       </div>
     );
@@ -116,16 +103,6 @@ export function StudyCodeEditor({
           label={label}
           compact={compact}
         />
-      </div>
-      <div className="study-editor-toggle">
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          aria-pressed={plainMode}
-          onClick={() => setPlainMode(true)}
-        >
-          Plain text editor
-        </button>
       </div>
     </div>
   );

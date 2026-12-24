@@ -62,13 +62,18 @@ import {
 } from '../lib/study/coding/pythonHarness';
 import {
   createSqlSessionDatabase,
+  inspectSqlDatabase,
   loadSqlEngine,
+  previewSqlDatabase,
+  quoteSqlIdentifier,
+  runSqlReference,
   runSqlScript,
   runSqlTestCase,
   validateReferenceSql,
 } from '../lib/study/coding/sqlSandbox';
 import {
   createStudyCodeRunner,
+  inspectSqlExercise,
   runWorkerSuite,
   type WorkerLike,
   type WorkerMessage,
@@ -88,6 +93,7 @@ import {
   upsertCodingReview,
 } from '../lib/study/coding/review';
 import {
+  clearCodingOutcome,
   codingCodeForQuestion,
   codingPreviewForQuestion,
   codingResultForQuestion,
@@ -1197,6 +1203,157 @@ describe('SQL and Python sandbox cores', () => {
   });
 });
 
+describe('SQL exercise preview and expected output', () => {
+  async function loadSql() {
+    const wasm = require.resolve('sql.js/dist/sql-wasm.wasm');
+    return loadSqlEngine(() => wasm);
+  }
+
+  it('previews tables, columns, row counts, sample rows, and expected reference result', async () => {
+    const SQL = await loadSql();
+    const schemaSql = `
+      CREATE TABLE city_populations (state TEXT, total_population INTEGER);
+      INSERT INTO city_populations VALUES
+        ('NY', 8), ('CA', 39), ('TX', 29), ('FL', 21), ('IL', 12), ('PA', 13), ('OH', 11);
+      CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);
+      INSERT INTO notes VALUES (1, 'hello');
+    `;
+    const preview = previewSqlDatabase(SQL, schemaSql);
+    expect(preview.tables.map((table) => table.name)).toEqual([
+      'city_populations',
+      'notes',
+    ]);
+    const cities = preview.tables.find((table) => table.name === 'city_populations');
+    expect(cities?.columns).toEqual([
+      { name: 'state', type: 'TEXT' },
+      { name: 'total_population', type: 'INTEGER' },
+    ]);
+    expect(cities?.rowCount).toBe(7);
+    expect(cities?.sampleRows).toHaveLength(5);
+    expect(cities?.truncated).toBe(true);
+    expect(cities?.sampleRows[0]).toEqual(['NY', 8]);
+    const notes = preview.tables.find((table) => table.name === 'notes');
+    expect(notes?.rowCount).toBe(1);
+    expect(notes?.sampleRows).toEqual([[1, 'hello']]);
+    expect(notes?.truncated).toBe(false);
+
+    const expected = runSqlReference(
+      SQL,
+      schemaSql,
+      'SELECT state, total_population FROM city_populations ORDER BY state;',
+    );
+    expect(expected.error).toBeUndefined();
+    expect(expected.columns).toEqual(['state', 'total_population']);
+    expect(expected.rows).toHaveLength(7);
+    const inspection = inspectSqlDatabase(SQL, {
+      schemaSql,
+      referenceQuery: 'SELECT COUNT(*) AS n FROM notes;',
+    });
+    expect(inspection.preview.tables).toHaveLength(2);
+    expect(inspection.expected.rows).toEqual([[1]]);
+  });
+
+  it('excludes SQLite internal tables and handles empty tables and query errors', async () => {
+    const SQL = await loadSql();
+    const schemaSql = `
+      CREATE TABLE auto (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT);
+      CREATE TABLE empty (amount REAL);
+    `;
+    const preview = previewSqlDatabase(SQL, schemaSql);
+    expect(preview.tables.map((table) => table.name)).toEqual(['auto', 'empty']);
+    const empty = preview.tables.find((table) => table.name === 'empty');
+    expect(empty).toMatchObject({
+      rowCount: 0,
+      sampleRows: [],
+      truncated: false,
+      columns: [{ name: 'amount', type: 'REAL' }],
+    });
+    const bad = runSqlReference(SQL, schemaSql, 'SELECT missing FROM empty;');
+    expect(bad.error).toContain('no such column');
+    const noRows = runSqlReference(SQL, schemaSql, 'SELECT * FROM empty;');
+    expect(noRows.error).toBeUndefined();
+    expect(noRows.columns).toEqual(['amount']);
+    expect(noRows.rows).toEqual([]);
+  });
+
+  it('quotes identifiers safely for tables and columns with special characters', async () => {
+    expect(quoteSqlIdentifier('plain')).toBe('"plain"');
+    expect(quoteSqlIdentifier('weird"name')).toBe('"weird""name"');
+    expect(() => quoteSqlIdentifier('')).toThrow();
+    expect(() => quoteSqlIdentifier('bad\0name')).toThrow();
+    const SQL = await loadSql();
+    const schemaSql =
+      'CREATE TABLE "weird""name" ("select" TEXT, "col ""x""" INTEGER); ' +
+      'INSERT INTO "weird""name" VALUES (\'drop table x;\', 7);';
+    const preview = previewSqlDatabase(SQL, schemaSql);
+    expect(preview.tables).toHaveLength(1);
+    expect(preview.tables[0].name).toBe('weird"name');
+    expect(preview.tables[0].columns).toEqual([
+      { name: 'select', type: 'TEXT' },
+      { name: 'col "x"', type: 'INTEGER' },
+    ]);
+    expect(preview.tables[0].sampleRows).toEqual([['drop table x;', 7]]);
+    expect(preview.tables[0].rowCount).toBe(1);
+  });
+
+  it('inspects SQL exercises through the worker protocol', async () => {
+    const inspection = {
+      preview: { tables: [] },
+      expected: { columns: ['n'], rows: [[1]], truncated: false },
+    };
+    const sent: Array<{ type: string; id: number; sql?: unknown }> = [];
+    let listener: ((event: { data: WorkerMessage }) => void) | null = null;
+    const terminate = vi.fn();
+    const worker: WorkerLike = {
+      postMessage(message: unknown) {
+        const typed = message as { type: string; id: number; sql?: unknown };
+        sent.push(typed);
+        listener?.({
+          data: { type: 'inspection', id: typed.id, inspection },
+        });
+      },
+      terminate,
+      addEventListener(_type, fn) {
+        listener = fn;
+      },
+      removeEventListener() {
+        listener = null;
+      },
+    };
+    const sql = {
+      schemaSql: 'CREATE TABLE t (n INTEGER);',
+      referenceQuery: 'SELECT n FROM t;',
+    };
+    expect(
+      await inspectSqlExercise(sql, { createWorker: () => worker }),
+    ).toEqual(inspection);
+    expect(sent[0]).toMatchObject({ type: 'sql-inspect', sql });
+    expect(terminate).toHaveBeenCalled();
+
+    let fatalListener: ((event: { data: WorkerMessage }) => void) | null = null;
+    const fatalTerminate = vi.fn();
+    const fatalWorker: WorkerLike = {
+      postMessage(message: unknown) {
+        const typed = message as { id: number };
+        fatalListener?.({
+          data: { type: 'fatal', id: typed.id, error: 'schema failed' },
+        });
+      },
+      terminate: fatalTerminate,
+      addEventListener(_type, fn) {
+        fatalListener = fn;
+      },
+      removeEventListener() {
+        fatalListener = null;
+      },
+    };
+    await expect(
+      inspectSqlExercise(sql, { createWorker: () => fatalWorker }),
+    ).rejects.toThrow('schema failed');
+    expect(fatalTerminate).toHaveBeenCalled();
+  });
+});
+
 describe('runner manager timeouts, cancellation, and payload isolation', () => {
   const baseTests = [
     {
@@ -1823,6 +1980,25 @@ describe('coding grading, drafts, and persistence', () => {
     expect(JSON.stringify(rows)).not.toContain('sk-');
   });
 
+  it('clears submitted and preview outcomes when code changes', () => {
+    const assessment = codingAssessment();
+    let attempt = createStudyAttempt(assessment, { now: 10, id: 'attempt-clear' });
+    attempt = withCodingPreview(attempt, {
+      ...codingResult(true),
+      publicOnly: true,
+    });
+    attempt = withCodingResults(
+      attempt,
+      { [codingQuestion.id]: codingResult(true) },
+      20,
+    );
+    const cleared = clearCodingOutcome(attempt, codingQuestion.id, 30);
+    expect(cleared.codingResults?.[codingQuestion.id]).toBeUndefined();
+    expect(cleared.codingPreviews?.[codingQuestion.id]).toBeUndefined();
+    expect(cleared.answers).toEqual(attempt.answers);
+    expect(clearCodingOutcome(attempt, 'other-question', 35)).toBe(attempt);
+  });
+
   it('reports browser runtime capabilities and detects toolchain gaps', async () => {
     const capabilities = await getStudyRuntimeCapabilities();
     expect(capabilities.platform).toBe('browser');
@@ -1869,6 +2045,31 @@ describe('coding grading, drafts, and persistence', () => {
     expect(failedProbe.languages.go.available).toBe(false);
     expect(failedProbe.languages.rust.available).toBe(false);
     expect(failedProbe.languages.go.reason).toContain('Could not check');
+  });
+
+  it('reports uv-backed Python on desktop with a Pyodide fallback and install hint', () => {
+    const withUv = buildDesktopRuntimeCapabilities({
+      go: { available: false, hint: 'Go was not found on your PATH.' },
+      rust: { available: false, hint: 'Rust was not found on your PATH.' },
+      uv: { available: true, version: 'uv 0.11.0', hint: null },
+    });
+    expect(withUv.languages.python).toMatchObject({
+      available: true,
+      runtime: 'uv',
+      version: 'uv 0.11.0',
+    });
+    expect(withUv.availableLanguages).toContain('python');
+
+    const withoutUv = buildDesktopRuntimeCapabilities({
+      go: { available: false, hint: 'Go was not found on your PATH.' },
+      rust: { available: false, hint: 'Rust was not found on your PATH.' },
+    });
+    expect(withoutUv.languages.python).toMatchObject({
+      available: true,
+      runtime: 'worker',
+    });
+    expect(withoutUv.languages.python.detail).toContain('uv');
+    expect(withoutUv.availableLanguages).toContain('python');
   });
 });
 

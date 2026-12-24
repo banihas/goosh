@@ -11,6 +11,7 @@ import type {
   StudyShortAnswerQuestion,
 } from '../types';
 import {
+  clearCodingOutcome,
   codingCodeForQuestion,
   codingPreviewForQuestion,
   codingResultForQuestion,
@@ -38,7 +39,6 @@ import { StudyError, studyErrorMessage } from '../lib/study/provider';
 import { createStudyCodeRunner } from '../lib/study/coding/runner';
 import {
   codingResultFromOutcome,
-  defaultNotebookCells,
   failedCodingResult,
   type StudyCodeRunner,
 } from '../lib/study/coding/protocol';
@@ -189,7 +189,6 @@ type DraftPatch = Partial<
     | 'trueFalseAnswer'
     | 'shortAnswerText'
     | 'codeText'
-    | 'notebookCells'
   >
 >;
 
@@ -205,6 +204,7 @@ export function StudyPage() {
   const [feedbackLoading, setFeedbackLoading] = useState<string | null>(null);
   const [feedbackErrors, setFeedbackErrors] = useState<Record<string, FeedbackErrorState>>({});
   const [codingRunning, setCodingRunning] = useState<Record<string, boolean>>({});
+  const [codingSubmitting, setCodingSubmitting] = useState<Record<string, boolean>>({});
   const [codingProgress, setCodingProgress] = useState<Record<string, string | null>>({});
   const [codingErrors, setCodingErrors] = useState<Record<string, string | null>>({});
   const [reviewLoading, setReviewLoading] = useState<string | null>(null);
@@ -216,6 +216,7 @@ export function StudyPage() {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackControllersRef = useRef<Map<string, AbortController>>(new Map());
   const previewControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const codingSubmitControllersRef = useRef<Map<string, AbortController>>(new Map());
   const reviewControllersRef = useRef<Map<string, AbortController>>(new Map());
   const submitControllerRef = useRef<AbortController | null>(null);
   const runnerRef = useRef<StudyCodeRunner | null>(null);
@@ -267,10 +268,12 @@ export function StudyPage() {
       }
       for (const controller of feedbackControllersRef.current.values()) controller.abort();
       for (const controller of previewControllersRef.current.values()) controller.abort();
+      for (const controller of codingSubmitControllersRef.current.values()) controller.abort();
       for (const controller of reviewControllersRef.current.values()) controller.abort();
       submitControllerRef.current?.abort();
       feedbackControllersRef.current.clear();
       previewControllersRef.current.clear();
+      codingSubmitControllersRef.current.clear();
       reviewControllersRef.current.clear();
       runnerRef.current?.dispose();
       runnerRef.current = null;
@@ -281,10 +284,12 @@ export function StudyPage() {
     let cancelled = false;
     for (const controller of feedbackControllersRef.current.values()) controller.abort();
     for (const controller of previewControllersRef.current.values()) controller.abort();
+    for (const controller of codingSubmitControllersRef.current.values()) controller.abort();
     for (const controller of reviewControllersRef.current.values()) controller.abort();
     submitControllerRef.current?.abort();
     feedbackControllersRef.current.clear();
     previewControllersRef.current.clear();
+    codingSubmitControllersRef.current.clear();
     reviewControllersRef.current.clear();
     setLoading(true);
     setLoadError(null);
@@ -297,6 +302,7 @@ export function StudyPage() {
     setFeedbackLoading(null);
     setFeedbackErrors({});
     setCodingRunning({});
+    setCodingSubmitting({});
     setCodingProgress({});
     setCodingErrors({});
     setReviewLoading(null);
@@ -415,11 +421,22 @@ export function StudyPage() {
       ...patch,
       questionId: question.id,
     };
-    const next = updateStudyAttemptAnswer(
+    let next = updateStudyAttemptAnswer(
       attemptRef.current,
       nextDraft,
       Date.now(),
     );
+    if (question.type === 'coding' && patch.codeText !== undefined) {
+      const previousCode = existing.codeText ?? question.starterCode;
+      if (patch.codeText !== previousCode) {
+        next = clearCodingOutcome(next, question.id, Date.now());
+        previewControllersRef.current.get(question.id)?.abort();
+        codingSubmitControllersRef.current.get(question.id)?.abort();
+        setCodingErrors((previous) =>
+          previous[question.id] ? { ...previous, [question.id]: null } : previous,
+        );
+      }
+    }
     persistAttempt(next);
   };
 
@@ -488,8 +505,77 @@ export function StudyPage() {
     }
   };
 
-  const handleCancelSample = (questionId: string) => {
+  const handleSubmitQuestion = async (codingQuestion: StudyCodingQuestion) => {
+    const currentAttempt = attemptRef.current;
+    if (!currentAttempt || !mountedRef.current) return;
+    const questionId = codingQuestion.id;
     previewControllersRef.current.get(questionId)?.abort();
+    codingSubmitControllersRef.current.get(questionId)?.abort();
+    const controller = new AbortController();
+    codingSubmitControllersRef.current.set(questionId, controller);
+    setCodingErrors((previous) => ({ ...previous, [questionId]: null }));
+    setCodingSubmitting((previous) => ({ ...previous, [questionId]: true }));
+    setCodingRunning((previous) => ({ ...previous, [questionId]: true }));
+    setCodingProgress((previous) => ({
+      ...previous,
+      [questionId]: 'Running all tests…',
+    }));
+    try {
+      const draftForRun = studyAnswerDraft(currentAttempt, questionId);
+      const code = codingCodeForQuestion(codingQuestion, draftForRun);
+      const outcome = await getRunner().run(
+        {
+          language: codingQuestion.language,
+          code,
+          tests: codingQuestion.tests,
+          ...(codingQuestion.sql ? { sql: codingQuestion.sql } : {}),
+        },
+        {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!mountedRef.current || controller.signal.aborted) return;
+            setCodingProgress((previous) => ({
+              ...previous,
+              [questionId]: progress.message,
+            }));
+          },
+        },
+      );
+      if (controller.signal.aborted || !mountedRef.current) return;
+      const result = codingResultFromOutcome(codingQuestion, outcome, false);
+      if (attemptRef.current) {
+        persistAttempt(
+          withCodingResults(
+            attemptRef.current,
+            { [questionId]: result },
+            Date.now(),
+          ),
+          true,
+        );
+      }
+    } catch (caught) {
+      if (caught instanceof StudyError && caught.code === 'cancelled') return;
+      if (!mountedRef.current || controller.signal.aborted) return;
+      setCodingErrors((previous) => ({
+        ...previous,
+        [questionId]: studyErrorMessage(caught),
+      }));
+    } finally {
+      if (codingSubmitControllersRef.current.get(questionId) === controller) {
+        codingSubmitControllersRef.current.delete(questionId);
+      }
+      if (mountedRef.current) {
+        setCodingSubmitting((previous) => ({ ...previous, [questionId]: false }));
+        setCodingRunning((previous) => ({ ...previous, [questionId]: false }));
+        setCodingProgress((previous) => ({ ...previous, [questionId]: null }));
+      }
+    }
+  };
+
+  const handleCancelRun = (questionId: string) => {
+    previewControllersRef.current.get(questionId)?.abort();
+    codingSubmitControllersRef.current.get(questionId)?.abort();
+    submitControllerRef.current?.abort();
   };
 
   const handleSubmit = async () => {
@@ -502,6 +588,9 @@ export function StudyPage() {
     }
     for (const controller of previewControllersRef.current.values()) controller.abort();
     previewControllersRef.current.clear();
+    for (const controller of codingSubmitControllersRef.current.values()) controller.abort();
+    codingSubmitControllersRef.current.clear();
+    setCodingSubmitting({});
     const controller = new AbortController();
     submitControllerRef.current = controller;
     let working = attemptRef.current;
@@ -749,9 +838,11 @@ export function StudyPage() {
       saveTimerRef.current = null;
     }
     for (const controller of previewControllersRef.current.values()) controller.abort();
+    for (const controller of codingSubmitControllersRef.current.values()) controller.abort();
     for (const controller of reviewControllersRef.current.values()) controller.abort();
     submitControllerRef.current?.abort();
     previewControllersRef.current.clear();
+    codingSubmitControllersRef.current.clear();
     reviewControllersRef.current.clear();
     const fresh = createStudyAttempt(assessment, { now: Date.now() });
     attemptRef.current = fresh;
@@ -760,6 +851,7 @@ export function StudyPage() {
     setFeedbackErrors({});
     setFeedbackLoading(null);
     setCodingRunning({});
+    setCodingSubmitting({});
     setCodingProgress({});
     setCodingErrors({});
     setReviewLoading(null);
@@ -816,18 +908,28 @@ export function StudyPage() {
             <StudyCodingWorkspace
               key={question.id}
               question={question}
+              bookId={assessment.bookId}
               codeText={codingCodeForQuestion(question, draft)}
-              notebookCells={draft.notebookCells ?? defaultNotebookCells(question.starterCode)}
               onChangeCode={(code) => updateCurrentAnswer({ codeText: code })}
-              onChangeNotebookCells={(cells) => updateCurrentAnswer({ notebookCells: cells })}
               preview={codingPreviewForQuestion(attempt, question.id)}
+              submitted={codingResultForQuestion(attempt, question.id)}
               running={Boolean(codingRunning[question.id])}
+              submitting={Boolean(codingSubmitting[question.id])}
               progressMessage={codingProgress[question.id] ?? null}
               runError={codingErrors[question.id] ?? null}
               onRunSample={() => void handleRunSample(question)}
-              onCancelRun={() => handleCancelSample(question.id)}
-              runner={getRunner()}
+              onSubmitQuestion={() => void handleSubmitQuestion(question)}
+              onCancelRun={() => handleCancelRun(question.id)}
               disabled={submitting}
+              questionNumber={questionIndex + 1}
+              questionTotal={assessment.questions.length}
+              canPrevious={questionIndex > 0}
+              canNext={questionIndex < assessment.questions.length - 1}
+              onPrevious={() => void goToQuestion(questionIndex - 1)}
+              onNext={() => void goToQuestion(questionIndex + 1)}
+              isLastQuestion={questionIndex === assessment.questions.length - 1}
+              onSubmitCheck={() => void handleSubmit()}
+              checkSubmitting={submitting}
             />
           ) : question.type === 'short-answer' ? (
             <div className="study-question">
@@ -910,58 +1012,62 @@ export function StudyPage() {
             </fieldset>
           )}
 
-          <div className="study-quiz-nav">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={questionIndex === 0 || submitting}
-              onClick={() => void goToQuestion(questionIndex - 1)}
-            >
-              <Icon name="back" size={16} />
-              Back
-            </button>
-            <div className="study-quiz-nav-actions">
-              {submitting && codingCount > 0 ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => submitControllerRef.current?.abort()}
-                >
-                  Cancel
-                </button>
-              ) : null}
-              {questionIndex === assessment.questions.length - 1 ? (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={submitting}
-                  onClick={() => void handleSubmit()}
-                >
-                  {submitting ? 'Running tests…' : 'Submit answers'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-tonal btn-sm"
-                  disabled={submitting}
-                  onClick={() => void goToQuestion(questionIndex + 1)}
-                >
-                  Next
-                  <Icon name="forward" size={16} />
-                </button>
-              )}
+          {question.type === 'coding' ? null : (
+            <div className="study-quiz-nav">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={questionIndex === 0 || submitting}
+                onClick={() => void goToQuestion(questionIndex - 1)}
+              >
+                <Icon name="back" size={16} />
+                Back
+              </button>
+              <div className="study-quiz-nav-actions">
+                {submitting && codingCount > 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => submitControllerRef.current?.abort()}
+                  >
+                    Cancel
+                  </button>
+                ) : null}
+                {questionIndex === assessment.questions.length - 1 ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={submitting}
+                    onClick={() => void handleSubmit()}
+                  >
+                    {submitting ? 'Running tests…' : 'Submit answers'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-tonal btn-sm"
+                    disabled={submitting}
+                    onClick={() => void goToQuestion(questionIndex + 1)}
+                  >
+                    Next
+                    <Icon name="forward" size={16} />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
           {submitError ? (
             <div className="study-error" role="alert">
               <p>{submitError}</p>
             </div>
           ) : null}
-          <p className="muted small study-quiz-hint">
-            {codingCount > 0
-              ? 'You can move back and change any answer before submitting. Coding answers run all tests, including hidden tests, when you submit.'
-              : 'You can move back and change any answer before submitting.'}
-          </p>
+          {question.type === 'coding' ? null : (
+            <p className="muted small study-quiz-hint">
+              {codingCount > 0
+                ? 'You can move back and change any answer before submitting. Coding answers run all tests, including hidden tests, when you submit.'
+                : 'You can move back and change any answer before submitting.'}
+            </p>
+          )}
         </section>
       ) : null}
 

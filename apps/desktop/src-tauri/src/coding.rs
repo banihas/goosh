@@ -1,4 +1,4 @@
-//! Local code runner for Go and Rust coding exercises.
+//! Local code runner for Go, Rust, and uv-backed Python coding exercises.
 //!
 //! User code never reaches a shell: the language is checked against a fixed
 //! allowlist, sources are written into a unique temporary directory, the
@@ -79,6 +79,7 @@ pub struct ToolchainStatus {
     pub go: ToolchainInfo,
     #[serde(rename = "rust")]
     pub rust_lang: ToolchainInfo,
+    pub uv: ToolchainInfo,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +94,7 @@ struct Toolchain {
 struct ProbedToolchains {
     go: Option<Toolchain>,
     rust: Option<Toolchain>,
+    uv: Option<Toolchain>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -180,6 +182,7 @@ fn find_toolchain_binary(base: &str) -> Option<PathBuf> {
         let home = PathBuf::from(home);
         candidates.push(home.join(".cargo").join("bin").join(&exe));
         candidates.push(home.join("go").join("bin").join(&exe));
+        candidates.push(home.join(".local").join("bin").join(&exe));
     }
     if let Some(cargo_home) = std::env::var_os("CARGO_HOME") {
         candidates.push(PathBuf::from(cargo_home).join("bin").join(&exe));
@@ -192,6 +195,8 @@ fn find_toolchain_binary(base: &str) -> Option<PathBuf> {
         "/opt/homebrew/bin/go",
         "/usr/local/bin/rustc",
         "/opt/homebrew/bin/rustc",
+        "/usr/local/bin/uv",
+        "/opt/homebrew/bin/uv",
     ] {
         candidates.push(PathBuf::from(fixed));
     }
@@ -242,10 +247,21 @@ fn probe_rust() -> Option<Toolchain> {
     })
 }
 
+fn probe_uv() -> Option<Toolchain> {
+    let program = find_toolchain_binary("uv")?;
+    let version = probe_version(&program, &["--version"])?;
+    Some(Toolchain {
+        program,
+        version,
+        root: None,
+    })
+}
+
 fn probe_toolchains() -> ProbedToolchains {
     ProbedToolchains {
         go: probe_go(),
         rust: probe_rust(),
+        uv: probe_uv(),
     }
 }
 
@@ -254,6 +270,8 @@ fn toolchain_hint(base: &str, path_name: &str) -> String {
         format!("{path_name} was found but could not be run.")
     } else if path_name == "Go" {
         "Go was not found on your PATH.".to_string()
+    } else if path_name == "uv" {
+        "uv was not found on your PATH. Install uv from https://docs.astral.sh/uv/ and reopen Settings → Study; Python falls back to the built-in sandbox until then.".to_string()
     } else {
         "Rust (rustc) was not found on your PATH.".to_string()
     }
@@ -274,12 +292,13 @@ fn toolchain_info(probe: &Option<Toolchain>, base: &str, label: &str) -> Toolcha
     }
 }
 
-/// Probes the locally installed Go and Rust toolchains for Settings → Study.
+/// Probes the locally installed Go, Rust, and uv toolchains for Settings → Study.
 pub fn detect_toolchains() -> ToolchainStatus {
     let probed = probe_toolchains();
     ToolchainStatus {
         go: toolchain_info(&probed.go, "go", "Go"),
         rust_lang: toolchain_info(&probed.rust, "rustc", "Rust"),
+        uv: toolchain_info(&probed.uv, "uv", "uv"),
     }
 }
 
@@ -571,6 +590,179 @@ fn compile_program(
     Ok(binary)
 }
 
+fn python_executable(venv: &Path) -> PathBuf {
+    if cfg!(windows) {
+        venv.join("Scripts").join("python.exe")
+    } else {
+        venv.join("bin").join("python")
+    }
+}
+
+/// Provisions a private Python virtual environment through `uv` inside the
+/// sanitized temporary directory. Offline mode plus a temp cache/interpreter
+/// directory keep uv away from user state and the network; if no local Python
+/// is available the setup fails with a clear message instead of downloading.
+fn prepare_python_env(
+    uv: &Toolchain,
+    code: &str,
+    temp: &TempDir,
+    cancel: Option<&Arc<AtomicBool>>,
+    setup_timeout: Duration,
+) -> Result<PathBuf, String> {
+    let home = temp.join("home");
+    fs::create_dir_all(&home).map_err(|error| format!("Could not prepare work dirs: {error}"))?;
+    let cache = temp.join("uv-cache");
+    let python_dir = temp.join("uv-python");
+    fs::create_dir_all(&cache).map_err(|error| format!("Could not prepare uv cache: {error}"))?;
+    fs::create_dir_all(&python_dir)
+        .map_err(|error| format!("Could not prepare uv dir: {error}"))?;
+    fs::write(temp.join("main.py"), code)
+        .map_err(|error| format!("Could not write the program: {error}"))?;
+    let stdin_path = temp.join("setup-stdin.txt");
+    fs::write(&stdin_path, b"")
+        .map_err(|error| format!("Could not prepare setup input: {error}"))?;
+    let stdout_path = temp.join("setup-stdout.txt");
+    let stderr_path = temp.join("setup-stderr.txt");
+    let venv = temp.join("venv");
+    let mut command = sanitized_command(&uv.program, temp.path(), &home);
+    command.args(["venv", "--no-project", "--offline"]);
+    command.arg(&venv);
+    command.env("UV_CACHE_DIR", &cache);
+    command.env("UV_PYTHON_INSTALL_DIR", &python_dir);
+    command.env("UV_OFFLINE", "1");
+    command.env("UV_PYTHON_DOWNLOADS", "never");
+    command.env("UV_NO_CONFIG", "1");
+    command.env("UV_NO_PROGRESS", "1");
+    let outcome = run_process(
+        &mut command,
+        &stdin_path,
+        &stdout_path,
+        &stderr_path,
+        setup_timeout,
+        cancel,
+    )?;
+    if outcome.cancelled {
+        return Err("__cancelled__".to_string());
+    }
+    if outcome.timed_out {
+        return Err("Setting up the Python environment with uv timed out.".to_string());
+    }
+    if outcome.output_limit_reached {
+        return Err(format!(
+            "Python setup output limit reached ({} KB).",
+            MAX_OUTPUT_BYTES / 1024
+        ));
+    }
+    let python = python_executable(&venv);
+    if outcome.exit_code != Some(0) || !python.is_file() {
+        let mut detail = String::new();
+        let stderr = sanitize_compiler_output(&outcome.stderr, temp);
+        let stdout = sanitize_compiler_output(&outcome.stdout, temp);
+        if !stderr.is_empty() {
+            detail.push_str(&stderr);
+        }
+        if !stdout.is_empty() {
+            if !detail.is_empty() {
+                detail.push('\n');
+            }
+            detail.push_str(&stdout);
+        }
+        if detail.is_empty() {
+            detail = "uv did not create a Python environment.".to_string();
+        }
+        return Err(format!("Could not prepare Python with uv: {detail}"));
+    }
+    Ok(python)
+}
+
+fn format_toolchain_args(language: &str) -> Result<(&'static str, Vec<&'static str>), String> {
+    match language {
+        "go" => Ok(("gofmt", Vec::new())),
+        "rust" => Ok(("rustfmt", vec!["--edition", "2021"])),
+        _ => Err(format!(
+            "Formatting {language} is not available in the desktop app."
+        )),
+    }
+}
+
+fn find_format_program(name: &str, language: &str) -> Option<PathBuf> {
+    // Prefer the real sysroot binary over rustup shims, which need HOME and
+    // RUSTUP_HOME that the sanitized runner environment deliberately drops.
+    let probed = match language {
+        "go" => probe_go(),
+        "rust" => probe_rust(),
+        _ => None,
+    };
+    if let Some(probed) = probed {
+        if let Some(root) = probed.root {
+            let candidate = root.join("bin").join(executable_name(name));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        let sibling = probed.program.parent()?.join(executable_name(name));
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    find_toolchain_binary(name)
+}
+
+/// Formats Go or Rust source with the locally installed `gofmt`/`rustfmt`.
+/// Runs with no shell, a sanitized environment, a timeout, and a unique
+/// temporary directory that is removed afterwards.
+pub fn format_code(language: &str, code: &str) -> Result<String, String> {
+    if code.len() > MAX_CODE_BYTES {
+        return Err(format!(
+            "The source is too long to format (limit {} KB).",
+            MAX_CODE_BYTES / 1024
+        ));
+    }
+    let (program_name, args) = format_toolchain_args(language)?;
+    let program = find_format_program(program_name, language).ok_or_else(|| {
+        format!(
+            "{program_name} was not found on your PATH. Install the {} toolchain and try again.",
+            if language == "go" { "Go" } else { "Rust" }
+        )
+    })?;
+    let temp = TempDir::create()?;
+    let home = temp.join("home");
+    fs::create_dir_all(&home).map_err(|error| format!("Could not prepare work dirs: {error}"))?;
+    let stdin_path = temp.join("format-input.txt");
+    fs::write(&stdin_path, code.as_bytes())
+        .map_err(|error| format!("Could not prepare format input: {error}"))?;
+    let stdout_path = temp.join("format-stdout.txt");
+    let stderr_path = temp.join("format-stderr.txt");
+    let mut command = sanitized_command(&program, temp.path(), &home);
+    command.args(&args);
+    let outcome = run_process(
+        &mut command,
+        &stdin_path,
+        &stdout_path,
+        &stderr_path,
+        RUN_TIMEOUT,
+        None,
+    )?;
+    if outcome.timed_out {
+        return Err("Formatting timed out.".to_string());
+    }
+    if outcome.output_limit_reached {
+        return Err("The formatted code exceeded the output limit.".to_string());
+    }
+    if outcome.exit_code != Some(0) {
+        let detail = sanitize_compiler_output(&outcome.stderr, &temp);
+        return Err(if detail.is_empty() {
+            "The formatter could not format this code.".to_string()
+        } else {
+            detail
+        });
+    }
+    if outcome.stdout.trim().is_empty() && !code.trim().is_empty() {
+        return Err("The formatter returned no output.".to_string());
+    }
+    Ok(outcome.stdout)
+}
+
 fn error_response(language: &str, message: String) -> CodingRunResponse {
     CodingRunResponse {
         language: language.to_string(),
@@ -588,10 +780,11 @@ fn run_code_with_toolchains(
     run_timeout: Duration,
     compile_timeout: Duration,
 ) -> CodingRunResponse {
-    if request.language != "go" && request.language != "rust" {
+    if request.language != "go" && request.language != "rust" && request.language != "python" {
         return error_response(
             &request.language,
-            "Only Go and Rust run through the native desktop runner.".to_string(),
+            "Only Go, Rust, and uv-backed Python run through the native desktop runner."
+                .to_string(),
         );
     }
     if request.code.len() > MAX_CODE_BYTES {
@@ -625,51 +818,78 @@ fn run_code_with_toolchains(
     let toolchain = match request.language.as_str() {
         "go" => toolchains.go.as_ref(),
         "rust" => toolchains.rust.as_ref(),
+        "python" => toolchains.uv.as_ref(),
         _ => None,
     };
     let Some(toolchain) = toolchain else {
-        let label = if request.language == "go" {
-            "Go"
-        } else {
-            "Rust"
+        let message = match request.language.as_str() {
+            "go" => {
+                "Go was not found on this device. Install it and reopen Settings → Study."
+                    .to_string()
+            }
+            "rust" => {
+                "Rust was not found on this device. Install it and reopen Settings → Study."
+                    .to_string()
+            }
+            _ => "uv was not found on this device. Install uv from https://docs.astral.sh/uv/ to run Python locally; Python still runs in the built-in sandbox."
+                .to_string(),
         };
-        return error_response(
-            &request.language,
-            format!(
-                "{label} was not found on this device. Install it and reopen Settings → Study."
-            ),
-        );
+        return error_response(&request.language, message);
     };
     let temp = match TempDir::create() {
         Ok(temp) => temp,
         Err(message) => return error_response(&request.language, message),
     };
-    let binary = match compile_program(
-        &request.language,
-        toolchain,
-        &request.code,
-        &temp,
-        cancel,
-        compile_timeout,
-    ) {
-        Ok(binary) => binary,
-        Err(message) if message == "__cancelled__" => {
-            return CodingRunResponse {
-                language: request.language.clone(),
-                compile_error: None,
-                results: Vec::new(),
-                cancelled: true,
-                error: None,
-            };
+    let binary = if request.language == "python" {
+        match prepare_python_env(toolchain, &request.code, &temp, cancel, compile_timeout) {
+            Ok(python) => python,
+            Err(message) if message == "__cancelled__" => {
+                return CodingRunResponse {
+                    language: request.language.clone(),
+                    compile_error: None,
+                    results: Vec::new(),
+                    cancelled: true,
+                    error: None,
+                };
+            }
+            Err(message) => {
+                return CodingRunResponse {
+                    language: request.language.clone(),
+                    compile_error: Some(message),
+                    results: Vec::new(),
+                    cancelled: false,
+                    error: None,
+                };
+            }
         }
-        Err(message) => {
-            return CodingRunResponse {
-                language: request.language.clone(),
-                compile_error: Some(message),
-                results: Vec::new(),
-                cancelled: false,
-                error: None,
-            };
+    } else {
+        match compile_program(
+            &request.language,
+            toolchain,
+            &request.code,
+            &temp,
+            cancel,
+            compile_timeout,
+        ) {
+            Ok(binary) => binary,
+            Err(message) if message == "__cancelled__" => {
+                return CodingRunResponse {
+                    language: request.language.clone(),
+                    compile_error: None,
+                    results: Vec::new(),
+                    cancelled: true,
+                    error: None,
+                };
+            }
+            Err(message) => {
+                return CodingRunResponse {
+                    language: request.language.clone(),
+                    compile_error: Some(message),
+                    results: Vec::new(),
+                    cancelled: false,
+                    error: None,
+                };
+            }
         }
     };
     let home = temp.join("home");
@@ -704,6 +924,12 @@ fn run_code_with_toolchains(
         let stdout_path = temp.join(&format!("stdout-{index}.txt"));
         let stderr_path = temp.join(&format!("stderr-{index}.txt"));
         let mut command = sanitized_command(&binary, temp.path(), &home);
+        if request.language == "python" {
+            command.arg("main.py");
+            command.env("PYTHONDONTWRITEBYTECODE", "1");
+            command.env("PYTHONNOUSERSITE", "1");
+            command.env("PYTHONIOENCODING", "utf-8");
+        }
         let outcome = run_process(
             &mut command,
             &stdin_path,
@@ -764,7 +990,7 @@ fn run_code_with_toolchains(
     }
 }
 
-/// Runs a fixed-language Go/Rust request with registered cancellation.
+/// Runs a fixed-language Go, Rust, or uv-backed Python request with registered cancellation.
 pub fn run_code(request: &CodingRunRequest) -> CodingRunResponse {
     let registration = RunRegistration::new(&request.run_id);
     let toolchains = probe_toolchains();
@@ -805,10 +1031,26 @@ mod tests {
         }
     }
 
+    fn python_request(code: &str, input: &str) -> CodingRunRequest {
+        CodingRunRequest {
+            language: "python".to_string(),
+            run_id: "test-python".to_string(),
+            code: code.to_string(),
+            tests: vec![CodingTestRequest {
+                test_id: "t1".to_string(),
+                input: input.to_string(),
+            }],
+        }
+    }
+
     #[test]
     fn probe_reports_versions_or_hints() {
         let status = detect_toolchains();
-        for (info, label) in [(&status.go, "go"), (&status.rust_lang, "rust")] {
+        for (info, label) in [
+            (&status.go, "go"),
+            (&status.rust_lang, "rust"),
+            (&status.uv, "uv"),
+        ] {
             if info.available {
                 let version = info.version.as_deref().unwrap_or("");
                 assert!(
@@ -861,6 +1103,18 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("Rust was not found"));
+        let python = run_code_with_toolchains(
+            &python_request("print('no')", ""),
+            &prober,
+            None,
+            Duration::from_millis(500),
+            Duration::from_millis(500),
+        );
+        assert!(python
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .contains("uv was not found"));
     }
 
     #[test]
@@ -868,9 +1122,9 @@ mod tests {
         let prober = probe_toolchains();
         let response = run_code_with_toolchains(
             &CodingRunRequest {
-                language: "python".to_string(),
+                language: "ruby".to_string(),
                 run_id: "bad".to_string(),
-                code: "print('no')".to_string(),
+                code: "puts 'no'".to_string(),
                 tests: vec![],
             },
             &prober,
@@ -1062,5 +1316,153 @@ func main() {
         assert!(registration.flag().load(Ordering::SeqCst));
         drop(registration);
         cancel_run("cancel-me");
+    }
+
+    #[test]
+    fn python_program_runs_with_stdin_via_uv() {
+        let prober = probe_toolchains();
+        if prober.uv.is_none() {
+            return;
+        }
+        let code =
+            "import sys\nline = sys.stdin.readline().strip()\nprint('hello', line.upper())\n";
+        let response = run_code_with_toolchains(
+            &python_request(code, "world\n"),
+            &prober,
+            None,
+            Duration::from_secs(3),
+            Duration::from_secs(20),
+        );
+        assert!(
+            response.compile_error.is_none(),
+            "{:?}",
+            response.compile_error
+        );
+        assert_eq!(response.results.len(), 1);
+        let result = &response.results[0];
+        assert!(!result.timed_out);
+        assert_eq!(result.stdout, "hello WORLD\n");
+        assert_eq!(result.exit_code, Some(0));
+    }
+
+    #[test]
+    fn python_errors_are_reported_per_test() {
+        let prober = probe_toolchains();
+        if prober.uv.is_none() {
+            return;
+        }
+        let response = run_code_with_toolchains(
+            &python_request("def broken(:\n", ""),
+            &prober,
+            None,
+            Duration::from_secs(3),
+            Duration::from_secs(20),
+        );
+        assert!(
+            response.compile_error.is_none(),
+            "{:?}",
+            response.compile_error
+        );
+        assert_eq!(response.results.len(), 1);
+        let result = &response.results[0];
+        assert_eq!(result.exit_code, Some(1));
+        assert!(result.stderr.contains("SyntaxError"));
+    }
+
+    #[test]
+    fn python_infinite_loop_times_out_and_is_killed() {
+        let prober = probe_toolchains();
+        if prober.uv.is_none() {
+            return;
+        }
+        let response = run_code_with_toolchains(
+            &python_request("while True:\n    pass\n", ""),
+            &prober,
+            None,
+            Duration::from_millis(400),
+            Duration::from_secs(20),
+        );
+        assert!(
+            response.compile_error.is_none(),
+            "{:?}",
+            response.compile_error
+        );
+        assert_eq!(response.results.len(), 1);
+        assert!(response.results[0].timed_out);
+    }
+
+    #[test]
+    fn python_cancellation_stops_an_infinite_program() {
+        let prober = probe_toolchains();
+        if prober.uv.is_none() {
+            return;
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        let thread_flag = Arc::clone(&flag);
+        let handle = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            thread_flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let response = run_code_with_toolchains(
+            &python_request("while True:\n    pass\n", ""),
+            &prober,
+            Some(&flag),
+            Duration::from_secs(5),
+            Duration::from_secs(20),
+        );
+        let _ = handle.join();
+        assert!(response.cancelled);
+        assert!(started.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn python_output_is_capped() {
+        let prober = probe_toolchains();
+        if prober.uv.is_none() {
+            return;
+        }
+        let code =
+            "for _ in range(20000):\n    print('0123456789012345678901234567890123456789')\n";
+        let response = run_code_with_toolchains(
+            &python_request(code, ""),
+            &prober,
+            None,
+            Duration::from_secs(5),
+            Duration::from_secs(20),
+        );
+        assert!(
+            response.compile_error.is_none(),
+            "{:?}",
+            response.compile_error
+        );
+        assert_eq!(response.results.len(), 1);
+        let result = &response.results[0];
+        assert!(result.truncated);
+        assert!(result.stdout.len() as u64 <= MAX_OUTPUT_BYTES);
+    }
+
+    #[test]
+    fn native_format_formats_go_and_rust_when_installed() {
+        let prober = probe_toolchains();
+        if prober.go.is_some() && find_toolchain_binary("gofmt").is_some() {
+            let formatted = format_code("go", "package main\nfunc main(){println(1)}\n")
+                .expect("gofmt should format valid Go");
+            assert!(formatted.contains("func main() {"));
+        }
+        if prober.rust.is_some() && find_toolchain_binary("rustfmt").is_some() {
+            let formatted = format_code("rust", "fn main(){println!(\"x\");}\n")
+                .expect("rustfmt should format valid Rust");
+            assert!(formatted.contains("fn main() {"));
+        }
+        assert!(format_code("python", "x=1").is_err());
+    }
+
+    #[test]
+    fn native_format_reports_invalid_code() {
+        if find_toolchain_binary("gofmt").is_some() {
+            let error = format_code("go", "package main\nfunc {").unwrap_err();
+            assert!(!error.is_empty());
+        }
     }
 }

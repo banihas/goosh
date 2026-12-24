@@ -464,6 +464,32 @@ export function codingResultForQuestion(
   return attempt.codingResults?.[questionId] ?? null;
 }
 
+/**
+ * Drops a coding question's submitted result and sample preview after its
+ * code changes so a stale SOLVED state or result is never shown.
+ */
+export function clearCodingOutcome(
+  attempt: StudyAttempt,
+  questionId: string,
+  now = Date.now(),
+): StudyAttempt {
+  const hasResult = Boolean(attempt.codingResults && questionId in attempt.codingResults);
+  const hasPreview = Boolean(attempt.codingPreviews && questionId in attempt.codingPreviews);
+  if (!hasResult && !hasPreview) return attempt;
+  const next: StudyAttempt = { ...attempt, updatedAt: now };
+  if (hasResult && attempt.codingResults) {
+    const codingResults = { ...attempt.codingResults };
+    delete codingResults[questionId];
+    next.codingResults = codingResults;
+  }
+  if (hasPreview && attempt.codingPreviews) {
+    const codingPreviews = { ...attempt.codingPreviews };
+    delete codingPreviews[questionId];
+    next.codingPreviews = codingPreviews;
+  }
+  return next;
+}
+
 export function codingPreviewForQuestion(
   attempt: StudyAttempt,
   questionId: string,
