@@ -8,6 +8,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-24
+
 ### Changed
 
 - **Player progress percentage:** the narration transport subtitle now shows chapter plus whole-book content percentage instead of a `Sentence N of M` counter, updating as sentences and chapters advance.
@@ -15,8 +17,14 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ### Added
 
+- **Study progress dashboard (`/progress`):** a gamified progress page driven only by real study data — level and XP with milestones, current and longest streak, active days, a 26-week activity heatmap, solved/mastery donut with per-language split, per-book and per-chapter mastery, skill bars, recent activity, and a Review-due call to action, with an empty state for new readers.
+- **Study target picker and in-book exercises:** the Chapter Check dialog now lets you pick any chapter or section as the study target (plus "everything up to here" for that target), detects in-book exercises and problems as the primary question source, and uses existing book solutions as reference answers and explanations.
 - **Spaced review foundation (web and desktop):** submitting a Chapter Check now adds its questions to a local spaced-repetition queue with an SM-2-style scheduler, a `/review` session (multiple choice, true/false, written answers, and coding workspace with test suggestions), rating Again/Hard/Good/Easy, session summary, and empty/caught-up states. Home, the sidebar, and the command palette link to the queue. Review cards and events live in IndexedDB/SQLite, cascade with book deletion, and are included in backup version 2 (version 1 backups still restore).
 - **Contents search:** the docked and narrow Contents views now have a labelled search field with clear button and result count, case- and diacritic-insensitive filtering that preserves nesting and navigation, Escape-to-clear focus handling, and an empty state.
+
+### Fixed
+
+- **Study question fallback:** when coding exercises cannot be generated or validated, a Chapter Check no longer fails — it adapts to multiple choice, true/false, short-answer, and long-answer questions, with rubric-based reference answers.
 
 ## [0.63.0] - 2026-12-24
 
