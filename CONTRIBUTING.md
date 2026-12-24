@@ -22,6 +22,10 @@ licensed under the same terms.
 - Product and engineering notes live in [`PRODUCT.md`](PRODUCT.md) and
   [`DESIGN.md`](DESIGN.md). They describe current behavior; update them when a
   change makes them wrong.
+- Effectful web service code follows the conventions in
+  [`docs/effect.md`](docs/effect.md): Effect workflows behind promise adapters,
+  thin React boundaries, typed failures, scoped resources, and schema checks
+  at untrusted JSON boundaries.
 - The repository includes local agent skills under `.agents/skills/` (pinned in
   `skills-lock.json`), including modern web guidance for HTML/CSS work. Use
   them if your tooling supports skills, but do not commit scratch output.

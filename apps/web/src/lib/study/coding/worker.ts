@@ -1,4 +1,6 @@
+import { Effect } from 'effect';
 import type { StudyCodingLanguage, StudyCodingSqlDetails } from '../../../types';
+import { failureMessage, OperationFailure } from '../../effect/errors';
 import {
   createJsSandbox,
   transpileTypeScript,
@@ -14,7 +16,7 @@ import { errorMessage, truncateOutput } from './protocol';
 import {
   createSqlSessionDatabase,
   inspectSqlDatabase,
-  loadSqlEngine,
+  loadSqlEngineEffect,
   runSqlScript,
   runSqlTestCase,
   type SqlExerciseInspection,
@@ -169,127 +171,237 @@ function hardenWorkerGlobals(): void {
   }
 }
 
-async function prepareRuntime(
+function attemptSync<T>(
+  run: () => T,
+): Effect.Effect<T, OperationFailure> {
+  return Effect.try({
+    try: run,
+    catch: (cause) =>
+      new OperationFailure({ message: failureMessage(cause), cause }),
+  });
+}
+
+function attemptAsync<T>(
+  run: () => PromiseLike<T>,
+): Effect.Effect<T, OperationFailure> {
+  return Effect.tryPromise({
+    try: run,
+    catch: (cause) =>
+      new OperationFailure({ message: failureMessage(cause), cause }),
+  });
+}
+
+function prepareRuntime(
   language: StudyCodingLanguage,
   session: boolean,
   sqlSchema: string | undefined,
-): Promise<void> {
-  if (language === 'javascript' || language === 'typescript' || language === 'python') {
-    state.sandbox = createJsSandbox();
-  }
-  if (language === 'typescript') {
-    // Load the local compiler chunk before hardening the global fetch handle.
-    await transpileTypeScript('const __gooshReady: number = 1;');
-  }
-  if (language === 'python') {
-    const moduleUrl = studyAssetUrl('study-runtimes/pyodide/pyodide.mjs');
-    const module = (await import(/* @vite-ignore */ moduleUrl)) as {
-      loadPyodide: (options: Record<string, unknown>) => Promise<PyodideLike>;
-    };
-    const indexURL = studyAssetUrl('study-runtimes/pyodide/');
-    state.pyodide = await module.loadPyodide({
-      indexURL,
-      stdout: () => undefined,
-      stderr: () => undefined,
-    });
-    state.pyodide.runPython(PYTHON_SANDBOX_INIT);
-  }
-  if (language === 'sql') {
-    state.sql = await loadSqlEngine((file) =>
-      studyAssetUrl(`study-runtimes/sql/${file}`),
-    );
-    if (session) {
-      state.sqlSessionDb = createSqlSessionDatabase(state.sql, sqlSchema ?? '');
+): Effect.Effect<void, OperationFailure> {
+  return Effect.gen(function* () {
+    if (
+      language === 'javascript' ||
+      language === 'typescript' ||
+      language === 'python'
+    ) {
+      state.sandbox = createJsSandbox();
     }
-  }
-  state.language = language;
-  state.session = session;
-  hardenWorkerGlobals();
+    if (language === 'typescript') {
+      // Load the local compiler chunk before hardening the global fetch handle.
+      yield* attemptAsync(() =>
+        transpileTypeScript('const __gooshReady: number = 1;'),
+      );
+    }
+    if (language === 'python') {
+      const moduleUrl = studyAssetUrl('study-runtimes/pyodide/pyodide.mjs');
+      const module = yield* attemptAsync(
+        () =>
+          import(/* @vite-ignore */ moduleUrl) as Promise<{
+            loadPyodide: (
+              options: Record<string, unknown>,
+            ) => Promise<PyodideLike>;
+          }>,
+      );
+      const indexURL = studyAssetUrl('study-runtimes/pyodide/');
+      const pyodide = yield* attemptAsync(() =>
+        module.loadPyodide({
+          indexURL,
+          stdout: () => undefined,
+          stderr: () => undefined,
+        }),
+      );
+      state.pyodide = pyodide;
+      yield* attemptSync(() => pyodide.runPython(PYTHON_SANDBOX_INIT));
+    }
+    if (language === 'sql') {
+      const sql = yield* loadSqlEngineEffect((file) =>
+        studyAssetUrl(`study-runtimes/sql/${file}`),
+      );
+      state.sql = sql;
+      if (session) {
+        const sqlSessionDb = yield* attemptSync(() =>
+          createSqlSessionDatabase(sql, sqlSchema ?? ''),
+        );
+        state.sqlSessionDb = sqlSessionDb;
+      }
+    }
+    state.language = language;
+    state.session = session;
+    yield* Effect.sync(() => hardenWorkerGlobals());
+  });
 }
 
-async function compileIfNeeded(
+function compileIfNeeded(
   language: StudyCodingLanguage,
   code: string,
-): Promise<string> {
-  if (language === 'typescript') return transpileTypeScript(code);
-  return code;
+): Effect.Effect<string, OperationFailure> {
+  if (language === 'typescript') {
+    return attemptAsync(() => transpileTypeScript(code));
+  }
+  return Effect.succeed(code);
 }
 
-async function runTest(message: Extract<MainToWorker, { type: 'run-test' }>): Promise<WorkerExecutionResult> {
-  const startedAt = performance.now();
-  const { language, code, test, sql } = message;
-  if (language === 'javascript' || language === 'typescript') {
-    if (!state.sandbox) throw new Error('JavaScript runtime is not ready.');
-    const js = await compileIfNeeded(language, code);
-    const result = state.sandbox.runFresh(js, test.input);
-    return result;
-  }
-  if (language === 'python') {
-    if (!state.pyodide) throw new Error('Python runtime is not ready.');
-    const raw = state.pyodide.runPython(buildPythonTestProgram(code, test.input));
-    const parsed = parsePythonProgramOutput(raw);
-    if (!parsed) {
-      throw new Error('Python runtime returned an unreadable result.');
+function runTest(
+  message: Extract<MainToWorker, { type: 'run-test' }>,
+): Effect.Effect<WorkerExecutionResult, OperationFailure> {
+  return Effect.gen(function* () {
+    const startedAt = performance.now();
+    const { language, code, test, sql } = message;
+    if (language === 'javascript' || language === 'typescript') {
+      const sandbox = state.sandbox;
+      if (!sandbox) {
+        return yield* Effect.fail(
+          new OperationFailure({ message: 'JavaScript runtime is not ready.' }),
+        );
+      }
+      const js = yield* compileIfNeeded(language, code);
+      return yield* attemptSync(() => sandbox.runFresh(js, test.input));
     }
-    return capExecution(parsed, performance.now() - startedAt);
-  }
-  if (language === 'sql') {
-    if (!state.sql) throw new Error('SQL runtime is not ready.');
-    if (!sql) throw new Error('This SQL exercise is missing its database schema.');
-    const run = runSqlTestCase(state.sql, {
-      schemaSql: sql.schemaSql,
-      referenceQuery: sql.referenceQuery,
-      userQuery: code,
-    });
-    return {
-      stdout: run.rows.length > 0 ? formatSqlRows(run.columns, run.rows) : '',
-      stderr: '',
-      ...(run.error ? { error: run.error } : {}),
-      truncated: run.truncated,
-      durationMs: run.durationMs,
-      sql: {
-        passed: run.passed,
-        columns: run.columns,
-        rows: run.rows,
-        truncated: run.truncated,
+    if (language === 'python') {
+      const pyodide = state.pyodide;
+      if (!pyodide) {
+        return yield* Effect.fail(
+          new OperationFailure({ message: 'Python runtime is not ready.' }),
+        );
+      }
+      const raw = yield* attemptSync(() =>
+        pyodide.runPython(buildPythonTestProgram(code, test.input)),
+      );
+      const parsed = yield* attemptSync(() => parsePythonProgramOutput(raw));
+      if (!parsed) {
+        return yield* Effect.fail(
+          new OperationFailure({
+            message: 'Python runtime returned an unreadable result.',
+          }),
+        );
+      }
+      return capExecution(parsed, performance.now() - startedAt);
+    }
+    if (language === 'sql') {
+      if (!state.sql) {
+        return yield* Effect.fail(
+          new OperationFailure({ message: 'SQL runtime is not ready.' }),
+        );
+      }
+      if (!sql) {
+        return yield* Effect.fail(
+          new OperationFailure({
+            message: 'This SQL exercise is missing its database schema.',
+          }),
+        );
+      }
+      const activeSql = state.sql;
+      const run = yield* attemptSync(() =>
+        runSqlTestCase(activeSql, {
+          schemaSql: sql.schemaSql,
+          referenceQuery: sql.referenceQuery,
+          userQuery: code,
+        }),
+      );
+      return {
+        stdout:
+          run.rows.length > 0 ? formatSqlRows(run.columns, run.rows) : '',
+        stderr: '',
         ...(run.error ? { error: run.error } : {}),
-      },
-    };
-  }
-  throw new Error(`${language} does not run in the browser worker.`);
+        truncated: run.truncated,
+        durationMs: run.durationMs,
+        sql: {
+          passed: run.passed,
+          columns: run.columns,
+          rows: run.rows,
+          truncated: run.truncated,
+          ...(run.error ? { error: run.error } : {}),
+        },
+      };
+    }
+    return yield* Effect.fail(
+      new OperationFailure({
+        message: `${language} does not run in the browser worker.`,
+      }),
+    );
+  });
 }
 
-async function runSession(
+function runSession(
   message: Extract<MainToWorker, { type: 'session-run' }>,
-): Promise<WorkerExecutionResult> {
-  const startedAt = performance.now();
-  const { language, code } = message;
-  if (language === 'javascript' || language === 'typescript') {
-    if (!state.sandbox) throw new Error('JavaScript runtime is not ready.');
-    const js = await compileIfNeeded(language, code);
-    return state.sandbox.runSession(js);
-  }
-  if (language === 'python') {
-    if (!state.pyodide) throw new Error('Python runtime is not ready.');
-    const raw = state.pyodide.runPython(buildPythonSessionProgram(code));
-    const parsed = parsePythonProgramOutput(raw);
-    if (!parsed) throw new Error('Python runtime returned an unreadable result.');
-    return capExecution(parsed, performance.now() - startedAt);
-  }
-  if (language === 'sql') {
-    if (!state.sql || !state.sqlSessionDb) {
-      throw new Error('SQL notebook database is not ready.');
+): Effect.Effect<WorkerExecutionResult, OperationFailure> {
+  return Effect.gen(function* () {
+    const startedAt = performance.now();
+    const { language, code } = message;
+    if (language === 'javascript' || language === 'typescript') {
+      const sandbox = state.sandbox;
+      if (!sandbox) {
+        return yield* Effect.fail(
+          new OperationFailure({ message: 'JavaScript runtime is not ready.' }),
+        );
+      }
+      const js = yield* compileIfNeeded(language, code);
+      return yield* attemptSync(() => sandbox.runSession(js));
     }
-    const script = runSqlScript(state.sqlSessionDb, code);
-    return {
-      stdout: '',
-      stderr: '',
-      truncated: script.results.some((result) => result.truncated),
-      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
-      sqlResults: script.results,
-    };
-  }
-  throw new Error(`${language} does not run in the browser worker.`);
+    if (language === 'python') {
+      const pyodide = state.pyodide;
+      if (!pyodide) {
+        return yield* Effect.fail(
+          new OperationFailure({ message: 'Python runtime is not ready.' }),
+        );
+      }
+      const raw = yield* attemptSync(() =>
+        pyodide.runPython(buildPythonSessionProgram(code)),
+      );
+      const parsed = yield* attemptSync(() => parsePythonProgramOutput(raw));
+      if (!parsed) {
+        return yield* Effect.fail(
+          new OperationFailure({
+            message: 'Python runtime returned an unreadable result.',
+          }),
+        );
+      }
+      return capExecution(parsed, performance.now() - startedAt);
+    }
+    if (language === 'sql') {
+      const { sql: activeSql, sqlSessionDb } = state;
+      if (!activeSql || !sqlSessionDb) {
+        return yield* Effect.fail(
+          new OperationFailure({
+            message: 'SQL notebook database is not ready.',
+          }),
+        );
+      }
+      const script = yield* attemptSync(() =>
+        runSqlScript(sqlSessionDb, code),
+      );
+      return {
+        stdout: '',
+        stderr: '',
+        truncated: script.results.some((result) => result.truncated),
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        sqlResults: script.results,
+      };
+    }
+    return yield* Effect.fail(
+      new OperationFailure({
+        message: `${language} does not run in the browser worker.`,
+      }),
+    );
+  });
 }
 
 function formatSqlRows(columns: string[], rows: unknown[][]): string {
@@ -318,40 +430,48 @@ function capExecution(
   };
 }
 
+function handleMessage(
+  message: MainToWorker,
+): Effect.Effect<WorkerToMain, OperationFailure> {
+  return Effect.gen(function* () {
+    if (message.type === 'prepare') {
+      yield* prepareRuntime(
+        message.language,
+        message.session,
+        message.sqlSchema,
+      );
+      return { type: 'ready', id: message.id };
+    }
+    if (message.type === 'run-test') {
+      const result = yield* runTest(message);
+      return { type: 'result', id: message.id, result };
+    }
+    if (message.type === 'session-run') {
+      const result = yield* runSession(message);
+      return { type: 'result', id: message.id, result };
+    }
+    if (!state.sql) {
+      state.sql = yield* loadSqlEngineEffect((file) =>
+        studyAssetUrl(`study-runtimes/sql/${file}`),
+      );
+    }
+    const activeSql = state.sql;
+    const inspection = yield* attemptSync(() =>
+      inspectSqlDatabase(activeSql, message.sql),
+    );
+    return { type: 'inspection', id: message.id, inspection };
+  });
+}
+
 listen('message', (event) => {
   const message = event.data;
-  void (async () => {
-    try {
-      if (message.type === 'prepare') {
-        await prepareRuntime(message.language, message.session, message.sqlSchema);
-        sendToMain({ type: 'ready', id: message.id });
-        return;
-      }
-      if (message.type === 'run-test') {
-        const result = await runTest(message);
-        sendToMain({ type: 'result', id: message.id, result });
-        return;
-      }
-      if (message.type === 'session-run') {
-        const result = await runSession(message);
-        sendToMain({ type: 'result', id: message.id, result });
-        return;
-      }
-      if (message.type === 'sql-inspect') {
-        if (!state.sql) {
-          state.sql = await loadSqlEngine((file) =>
-            studyAssetUrl(`study-runtimes/sql/${file}`),
-          );
-        }
-        const inspection = inspectSqlDatabase(state.sql, message.sql);
-        sendToMain({ type: 'inspection', id: message.id, inspection });
-      }
-    } catch (error) {
+  void Effect.runPromise(handleMessage(message)).then(
+    (reply) => sendToMain(reply),
+    (error: unknown) =>
       sendToMain({
-        type: message.type === 'prepare' ? 'fatal' : 'fatal',
+        type: 'fatal',
         id: message.id,
         error: errorMessage(error),
-      });
-    }
-  })();
+      }),
+  );
 });

@@ -1,3 +1,4 @@
+import { Option, Schema } from 'effect';
 import {
   DEFAULT_LIBRARY_PREFS,
   DEFAULT_READER_SETTINGS,
@@ -25,6 +26,7 @@ import { decodeLibraryPrefs, encodeLibraryPrefs } from './library';
 import { normalizeReaderTheme, parseReaderTheme } from './theme';
 import { normalizeTextFilter } from './textFilter';
 import { normalizeTtsSettings, ttsSettingsFromJson, ttsSettingsToJson } from './tts/settings';
+import { parseJsonOption } from './effect/schema';
 
 export const BACKUP_FORMAT = 'goosh.backup';
 export const BACKUP_VERSION = 1;
@@ -600,20 +602,30 @@ function optionalStringArray(value: unknown): string[] | undefined {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
+const BackupEnvelopeSchema = Schema.Struct({
+  format: Schema.optional(Schema.Unknown),
+  version: Schema.optional(Schema.Unknown),
+  data: Schema.optional(Schema.Unknown),
+  exportedAt: Schema.optional(Schema.Unknown),
+  app: Schema.optional(Schema.Unknown),
+  note: Schema.optional(Schema.Unknown),
+});
+
+const BackupDataSchema = Schema.Record(Schema.String, Schema.Unknown);
+
 export function parseBackupJson(raw: string): BackupParseResult {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
+  const parsed = parseJsonOption(raw);
+  if (parsed === undefined) {
     return {
       ok: false,
       errors: ['This file is not valid JSON. Choose a Goosh backup file.'],
     };
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  const envelope = Schema.decodeUnknownOption(BackupEnvelopeSchema)(parsed);
+  if (Option.isNone(envelope)) {
     return { ok: false, errors: ['This file is not a Goosh backup.'] };
   }
-  const top = parsed as Record<string, unknown>;
+  const top = envelope.value;
   if (top.format !== BACKUP_FORMAT) {
     return { ok: false, errors: ['This file is not a Goosh backup file.'] };
   }
@@ -628,10 +640,11 @@ export function parseBackupJson(raw: string): BackupParseResult {
       ],
     };
   }
-  if (!top.data || typeof top.data !== 'object' || Array.isArray(top.data)) {
+  const decodedData = Schema.decodeUnknownOption(BackupDataSchema)(top.data);
+  if (Option.isNone(decodedData)) {
     return { ok: false, errors: ['The backup is missing its data section.'] };
   }
-  const data = top.data as Record<string, unknown>;
+  const data = decodedData.value;
   const ctx = new ValidationContext();
 
   let exportedAt: string | undefined;

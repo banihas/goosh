@@ -1,5 +1,7 @@
+import { Duration, Effect, Option, Schema } from 'effect';
 import type { StudySettings } from '../../types';
-import { isRecord } from './json';
+import { BrowserServices, runBrowserEffect } from '../effect/runtime';
+import { decodeJsonEffect, decodeJsonOption } from '../effect/schema';
 import { normalizeStudyBaseUrl, validateStudyBaseUrl } from './settings';
 
 export interface StudyChatMessage {
@@ -65,21 +67,27 @@ function isAbortError(error: unknown): boolean {
     typeof error === 'object' &&
     error !== null &&
     'name' in error &&
-    (error as { name?: unknown }).name === 'AbortError'
+    error.name === 'AbortError'
   );
 }
 
+const ProviderErrorBodySchema = Schema.Struct({
+  error: Schema.optional(Schema.Unknown),
+  message: Schema.optional(Schema.Unknown),
+});
+
 function providerBodyMessage(body: string, apiKey: string): string {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return '';
-  }
-  if (!isRecord(parsed)) return '';
+  const parsed = decodeJsonOption(ProviderErrorBodySchema, body);
+  if (!parsed) return '';
   let raw = '';
   if (typeof parsed.error === 'string') raw = parsed.error;
-  else if (isRecord(parsed.error) && typeof parsed.error.message === 'string') {
+  else if (
+    parsed.error &&
+    typeof parsed.error === 'object' &&
+    !Array.isArray(parsed.error) &&
+    'message' in parsed.error &&
+    typeof parsed.error.message === 'string'
+  ) {
     raw = parsed.error.message;
   } else if (typeof parsed.message === 'string') {
     raw = parsed.message;
@@ -87,17 +95,28 @@ function providerBodyMessage(body: string, apiKey: string): string {
   return redactSecret(raw, apiKey).replace(/\s+/g, ' ').trim().slice(0, 180);
 }
 
+const CompletionChoiceSchema = Schema.Struct({
+  message: Schema.Struct({ content: Schema.String }),
+});
+
+const CompletionPayloadSchema = Schema.Struct({
+  choices: Schema.Array(Schema.Unknown),
+  model: Schema.optional(Schema.Unknown),
+});
+
 function parseCompletionPayload(
   payload: unknown,
 ): { content: string; model: string | null } | null {
-  if (!isRecord(payload) || !Array.isArray(payload.choices)) return null;
-  const first: unknown = payload.choices[0];
-  if (!isRecord(first) || !isRecord(first.message)) return null;
-  const content = first.message.content;
-  if (typeof content !== 'string' || !content.trim()) return null;
+  const decoded = Schema.decodeUnknownOption(CompletionPayloadSchema)(payload);
+  if (Option.isNone(decoded)) return null;
+  const first = decoded.value.choices[0];
+  const choice = Schema.decodeUnknownOption(CompletionChoiceSchema)(first);
+  if (Option.isNone(choice)) return null;
+  const content = choice.value.message.content;
+  if (!content.trim()) return null;
   const model =
-    typeof payload.model === 'string' && payload.model.trim()
-      ? payload.model
+    typeof decoded.value.model === 'string' && decoded.value.model.trim()
+      ? decoded.value.model
       : null;
   return { content, model };
 }
@@ -107,7 +126,7 @@ export interface StudyChatCompletionInput {
   model: string;
   apiKey: string;
   messages: StudyChatMessage[];
-  /** Test seam: defaults to global fetch. */
+  /** Test seam: defaults to the browser fetch service. */
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -120,6 +139,182 @@ export interface StudyChatCompletionResult {
   model: string;
 }
 
+function failure(error: unknown): StudyProviderError {
+  if (isAbortError(error)) {
+    return new StudyProviderError(
+      'timeout',
+      'The provider took too long to answer. Try again.',
+      { retryable: true, cause: error },
+    );
+  }
+  return new StudyProviderError(
+    'network',
+    "Couldn't reach the provider. Check your connection and the provider address in Settings → Study.",
+    { retryable: true, cause: error },
+  );
+}
+
+function responseFailure(
+  response: Response,
+  body: string,
+  apiKey: string,
+): StudyProviderError {
+  if (response.status === 401) {
+    return new StudyProviderError(
+      'unauthorized',
+      'The provider rejected the API key. Check the key in Settings → Study.',
+      { status: 401 },
+    );
+  }
+  if (response.status === 403) {
+    return new StudyProviderError(
+      'forbidden',
+      'The provider refused this request. Check that the key and model are allowed in Settings → Study.',
+      { status: 403 },
+    );
+  }
+  if (response.status === 429) {
+    const retryAfter = response.headers?.get?.('retry-after')?.trim();
+    return new StudyProviderError(
+      'rate-limited',
+      retryAfter
+        ? `The provider is limiting requests. Try again in ${retryAfter} seconds.`
+        : 'The provider is limiting requests. Wait a moment and try again.',
+      { retryable: true, status: 429 },
+    );
+  }
+  if (response.status >= 500) {
+    return new StudyProviderError(
+      'server',
+      'The provider had a temporary problem. Try again.',
+      { retryable: true, status: response.status },
+    );
+  }
+  const detail = providerBodyMessage(body, apiKey);
+  return new StudyProviderError(
+    'http',
+    detail
+      ? `The provider could not complete the request (${response.status}): ${detail}`
+      : `The provider could not complete the request (status ${response.status}).`,
+    { status: response.status, retryable: response.status >= 408 },
+  );
+}
+
+/**
+ * Effect program behind `chatCompletion`. Kept separate so the generation
+ * pipeline can compose it without crossing the Promise boundary.
+ */
+export function chatCompletionEffect(
+  input: StudyChatCompletionInput,
+): Effect.Effect<StudyChatCompletionResult, StudyProviderError, BrowserServices> {
+  return Effect.gen(function* () {
+    const apiKey = input.apiKey.trim();
+    if (!apiKey) {
+      return yield* Effect.fail(
+        new StudyProviderError(
+          'missing-key',
+          'Add an API key in Settings → Study to use chapter checks.',
+        ),
+      );
+    }
+    const model = input.model.trim();
+    if (!model) {
+      return yield* Effect.fail(
+        new StudyProviderError(
+          'invalid-config',
+          'Add a model name in Settings → Study to write questions.',
+        ),
+      );
+    }
+    const baseUrlError = validateStudyBaseUrl(input.baseUrl);
+    if (baseUrlError) {
+      return yield* Effect.fail(
+        new StudyProviderError('invalid-config', baseUrlError),
+      );
+    }
+    const url = `${normalizeStudyBaseUrl(input.baseUrl)}/chat/completions`;
+    const services = yield* BrowserServices;
+    const fetchImpl = input.fetchImpl ?? services.fetch;
+    if (typeof fetchImpl !== 'function') {
+      return yield* Effect.fail(
+        new StudyProviderError(
+          'network',
+          "Couldn't reach the provider. Check your connection and try again.",
+          { retryable: true },
+        ),
+      );
+    }
+
+    const timeoutMs = Math.max(1, input.timeoutMs ?? 60_000);
+    const request = Effect.gen(function* () {
+      const fetched = yield* Effect.tryPromise({
+        try: async (signal) => {
+          const response = await fetchImpl(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages: input.messages,
+              temperature: input.temperature ?? 0.2,
+              max_tokens: input.maxTokens,
+              stream: false,
+            }),
+            signal,
+          });
+          const body = await response.text();
+          return { response, body };
+        },
+        catch: failure,
+      });
+      const { response, body } = fetched;
+      if (!response.ok) {
+        return yield* Effect.fail(responseFailure(response, body, apiKey));
+      }
+      const payload = yield* decodeJsonEffect(Schema.Unknown, body).pipe(
+        Effect.mapError(
+          () =>
+            new StudyProviderError(
+              'malformed-response',
+              'The provider returned an unreadable answer. Try again.',
+              { retryable: true },
+            ),
+        ),
+      );
+      const completion = parseCompletionPayload(payload);
+      if (!completion) {
+        return yield* Effect.fail(
+          new StudyProviderError(
+            'malformed-response',
+            'The provider returned an empty answer. Try again.',
+            { retryable: true },
+          ),
+        );
+      }
+      return {
+        content: completion.content,
+        model: completion.model ?? model,
+      };
+    });
+
+    return yield* request.pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(timeoutMs),
+        orElse: () =>
+          Effect.fail(
+            new StudyProviderError(
+              'timeout',
+              'The provider took too long to answer. Try again.',
+              { retryable: true },
+            ),
+          ),
+      }),
+    );
+  });
+}
+
 /**
  * Posts an OpenAI-compatible chat completion request. Never logs the key or
  * prompt; provider errors are reduced to short, key-redacted messages.
@@ -127,179 +322,11 @@ export interface StudyChatCompletionResult {
 export async function chatCompletion(
   input: StudyChatCompletionInput,
 ): Promise<StudyChatCompletionResult> {
-  const apiKey = input.apiKey.trim();
-  if (!apiKey) {
-    throw new StudyProviderError(
-      'missing-key',
-      'Add an API key in Settings → Study to use chapter checks.',
-    );
-  }
-  const model = input.model.trim();
-  if (!model) {
-    throw new StudyProviderError(
-      'invalid-config',
-      'Add a model name in Settings → Study to write questions.',
-    );
-  }
-  const baseUrlError = validateStudyBaseUrl(input.baseUrl);
-  if (baseUrlError) {
-    throw new StudyProviderError('invalid-config', baseUrlError);
-  }
-  const url = `${normalizeStudyBaseUrl(input.baseUrl)}/chat/completions`;
-  const fetchImpl = input.fetchImpl ?? globalThis.fetch;
-  if (typeof fetchImpl !== 'function') {
-    throw new StudyProviderError(
-      'network',
-      "Couldn't reach the provider. Check your connection and try again.",
-      { retryable: true },
-    );
-  }
-
-  const controller = new AbortController();
-  let timedOut = false;
-  let cancelled = input.signal?.aborted === true;
-  const onAbort = () => {
-    cancelled = true;
-    controller.abort();
-  };
-  if (input.signal) {
-    if (input.signal.aborted) controller.abort();
-    else input.signal.addEventListener('abort', onAbort, { once: true });
-  }
-  const timeoutMs = Math.max(1, input.timeoutMs ?? 60_000);
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  const failure = (error: unknown): StudyProviderError => {
-    if (cancelled) {
-      return new StudyProviderError('cancelled', 'Check cancelled.');
-    }
-    if (timedOut) {
-      return new StudyProviderError(
-        'timeout',
-        'The provider took too long to answer. Try again.',
-        { retryable: true, cause: error },
-      );
-    }
-    if (isAbortError(error)) {
-      return new StudyProviderError(
-        'timeout',
-        'The provider took too long to answer. Try again.',
-        { retryable: true, cause: error },
-      );
-    }
-    return new StudyProviderError(
-      'network',
-      "Couldn't reach the provider. Check your connection and the provider address in Settings → Study.",
-      { retryable: true, cause: error },
-    );
-  };
-
-  try {
-    let response: Response;
-    try {
-      response = await fetchImpl(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: input.messages,
-          temperature: input.temperature ?? 0.2,
-          max_tokens: input.maxTokens,
-          stream: false,
-        }),
-        signal: controller.signal,
-      });
-    } catch (error) {
-      throw failure(error);
-    }
-
-    let body = '';
-    try {
-      body = await response.text();
-    } catch (error) {
-      throw failure(error);
-    }
-    if (cancelled) {
-      throw new StudyProviderError('cancelled', 'Check cancelled.');
-    }
-    if (timedOut) {
-      throw failure(new Error('timeout'));
-    }
-
-    if (!response.ok) {
-      if (response.status === 401) {
-        throw new StudyProviderError(
-          'unauthorized',
-          'The provider rejected the API key. Check the key in Settings → Study.',
-          { status: 401 },
-        );
-      }
-      if (response.status === 403) {
-        throw new StudyProviderError(
-          'forbidden',
-          'The provider refused this request. Check that the key and model are allowed in Settings → Study.',
-          { status: 403 },
-        );
-      }
-      if (response.status === 429) {
-        const retryAfter = response.headers?.get?.('retry-after')?.trim();
-        throw new StudyProviderError(
-          'rate-limited',
-          retryAfter
-            ? `The provider is limiting requests. Try again in ${retryAfter} seconds.`
-            : 'The provider is limiting requests. Wait a moment and try again.',
-          { retryable: true, status: 429 },
-        );
-      }
-      if (response.status >= 500) {
-        throw new StudyProviderError(
-          'server',
-          'The provider had a temporary problem. Try again.',
-          { retryable: true, status: response.status },
-        );
-      }
-      const detail = providerBodyMessage(body, apiKey);
-      throw new StudyProviderError(
-        'http',
-        detail
-          ? `The provider could not complete the request (${response.status}): ${detail}`
-          : `The provider could not complete the request (status ${response.status}).`,
-        { status: response.status, retryable: response.status >= 408 },
-      );
-    }
-
-    let payload: unknown;
-    try {
-      payload = JSON.parse(body);
-    } catch {
-      throw new StudyProviderError(
-        'malformed-response',
-        'The provider returned an unreadable answer. Try again.',
-        { retryable: true },
-      );
-    }
-    const completion = parseCompletionPayload(payload);
-    if (!completion) {
-      throw new StudyProviderError(
-        'malformed-response',
-        'The provider returned an empty answer. Try again.',
-        { retryable: true },
-      );
-    }
-    return {
-      content: completion.content,
-      model: completion.model ?? model,
-    };
-  } finally {
-    clearTimeout(timer);
-    input.signal?.removeEventListener('abort', onAbort);
-  }
+  return runBrowserEffect(chatCompletionEffect(input), {
+    signal: input.signal,
+    onInterrupt: () =>
+      new StudyProviderError('cancelled', 'Check cancelled.'),
+  });
 }
 
 export function studyRequestConfig(settings: StudySettings): StudySettings {

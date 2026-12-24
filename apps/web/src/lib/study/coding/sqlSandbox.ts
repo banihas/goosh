@@ -1,5 +1,7 @@
+import { Effect } from 'effect';
 import initSqlJs from 'sql.js';
 import type { Database, SqlJsStatic, Statement } from 'sql.js';
+import { failureMessage, OperationFailure } from '../../effect/errors';
 import {
   STUDY_SQL_ROW_LIMIT,
   errorMessage,
@@ -63,6 +65,17 @@ export async function loadSqlEngine(
   locateFile: (file: string) => string,
 ): Promise<SqlJsStatic> {
   return initSqlJs({ locateFile });
+}
+
+/** Effectful wrapper for loading sql.js at the worker/desktop boundary. */
+export function loadSqlEngineEffect(
+  locateFile: (file: string) => string,
+): Effect.Effect<SqlJsStatic, OperationFailure> {
+  return Effect.tryPromise({
+    try: () => loadSqlEngine(locateFile),
+    catch: (cause) =>
+      new OperationFailure({ message: failureMessage(cause), cause }),
+  });
 }
 
 function runSingleQuery(

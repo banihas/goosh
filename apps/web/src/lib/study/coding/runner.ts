@@ -1,3 +1,4 @@
+import { Duration, Effect, Exit, Fiber, Scope } from 'effect';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   StudyCodingLanguage,
@@ -5,6 +6,8 @@ import type {
   StudyCodingTest,
   StudyCodingTestOutcome,
 } from '../../../types';
+import { failureMessage, NativeRunFailure, WorkerProtocolFailure, WorkerTimeoutFailure } from '../../effect/errors';
+import { interruptFiber, runEffect, runEffectTracked } from '../../effect/runtime';
 import { isTauriRuntime } from '../../platform';
 import { StudyError } from '../provider';
 import {
@@ -12,8 +15,8 @@ import {
   STUDY_CODE_TEST_TIMEOUT_MS,
   buildCodeRunPayload,
   compareProgramOutput,
-  errorMessage,
   truncateOutput,
+  type StudyCodeNotebookRunResult,
   type StudyCodeNotebookSession,
   type StudyCodeRunOptions,
   type StudyCodeRunOutcome,
@@ -78,13 +81,6 @@ interface WorkerRunPayload {
   sql: StudyCodingSqlDetails | null;
 }
 
-class WorkerTimeoutError extends Error {
-  constructor() {
-    super('Worker timed out.');
-    this.name = 'WorkerTimeoutError';
-  }
-}
-
 export interface StudyCodeRunnerDeps {
   createWorker?: () => WorkerLike;
   useTauri?: () => boolean;
@@ -99,48 +95,35 @@ function defaultCreateWorker(): WorkerLike {
 let nextRequestId = 1;
 let nextRunId = 1;
 
-interface PendingRequestOptions {
-  timeoutMs: number;
-  signal?: AbortSignal;
-}
-
+/**
+ * Sends one protocol message and waits for the worker reply. The returned
+ * Effect is interruptible; interruption removes the message listener. A
+ * timeout fails with `WorkerTimeoutFailure` after interrupting the request.
+ */
 function requestWorker(
   worker: WorkerLike,
   message: { id: number } & Record<string, unknown>,
-  options: PendingRequestOptions,
-): Promise<WorkerMessage> {
-  const { promise, resolve, reject } = Promise.withResolvers<WorkerMessage>();
-  if (options.signal?.aborted) {
-    reject(new StudyError('cancelled', 'Run cancelled.'));
-    return promise;
-  }
-  let settled = false;
-  const cleanup = () => {
-    clearTimeout(timer);
-    worker.removeEventListener?.('message', listener);
-    options.signal?.removeEventListener('abort', onAbort);
-  };
-  const finish = (handler: () => void) => {
-    if (settled) return;
-    settled = true;
-    cleanup();
-    handler();
-  };
-  const listener = (event: { data: WorkerMessage }) => {
-    const data = event.data;
-    if (!data || data.id !== message.id) return;
-    finish(() => resolve(data));
-  };
-  const onAbort = () => {
-    finish(() => reject(new StudyError('cancelled', 'Run cancelled.')));
-  };
-  const timer = setTimeout(() => {
-    finish(() => reject(new WorkerTimeoutError()));
-  }, options.timeoutMs);
-  worker.addEventListener('message', listener);
-  options.signal?.addEventListener('abort', onAbort, { once: true });
-  worker.postMessage(message);
-  return promise;
+  timeoutMs: number,
+): Effect.Effect<WorkerMessage, WorkerTimeoutFailure> {
+  return Effect.callback<WorkerMessage>((resume, signal) => {
+    const listener = (event: { data: WorkerMessage }) => {
+      const data = event.data;
+      if (!data || data.id !== message.id) return;
+      worker.removeEventListener?.('message', listener);
+      resume(Effect.succeed(data));
+    };
+    worker.addEventListener('message', listener);
+    if (!signal.aborted) worker.postMessage(message);
+    return Effect.sync(() => {
+      worker.removeEventListener?.('message', listener);
+    });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () =>
+        Effect.fail(new WorkerTimeoutFailure({ message: 'Worker timed out.' })),
+    }),
+  );
 }
 
 function runtimePrepMessage(language: StudyCodingLanguage): string {
@@ -202,55 +185,222 @@ function toSqlOutcome(
   };
 }
 
-interface SuiteContext {
-  worker: WorkerLike | null;
-  prepareFatal: string | null;
+function failedTestOutcome(
+  test: StudyCodingTest,
+  error: string,
+  options: { timedOut?: boolean; durationMs?: number } = {},
+): StudyCodingTestOutcome {
+  return {
+    testId: test.id,
+    name: test.name,
+    hidden: test.hidden,
+    passed: false,
+    stdout: '',
+    stderr: '',
+    input: test.input,
+    expectedOutput: test.expectedOutput,
+    error,
+    ...(options.timedOut ? { timedOut: true } : {}),
+    durationMs: options.durationMs ?? 0,
+  };
 }
 
-async function disposeWorker(context: SuiteContext): Promise<void> {
-  if (context.worker) {
-    context.worker.terminate();
-    context.worker = null;
-  }
-}
-
-async function ensurePrepared(
-  context: SuiteContext,
-  language: StudyCodingLanguage,
-  createWorker: () => WorkerLike,
-  signal: AbortSignal | undefined,
-  onProgress?: StudyCodeRunOptions['onProgress'],
-): Promise<boolean> {
-  if (context.worker) return true;
-  if (context.prepareFatal) return false;
-  const worker = createWorker();
-  context.worker = worker;
-  onProgress?.({
-    stage: 'preparing',
-    language,
-    message: runtimePrepMessage(language),
-  });
-  try {
-    const reply = await requestWorker(
-      worker,
-      { type: 'prepare', id: nextRequestId++, language, session: false },
-      { timeoutMs: STUDY_CODE_PREPARE_TIMEOUT_MS, signal },
-    );
-    if (reply.type === 'fatal') {
-      context.prepareFatal = reply.error;
-      await disposeWorker(context);
-      return false;
+type AttemptOutcome =
+  | {
+      readonly kind: 'result';
+      readonly reply: Extract<WorkerMessage, { type: 'result' }>;
     }
-    return reply.type === 'ready';
-  } catch (error) {
-    await disposeWorker(context);
-    if (error instanceof StudyError && error.code === 'cancelled') throw error;
-    context.prepareFatal =
-      error instanceof WorkerTimeoutError
-        ? 'The local runner took too long to start.'
-        : errorMessage(error);
-    return false;
-  }
+  | { readonly kind: 'timeout' }
+  | { readonly kind: 'error'; readonly message: string };
+
+function runWorkerSuiteEffect(
+  payload: WorkerRunPayload,
+  options: StudyCodeRunOptions,
+  createWorker: () => WorkerLike,
+): Effect.Effect<StudyCodeRunOutcome, StudyError> {
+  const timeoutMs = options.timeoutMs ?? STUDY_CODE_TEST_TIMEOUT_MS;
+  const total = payload.tests.length;
+
+  return Effect.gen(function* () {
+    const results: StudyCodingTestOutcome[] = [];
+
+    const runRange = (
+      startIndex: number,
+    ): Effect.Effect<{ complete: boolean; fatal?: string }, StudyError> =>
+      Effect.gen(function* () {
+        if (startIndex >= total) return { complete: true };
+        if (options.signal?.aborted) {
+          return yield* Effect.fail(
+            new StudyError('cancelled', 'Run cancelled.'),
+          );
+        }
+        const step = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const worker = yield* Effect.acquireRelease(
+              Effect.sync(() => createWorker()),
+              (created) => Effect.sync(() => created.terminate()),
+            );
+            options.onProgress?.({
+              stage: 'preparing',
+              language: payload.language,
+              message: runtimePrepMessage(payload.language),
+            });
+            const prepared = yield* requestWorker(
+              worker,
+              {
+                type: 'prepare',
+                id: nextRequestId++,
+                language: payload.language,
+                session: false,
+              },
+              STUDY_CODE_PREPARE_TIMEOUT_MS,
+            ).pipe(
+              Effect.map((reply) => ({
+                ok: reply.type === 'ready',
+                fatal: reply.type === 'fatal' ? reply.error : null,
+              })),
+              Effect.catch((_error: WorkerTimeoutFailure) =>
+                Effect.succeed({
+                  ok: false,
+                  fatal: 'The local runner took too long to start.',
+                }),
+              ),
+            );
+            if (!prepared.ok) {
+              return {
+                kind: 'fatal' as const,
+                reason:
+                  prepared.fatal ?? 'The local code runner is not available.',
+              };
+            }
+
+            let index = startIndex;
+            while (index < total) {
+              if (options.signal?.aborted) {
+                return yield* Effect.fail(
+                  new StudyError('cancelled', 'Run cancelled.'),
+                );
+              }
+              const test = payload.tests[index];
+              options.onProgress?.({
+                stage: 'running-test',
+                language: payload.language,
+                message: test.hidden
+                  ? 'Running hidden tests…'
+                  : `Running “${test.name}”…`,
+                testIndex: index,
+                ...(test.hidden
+                  ? { hidden: true }
+                  : { testName: test.name }),
+              });
+              const attempt = yield* Effect.gen(function* () {
+                const reply = yield* requestWorker(
+                  worker,
+                  {
+                    type: 'run-test',
+                    id: nextRequestId++,
+                    language: payload.language,
+                    code: payload.code,
+                    test,
+                    sql: payload.sql,
+                  },
+                  timeoutMs,
+                );
+                if (reply.type === 'fatal') {
+                  return yield* Effect.fail(
+                    new WorkerProtocolFailure({ message: reply.error }),
+                  );
+                }
+                if (reply.type !== 'result') {
+                  return yield* Effect.fail(
+                    new WorkerProtocolFailure({
+                      message: 'The local runner returned an unexpected reply.',
+                    }),
+                  );
+                }
+                return { kind: 'result' as const, reply };
+              }).pipe(
+                Effect.catch(
+                  (
+                    error: WorkerTimeoutFailure | WorkerProtocolFailure,
+                  ): Effect.Effect<AttemptOutcome, never> =>
+                    error._tag === 'WorkerTimeoutFailure'
+                      ? Effect.succeed<AttemptOutcome>({ kind: 'timeout' })
+                      : Effect.succeed<AttemptOutcome>({
+                          kind: 'error',
+                          message: error.message,
+                        }),
+                ),
+              );
+              if (attempt.kind === 'timeout') {
+                const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+                results.push(
+                  failedTestOutcome(
+                    test,
+                    `Time limit exceeded (${seconds}s). The run was stopped.`,
+                    { timedOut: true, durationMs: timeoutMs },
+                  ),
+                );
+                return { kind: 'restart' as const, nextIndex: index + 1 };
+              }
+              if (attempt.kind === 'error') {
+                results.push(failedTestOutcome(test, attempt.message));
+                return { kind: 'restart' as const, nextIndex: index + 1 };
+              }
+              const reply = attempt.reply;
+              if (reply.result.sql) {
+                const outcome = toSqlOutcome(test, reply.result.sql);
+                outcome.durationMs = Math.max(
+                  0,
+                  Math.round(reply.result.durationMs ?? 0),
+                );
+                outcome.stdout = reply.result.stdout ?? '';
+                results.push(outcome);
+              } else {
+                results.push(
+                  toProgramOutcome(test, {
+                    ...reply.result,
+                    stdout: reply.result.stdout ?? '',
+                    stderr: reply.result.stderr ?? '',
+                  }),
+                );
+              }
+              index += 1;
+            }
+            return { kind: 'done' as const };
+          }),
+        );
+        if (step.kind === 'fatal') {
+          return { complete: false, fatal: step.reason };
+        }
+        if (step.kind === 'restart') {
+          return yield* runRange(step.nextIndex);
+        }
+        return { complete: true };
+      });
+
+    const outcome = yield* runRange(0);
+    if (!outcome.complete) {
+      const reason = outcome.fatal ?? 'The local code runner is not available.';
+      for (let rest = results.length; rest < total; rest += 1) {
+        results.push(failedTestOutcome(payload.tests[rest], reason));
+      }
+      return {
+        language: payload.language,
+        passed: false,
+        results,
+        error: reason,
+      };
+    }
+    return {
+      language: payload.language,
+      passed:
+        total > 0 &&
+        results.length === total &&
+        results.every((result) => result.passed),
+      results,
+    };
+  });
 }
 
 /**
@@ -263,136 +413,10 @@ export async function runWorkerSuite(
   options: StudyCodeRunOptions & { createWorker?: () => WorkerLike } = {},
 ): Promise<StudyCodeRunOutcome> {
   const createWorker = options.createWorker ?? defaultCreateWorker;
-  const timeoutMs = options.timeoutMs ?? STUDY_CODE_TEST_TIMEOUT_MS;
-  const context: SuiteContext = { worker: null, prepareFatal: null };
-  const results: StudyCodingTestOutcome[] = [];
-  const total = payload.tests.length;
-  try {
-    for (let index = 0; index < total; index += 1) {
-      if (options.signal?.aborted) {
-        throw new StudyError('cancelled', 'Run cancelled.');
-      }
-      const test = payload.tests[index];
-      const prepared = await ensurePrepared(
-        context,
-        payload.language,
-        createWorker,
-        options.signal,
-        options.onProgress,
-      );
-      if (!prepared || !context.worker) {
-        const reason =
-          context.prepareFatal ?? 'The local code runner is not available.';
-        for (let rest = index; rest < total; rest += 1) {
-          const pending = payload.tests[rest];
-          results.push({
-            testId: pending.id,
-            name: pending.name,
-            hidden: pending.hidden,
-            passed: false,
-            stdout: '',
-            stderr: '',
-            input: pending.input,
-            expectedOutput: pending.expectedOutput,
-            error: reason,
-            durationMs: 0,
-          });
-        }
-        return {
-          language: payload.language,
-          passed: false,
-          results,
-          error: reason,
-        };
-      }
-
-      options.onProgress?.({
-        stage: 'running-test',
-        language: payload.language,
-        message: test.hidden
-          ? 'Running hidden tests…'
-          : `Running “${test.name}”…`,
-        testIndex: index,
-        ...(test.hidden ? { hidden: true } : { testName: test.name }),
-      });
-
-      try {
-        const reply = await requestWorker(
-          context.worker,
-          {
-            type: 'run-test',
-            id: nextRequestId++,
-            language: payload.language,
-            code: payload.code,
-            test,
-            sql: payload.sql,
-          },
-          { timeoutMs, signal: options.signal },
-        );
-        if (reply.type === 'fatal') {
-          throw new Error(reply.error);
-        }
-        if (reply.type !== 'result') {
-          throw new Error('The local runner returned an unexpected reply.');
-        }
-        if (reply.result.sql) {
-          const outcome = toSqlOutcome(test, reply.result.sql);
-          outcome.durationMs = Math.max(0, Math.round(reply.result.durationMs ?? 0));
-          outcome.stdout = reply.result.stdout ?? '';
-          results.push(outcome);
-        } else {
-          results.push(
-            toProgramOutcome(test, {
-              ...reply.result,
-              stdout: reply.result.stdout ?? '',
-              stderr: reply.result.stderr ?? '',
-            }),
-          );
-        }
-      } catch (error) {
-        if (error instanceof StudyError && error.code === 'cancelled') {
-          throw error;
-        }
-        await disposeWorker(context);
-        if (error instanceof WorkerTimeoutError) {
-          const seconds = Math.max(1, Math.round(timeoutMs / 1000));
-          results.push({
-            testId: test.id,
-            name: test.name,
-            hidden: test.hidden,
-            passed: false,
-            stdout: '',
-            stderr: '',
-            input: test.input,
-            expectedOutput: test.expectedOutput,
-            error: `Time limit exceeded (${seconds}s). The run was stopped.`,
-            timedOut: true,
-            durationMs: timeoutMs,
-          });
-        } else {
-          results.push({
-            testId: test.id,
-            name: test.name,
-            hidden: test.hidden,
-            passed: false,
-            stdout: '',
-            stderr: '',
-            input: test.input,
-            expectedOutput: test.expectedOutput,
-            error: errorMessage(error),
-            durationMs: 0,
-          });
-        }
-      }
-    }
-  } finally {
-    await disposeWorker(context);
-  }
-  return {
-    language: payload.language,
-    passed: total > 0 && results.length === total && results.every((result) => result.passed),
-    results,
-  };
+  return runEffect(runWorkerSuiteEffect(payload, options, createWorker), {
+    signal: options.signal,
+    onInterrupt: () => new StudyError('cancelled', 'Run cancelled.'),
+  });
 }
 
 interface NativeTestRequest {
@@ -432,29 +456,41 @@ export interface SqlInspectionOptions {
 /**
  * Inspects a SQL exercise's seeded database (table catalog and sample rows)
  * and computes the reference query's expected result. Uses a short-lived web
- * worker and always terminates it afterwards.
+ * worker whose scope always terminates it afterwards.
  */
 export async function inspectSqlExercise(
   sql: StudyCodingSqlDetails,
   options: SqlInspectionOptions = {},
 ): Promise<SqlExerciseInspection> {
   const createWorker = options.createWorker ?? defaultCreateWorker;
-  const worker = createWorker();
-  try {
-    const reply = await requestWorker(
-      worker,
-      { type: 'sql-inspect', id: nextRequestId++, sql },
-      {
-        timeoutMs: options.timeoutMs ?? STUDY_CODE_PREPARE_TIMEOUT_MS,
-        signal: options.signal,
-      },
-    );
-    if (reply.type === 'inspection') return reply.inspection;
-    if (reply.type === 'fatal') throw new Error(reply.error);
-    throw new Error('The SQL preview worker returned an unexpected reply.');
-  } finally {
-    worker.terminate();
-  }
+  const effect = Effect.scoped(
+    Effect.gen(function* () {
+      const worker = yield* Effect.acquireRelease(
+        Effect.sync(() => createWorker()),
+        (created) => Effect.sync(() => created.terminate()),
+      );
+      const reply = yield* requestWorker(
+        worker,
+        { type: 'sql-inspect', id: nextRequestId++, sql },
+        options.timeoutMs ?? STUDY_CODE_PREPARE_TIMEOUT_MS,
+      );
+      if (reply.type === 'inspection') return reply.inspection;
+      if (reply.type === 'fatal') {
+        return yield* Effect.fail(
+          new WorkerProtocolFailure({ message: reply.error }),
+        );
+      }
+      return yield* Effect.fail(
+        new WorkerProtocolFailure({
+          message: 'The SQL preview worker returned an unexpected reply.',
+        }),
+      );
+    }),
+  );
+  return runEffect(effect, {
+    signal: options.signal,
+    onInterrupt: () => new StudyError('cancelled', 'Run cancelled.'),
+  });
 }
 
 function unavailableOutcome(
@@ -481,151 +517,194 @@ function unavailableOutcome(
   };
 }
 
-async function invokeNativeRun(
+function invokeNativeRun(
   language: StudyCodingLanguage,
   code: string,
   tests: StudyCodingTest[],
-  signal: AbortSignal | undefined,
-): Promise<NativeRunResponse> {
+): Effect.Effect<NativeRunResponse, NativeRunFailure> {
   const runId = `run-${Date.now().toString(36)}-${nextRunId++}`;
-  const onAbort = () => {
-    void invoke('coding_cancel', { runId }).catch(() => undefined);
-  };
-  signal?.addEventListener('abort', onAbort, { once: true });
-  try {
-    return await invoke<NativeRunResponse>('coding_run', {
-      request: {
-        language,
-        runId,
-        code,
-        tests: tests.map<NativeTestRequest>((test) => ({
-          testId: test.id,
-          input: test.input ?? '',
-        })),
-      },
-    });
-  } finally {
-    signal?.removeEventListener('abort', onAbort);
-  }
+  return Effect.callback<NativeRunResponse, NativeRunFailure>(
+    (resume, signal) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        void invoke('coding_cancel', { runId }).catch(() => undefined);
+      };
+      const cleanup = () => {
+        signal.removeEventListener('abort', onAbort);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        void invoke<NativeRunResponse>('coding_run', {
+          request: {
+            language,
+            runId,
+            code,
+            tests: tests.map<NativeTestRequest>((test) => ({
+              testId: test.id,
+              input: test.input ?? '',
+            })),
+          },
+        }).then(
+          (value) => {
+            settled = true;
+            cleanup();
+            resume(Effect.succeed(value));
+          },
+          (cause) => {
+            settled = true;
+            cleanup();
+            resume(
+              Effect.fail(
+                new NativeRunFailure({
+                  message: failureMessage(cause),
+                  cause,
+                }),
+              ),
+            );
+          },
+        );
+      } catch (cause) {
+        settled = true;
+        cleanup();
+        resume(
+          Effect.fail(
+            new NativeRunFailure({ message: failureMessage(cause), cause }),
+          ),
+        );
+      }
+      return Effect.sync(cleanup);
+    },
+  );
 }
 
-async function runNativeSuite(
+function runNativeSuiteEffect(
   request: StudyCodeRunRequest,
   options: StudyCodeRunOptions,
   useTauri: () => boolean,
-): Promise<StudyCodeRunOutcome> {
-  const tests = request.tests;
-  if (!useTauri()) {
-    return unavailableOutcome(
-      request.language,
-      tests,
-      'Go, Rust, and uv-powered Python run locally in the Goosh desktop app only.',
-    );
-  }
-  if (!nativeLanguage(request.language) && request.language !== 'python') {
-    return unavailableOutcome(
-      request.language,
-      tests,
-      `${request.language} does not use the native runner.`,
-    );
-  }
-  options.onProgress?.({
-    stage: 'preparing',
-    language: request.language,
-    message:
-      request.language === 'python'
-        ? 'Preparing Python with uv…'
-        : `Compiling ${request.language === 'go' ? 'Go' : 'Rust'} locally…`,
-  });
-  let response: NativeRunResponse;
-  try {
-    response = await invokeNativeRun(request.language, request.code, tests, options.signal);
-  } catch (error) {
-    if (options.signal?.aborted) {
-      throw new StudyError('cancelled', 'Run cancelled.');
+): Effect.Effect<StudyCodeRunOutcome, StudyError> {
+  return Effect.gen(function* () {
+    const tests = request.tests;
+    if (!useTauri()) {
+      return unavailableOutcome(
+        request.language,
+        tests,
+        'Go, Rust, and uv-powered Python run locally in the Goosh desktop app only.',
+      );
     }
-    return unavailableOutcome(
+    if (!nativeLanguage(request.language) && request.language !== 'python') {
+      return unavailableOutcome(
+        request.language,
+        tests,
+        `${request.language} does not use the native runner.`,
+      );
+    }
+    options.onProgress?.({
+      stage: 'preparing',
+      language: request.language,
+      message:
+        request.language === 'python'
+          ? 'Preparing Python with uv…'
+          : `Compiling ${request.language === 'go' ? 'Go' : 'Rust'} locally…`,
+    });
+    const response = yield* invokeNativeRun(
       request.language,
+      request.code,
       tests,
-      errorMessage(error),
+    ).pipe(
+      Effect.catch((error: NativeRunFailure) => {
+        if (options.signal?.aborted) {
+          return Effect.fail(new StudyError('cancelled', 'Run cancelled.'));
+        }
+        return Effect.succeed({
+          unavailable: error.message,
+        } as const);
+      }),
     );
-  }
-  if (options.signal?.aborted || response.cancelled) {
-    throw new StudyError('cancelled', 'Run cancelled.');
-  }
-  const byTest = new Map((response.results ?? []).map((item) => [item.testId, item]));
-  const compileError = response.compileError?.trim() || null;
-  const results: StudyCodingTestOutcome[] = tests.map((test) => {
-    const raw = byTest.get(test.id);
-    if (compileError) {
+    if ('unavailable' in response) {
+      return unavailableOutcome(request.language, tests, response.unavailable);
+    }
+    if (options.signal?.aborted || response.cancelled) {
+      return yield* Effect.fail(new StudyError('cancelled', 'Run cancelled.'));
+    }
+    const byTest = new Map(
+      (response.results ?? []).map((item) => [item.testId, item]),
+    );
+    const compileError = response.compileError?.trim() || null;
+    const results: StudyCodingTestOutcome[] = tests.map((test) => {
+      const raw = byTest.get(test.id);
+      if (compileError) {
+        return {
+          testId: test.id,
+          name: test.name,
+          hidden: test.hidden,
+          passed: false,
+          stdout: '',
+          stderr: '',
+          input: test.input ?? '',
+          expectedOutput: test.expectedOutput ?? '',
+          error: 'The program did not compile.',
+          durationMs: Math.max(0, Math.round(raw?.durationMs ?? 0)),
+        };
+      }
+      if (!raw) {
+        return {
+          testId: test.id,
+          name: test.name,
+          hidden: test.hidden,
+          passed: false,
+          stdout: '',
+          stderr: '',
+          input: test.input ?? '',
+          expectedOutput: test.expectedOutput ?? '',
+          error:
+            response.error?.trim() || 'The native runner returned no result.',
+          durationMs: 0,
+        };
+      }
+      const stdout = truncateOutput(raw.stdout ?? '');
+      const stderr = truncateOutput(raw.stderr ?? '');
+      const exitFailure =
+        raw.exitCode !== null &&
+        raw.exitCode !== undefined &&
+        raw.exitCode !== 0;
+      const passed =
+        !raw.timedOut &&
+        !raw.truncated &&
+        !raw.error &&
+        !exitFailure &&
+        compareProgramOutput(stdout.text, test.expectedOutput ?? '');
       return {
         testId: test.id,
         name: test.name,
         hidden: test.hidden,
-        passed: false,
-        stdout: '',
-        stderr: '',
+        passed,
+        stdout: stdout.text,
+        stderr: stderr.text,
         input: test.input ?? '',
         expectedOutput: test.expectedOutput ?? '',
-        error: 'The program did not compile.',
-        durationMs: Math.max(0, Math.round(raw?.durationMs ?? 0)),
+        ...(raw.timedOut
+          ? { timedOut: true, error: 'Time limit exceeded. The run was stopped.' }
+          : raw.error
+            ? { error: raw.error }
+            : exitFailure
+              ? { error: `The program exited with status ${raw.exitCode}.` }
+              : {}),
+        ...(raw.truncated || stdout.truncated || stderr.truncated
+          ? { truncated: true }
+          : {}),
+        durationMs: Math.max(0, Math.round(raw.durationMs ?? 0)),
       };
-    }
-    if (!raw) {
-      return {
-        testId: test.id,
-        name: test.name,
-        hidden: test.hidden,
-        passed: false,
-        stdout: '',
-        stderr: '',
-        input: test.input ?? '',
-        expectedOutput: test.expectedOutput ?? '',
-        error: response.error?.trim() || 'The native runner returned no result.',
-        durationMs: 0,
-      };
-    }
-    const stdout = truncateOutput(raw.stdout ?? '');
-    const stderr = truncateOutput(raw.stderr ?? '');
-    const exitFailure =
-      raw.exitCode !== null &&
-      raw.exitCode !== undefined &&
-      raw.exitCode !== 0;
-    const passed =
-      !raw.timedOut &&
-      !raw.truncated &&
-      !raw.error &&
-      !exitFailure &&
-      compareProgramOutput(stdout.text, test.expectedOutput ?? '');
+    });
     return {
-      testId: test.id,
-      name: test.name,
-      hidden: test.hidden,
-      passed,
-      stdout: stdout.text,
-      stderr: stderr.text,
-      input: test.input ?? '',
-      expectedOutput: test.expectedOutput ?? '',
-      ...(raw.timedOut
-        ? { timedOut: true, error: 'Time limit exceeded. The run was stopped.' }
-        : raw.error
-          ? { error: raw.error }
-          : exitFailure
-            ? { error: `The program exited with status ${raw.exitCode}.` }
-            : {}),
-      ...(raw.truncated || stdout.truncated || stderr.truncated
-        ? { truncated: true }
-        : {}),
-      durationMs: Math.max(0, Math.round(raw.durationMs ?? 0)),
+      language: request.language,
+      passed:
+        results.length > 0 && results.every((item) => item.passed),
+      results,
+      ...(compileError ? { compileError } : {}),
+      ...(response.error?.trim() ? { error: response.error.trim() } : {}),
     };
   });
-  return {
-    language: request.language,
-    passed: results.length > 0 && results.every((item) => item.passed),
-    results,
-    ...(compileError ? { compileError } : {}),
-    ...(response.error?.trim() ? { error: response.error.trim() } : {}),
-  };
 }
 
 function createWorkerSession(
@@ -634,21 +713,47 @@ function createWorkerSession(
   createWorker: () => WorkerLike,
 ): StudyCodeNotebookSession {
   let worker: WorkerLike | null = null;
+  let scope: Scope.Closeable | null = null;
   let prepared = false;
   let closed = false;
 
-  const terminate = () => {
-    worker?.terminate();
-    worker = null;
-    prepared = false;
-  };
+  const terminateSession = (): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const currentScope = scope;
+      scope = null;
+      worker = null;
+      prepared = false;
+      if (currentScope) yield* Scope.close(currentScope, Exit.void);
+    });
 
-  const ensureReady = async (signal?: AbortSignal): Promise<void> => {
-    if (closed) throw new Error('This notebook session is closed.');
-    if (prepared && worker) return;
-    if (!worker) worker = createWorker();
-    const reply = await requestWorker(
-      worker,
+  const acquireWorker = (): Effect.Effect<WorkerLike> =>
+    Effect.gen(function* () {
+      const newScope = yield* Scope.make();
+      const created = createWorker();
+      yield* Scope.addFinalizer(
+        newScope,
+        Effect.sync(() => created.terminate()),
+      );
+      scope = newScope;
+      worker = created;
+      return created;
+    });
+
+  const ensureReady: Effect.Effect<
+    void,
+    WorkerTimeoutFailure | WorkerProtocolFailure
+  > = Effect.gen(function* () {
+    if (closed) {
+      return yield* Effect.fail(
+        new WorkerProtocolFailure({
+          message: 'This notebook session is closed.',
+        }),
+      );
+    }
+    if (prepared && worker) return yield* Effect.void;
+    const activeWorker = worker ?? (yield* acquireWorker());
+    const reply = yield* requestWorker(
+      activeWorker,
       {
         type: 'prepare',
         id: nextRequestId++,
@@ -656,16 +761,21 @@ function createWorkerSession(
         session: true,
         ...(language === 'sql' ? { sqlSchema: sqlSchema ?? '' } : {}),
       },
-      { timeoutMs: STUDY_CODE_PREPARE_TIMEOUT_MS, signal },
+      STUDY_CODE_PREPARE_TIMEOUT_MS,
     );
     if (reply.type !== 'ready') {
-      terminate();
-      throw new Error(
-        reply.type === 'fatal' ? reply.error : 'The notebook runtime did not start.',
+      yield* terminateSession();
+      return yield* Effect.fail(
+        new WorkerProtocolFailure({
+          message:
+            reply.type === 'fatal'
+              ? reply.error
+              : 'The notebook runtime did not start.',
+        }),
       );
     }
     prepared = true;
-  };
+  });
 
   return {
     language,
@@ -673,27 +783,44 @@ function createWorkerSession(
     async run(code, options = {}) {
       const startedAt = performance.now();
       const timeoutMs = options.timeoutMs ?? STUDY_CODE_TEST_TIMEOUT_MS;
-      try {
-        await ensureReady(options.signal);
-        if (!worker) throw new Error('The notebook runtime is not ready.');
-        const reply = await requestWorker(
+      const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+      const runOnce: Effect.Effect<
+        StudyCodeNotebookRunResult,
+        WorkerTimeoutFailure | WorkerProtocolFailure
+      > = Effect.gen(function* () {
+        yield* ensureReady;
+        if (!worker) {
+          return yield* Effect.fail(
+            new WorkerProtocolFailure({
+              message: 'The notebook runtime is not ready.',
+            }),
+          );
+        }
+        const reply = yield* requestWorker(
           worker,
           { type: 'session-run', id: nextRequestId++, language, code },
-          { timeoutMs, signal: options.signal },
+          timeoutMs,
         );
         if (reply.type === 'fatal') {
-          terminate();
+          yield* terminateSession();
           return {
             stdout: '',
             stderr: '',
             error: reply.error,
             truncated: false,
-            durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+            durationMs: Math.max(
+              0,
+              Math.round(performance.now() - startedAt),
+            ),
           };
         }
         if (reply.type !== 'result') {
-          terminate();
-          throw new Error('The notebook runtime returned an unexpected reply.');
+          yield* terminateSession();
+          return yield* Effect.fail(
+            new WorkerProtocolFailure({
+              message: 'The notebook runtime returned an unexpected reply.',
+            }),
+          );
         }
         const result = reply.result;
         return {
@@ -704,36 +831,54 @@ function createWorkerSession(
           durationMs: Math.max(0, Math.round(result.durationMs ?? 0)),
           ...(result.sqlResults ? { sqlResults: result.sqlResults } : {}),
         };
-      } catch (error) {
-        if (error instanceof StudyError && error.code === 'cancelled') {
-          terminate();
-          throw error;
-        }
-        if (error instanceof WorkerTimeoutError) {
-          terminate();
-          const seconds = Math.max(1, Math.round(timeoutMs / 1000));
-          return {
-            stdout: '',
-            stderr: '',
-            error: `Time limit exceeded (${seconds}s). The session was restarted.`,
-            timedOut: true,
-            truncated: false,
-            durationMs: timeoutMs,
-          };
-        }
-        terminate();
-        return {
-          stdout: '',
-          stderr: '',
-          error: errorMessage(error),
-          truncated: false,
-          durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
-        };
-      }
+      });
+      const effect = runOnce.pipe(
+        Effect.catch(
+          (error: WorkerTimeoutFailure | WorkerProtocolFailure) => {
+            if (error._tag === 'WorkerTimeoutFailure') {
+              return terminateSession().pipe(
+                Effect.andThen(
+                  Effect.succeed({
+                    stdout: '',
+                    stderr: '',
+                    error: `Time limit exceeded (${seconds}s). The session was restarted.`,
+                    timedOut: true,
+                    truncated: false,
+                    durationMs: timeoutMs,
+                  }),
+                ),
+              );
+            }
+            return terminateSession().pipe(
+              Effect.andThen(
+                Effect.succeed({
+                  stdout: '',
+                  stderr: '',
+                  error: error.message,
+                  truncated: false,
+                  durationMs: Math.max(
+                    0,
+                    Math.round(performance.now() - startedAt),
+                  ),
+                }),
+              ),
+            );
+          },
+        ),
+        Effect.onInterrupt(() => terminateSession()),
+      );
+      return runEffect(effect, {
+        signal: options.signal,
+        onInterrupt: () => new StudyError('cancelled', 'Run cancelled.'),
+      });
     },
     close() {
       closed = true;
-      terminate();
+      prepared = false;
+      const currentScope = scope;
+      scope = null;
+      worker = null;
+      if (currentScope) Effect.runSync(Scope.close(currentScope, Exit.void));
     },
   };
 }
@@ -747,34 +892,50 @@ function createNativeSession(
     language,
     sharedNamespace: false,
     async run(code, options = {}) {
-      if (closed) {
-        return {
-          stdout: '',
-          stderr: '',
-          error: 'This notebook session is closed.',
-          durationMs: 0,
+      const effect = Effect.gen(function* () {
+        if (closed) {
+          return {
+            stdout: '',
+            stderr: '',
+            error: 'This notebook session is closed.',
+            durationMs: 0,
+          };
+        }
+        const test: StudyCodingTest = {
+          id: 'notebook-cell',
+          name: 'Notebook cell',
+          hidden: false,
+          input: '',
+          expectedOutput: '',
         };
-      }
-      const test: StudyCodingTest = {
-        id: 'notebook-cell',
-        name: 'Notebook cell',
-        hidden: false,
-        input: '',
-        expectedOutput: '',
-      };
-      if (!useTauri()) {
-        return {
-          stdout: '',
-          stderr: '',
-          error: 'Go and Rust notebook cells run in the Goosh desktop app only.',
-          durationMs: 0,
-        };
-      }
-      try {
-        options.signal?.throwIfAborted();
-        const response = await invokeNativeRun(language, code, [test], options.signal);
+        if (!useTauri()) {
+          return {
+            stdout: '',
+            stderr: '',
+            error: 'Go and Rust notebook cells run in the Goosh desktop app only.',
+            durationMs: 0,
+          };
+        }
+        const response = yield* invokeNativeRun(language, code, [test]).pipe(
+          Effect.catch((error: NativeRunFailure) => {
+            if (options.signal?.aborted) {
+              return Effect.fail(new StudyError('cancelled', 'Run cancelled.'));
+            }
+            return Effect.succeed({ unavailable: error.message } as const);
+          }),
+        );
+        if (typeof response === 'object' && 'unavailable' in response) {
+          return {
+            stdout: '',
+            stderr: '',
+            error: response.unavailable,
+            durationMs: 0,
+          };
+        }
         if (response.cancelled || options.signal?.aborted) {
-          throw new StudyError('cancelled', 'Run cancelled.');
+          return yield* Effect.fail(
+            new StudyError('cancelled', 'Run cancelled.'),
+          );
         }
         const result = response.results?.[0];
         const compileError = response.compileError?.trim() || undefined;
@@ -784,25 +945,21 @@ function createNativeSession(
           ...(compileError
             ? { compileError }
             : result?.timedOut
-              ? { timedOut: true, error: 'Time limit exceeded. The run was stopped.' }
+              ? {
+                  timedOut: true,
+                  error: 'Time limit exceeded. The run was stopped.',
+                }
               : result?.error || response.error
                 ? { error: result?.error || response.error || undefined }
                 : {}),
           ...(result?.truncated ? { truncated: true } : {}),
           durationMs: Math.max(0, Math.round(result?.durationMs ?? 0)),
         };
-      } catch (error) {
-        if (error instanceof StudyError) throw error;
-        if (options.signal?.aborted) {
-          throw new StudyError('cancelled', 'Run cancelled.');
-        }
-        return {
-          stdout: '',
-          stderr: '',
-          error: errorMessage(error),
-          durationMs: 0,
-        };
-      }
+      });
+      return runEffect(effect, {
+        signal: options.signal,
+        onInterrupt: () => new StudyError('cancelled', 'Run cancelled.'),
+      });
     },
     close() {
       closed = true;
@@ -819,81 +976,78 @@ export function createStudyCodeRunner(
 ): StudyCodeRunner {
   const createWorker = deps.createWorker ?? defaultCreateWorker;
   const useTauri = deps.useTauri ?? isTauriRuntime;
-  const activeCancels = new Set<() => void>();
+  const activeInterrupts = new Set<() => void>();
   const activeSessions = new Set<StudyCodeNotebookSession>();
   let disposed = false;
-  let uvAvailable: Promise<boolean> | null = null;
+  let uvAvailable: boolean | null = null;
 
-  const hasNativeUv = (): Promise<boolean> => {
-    if (!useTauri()) return Promise.resolve(false);
-    if (!uvAvailable) {
-      uvAvailable = invoke<{ uv?: { available?: boolean } }>(
-        'coding_detect_toolchains',
-      )
-        .then((status) => status?.uv?.available === true)
-        .catch(() => false);
-    }
+  const hasNativeUv: Effect.Effect<boolean> = Effect.gen(function* () {
+    if (!useTauri()) return false;
+    if (uvAvailable !== null) return uvAvailable;
+    const status = yield* Effect.tryPromise({
+      try: () =>
+        invoke<{ uv?: { available?: boolean } }>('coding_detect_toolchains'),
+      catch: (cause) => cause,
+    }).pipe(Effect.catch(() => Effect.succeed(null)));
+    uvAvailable = status?.uv?.available === true;
     return uvAvailable;
-  };
+  });
 
-  const runWithCancel = async <T>(
-    signal: AbortSignal | undefined,
-    action: (localSignal: AbortSignal) => Promise<T>,
-  ): Promise<T> => {
-    const controller = new AbortController();
-    const onAbort = () => controller.abort();
-    if (signal?.aborted) controller.abort();
-    else signal?.addEventListener('abort', onAbort, { once: true });
-    const cancel = () => controller.abort();
-    activeCancels.add(cancel);
-    try {
-      return await action(controller.signal);
-    } finally {
-      activeCancels.delete(cancel);
-      signal?.removeEventListener('abort', onAbort);
-    }
-  };
+  const runEffect = (
+    request: StudyCodeRunRequest,
+    options: StudyCodeRunOptions,
+  ): Effect.Effect<StudyCodeRunOutcome, StudyError> =>
+    Effect.gen(function* () {
+      if (disposed) {
+        return yield* Effect.fail(
+          new StudyError('cancelled', 'Run cancelled.'),
+        );
+      }
+      if (nativeLanguage(request.language)) {
+        return yield* runNativeSuiteEffect(request, options, useTauri);
+      }
+      if (request.language === 'python' && (yield* hasNativeUv)) {
+        return yield* runNativeSuiteEffect(request, options, useTauri);
+      }
+      if (
+        request.language !== 'javascript' &&
+        request.language !== 'typescript' &&
+        request.language !== 'python' &&
+        request.language !== 'sql'
+      ) {
+        return unavailableOutcome(
+          request.language,
+          request.tests,
+          'This language is not available in this build.',
+        );
+      }
+      const payload = buildCodeRunPayload(request);
+      return yield* runWorkerSuiteEffect(
+        {
+          language: payload.language,
+          code: payload.code,
+          tests: payload.tests,
+          sql: payload.sql,
+        },
+        options,
+        createWorker,
+      );
+    });
 
   return {
-    async run(request, options = {}) {
-      if (disposed) throw new StudyError('cancelled', 'Run cancelled.');
-      return runWithCancel(options.signal, async (localSignal) => {
-        if (nativeLanguage(request.language)) {
-          return runNativeSuite(
-            request,
-            { ...options, signal: localSignal },
-            useTauri,
-          );
-        }
-        if (request.language === 'python' && (await hasNativeUv())) {
-          return runNativeSuite(
-            request,
-            { ...options, signal: localSignal },
-            useTauri,
-          );
-        }
-        if (
-          request.language !== 'javascript' &&
-          request.language !== 'typescript' &&
-          request.language !== 'python' &&
-          request.language !== 'sql'
-        ) {
-          return unavailableOutcome(
-            request.language,
-            request.tests,
-            'This language is not available in this build.',
-          );
-        }
-        const payload = buildCodeRunPayload(request);
-        return runWorkerSuite(
-          {
-            language: payload.language,
-            code: payload.code,
-            tests: payload.tests,
-            sql: payload.sql,
-          },
-          { ...options, signal: localSignal, createWorker },
-        );
+    run(request, options = {}) {
+      let cleanup: (() => void) | null = null;
+      const promise = runEffectTracked(runEffect(request, options), {
+        signal: options.signal,
+        onInterrupt: () => new StudyError('cancelled', 'Run cancelled.'),
+        onFiber: (fiber: Fiber.Fiber<StudyCodeRunOutcome, StudyError>) => {
+          const cancel = () => interruptFiber(fiber);
+          activeInterrupts.add(cancel);
+          cleanup = () => activeInterrupts.delete(cancel);
+        },
+      });
+      return promise.finally(() => {
+        cleanup?.();
       });
     },
     createSession(language, options = {}) {
@@ -914,8 +1068,8 @@ export function createStudyCodeRunner(
     },
     dispose() {
       disposed = true;
-      for (const cancel of [...activeCancels]) cancel();
-      activeCancels.clear();
+      for (const cancel of [...activeInterrupts]) cancel();
+      activeInterrupts.clear();
       for (const session of [...activeSessions]) session.close();
       activeSessions.clear();
     },

@@ -1,3 +1,4 @@
+import { Effect, Ref } from 'effect';
 import type {
   Figure,
   StoredChapter,
@@ -54,8 +55,10 @@ import {
 import { createIdGenerator, localStudyId, newLocalSeed } from './ids';
 import { isStudyableChapter } from './material';
 import { isRecord } from './json';
+import { BrowserServices, runBrowserEffect } from '../effect/runtime';
+import { transientRetry } from '../effect/retry';
 import {
-  chatCompletion,
+  chatCompletionEffect,
   StudyError,
   studyRequestConfig,
   type StudyChatMessage,
@@ -890,36 +893,50 @@ function summarizeValidationFailure(
   return truncateOutput(lines.join('\n') || 'The reference solution failed its tests.', 2_000).text;
 }
 
-async function validateCodingQuestion(
+function validateCodingQuestion(
   question: StudyCodingQuestion,
   runner: StudyCodeRunner,
-  signal?: AbortSignal,
-): Promise<{ ok: boolean; outcome?: StudyCodeRunOutcome; failure?: string }> {
-  try {
-    const outcome = await runner.run(
-      {
-        language: question.language,
-        code: question.referenceSolution,
-        tests: question.tests,
-        ...(question.sql ? { sql: question.sql } : {}),
-      },
-      { signal, timeoutMs: STUDY_CODE_TEST_TIMEOUT_MS },
-    );
-    if (
-      outcome.passed &&
-      outcome.results.length === question.tests.length &&
-      outcome.results.every((result) => result.passed)
-    ) {
-      return { ok: true, outcome };
-    }
-    return { ok: false, outcome, failure: summarizeValidationFailure(question, outcome) };
-  } catch (error) {
-    if (error instanceof StudyError && error.code === 'cancelled') throw error;
-    return {
-      ok: false,
-      failure: `Runner error: ${errorMessage(error)}`,
-    };
-  }
+): Effect.Effect<
+  { ok: boolean; outcome?: StudyCodeRunOutcome; failure?: string },
+  StudyError
+> {
+  return Effect.tryPromise({
+    try: (signal) =>
+      runner.run(
+        {
+          language: question.language,
+          code: question.referenceSolution,
+          tests: question.tests,
+          ...(question.sql ? { sql: question.sql } : {}),
+        },
+        { signal, timeoutMs: STUDY_CODE_TEST_TIMEOUT_MS },
+      ),
+    catch: (cause) => cause,
+  }).pipe(
+    Effect.map((outcome) => {
+      if (
+        outcome.passed &&
+        outcome.results.length === question.tests.length &&
+        outcome.results.every((result) => result.passed)
+      ) {
+        return { ok: true, outcome };
+      }
+      return {
+        ok: false,
+        outcome,
+        failure: summarizeValidationFailure(question, outcome),
+      };
+    }),
+    Effect.catch((error: unknown) => {
+      if (error instanceof StudyError && error.code === 'cancelled') {
+        return Effect.fail(error);
+      }
+      return Effect.succeed({
+        ok: false,
+        failure: `Runner error: ${errorMessage(error)}`,
+      });
+    }),
+  );
 }
 
 export interface GenerateStudyAssessmentInput {
@@ -961,7 +978,7 @@ interface StudyCallOutcome {
   plan: StudyCallPlan;
   questions: StudyQuestion[];
   dropped: StudyDroppedQuestion[];
-  error?: unknown;
+  error?: StudyError;
 }
 
 function compactAskFor(ask: number): number {
@@ -1005,8 +1022,8 @@ function codeFocusedContext(context: StudyContext): StudyContext {
   return subsetStudyContext(context, codeItems);
 }
 
-function isFatalCallError(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) return true;
+function isFatalCallError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
   if (!(error instanceof StudyError)) return false;
   return (
     error.code === 'cancelled' ||
@@ -1038,118 +1055,136 @@ function parseCallContent(
   return { questions, dropped: parsed.dropped };
 }
 
-async function runStudyCallWithRetry(
+interface StudyCallState {
+  attempt: number;
+  questions: StudyQuestion[];
+  dropped: StudyDroppedQuestion[];
+  lastError: StudyError | null;
+}
+
+function runStudyCallWithRetry(
   plan: StudyCallPlan,
   input: GenerateStudyAssessmentInput,
-  signal: AbortSignal,
   seed: string,
-): Promise<StudyCallOutcome> {
-  const questions: StudyQuestion[] = [];
-  const dropped: StudyDroppedQuestion[] = [];
-  let lastError: unknown = null;
-  const maxAttempts = plan.kind === 'coding' ? 3 : 2;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    if (signal.aborted) {
-      throw new StudyError('cancelled', 'Check cancelled.');
-    }
-    // Coding retries keep the requested exercise count so a coding-first
-    // check still reaches its target; objective retries compact their ask.
-    const ask =
-      attempt === 0 || plan.kind === 'coding'
-        ? plan.ask
-        : compactAskFor(plan.ask);
-    let callPlan = plan;
-    let compact = attempt > 0;
-    if (plan.kind === 'coding' && attempt === maxAttempts - 1) {
-      const focused = codeFocusedContext(plan.context);
-      if (focused.items.length > 0) {
-        callPlan = {
-          ...plan,
-          context: focused,
-          partNote:
-            'Focus on the supplied code-bearing material and write the exercise from it.',
-        };
-        compact = false;
-      }
-    }
-    try {
-      const completion = await chatCompletion({
-        baseUrl: input.settings.providerBaseUrl,
-        model: input.settings.model,
-        apiKey: input.apiKey,
-        messages: buildCallMessages(callPlan, ask, compact),
-        fetchImpl: input.fetchImpl,
-        signal,
-        timeoutMs: input.timeoutMs,
-      });
-      const parsed = parseCallContent(
-        completion.content,
-        callPlan,
-        ask,
-        createIdGenerator(`${seed}-${plan.key}-a${attempt}`, 'q'),
-      );
-      questions.push(...parsed.questions);
-      dropped.push(...parsed.dropped);
-      if (parsed.questions.length >= ask) break;
-      lastError =
-        lastError ??
-        new StudyGenerationError(
+): Effect.Effect<StudyCallOutcome, StudyError, BrowserServices> {
+  return Effect.gen(function* () {
+    const maxAttempts = plan.kind === 'coding' ? 3 : 2;
+    const state = yield* Ref.make<StudyCallState>({
+      attempt: 0,
+      questions: [],
+      dropped: [],
+      lastError: null,
+    });
+    const attempt: Effect.Effect<void, StudyError, BrowserServices> =
+      Effect.gen(function* () {
+        const current = yield* Ref.get(state);
+        const attemptIndex = current.attempt;
+        yield* Ref.set(state, { ...current, attempt: attemptIndex + 1 });
+        if (input.signal?.aborted) {
+          return yield* Effect.fail(
+            new StudyError('cancelled', 'Check cancelled.'),
+          );
+        }
+        // Coding retries keep the requested exercise count so a coding-first
+        // check still reaches its target; objective retries compact their ask.
+        const ask =
+          attemptIndex === 0 || plan.kind === 'coding'
+            ? plan.ask
+            : compactAskFor(plan.ask);
+        let callPlan = plan;
+        let compact = attemptIndex > 0;
+        if (plan.kind === 'coding' && attemptIndex === maxAttempts - 1) {
+          const focused = codeFocusedContext(plan.context);
+          if (focused.items.length > 0) {
+            callPlan = {
+              ...plan,
+              context: focused,
+              partNote:
+                'Focus on the supplied code-bearing material and write the exercise from it.',
+            };
+            compact = false;
+          }
+        }
+        const parsed = yield* Effect.gen(function* () {
+          const completion = yield* chatCompletionEffect({
+            baseUrl: input.settings.providerBaseUrl,
+            model: input.settings.model,
+            apiKey: input.apiKey,
+            messages: buildCallMessages(callPlan, ask, compact),
+            fetchImpl: input.fetchImpl,
+            timeoutMs: input.timeoutMs,
+          });
+          return yield* Effect.try({
+            try: () =>
+              parseCallContent(
+                completion.content,
+                callPlan,
+                ask,
+                createIdGenerator(`${seed}-${plan.key}-a${attemptIndex}`, 'q'),
+              ),
+            catch: (cause) =>
+              cause instanceof StudyError
+                ? cause
+                : new StudyGenerationError(
+                    'malformed-response',
+                    'The provider response could not be read. Try again.',
+                    { retryable: true, cause },
+                  ),
+          });
+        }).pipe(
+          Effect.catch((error: StudyError) => {
+            if (isFatalCallError(error, input.signal)) {
+              return Effect.fail(error);
+            }
+            return Ref.update(state, (previous) => ({
+              ...previous,
+              lastError: error,
+            })).pipe(Effect.andThen(Effect.fail(error)));
+          }),
+        );
+        const insufficient = new StudyGenerationError(
           'insufficient-questions',
           'The provider did not return enough usable questions. Try again.',
           { retryable: true },
         );
-    } catch (error) {
-      if (isFatalCallError(error, signal)) throw error;
-      lastError = error;
-    }
-  }
-  return {
-    plan,
-    questions,
-    dropped,
-    ...(questions.length === 0 && lastError !== null ? { error: lastError } : {}),
-  };
-}
-
-async function runStudyCalls(
-  plans: StudyCallPlan[],
-  input: GenerateStudyAssessmentInput,
-  controller: AbortController,
-  seed: string,
-): Promise<StudyCallOutcome[]> {
-  const outcomes = new Array<StudyCallOutcome>(plans.length);
-  let cursor = 0;
-  let firstError: unknown = null;
-  const worker = async () => {
-    while (firstError === null) {
-      if (controller.signal.aborted) {
-        firstError = new StudyError('cancelled', 'Check cancelled.');
-        controller.abort();
-        return;
-      }
-      const index = cursor;
-      cursor += 1;
-      if (index >= plans.length) return;
-      try {
-        outcomes[index] = await runStudyCallWithRetry(
-          plans[index],
-          input,
-          controller.signal,
-          seed,
-        );
-      } catch (error) {
-        if (firstError === null) {
-          firstError = error;
-          controller.abort();
+        yield* Ref.update(state, (previous) => ({
+          ...previous,
+          questions: [...previous.questions, ...parsed.questions],
+          dropped: [...previous.dropped, ...parsed.dropped],
+          lastError:
+            previous.lastError ??
+            (parsed.questions.length < ask ? insufficient : null),
+        }));
+        if (parsed.questions.length < ask) {
+          return yield* Effect.fail(insufficient);
         }
-        return;
-      }
-    }
-  };
-  const workerCount = Math.min(STUDY_CALL_CONCURRENCY, plans.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  if (firstError !== null) throw firstError;
-  return outcomes;
+      });
+
+    yield* attempt.pipe(
+      Effect.retry(
+        transientRetry<StudyError>({
+          maxAttempts,
+          while: (error) => !isFatalCallError(error, input.signal),
+        }),
+      ),
+      Effect.catch((error: StudyError) => {
+        if (isFatalCallError(error, input.signal)) {
+          return Effect.fail(error);
+        }
+        return Effect.void;
+      }),
+    );
+    const finalState = yield* Ref.get(state);
+    return {
+      plan,
+      questions: finalState.questions,
+      dropped: finalState.dropped,
+      ...(finalState.questions.length === 0 &&
+      finalState.lastError !== null
+        ? { error: finalState.lastError }
+        : {}),
+    };
+  });
 }
 
 function buildStudyCallPlans(
@@ -1212,81 +1247,354 @@ function buildStudyCallPlans(
   return plans;
 }
 
-async function validateCodingOutcome(
+function parseStudyEffect<T>(run: () => T): Effect.Effect<T, StudyError> {
+  return Effect.try({
+    try: run,
+    catch: (cause) =>
+      cause instanceof StudyError
+        ? cause
+        : new StudyGenerationError(
+            'malformed-response',
+            'The provider response could not be read. Try again.',
+            { retryable: true, cause },
+          ),
+  });
+}
+
+function validateCodingOutcome(
   outcome: StudyCallOutcome,
   runner: StudyCodeRunner,
   input: GenerateStudyAssessmentInput,
-  signal: AbortSignal,
   seed: string,
-): Promise<StudyQuestion[]> {
-  const validated: StudyQuestion[] = [];
-  let repairIndex = 0;
-  for (const question of outcome.questions) {
-    if (question.type !== 'coding') {
-      validated.push(question);
-      continue;
-    }
-    if (signal.aborted) {
-      throw new StudyError('cancelled', 'Check cancelled.');
-    }
-    const validation = await validateCodingQuestion(question, runner, signal);
-    if (validation.ok) {
-      validated.push(question);
-      continue;
-    }
-    let replacement: StudyQuestion | null = null;
-    let failure =
-      validation.failure ?? 'The reference solution failed its tests.';
-    for (let repairAttempt = 0; repairAttempt < 2 && !replacement; repairAttempt += 1) {
-      try {
-        const repairCompletion = await chatCompletion({
-          baseUrl: input.settings.providerBaseUrl,
-          model: input.settings.model,
-          apiKey: input.apiKey,
-          messages: buildCodingRepairMessages(
-            outcome.plan.context,
-            question,
-            failure,
-            outcome.plan.allowedCodingLanguages,
-          ),
-          fetchImpl: input.fetchImpl,
-          signal,
-          timeoutMs: input.timeoutMs,
-        });
-        const repairedRaw = extractRepairQuestion(repairCompletion.content);
-        if (repairedRaw !== null) {
-          const candidate = parseSingleStudyQuestion(
-            repairedRaw,
-            outcome.plan.context,
-            {
+): Effect.Effect<StudyQuestion[], StudyError, BrowserServices> {
+  return Effect.gen(function* () {
+    const validated: StudyQuestion[] = [];
+    let repairIndex = 0;
+    for (const question of outcome.questions) {
+      if (question.type !== 'coding') {
+        validated.push(question);
+        continue;
+      }
+      if (input.signal?.aborted) {
+        return yield* Effect.fail(
+          new StudyError('cancelled', 'Check cancelled.'),
+        );
+      }
+      const validation = yield* validateCodingQuestion(question, runner);
+      if (validation.ok) {
+        validated.push(question);
+        continue;
+      }
+      let replacement: StudyQuestion | null = null;
+      let failure =
+        validation.failure ?? 'The reference solution failed its tests.';
+      for (
+        let repairAttempt = 0;
+        repairAttempt < 2 && !replacement;
+        repairAttempt += 1
+      ) {
+        const repair = Effect.gen(function* () {
+          if (input.signal?.aborted) {
+            return yield* Effect.fail(
+              new StudyError('cancelled', 'Check cancelled.'),
+            );
+          }
+          const repairCompletion = yield* chatCompletionEffect({
+            baseUrl: input.settings.providerBaseUrl,
+            model: input.settings.model,
+            apiKey: input.apiKey,
+            messages: buildCodingRepairMessages(
+              outcome.plan.context,
+              question,
+              failure,
+              outcome.plan.allowedCodingLanguages,
+            ),
+            fetchImpl: input.fetchImpl,
+            timeoutMs: input.timeoutMs,
+          });
+          const repairedRaw = extractRepairQuestion(repairCompletion.content);
+          if (repairedRaw === null) return null;
+          const candidate = yield* parseStudyEffect(() =>
+            parseSingleStudyQuestion(repairedRaw, outcome.plan.context, {
               nextQuestionId: createIdGenerator(
                 `${seed}-${outcome.plan.key}-repair-${repairIndex}`,
                 'q',
               ),
               allowedCodingLanguages: outcome.plan.allowedCodingLanguages,
-            },
+            }),
           );
           if (candidate && candidate.type === 'coding') {
-            const revalidation = await validateCodingQuestion(
+            const revalidation = yield* validateCodingQuestion(
               candidate,
               runner,
-              signal,
             );
-            if (revalidation.ok) replacement = candidate;
-            else failure = revalidation.failure ?? failure;
-          } else if (candidate) {
-            replacement = candidate;
+            if (revalidation.ok) return candidate;
+            failure = revalidation.failure ?? failure;
+            return null;
+          }
+          return candidate ?? null;
+        });
+        const repaired = yield* repair.pipe(
+          Effect.catch((error: StudyError) => {
+            if (isFatalCallError(error, input.signal)) {
+              return Effect.fail(error);
+            }
+            // A failed repair attempt is retried once before giving up.
+            return Effect.succeed(null);
+          }),
+        );
+        if (repaired) replacement = repaired;
+        repairIndex += 1;
+      }
+      if (replacement) validated.push(replacement);
+    }
+    return validated;
+  });
+}
+
+function generateStudyAssessmentEffect(
+  input: GenerateStudyAssessmentInput,
+): Effect.Effect<StudyAssessment, StudyError, BrowserServices> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const target = input.chapters.find(
+        (chapter) => chapter.id === input.targetChapterId,
+      );
+      if (!target) {
+        return yield* Effect.fail(
+          new StudyError(
+            'invalid-chapter',
+            'That chapter is not available for a chapter check.',
+          ),
+        );
+      }
+      if (!isStudyableChapter(target)) {
+        return yield* Effect.fail(
+          new StudyError(
+            'invalid-chapter',
+            'Front matter is not studyable. Open a chapter to start a check.',
+          ),
+        );
+      }
+      const count = Math.max(2, Math.min(20, Math.round(input.count) || 5));
+      const context = buildStudyContext({
+        chapters: input.chapters,
+        figures: input.figures,
+        targetChapterId: input.targetChapterId,
+        scope: input.scope,
+        charBudget: input.charBudget,
+      });
+      const seed = input.idSeed ?? newLocalSeed();
+      const availableLanguages =
+        input.availableLanguages ?? BROWSER_STUDY_CODING_LANGUAGES;
+      const overallPlan = planStudyGeneration(context, count, {
+        includeCoding: input.includeCoding,
+        availableLanguages,
+      });
+      const chunks = chunkStudyContext(
+        context,
+        STUDY_CALL_MATERIAL_CHAR_BUDGET,
+      ).map((chunk) => chunk.context);
+      const plans = buildStudyCallPlans(
+        count,
+        overallPlan,
+        availableLanguages,
+        chunks,
+      );
+      const runner = yield* Effect.acquireRelease(
+        Effect.sync(() => input.codeRunner ?? createStudyCodeRunner()),
+        (created) =>
+          Effect.sync(() => {
+            if (!input.codeRunner) created.dispose();
+          }),
+      );
+      const selectionOptions = {
+        count,
+        codingTarget: overallPlan.codingTarget,
+        chapterOrder: context.chapters.map((chapter) => chapter.id),
+      };
+      const partNote =
+        chunks.length > 1
+          ? 'This is one excerpt group from a longer reading assignment. Write questions only from the material in this group.'
+          : undefined;
+
+      if (input.signal?.aborted) {
+        return yield* Effect.fail(
+          new StudyError('cancelled', 'Check cancelled.'),
+        );
+      }
+      const outcomes = yield* Effect.forEach(
+        plans,
+        (plan) => runStudyCallWithRetry(plan, input, seed),
+        { concurrency: STUDY_CALL_CONCURRENCY },
+      );
+      let candidates: StudyQuestion[] = [];
+      for (const outcome of outcomes) {
+        if (outcome.plan.kind === 'objective') {
+          for (const question of outcome.questions) {
+            if (question.type !== 'coding') candidates.push(question);
+          }
+        } else {
+          const validated = yield* validateCodingOutcome(
+            outcome,
+            runner,
+            input,
+            seed,
+          );
+          candidates.push(...validated);
+        }
+      }
+      candidates = dedupeStudyQuestions(candidates);
+      const hasCodingCandidate = candidates.some(
+        (question) => question.type === 'coding',
+      );
+      const hasObjectiveCandidate = candidates.some(
+        (question) => question.type !== 'coding',
+      );
+      if (
+        overallPlan.codingTarget > 0 &&
+        !hasCodingCandidate &&
+        hasObjectiveCandidate
+      ) {
+        const codingFailure = outcomes.find(
+          (outcome) =>
+            outcome.plan.kind === 'coding' && outcome.error !== undefined,
+        )?.error;
+        return yield* Effect.fail(
+          new StudyGenerationError(
+            'coding-unavailable',
+            'This material includes code, but the provider could not produce a valid coding exercise. Try again, or turn off hands-on coding in the check setup.',
+            {
+              retryable: true,
+              ...(codingFailure !== undefined ? { cause: codingFailure } : {}),
+            },
+          ),
+        );
+      }
+      let selected = selectBalancedStudyQuestions(candidates, selectionOptions);
+
+      if (selected.length < count && chunks.length > 0) {
+        for (
+          let chunkIndex = 0;
+          chunkIndex < chunks.length && selected.length < count;
+          chunkIndex += 1
+        ) {
+          if (input.signal?.aborted) {
+            return yield* Effect.fail(
+              new StudyError('cancelled', 'Check cancelled.'),
+            );
+          }
+          const remainingChunks = chunks.length - chunkIndex;
+          const need = count - selected.length;
+          const ask = Math.max(1, Math.ceil(need / remainingChunks));
+          const chunk = chunks[chunkIndex];
+          const fillParsed = yield* Effect.gen(function* () {
+            const fillCompletion = yield* chatCompletionEffect({
+              baseUrl: input.settings.providerBaseUrl,
+              model: input.settings.model,
+              apiKey: input.apiKey,
+              messages: buildStudyGenerationMessages(chunk, ask, {
+                includeCoding: false,
+                availableLanguages: [],
+                ...(partNote ? { partNote } : {}),
+              }),
+              fetchImpl: input.fetchImpl,
+              timeoutMs: input.timeoutMs,
+            });
+            return yield* parseStudyEffect(() =>
+              parseStudyQuestions(fillCompletion.content, chunk, {
+                nextQuestionId: createIdGenerator(
+                  `${seed}-fill-${chunkIndex}`,
+                  'q',
+                ),
+                limit: ask,
+                minQuestions: 1,
+                allowedCodingLanguages: [],
+                maxCoding: 0,
+              }),
+            );
+          }).pipe(
+            Effect.catch((error: StudyError) => {
+              if (isFatalCallError(error, input.signal)) {
+                return Effect.fail(error);
+              }
+              if (!(error instanceof StudyGenerationError)) {
+                return Effect.fail(error);
+              }
+              // Keep any usable set; try the next chunk if there is one.
+              return Effect.succeed(null);
+            }),
+          );
+          if (fillParsed) {
+            const fillQuestions = fillParsed.questions.filter(
+              (question) => question.type !== 'coding',
+            );
+            if (fillQuestions.length > 0) {
+              candidates = dedupeStudyQuestions([
+                ...candidates,
+                ...fillQuestions,
+              ]);
+              selected = selectBalancedStudyQuestions(
+                candidates,
+                selectionOptions,
+              );
+            }
           }
         }
-      } catch (error) {
-        if (isFatalCallError(error, signal)) throw error;
-        // A failed repair attempt is retried once before giving up.
       }
-      repairIndex += 1;
-    }
-    if (replacement) validated.push(replacement);
-  }
-  return validated;
+
+      const questions = assignStudyQuestionIds(selected, seed);
+      if (questions.length < 2) {
+        const firstFailure = outcomes.find(
+          (outcome) => outcome.error !== undefined,
+        )?.error;
+        if (questions.length === 0 && firstFailure !== undefined) {
+          return yield* Effect.fail(firstFailure);
+        }
+        return yield* Effect.fail(
+          new StudyGenerationError(
+            'insufficient-questions',
+            'The provider did not return enough usable questions. Try again.',
+            {
+              retryable: true,
+              details: {
+                dropped: outcomes.flatMap((outcome) => outcome.dropped),
+                errors: outcomes
+                  .filter((outcome) => outcome.error !== undefined)
+                  .map((outcome) => ({
+                    key: outcome.plan.key,
+                    error: outcome.error,
+                  })),
+              },
+            },
+          ),
+        );
+      }
+
+      const generator = studyRequestConfig(input.settings);
+      const contextSummary: StudyContextSummary = {
+        charBudget: context.charBudget,
+        includedCharacters: context.includedCharacters,
+        includedChapterIds: context.includedChapterIds,
+        omittedChapterIds: context.omittedChapterIds,
+        omittedEarlierMaterial: context.omittedEarlierMaterial,
+        truncated: context.truncated,
+      };
+      return {
+        id: localStudyId('study', seed),
+        bookId: input.bookId,
+        contentHash: input.contentHash,
+        scope: input.scope,
+        targetChapterId: input.targetChapterId,
+        targetChapterTitle: target.title,
+        questions,
+        generator,
+        generatorVersion: STUDY_GENERATOR_VERSION,
+        contextSummary,
+        createdAt: input.now ?? Date.now(),
+      };
+    }),
+  );
 }
 
 /**
@@ -1298,231 +1606,8 @@ async function validateCodingOutcome(
 export async function generateStudyAssessment(
   input: GenerateStudyAssessmentInput,
 ): Promise<StudyAssessment> {
-  const target = input.chapters.find(
-    (chapter) => chapter.id === input.targetChapterId,
-  );
-  if (!target) {
-    throw new StudyError(
-      'invalid-chapter',
-      'That chapter is not available for a chapter check.',
-    );
-  }
-  if (!isStudyableChapter(target)) {
-    throw new StudyError(
-      'invalid-chapter',
-      'Front matter is not studyable. Open a chapter to start a check.',
-    );
-  }
-  const count = Math.max(2, Math.min(20, Math.round(input.count) || 5));
-  const context = buildStudyContext({
-    chapters: input.chapters,
-    figures: input.figures,
-    targetChapterId: input.targetChapterId,
-    scope: input.scope,
-    charBudget: input.charBudget,
+  return runBrowserEffect(generateStudyAssessmentEffect(input), {
+    signal: input.signal,
+    onInterrupt: () => new StudyError('cancelled', 'Check cancelled.'),
   });
-  const seed = input.idSeed ?? newLocalSeed();
-  const availableLanguages =
-    input.availableLanguages ?? BROWSER_STUDY_CODING_LANGUAGES;
-  const overallPlan = planStudyGeneration(context, count, {
-    includeCoding: input.includeCoding,
-    availableLanguages,
-  });
-  const chunks = chunkStudyContext(
-    context,
-    STUDY_CALL_MATERIAL_CHAR_BUDGET,
-  ).map((chunk) => chunk.context);
-  const plans = buildStudyCallPlans(
-    count,
-    overallPlan,
-    availableLanguages,
-    chunks,
-  );
-  const controller = new AbortController();
-  const externalSignal = input.signal;
-  const onExternalAbort = () => controller.abort();
-  if (externalSignal) {
-    if (externalSignal.aborted) controller.abort();
-    else {
-      externalSignal.addEventListener('abort', onExternalAbort, {
-        once: true,
-      });
-    }
-  }
-  const runner = input.codeRunner ?? createStudyCodeRunner();
-  const ownsRunner = !input.codeRunner;
-  let questions: StudyQuestion[] = [];
-  let outcomes: StudyCallOutcome[] = [];
-  const selectionOptions = {
-    count,
-    codingTarget: overallPlan.codingTarget,
-    chapterOrder: context.chapters.map((chapter) => chapter.id),
-  };
-  const partNote =
-    chunks.length > 1
-      ? 'This is one excerpt group from a longer reading assignment. Write questions only from the material in this group.'
-      : undefined;
-
-  try {
-    if (controller.signal.aborted) {
-      throw new StudyError('cancelled', 'Check cancelled.');
-    }
-    outcomes = await runStudyCalls(plans, input, controller, seed);
-    let candidates: StudyQuestion[] = [];
-    for (const outcome of outcomes) {
-      if (outcome.plan.kind === 'objective') {
-        for (const question of outcome.questions) {
-          if (question.type !== 'coding') candidates.push(question);
-        }
-      } else {
-        const validated = await validateCodingOutcome(
-          outcome,
-          runner,
-          input,
-          controller.signal,
-          seed,
-        );
-        candidates.push(...validated);
-      }
-    }
-    candidates = dedupeStudyQuestions(candidates);
-    const hasCodingCandidate = candidates.some(
-      (question) => question.type === 'coding',
-    );
-    const hasObjectiveCandidate = candidates.some(
-      (question) => question.type !== 'coding',
-    );
-    if (
-      overallPlan.codingTarget > 0 &&
-      !hasCodingCandidate &&
-      hasObjectiveCandidate
-    ) {
-      const codingFailure = outcomes.find(
-        (outcome) => outcome.plan.kind === 'coding' && outcome.error !== undefined,
-      )?.error;
-      throw new StudyGenerationError(
-        'coding-unavailable',
-        'This material includes code, but the provider could not produce a valid coding exercise. Try again, or turn off hands-on coding in the check setup.',
-        {
-          retryable: true,
-          ...(codingFailure !== undefined ? { cause: codingFailure } : {}),
-        },
-      );
-    }
-    let selected = selectBalancedStudyQuestions(candidates, selectionOptions);
-
-    if (selected.length < count && chunks.length > 0) {
-      for (
-        let chunkIndex = 0;
-        chunkIndex < chunks.length && selected.length < count;
-        chunkIndex += 1
-      ) {
-        if (controller.signal.aborted) {
-          throw new StudyError('cancelled', 'Check cancelled.');
-        }
-        const remainingChunks = chunks.length - chunkIndex;
-        const need = count - selected.length;
-        const ask = Math.max(1, Math.ceil(need / remainingChunks));
-        const chunk = chunks[chunkIndex];
-        try {
-          const fillCompletion = await chatCompletion({
-            baseUrl: input.settings.providerBaseUrl,
-            model: input.settings.model,
-            apiKey: input.apiKey,
-            messages: buildStudyGenerationMessages(chunk, ask, {
-              includeCoding: false,
-              availableLanguages: [],
-              ...(partNote ? { partNote } : {}),
-            }),
-            fetchImpl: input.fetchImpl,
-            signal: controller.signal,
-            timeoutMs: input.timeoutMs,
-          });
-          const fillParsed = parseStudyQuestions(
-            fillCompletion.content,
-            chunk,
-            {
-              nextQuestionId: createIdGenerator(
-                `${seed}-fill-${chunkIndex}`,
-                'q',
-              ),
-              limit: ask,
-              minQuestions: 1,
-              allowedCodingLanguages: [],
-              maxCoding: 0,
-            },
-          );
-          const fillQuestions = fillParsed.questions.filter(
-            (question) => question.type !== 'coding',
-          );
-          if (fillQuestions.length > 0) {
-            candidates = dedupeStudyQuestions([
-              ...candidates,
-              ...fillQuestions,
-            ]);
-            selected = selectBalancedStudyQuestions(
-              candidates,
-              selectionOptions,
-            );
-          }
-        } catch (error) {
-          if (isFatalCallError(error, controller.signal)) throw error;
-          if (!(error instanceof StudyGenerationError)) throw error;
-          // Keep any usable set; try the next chunk if there is one.
-        }
-      }
-    }
-
-    questions = assignStudyQuestionIds(selected, seed);
-    if (questions.length < 2) {
-      const firstFailure = outcomes.find(
-        (outcome) => outcome.error !== undefined,
-      )?.error;
-      if (questions.length === 0 && firstFailure !== undefined) {
-        throw firstFailure;
-      }
-      throw new StudyGenerationError(
-        'insufficient-questions',
-        'The provider did not return enough usable questions. Try again.',
-        {
-          retryable: true,
-          details: {
-            dropped: outcomes.flatMap((outcome) => outcome.dropped),
-            errors: outcomes
-              .filter((outcome) => outcome.error !== undefined)
-              .map((outcome) => ({
-                key: outcome.plan.key,
-                error: outcome.error,
-              })),
-          },
-        },
-      );
-    }
-  } finally {
-    if (ownsRunner) runner.dispose();
-    externalSignal?.removeEventListener('abort', onExternalAbort);
-  }
-
-  const generator = studyRequestConfig(input.settings);
-  const contextSummary: StudyContextSummary = {
-    charBudget: context.charBudget,
-    includedCharacters: context.includedCharacters,
-    includedChapterIds: context.includedChapterIds,
-    omittedChapterIds: context.omittedChapterIds,
-    omittedEarlierMaterial: context.omittedEarlierMaterial,
-    truncated: context.truncated,
-  };
-  return {
-    id: localStudyId('study', seed),
-    bookId: input.bookId,
-    contentHash: input.contentHash,
-    scope: input.scope,
-    targetChapterId: input.targetChapterId,
-    targetChapterTitle: target.title,
-    questions,
-    generator,
-    generatorVersion: STUDY_GENERATOR_VERSION,
-    contextSummary,
-    createdAt: input.now ?? Date.now(),
-  };
 }
