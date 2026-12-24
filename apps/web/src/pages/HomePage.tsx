@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { Document, DocumentDetails, StoredChapter } from '../types';
 import { useAppStore } from '../state/store';
+import { formatLabel } from '../lib/notes';
 import { BookCover, BrandMark } from '../components/BookCover';
 import { BookCard, BookRow } from '../components/BookItems';
 import { Icon } from '../components/Icons';
@@ -127,7 +128,7 @@ function ChapterRow({
           }
           title={
             metadataOnly
-              ? 'Import the PDF on this device to listen.'
+              ? 'Import this document on this device to listen.'
               : narration.configured
                 ? undefined
                 : narration.statusMessage
@@ -215,7 +216,7 @@ export function HomePage() {
             <div className="empty-actions">
               <Link to="/import" className="btn btn-primary">
                 <Icon name="upload" size={18} />
-                Import a PDF
+                Import or capture
               </Link>
               <button
                 type="button"
@@ -244,7 +245,7 @@ export function HomePage() {
           <h1 className="page-title">Your reading room is quiet</h1>
           <p>
             You have {documents.length} note{documents.length === 1 ? '' : 's'} in
-            your Library. Import a PDF to feature a book here, or keep writing.
+            your Library. Import or capture to feature a book here, or keep writing.
           </p>
           <div className="empty-actions">
             <button
@@ -259,7 +260,7 @@ export function HomePage() {
             </button>
             <Link to="/import" className="btn btn-tonal">
               <Icon name="upload" size={18} />
-              Import a PDF
+              Import or capture
             </Link>
             <Link to="/library" className="link-btn">
               Open Library
@@ -296,8 +297,12 @@ export function HomePage() {
       ? narration.chapterId
       : currentDetails?.readingPosition?.chapterId ?? null;
   const metaLine = [
-    `${currentBook.pageCount} page${currentBook.pageCount === 1 ? '' : 's'}`,
-    `${chapterCount} chapter${chapterCount === 1 ? '' : 's'}`,
+    currentBook.pageCount > 0
+      ? `${currentBook.pageCount} page${currentBook.pageCount === 1 ? '' : 's'}`
+      : `${formatLabel(currentBook.format)} · ${currentBook.wordCount ?? 0} words`,
+    chapterCount > 0
+      ? `${chapterCount} chapter${chapterCount === 1 ? '' : 's'}`
+      : null,
     minutes ? `~${minutes} min read` : null,
   ]
     .filter(Boolean)
@@ -312,7 +317,7 @@ export function HomePage() {
     },
     {
       key: 'delete',
-      label: 'Delete book',
+      label: currentBook.format === 'pdf' ? 'Delete book' : 'Delete document',
       icon: 'trash',
       danger: true,
       onSelect: () => void deleteDocument(currentBook.id),
@@ -381,7 +386,7 @@ export function HomePage() {
               disabled={!narration.configured || metadataOnly}
               title={
                 metadataOnly
-                  ? 'Import the PDF on this device to listen.'
+                  ? 'Import this document on this device to listen.'
                   : narration.configured
                     ? undefined
                     : narration.statusMessage

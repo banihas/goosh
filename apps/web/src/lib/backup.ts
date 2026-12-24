@@ -9,6 +9,7 @@ import {
   type Highlight,
   type HighlightColor,
   type LibraryPrefs,
+  type ParagraphKind,
   type ReaderSettings,
   type TextFilterSettings,
   type TtsSettings,
@@ -24,7 +25,10 @@ import {
   listReviewEvents,
   openGooshDb,
   getPosition,
+  getChapters,
+  getFigures,
 } from './storage';
+import { isTauriRuntime, storeImportedBytes } from './platform';
 import {
   MAX_REVIEW_EASE,
   MIN_REVIEW_EASE,
@@ -87,6 +91,49 @@ export interface BackupBook {
     end: number;
     page?: number;
   }>;
+  /** Phase 3 multi-format metadata (optional; older backups omit). */
+  sourceUrl?: string;
+  aliases?: string[];
+  language?: string;
+  ocrStatus?: 'text' | 'empty';
+  coverDataUrl?: string | null;
+  /** Original bytes (base64) for non-PDF formats when available locally. */
+  sourceBase64?: string;
+  chapters?: BackupChapter[];
+  figures?: BackupFigure[];
+}
+
+export interface BackupChapterParagraph {
+  id: string;
+  documentId: string;
+  chapterId: string;
+  orderIndex: number;
+  kind: ParagraphKind;
+  text: string;
+  sourcePage: number;
+  blockId?: string;
+}
+
+export interface BackupChapter {
+  id: string;
+  documentId: string;
+  title: string;
+  orderIndex: number;
+  startPage: number;
+  paragraphs: BackupChapterParagraph[];
+}
+
+export interface BackupFigure {
+  id: string;
+  documentId: string;
+  chapterId: string;
+  orderIndex: number;
+  beforeParagraphId: string | null;
+  sourcePage: number;
+  caption: string;
+  dataUrl: string;
+  width: number;
+  height: number;
 }
 
 export interface BackupPosition {
@@ -237,6 +284,27 @@ export interface BackupRestoreResult {
   libraryPrefs: LibraryPrefs | null;
 }
 
+function arrayBufferToBase64(buffer: ArrayBufferLike): string {
+  const bytes = new Uint8Array(buffer as ArrayBuffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToArrayBuffer(value: string): ArrayBuffer | null {
+  try {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  } catch {
+    return null;
+  }
+}
+
 function iso(timestamp: number | null | undefined): string {
   return new Date(timestamp ?? 0).toISOString();
 }
@@ -377,14 +445,58 @@ export async function buildBackupData(
   const highlights: BackupHighlight[] = [];
   const bookmarks: BackupBookmark[] = [];
   const notes: BackupNote[] = [];
+  const chaptersByBook = new Map<string, BackupChapter[]>();
+  const figuresByBook = new Map<string, BackupFigure[]>();
 
   for (const book of activeDocuments) {
-    const [reading, listening, bookHighlights, bookBookmarks] = await Promise.all([
-      getPosition(book.id, 'reading'),
-      getPosition(book.id, 'listening'),
-      listHighlights(book.id),
-      listBookmarks(book.id),
-    ]);
+    const [reading, listening, bookHighlights, bookBookmarks, chapters, figures] =
+      await Promise.all([
+        getPosition(book.id, 'reading'),
+        getPosition(book.id, 'listening'),
+        listHighlights(book.id),
+        listBookmarks(book.id),
+        book.format === 'pdf' ? Promise.resolve([]) : getChapters(book.id),
+        book.format === 'pdf' ? Promise.resolve([]) : getFigures(book.id),
+      ]);
+    if (chapters.length > 0) {
+      chaptersByBook.set(
+        book.id,
+        chapters.map((chapter) => ({
+          id: chapter.id,
+          documentId: chapter.documentId,
+          title: chapter.title,
+          orderIndex: chapter.orderIndex,
+          startPage: chapter.startPage,
+          paragraphs: chapter.paragraphs.map((paragraph) => ({
+            id: paragraph.id,
+            documentId: paragraph.documentId,
+            chapterId: paragraph.chapterId,
+            orderIndex: paragraph.orderIndex,
+            kind: paragraph.kind as ParagraphKind,
+            text: paragraph.text,
+            sourcePage: paragraph.sourcePage,
+            ...(paragraph.blockId ? { blockId: paragraph.blockId } : {}),
+          })),
+        })),
+      );
+    }
+    if (figures.length > 0) {
+      figuresByBook.set(
+        book.id,
+        figures.map((figure) => ({
+          id: figure.id,
+          documentId: figure.documentId,
+          chapterId: figure.chapterId,
+          orderIndex: figure.orderIndex,
+          beforeParagraphId: figure.beforeParagraphId,
+          sourcePage: figure.sourcePage,
+          caption: figure.caption,
+          dataUrl: figure.dataUrl,
+          width: figure.width,
+          height: figure.height,
+        })),
+      );
+    }
     if (reading) {
       readingPositions.push({
         bookId: book.id,
@@ -452,25 +564,50 @@ export async function buildBackupData(
   }
 
   return {
-    books: activeDocuments.map((book) => ({
-      id: book.id,
-      format: book.format,
-      title: book.title,
-      author: book.author,
-      pageCount: book.pageCount,
-      sourceFileName: book.fileName,
-      addedAt: book.createdAt,
-      lastOpenedAt: book.lastOpenedAt,
-      contentHash: book.contentHash,
-      description: book.description,
-      tags: [...book.tags],
-      collection: book.collection,
-      sample: book.sample,
-      hasLocalPdf: book.hasLocalPdf !== false,
-      ...(book.content !== undefined ? { content: book.content } : {}),
-      ...(book.wordCount !== undefined ? { wordCount: book.wordCount } : {}),
-      ...(book.sourceRefs !== undefined ? { sourceRefs: book.sourceRefs } : {}),
-    })),
+    books: activeDocuments.map((book) => {
+      const sourceBytes =
+        book.format !== 'pdf' &&
+        book.pdfBytes &&
+        typeof book.pdfBytes.byteLength === 'number' &&
+        book.pdfBytes.byteLength > 0
+          ? arrayBufferToBase64(book.pdfBytes)
+          : undefined;
+      const chapters = chaptersByBook.get(book.id);
+      const figures = figuresByBook.get(book.id);
+      return {
+        id: book.id,
+        format: book.format,
+        title: book.title,
+        author: book.author,
+        pageCount: book.pageCount,
+        sourceFileName: book.fileName,
+        addedAt: book.createdAt,
+        lastOpenedAt: book.lastOpenedAt,
+        contentHash: book.contentHash,
+        description: book.description,
+        tags: [...book.tags],
+        collection: book.collection,
+        sample: book.sample,
+        hasLocalPdf: book.hasLocalPdf !== false,
+        ...(book.content !== undefined ? { content: book.content } : {}),
+        ...(book.wordCount !== undefined ? { wordCount: book.wordCount } : {}),
+        ...(book.sourceRefs !== undefined ? { sourceRefs: book.sourceRefs } : {}),
+        ...(book.sourceUrl ? { sourceUrl: book.sourceUrl } : {}),
+        ...(book.aliases && book.aliases.length > 0
+          ? { aliases: book.aliases }
+          : {}),
+        ...(book.language ? { language: book.language } : {}),
+        ...(book.ocrStatus ? { ocrStatus: book.ocrStatus } : {}),
+        ...(book.format !== 'pdf' &&
+        book.coverDataUrl !== null &&
+        book.coverDataUrl !== undefined
+          ? { coverDataUrl: book.coverDataUrl }
+          : {}),
+        ...(sourceBytes ? { sourceBase64: sourceBytes } : {}),
+        ...(chapters ? { chapters } : {}),
+        ...(figures ? { figures } : {}),
+      };
+    }),
     readingPositions,
     listeningPositions,
     highlights,
@@ -747,6 +884,110 @@ function parseBackupSourceRefs(
   return refs;
 }
 
+const PARAGRAPH_KINDS = new Set([
+  'body',
+  'heading',
+  'quote',
+  'listItem',
+  'code',
+  'pagePlaceholder',
+]);
+
+function parseBackupChapters(raw: unknown): BackupChapter[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const chapters: BackupChapter[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const chapter = entry as Record<string, unknown>;
+    if (
+      typeof chapter.id !== 'string' ||
+      typeof chapter.documentId !== 'string' ||
+      typeof chapter.title !== 'string' ||
+      typeof chapter.orderIndex !== 'number'
+    ) {
+      continue;
+    }
+    const paragraphs: BackupChapterParagraph[] = [];
+    if (Array.isArray(chapter.paragraphs)) {
+      for (const item of chapter.paragraphs) {
+        if (!item || typeof item !== 'object') continue;
+        const paragraph = item as Record<string, unknown>;
+        if (
+          typeof paragraph.id !== 'string' ||
+          typeof paragraph.documentId !== 'string' ||
+          typeof paragraph.chapterId !== 'string' ||
+          typeof paragraph.text !== 'string' ||
+          typeof paragraph.kind !== 'string' ||
+          !PARAGRAPH_KINDS.has(paragraph.kind)
+        ) {
+          continue;
+        }
+        paragraphs.push({
+          id: paragraph.id,
+          documentId: paragraph.documentId,
+          chapterId: paragraph.chapterId,
+          orderIndex:
+            typeof paragraph.orderIndex === 'number' ? paragraph.orderIndex : paragraphs.length,
+          kind: paragraph.kind as ParagraphKind,
+          text: paragraph.text,
+          sourcePage:
+            typeof paragraph.sourcePage === 'number' ? paragraph.sourcePage : 0,
+          ...(typeof paragraph.blockId === 'string'
+            ? { blockId: paragraph.blockId }
+            : {}),
+        });
+      }
+    }
+    chapters.push({
+      id: chapter.id,
+      documentId: chapter.documentId,
+      title: chapter.title,
+      orderIndex: chapter.orderIndex,
+      startPage: typeof chapter.startPage === 'number' ? chapter.startPage : 0,
+      paragraphs,
+    });
+  }
+  return chapters;
+}
+
+function parseBackupFigures(raw: unknown): BackupFigure[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) return undefined;
+  const figures: BackupFigure[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const figure = entry as Record<string, unknown>;
+    if (
+      typeof figure.id !== 'string' ||
+      typeof figure.documentId !== 'string' ||
+      typeof figure.chapterId !== 'string' ||
+      typeof figure.dataUrl !== 'string' ||
+      !figure.dataUrl.startsWith('data:image/')
+    ) {
+      continue;
+    }
+    figures.push({
+      id: figure.id,
+      documentId: figure.documentId,
+      chapterId: figure.chapterId,
+      orderIndex: typeof figure.orderIndex === 'number' ? figure.orderIndex : figures.length,
+      beforeParagraphId:
+        typeof figure.beforeParagraphId === 'string'
+          ? figure.beforeParagraphId
+          : null,
+      sourcePage: typeof figure.sourcePage === 'number' ? figure.sourcePage : 0,
+      caption: typeof figure.caption === 'string' ? figure.caption : '',
+      dataUrl: figure.dataUrl,
+      width: typeof figure.width === 'number' ? figure.width : 0,
+      height: typeof figure.height === 'number' ? figure.height : 0,
+    });
+  }
+  return figures;
+}
+
 const BackupEnvelopeSchema = Schema.Struct({
   format: Schema.optional(Schema.Unknown),
   version: Schema.optional(Schema.Unknown),
@@ -880,6 +1121,32 @@ export function parseBackupJson(raw: string): BackupParseResult {
       ...(content !== undefined ? { content } : {}),
       ...(wordCount !== undefined ? { wordCount } : {}),
       ...(sourceRefs !== undefined ? { sourceRefs } : {}),
+      ...(typeof item.sourceUrl === 'string' && item.sourceUrl.trim()
+        ? { sourceUrl: item.sourceUrl.trim() }
+        : {}),
+      ...(optionalStringArray(item.aliases)
+        ? { aliases: optionalStringArray(item.aliases) }
+        : {}),
+      ...(typeof item.language === 'string' && item.language.trim()
+        ? { language: item.language.trim() }
+        : {}),
+      ...(item.ocrStatus === 'text' || item.ocrStatus === 'empty'
+        ? { ocrStatus: item.ocrStatus }
+        : {}),
+      ...(typeof item.coverDataUrl === 'string'
+        ? { coverDataUrl: item.coverDataUrl }
+        : item.coverDataUrl === null
+          ? { coverDataUrl: null }
+          : {}),
+      ...(typeof item.sourceBase64 === 'string'
+        ? { sourceBase64: item.sourceBase64 }
+        : {}),
+      ...(parseBackupChapters(item.chapters) !== undefined
+        ? { chapters: parseBackupChapters(item.chapters) }
+        : {}),
+      ...(parseBackupFigures(item.figures) !== undefined
+        ? { figures: parseBackupFigures(item.figures) }
+        : {}),
     });
   }
 
@@ -1614,6 +1881,8 @@ export async function restoreBackup(
   const tx = db.transaction(
     [
       'documents',
+      'chapters',
+      'figures',
       'positions',
       'highlights',
       'bookmarks',
@@ -1626,6 +1895,8 @@ export async function restoreBackup(
     'readwrite',
   );
   const booksStore = tx.objectStore('documents');
+  const chaptersStore = tx.objectStore('chapters');
+  const figuresStore = tx.objectStore('figures');
   const positionsStore = tx.objectStore('positions');
   const highlightsStore = tx.objectStore('highlights');
   const bookmarksStore = tx.objectStore('bookmarks');
@@ -1679,6 +1950,27 @@ export async function restoreBackup(
         ...(backupDocument.sourceRefs !== undefined
           ? { sourceRefs: backupDocument.sourceRefs }
           : {}),
+        ...(backupDocument.sourceUrl !== undefined
+          ? { sourceUrl: backupDocument.sourceUrl }
+          : {}),
+        ...(backupDocument.aliases !== undefined
+          ? { aliases: backupDocument.aliases }
+          : {}),
+        ...(backupDocument.language !== undefined
+          ? { language: backupDocument.language }
+          : {}),
+        ...(backupDocument.ocrStatus !== undefined
+          ? { ocrStatus: backupDocument.ocrStatus }
+          : {}),
+        ...(backupDocument.coverDataUrl !== undefined
+          ? { coverDataUrl: backupDocument.coverDataUrl }
+          : {}),
+        ...(backupDocument.sourceBase64
+          ? { pdfBytes: base64ToArrayBuffer(backupDocument.sourceBase64) ?? existing.pdfBytes }
+          : {}),
+        ...(backupDocument.chapters && backupDocument.chapters.length > 0
+          ? { hasLocalPdf: true }
+          : {}),
       };
       await booksStore.put(updated);
       existingById.set(updated.id, updated);
@@ -1689,6 +1981,9 @@ export async function restoreBackup(
       const contentHash = backupDocument.contentHash ?? backupDocument.id;
       let id = backupDocument.id;
       if (existingById.has(id)) id = `bk_${contentHash.slice(0, 20)}`;
+      const sourceBytes = backupDocument.sourceBase64
+        ? base64ToArrayBuffer(backupDocument.sourceBase64)
+        : null;
       const created: Document = {
         id,
         format: backupDocument.format ?? 'pdf',
@@ -1697,7 +1992,7 @@ export async function restoreBackup(
         fileName: backupDocument.sourceFileName,
         contentHash,
         pageCount: backupDocument.pageCount,
-        coverDataUrl: null,
+        coverDataUrl: backupDocument.coverDataUrl ?? null,
         description: backupDocument.description ?? '',
         tags: backupDocument.tags ?? [],
         collection: backupDocument.collection ?? null,
@@ -1705,14 +2000,16 @@ export async function restoreBackup(
         updatedAt: now,
         lastOpenedAt: backupDocument.lastOpenedAt,
         listenedAt: null,
-        sizeBytes: 0,
-        pdfBytes: new ArrayBuffer(0),
+        sizeBytes: sourceBytes?.byteLength ?? 0,
+        pdfBytes: sourceBytes ?? new ArrayBuffer(0),
         toc: [],
         progressPercent: 0,
         progressChapterTitle: null,
         finished: false,
         sample: backupDocument.sample === true,
-        hasLocalPdf: false,
+        hasLocalPdf:
+          (backupDocument.chapters?.length ?? 0) > 0 ||
+          backupDocument.format === 'markdown',
         dirty: true,
         deletedAt: null,
         ...(backupDocument.content !== undefined
@@ -1724,12 +2021,54 @@ export async function restoreBackup(
         ...(backupDocument.sourceRefs !== undefined
           ? { sourceRefs: backupDocument.sourceRefs }
           : {}),
+        ...(backupDocument.sourceUrl !== undefined
+          ? { sourceUrl: backupDocument.sourceUrl }
+          : {}),
+        ...(backupDocument.aliases !== undefined
+          ? { aliases: backupDocument.aliases }
+          : {}),
+        ...(backupDocument.language !== undefined
+          ? { language: backupDocument.language }
+          : {}),
+        ...(backupDocument.ocrStatus !== undefined
+          ? { ocrStatus: backupDocument.ocrStatus }
+          : {}),
       };
       await booksStore.put(created);
       existingById.set(created.id, created);
       existingByHash.set(created.contentHash, created);
       localIdByBackupId.set(backupDocument.id, created.id);
       booksAdded++;
+    }
+  }
+
+  const backupWithContent = data.books.filter(
+    (item) => (item.chapters && item.chapters.length > 0) || (item.figures && item.figures.length > 0),
+  );
+  for (const backupDocument of backupWithContent) {
+    const localId = localIdByBackupId.get(backupDocument.id) ?? backupDocument.id;
+    const localDoc = existingById.get(localId);
+    if (!localDoc) continue;
+    if (backupDocument.chapters) {
+      const oldChapters = await chaptersStore.index('byDocument').getAll(localId);
+      for (const row of oldChapters) await chaptersStore.delete(row.id);
+      for (const chapter of backupDocument.chapters) {
+        await chaptersStore.put({
+          ...chapter,
+          documentId: localId,
+          paragraphs: chapter.paragraphs.map((paragraph) => ({
+            ...paragraph,
+            documentId: localId,
+          })),
+        });
+      }
+    }
+    if (backupDocument.figures) {
+      const oldFigures = await figuresStore.index('byDocument').getAll(localId);
+      for (const row of oldFigures) await figuresStore.delete(row.id);
+      for (const figure of backupDocument.figures) {
+        await figuresStore.put({ ...figure, documentId: localId });
+      }
     }
   }
 
@@ -1952,6 +2291,21 @@ export async function restoreBackup(
   }
 
   await tx.done;
+
+  if (isTauriRuntime()) {
+    for (const backupDocument of data.books) {
+      if (!backupDocument.sourceBase64) continue;
+      const localId = localIdByBackupId.get(backupDocument.id) ?? backupDocument.id;
+      const localDoc = existingById.get(localId);
+      const bytes = base64ToArrayBuffer(backupDocument.sourceBase64);
+      if (!localDoc || !bytes) continue;
+      try {
+        await storeImportedBytes(localId, bytes, localDoc.fileName);
+      } catch (error) {
+        console.warn('Could not restore original source bytes', error);
+      }
+    }
+  }
 
   const reader = parseReaderSettingsString(data.settings.readerJson);
   const tts = parseTtsString(data.settings.ttsJson);

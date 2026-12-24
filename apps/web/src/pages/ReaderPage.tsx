@@ -34,6 +34,7 @@ import { pdfjsLib } from '../lib/pdf';
 import { positionId } from '../lib/storage';
 import { isTauriRuntime, loadStoredPdf } from '../lib/platform';
 import { ReaderParagraph } from '../components/ReaderParagraph';
+import { TextDocumentReader } from '../components/TextDocumentReader';
 import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { AnnotationExportDialog } from '../components/AnnotationExportDialog';
@@ -117,7 +118,22 @@ function closestParagraphElement(node: Node): HTMLElement | null {
   return element?.closest<HTMLElement>('[data-para-id]') ?? null;
 }
 
+/**
+ * Reader route entry: PDF documents use the paginated PDF reader; every other
+ * local text/image format reflows through the shared text reader.
+ */
 export function ReaderPage() {
+  const { documentId } = useParams<{ documentId: string }>();
+  const book = useAppStore((s) =>
+    s.documents.find((item) => item.id === documentId),
+  );
+  if (book && book.format !== 'pdf') {
+    return <TextDocumentReader book={book} />;
+  }
+  return <PdfReaderPage />;
+}
+
+function PdfReaderPage() {
   const { documentId } = useParams<{ documentId: string }>();
   const [searchParams] = useSearchParams();
   const searchString = searchParams.toString();
@@ -765,7 +781,7 @@ export function ReaderPage() {
 
   // Original PDF document + page rendering.
   useEffect(() => {
-    if (!book) return;
+    if (!book || book.format !== 'pdf') return;
     let cancelled = false;
     let loadingTask: PDFDocumentLoadingTask | null = null;
     setPdfDoc(null);

@@ -142,7 +142,7 @@ export function LibraryPage() {
           </button>
           <Link to="/import" className="btn btn-primary btn-sm">
             <Icon name="plus" size={16} />
-            Import PDF
+            Import &amp; capture
           </Link>
         </div>
       </div>
@@ -152,8 +152,9 @@ export function LibraryPage() {
           <BrandMark />
           <h2>No documents yet</h2>
           <p>
-            Import a text-based or scanned PDF, create a Markdown note, or open
-            the bundled sample to build your local knowledge library.
+            Import PDF, Markdown, text, HTML, EPUB, DOCX or images (with OCR),
+            create a Markdown note, or open the bundled sample to build your
+            local knowledge library.
           </p>
           <div className="empty-actions">
             <button
@@ -165,7 +166,7 @@ export function LibraryPage() {
               New note
             </button>
             <Link to="/import" className="btn btn-primary">
-              Import a PDF
+              Import or capture
             </Link>
             <button
               type="button"

@@ -364,7 +364,9 @@ export function CommandPalette({
           label: isNote ? `Open note: ${book.title}` : `Open ${book.title}`,
           subtitle: isNote
             ? `Markdown note · ${book.wordCount ?? 0} words`
-            : book.author?.trim() || 'Unknown author',
+            : book.pageCount > 0
+              ? book.author?.trim() || 'Unknown author'
+              : `${book.format.toUpperCase()} · ${book.author?.trim() || `${book.wordCount ?? 0} words`}`,
           keywords: [
             book.title,
             book.author,
@@ -380,7 +382,7 @@ export function CommandPalette({
             }
             if (book.hasLocalPdf === false) {
               toast(
-                'The PDF for this book isn’t on this device. Import it from Library.',
+                'This document isn’t stored on this device yet. Import it from Library.',
                 { tone: 'error' },
               );
               navigate('/import');
@@ -406,10 +408,22 @@ export function CommandPalette({
       {
         id: 'library-import',
         group: 'Library',
-        label: 'Import PDF',
+        label: 'Import & capture',
         subtitle:
-          'Text-based PDFs import directly. Scanned PDFs can use on-device OCR; password-protected PDFs aren’t supported.',
-        keywords: ['add book', 'open file', 'scanned', 'ocr'],
+          'Import PDF, Markdown, text, HTML, EPUB, DOCX and images (OCR), paste Markdown/HTML, or clip a URL on desktop.',
+        keywords: [
+          'add book',
+          'open file',
+          'scanned',
+          'ocr',
+          'markdown',
+          'epub',
+          'docx',
+          'html',
+          'paste',
+          'capture',
+          'url',
+        ],
         icon: 'upload',
         onRun: () => navigate('/import'),
       },
@@ -417,7 +431,7 @@ export function CommandPalette({
         id: 'search-library',
         group: 'Library',
         label: 'Search library',
-        subtitle: 'Search every note and PDF passage offline',
+        subtitle: 'Search every note, PDF, EPUB, HTML, DOCX and OCR passage offline',
         keywords: ['find', 'notes', 'pdf', 'passages', 'index', 'query'],
         icon: 'search',
         onRun: () => navigate('/search'),

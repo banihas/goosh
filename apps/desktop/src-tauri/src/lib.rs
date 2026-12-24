@@ -8,6 +8,7 @@
 mod coding;
 mod core_bridge;
 mod db;
+mod fetch;
 mod files;
 mod keychain;
 mod library_search;
@@ -531,8 +532,20 @@ async fn dialog_pick_pdf(app: tauri::AppHandle) -> Result<Option<String>, String
 }
 
 #[tauri::command]
+async fn dialog_pick_import_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    files::pick_import_paths(app).await
+}
+
+#[tauri::command]
 async fn dialog_pick_backup(app: tauri::AppHandle) -> Result<Option<String>, String> {
     files::pick_backup_path(app).await
+}
+
+/* ---------- Desktop-only URL clipping fetch ---------- */
+
+#[tauri::command]
+async fn fetch_url(url: String) -> Result<fetch::FetchUrlResponse, String> {
+    fetch::fetch_url(url).await
 }
 
 #[tauri::command]
@@ -789,7 +802,9 @@ pub fn run() {
             pdf_load,
             pdf_delete,
             dialog_pick_pdf,
+            dialog_pick_import_files,
             dialog_pick_backup,
+            fetch_url,
             dialog_save_file,
             fs_read_file,
             fs_read_text_file,

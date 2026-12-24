@@ -81,12 +81,34 @@ async function invokeBytes(cmd: string, args?: Record<string, unknown>): Promise
   return copy.buffer;
 }
 
-export async function fileFromPath(path: string, mimeType = 'application/pdf'): Promise<File> {
+export function mimeTypeForFileName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown';
+  if (lower.endsWith('.txt') || lower.endsWith('.text') || lower.endsWith('.log')) {
+    return 'text/plain';
+  }
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+  if (lower.endsWith('.xhtml')) return 'application/xhtml+xml';
+  if (lower.endsWith('.epub')) return 'application/epub+zip';
+  if (lower.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'application/octet-stream';
+}
+
+const IMPORTABLE_EXTENSION = /\.(pdf|md|markdown|txt|text|log|html?|xhtml|epub|docx|png|jpe?g|webp|gif)$/i;
+
+export async function fileFromPath(path: string, mimeType?: string): Promise<File> {
   const [bytes, name] = await Promise.all([
     invokeBytes('fs_read_file', { path }),
     invoke<string>('fs_file_name', { path }),
   ]);
-  const file = new File([bytes], name, { type: mimeType });
+  const file = new File([bytes], name, { type: mimeType ?? mimeTypeForFileName(name) });
   sourcePaths.set(file, path);
   return file;
 }
@@ -96,6 +118,54 @@ export async function pickPdfFiles(): Promise<File[]> {
   const path = await invoke<string | null>('dialog_pick_pdf');
   if (!path) return [];
   return [await fileFromPath(path, 'application/pdf')];
+}
+
+/** Native multi-file picker covering every importable document format. */
+export async function pickImportFiles(): Promise<File[]> {
+  if (!isTauriRuntime()) return [];
+  const paths = await invoke<string[]>('dialog_pick_import_files');
+  if (!paths || paths.length === 0) return [];
+  const files = await Promise.all(
+    paths.map((path) => fileFromPath(path).catch(() => null)),
+  );
+  return files.filter((file): file is File => file !== null);
+}
+
+/** Stores original bytes for an imported (non-PDF) document on desktop. */
+export async function storeImportedBytes(
+  documentId: string,
+  bytes: ArrayBuffer,
+  fileName: string,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('pdf_store_bytes', {
+    documentId,
+    fileName,
+    bytesBase64: arrayBufferToBase64(bytes),
+  });
+}
+
+export interface FetchedUrlResponse {
+  finalUrl: string;
+  contentType: string;
+  bytes: ArrayBuffer;
+}
+
+/** Desktop-only user-initiated page fetch for URL clipping. */
+export async function fetchUrlForClip(url: string): Promise<FetchedUrlResponse> {
+  if (!isTauriRuntime()) {
+    throw new Error('URL clipping is only available in the desktop app.');
+  }
+  const response = await invoke<{
+    finalUrl: string;
+    contentType: string;
+    bodyBase64: string;
+  }>('fetch_url', { url });
+  return {
+    finalUrl: response.finalUrl,
+    contentType: response.contentType,
+    bytes: base64ToArrayBuffer(response.bodyBase64),
+  };
 }
 
 export async function pickBackupFile(): Promise<File | null> {
@@ -142,6 +212,13 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return btoa(binary);
+}
+
+function base64ToArrayBuffer(value: string): ArrayBuffer {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }
 
 /**
@@ -196,7 +273,9 @@ export function onNativePdfDrop(listener: DropListener): () => void {
       .then(async ({ getCurrentWebview }) => {
         await getCurrentWebview().onDragDropEvent((event) => {
           if (event.payload.type !== 'drop') return;
-          const paths = event.payload.paths.filter((path) => /\.pdf$/i.test(path));
+          const paths = event.payload.paths.filter((path) =>
+            IMPORTABLE_EXTENSION.test(path),
+          );
           if (paths.length === 0) return;
           void Promise.all(
             paths.map((path) => fileFromPath(path).catch(() => null)),

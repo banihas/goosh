@@ -131,6 +131,47 @@ export async function disposeOcrWorker(): Promise<void> {
   await disposeWorker();
 }
 
+/**
+ * Runs on-device OCR on a single image (used by image document imports).
+ * Reuses the shared bundled Tesseract worker; rejects with ImportError when
+ * OCR is unavailable so callers can fail closed with a clear message.
+ */
+export async function recognizeImageText(
+  image: Blob | string,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (ratio: number) => void;
+  } = {},
+): Promise<string> {
+  const { signal, onProgress } = options;
+  checkAborted(signal);
+  if (!ocrRuntimeSupported()) {
+    throw new ImportError({
+      code: 'ocr-failed',
+      title: 'On-device OCR unavailable',
+      message: OCR_COPY.unavailable,
+      actions: ['choose'],
+    });
+  }
+  const worker = await getWorker(onProgress);
+  checkAborted(signal);
+  try {
+    const result = await worker.recognize(image);
+    checkAborted(signal);
+    return result.data?.text?.trim() ?? '';
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    if (error instanceof ImportError) throw error;
+    await disposeWorker();
+    throw new ImportError({
+      code: 'ocr-failed',
+      title: "OCR couldn't read this image",
+      message: 'On-device OCR failed while reading this image. Try again or choose another file.',
+      actions: ['choose', 'retry'],
+    });
+  }
+}
+
 function checkAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     const error = new Error('Import cancelled');

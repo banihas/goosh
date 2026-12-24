@@ -45,7 +45,11 @@ export function BookMetadataDialog({
     try {
       await updateDocumentMetadata(book.id, {
         title: title.trim() || book.title,
-        author: author.trim() || (book.format === 'markdown' ? '' : 'Unknown author'),
+        author:
+          author.trim() ||
+          (book.format === 'markdown' || book.pageCount === 0
+            ? ''
+            : 'Unknown author'),
         description: description.trim(),
         tags: tags
           .split(',')
@@ -61,7 +65,13 @@ export function BookMetadataDialog({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={book?.format === 'markdown' ? 'Edit note details' : 'Edit book details'}>
+    <Modal open={open} onClose={onClose} title={
+        book?.format === 'markdown'
+          ? 'Edit note details'
+          : book?.format === 'pdf'
+            ? 'Edit book details'
+            : 'Edit document details'
+      }>
       <form className="modal-form" onSubmit={submit}>
         <label className="field-label">
           Title

@@ -150,6 +150,14 @@ export interface Document {
   wordCount?: number;
   /** Passage anchors attached by "Send to note". */
   sourceRefs?: NoteSourceRef[];
+  /** Original web page URL for clipped documents. */
+  sourceUrl?: string;
+  /** Alternate titles / aliases from frontmatter or metadata. */
+  aliases?: string[];
+  /** BCP 47 language tag when known. */
+  language?: string;
+  /** OCR outcome for image documents. */
+  ocrStatus?: 'text' | 'empty';
 }
 
 export type PositionKind = 'reading' | 'listening';
@@ -698,7 +706,15 @@ export type ImportErrorCode =
   | 'failed'
   | 'ocr-page-limit'
   | 'ocr-failed'
-  | 'ocr-no-text';
+  | 'ocr-no-text'
+  | 'unsupported'
+  | 'too-large'
+  | 'empty'
+  | 'encrypted'
+  | 'corrupt'
+  | 'url-scheme'
+  | 'url-failed'
+  | 'url-too-large';
 
 export interface ImportErrorInfo {
   code: ImportErrorCode;
@@ -713,6 +729,17 @@ export interface ImportProgress {
   stage: string;
   current: number;
   total: number;
+}
+
+/** What was extracted from an imported file, shown in the import queue. */
+export interface ImportSummary {
+  format: DocumentFormat;
+  chapters: number;
+  paragraphs: number;
+  figures: number;
+  words: number;
+  ocr?: 'text' | 'empty';
+  sourceUrl?: string;
 }
 
 export interface DocumentDetails {

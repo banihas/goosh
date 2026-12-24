@@ -5,6 +5,7 @@ import { BookCover } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu, type MenuAction } from './ui';
 import { formatLabel, isNoteDocument } from '../lib/notes';
+import { FormatBadge } from './FormatBadge';
 
 function useBookActions(
   book: Document,
@@ -23,6 +24,10 @@ function useBookActions(
   const percent = Math.round(book.progressPercent);
   const isNote = isNoteDocument(book);
   const metadataOnly = !isNote && book.hasLocalPdf === false;
+  const canListen =
+    !isNote &&
+    !metadataOnly &&
+    !(book.format === 'image' && book.ocrStatus === 'empty');
   const inQueue = queue.some((item) => item.documentId === book.id);
   const readHref = isNote
     ? `/note/${book.id}`
@@ -83,7 +88,11 @@ function useBookActions(
       : []),
     {
       key: 'delete',
-      label: isNote ? 'Delete note' : 'Delete book',
+      label: isNote
+        ? 'Delete note'
+        : book.format === 'pdf'
+          ? 'Delete book'
+          : 'Delete document',
       icon: 'trash',
       danger: true,
       onSelect: () => {
@@ -101,6 +110,7 @@ function useBookActions(
     metadataOnly,
     readHref,
     isNote,
+    canListen,
   };
 }
 
@@ -126,6 +136,7 @@ export function BookCard({
     metadataOnly,
     readHref,
     isNote,
+    canListen,
   } = useBookActions(book, onEdit, onDelete);
   const isCurrent = book.id === activeDocumentId;
 
@@ -155,7 +166,7 @@ export function BookCard({
             aria-label={listenLabel(playingThis, book.title)}
             title={playingThis ? 'Pause' : 'Listen'}
             onClick={toggleListen}
-            disabled={metadataOnly}
+            disabled={!canListen}
           >
             <Icon name={playingThis ? 'pause' : 'play'} size={18} />
           </button>
@@ -166,9 +177,11 @@ export function BookCard({
           {book.title}
         </Link>
         <span className="book-card-author">
-          {isNote ? `${book.wordCount ?? 0} words` : book.author}
+          {isNote || !book.author
+            ? `${book.wordCount ?? 0} words`
+            : book.author}
         </span>
-        <span className="format-badge">{formatLabel(book.format)}</span>
+        <FormatBadge format={book.format} />
         {isCurrent || percent > 0 ? (
           <span className="book-card-status">
             {isCurrent ? 'Current' : null}
@@ -246,6 +259,7 @@ export function BookRow({
     metadataOnly,
     readHref,
     isNote,
+    canListen,
   } = useBookActions(book, onEdit, onDelete);
   const isCurrent = book.id === activeDocumentId;
   const queueIndex = queue.findIndex((item) => item.documentId === book.id);
@@ -300,7 +314,7 @@ export function BookRow({
           {book.title}
         </Link>
         <div className="track-meta">
-          <span className="format-badge">{formatLabel(book.format)}</span>
+          <FormatBadge format={book.format} />
           {isNote ? (
             <>
               <span className="dot" aria-hidden="true">
@@ -310,15 +324,20 @@ export function BookRow({
             </>
           ) : (
             <>
-              <span>{book.author}</span>
+              <span>{book.author || formatLabel(book.format)}</span>
               <span className="dot" aria-hidden="true">
                 ·
               </span>
               {mode === 'listening' ? (
                 <span>{listeningChapter}</span>
-              ) : (
+              ) : book.pageCount > 0 ? (
                 <span>
                   {book.pageCount} pages
+                  {percent > 0 ? ` · ${percent}% read` : ''}
+                </span>
+              ) : (
+                <span>
+                  {book.wordCount ?? 0} words
                   {percent > 0 ? ` · ${percent}% read` : ''}
                 </span>
               )}
@@ -408,7 +427,7 @@ export function BookRow({
                   : 'Listen'
             }
             onClick={toggleListen}
-            disabled={metadataOnly}
+            disabled={!canListen}
           >
             <Icon name={playingThis ? 'pause' : 'play'} size={18} />
           </button>

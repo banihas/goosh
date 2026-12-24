@@ -480,7 +480,7 @@ describe('Command palette search entry', () => {
     expect(
       buttons.some((button) => button.textContent?.includes('Filter library list')),
     ).toBe(true);
-    expect(buttons.some((button) => button.textContent?.includes('Import PDF'))).toBe(true);
+    expect(buttons.some((button) => button.textContent?.includes('Import & capture'))).toBe(true);
 
     await act(async () => {
       searchCommand!.click();

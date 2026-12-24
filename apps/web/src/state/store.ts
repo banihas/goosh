@@ -7,12 +7,14 @@ import {
   type AppSettings,
   type Document,
   type DocumentDetails,
+  type DocumentFormat,
   type Bookmark,
   type Collection,
   type CollectionDocument,
   type Highlight,
   type ImportErrorInfo,
   type ImportProgress,
+  type ImportSummary,
   type LibraryPrefs,
   type NarrationState,
   type NoteSourceRef,
@@ -71,7 +73,11 @@ import {
   highlightSourceRef,
   sourceRefKey,
 } from '../lib/notes';
-import { storeImportedPdf } from '../lib/platform';
+import {
+  isTauriRuntime,
+  storeImportedBytes,
+  storeImportedPdf,
+} from '../lib/platform';
 import {
   clearSearchIndex,
   ensureSearchIndex,
@@ -81,6 +87,20 @@ import {
 } from '../lib/search/api';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
+import { ImportError as ImportPipelineError } from '../lib/importErrors';
+import {
+  detectImportKind,
+  importMarkdownText,
+  parseNonPdfFile,
+} from '../lib/import';
+import { parsePastedHtml } from '../lib/import/htmlImport';
+import { clipUrlToParsedDocument, validateClipUrl } from '../lib/import/urlClip';
+import type {
+  ImportEntryResult,
+  ImportRunOptions,
+  ParsedImport,
+  PasteImportInput,
+} from '../lib/import/types';
 import { normalizeTextFilter } from '../lib/textFilter';
 import { normalizeStudySettings } from '../lib/study/settings';
 import { normalizeReaderTheme } from '../lib/theme';
@@ -305,6 +325,10 @@ interface AppState {
   setActiveDocument: (documentId: string) => Promise<void>;
   loadDocumentDetails: (documentId: string) => Promise<DocumentDetails | null>;
   importFile: (file: File, options?: { sample?: boolean }) => Promise<string | null>;
+  importFileEntry: (file: File, options?: ImportRunOptions) => Promise<ImportEntryResult>;
+  importPdfEntry: (file: File, options?: { sample?: boolean }) => Promise<ImportEntryResult>;
+  importPasted: (input: PasteImportInput) => Promise<ImportEntryResult>;
+  clipUrl: (url: string) => Promise<ImportEntryResult>;
   importSample: () => Promise<string | null>;
   retryImport: () => Promise<string | null>;
   importFileWithOcr: () => Promise<string | null>;
@@ -585,6 +609,7 @@ async function persistRagBooks(
 }
 
 let initStarted = false;
+let detailsLoadSeq = 0;
 let currentAbort: AbortController | null = null;
 let lastAttemptedFile: File | null = null;
 let lastImportWasSample = false;
@@ -780,6 +805,108 @@ function remapExtractedToExisting(
   };
 }
 
+function importFailureInfo(
+  error: unknown,
+  fallbackTitle: string,
+  fallbackMessage: string,
+): ImportErrorInfo {
+  if (error instanceof ImportPipelineError) return error.info;
+  const message = error instanceof Error ? error.message : '';
+  if (/password|encrypted|drm/i.test(message)) {
+    return {
+      code: 'encrypted',
+      title: 'Encrypted document',
+      message:
+        'This file is encrypted or password-protected and cannot be imported.',
+      actions: ['choose'],
+    };
+  }
+  if (/too large|exceed|limit/i.test(message)) {
+    return {
+      code: 'too-large',
+      title: 'File is too large',
+      message: message || fallbackMessage,
+      actions: ['choose'],
+    };
+  }
+  console.error('Import failed', error);
+  return {
+    code: 'failed',
+    title: fallbackTitle,
+    message: fallbackMessage,
+    actions: ['choose', 'retry'],
+  };
+}
+
+function summaryForParsed(parsed: ParsedImport): ImportSummary {
+  const paragraphs = parsed.chapters.reduce(
+    (sum, chapter) => sum + chapter.paragraphs.length,
+    0,
+  );
+  return {
+    ...parsed.summary,
+    format: parsed.document.format,
+    chapters: parsed.chapters.length,
+    paragraphs,
+    figures: parsed.figures.length,
+  };
+}
+
+/**
+ * Persists a parsed import atomically-ish: rows first, then desktop original
+ * bytes (rolling back the document on failure), then immediate search index.
+ * Throws so callers fail closed with a per-file error and no partial document.
+ */
+async function saveParsedImport(
+  parsed: ParsedImport,
+  originalBytes: ArrayBuffer | null,
+): Promise<{ documentId: string; summary: ImportSummary }> {
+  const state = useAppStore.getState();
+  const document = parsed.document;
+  if (document.contentHash) {
+    const existing = state.documents.find(
+      (item) =>
+        item.contentHash === document.contentHash &&
+        (item.deletedAt ?? null) === null,
+    );
+    if (existing) {
+      throw new ImportPipelineError({
+        code: 'duplicate',
+        title: `${existing.title} is already in your library`,
+        message:
+          'This file is already imported. Open it from your library, or choose a different file.',
+        actions: ['open', 'choose'],
+        existingDocumentId: existing.id,
+      });
+    }
+  }
+  if (!isTauriRuntime() && originalBytes && document.pdfBytes.byteLength === 0) {
+    document.pdfBytes = originalBytes;
+  }
+  await putDocumentDetails(document, parsed.chapters, parsed.figures);
+  if (isTauriRuntime() && originalBytes) {
+    try {
+      await storeImportedBytes(document.id, originalBytes, document.fileName);
+    } catch (error) {
+      console.warn('Could not store the imported source file', error);
+      await deleteDocumentCascade(document.id).catch(() => null);
+      await removeDocumentFromSearch(document.id).catch(() => undefined);
+      throw new ImportPipelineError({
+        code: 'failed',
+        title: "Couldn't save this file",
+        message:
+          'The extracted text could not be saved with its source file. Check disk space and try again.',
+        actions: ['choose', 'retry'],
+      });
+    }
+  }
+  await indexDocument(document.id).catch((error) => {
+    console.warn('Could not index imported document', error);
+  });
+  await state.refreshDocuments();
+  return { documentId: document.id, summary: summaryForParsed(parsed) };
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   ready: false,
   documents: [],
@@ -888,10 +1015,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? settings.activeDocumentId
           : null;
       if (activeId) {
-        await get().loadDocumentDetails(activeId);
-        const details = get().details;
+        const details = await get().loadDocumentDetails(activeId);
         const book = documents.find((b) => b.id === activeId);
-        if (details && book) {
+        if (details && book && details.documentId === activeId) {
           loadEngineForBook(book, details, settings, {
             chapterId:
               details.listeningPosition?.chapterId ??
@@ -1707,6 +1833,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async loadDocumentDetails(documentId) {
+    const seq = ++detailsLoadSeq;
     set({ detailsLoading: true });
     try {
       const [chapters, figures, readingPosition, listeningPosition, bookmarks, highlights] =
@@ -1727,11 +1854,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         bookmarks,
         highlights,
       };
-      set({ details, selectedDocumentId: documentId, detailsLoading: false });
+      // A newer request (for example switching documents while init is still
+      // loading) wins; stale loads must never overwrite the active document.
+      if (seq === detailsLoadSeq) {
+        set({ details, selectedDocumentId: documentId, detailsLoading: false });
+      }
       return details;
     } catch (error) {
       console.error('Failed to load book details', error);
-      set({ detailsLoading: false });
+      if (seq === detailsLoadSeq) set({ detailsLoading: false });
       return null;
     }
   },
@@ -1742,7 +1873,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const sameBook = get().settings.activeDocumentId === documentId;
     await get().applySettings({ activeDocumentId: documentId });
     const details = await get().loadDocumentDetails(documentId);
-    if (!details) return;
+    if (!details || details.documentId !== documentId) return;
     const engine = getEngine();
     if (!sameBook || engine.state().documentId !== documentId || engine.state().sentenceCount === 0) {
       loadEngineForBook(book, details, get().settings, {
@@ -1759,6 +1890,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async importFile(file, options = {}) {
+    const result = await get().importFileEntry(file, options);
+    return result.documentId;
+  },
+
+  async importPdfEntry(file, options = {}) {
     const isSample = Boolean(options.sample);
     lastAttemptedFile = file;
     lastImportWasSample = isSample;
@@ -1811,7 +1947,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           existingDocumentId: existing.id,
         };
         set({ importUi: { ...EMPTY_IMPORT_UI, error: info } });
-        return null;
+        return {
+          documentId: null,
+          format: 'pdf',
+          cancelled: false,
+          error: info,
+          summary: null,
+        };
       }
       if (existing && existing.hasLocalPdf === false) {
         const remapped = remapExtractedToExisting(extracted, existing);
@@ -1857,11 +1999,32 @@ export const useAppStore = create<AppState>((set, get) => ({
         `Imported “${existing ? existing.title : extracted.book.title}”`,
         { tone: 'success' },
       );
-      return importedBookId;
+      return {
+        documentId: importedBookId,
+        format: 'pdf',
+        cancelled: false,
+        error: null,
+        summary: {
+          format: 'pdf',
+          chapters: extracted.chapters.length,
+          paragraphs: extracted.chapters.reduce(
+            (sum, chapter) => sum + chapter.paragraphs.length,
+            0,
+          ),
+          figures: extracted.figures.length,
+          words: 0,
+        },
+      };
     } catch (error) {
       if (isAbortError(error)) {
         set({ importUi: EMPTY_IMPORT_UI });
-        return null;
+        return {
+          documentId: null,
+          format: 'pdf',
+          cancelled: true,
+          error: null,
+          summary: null,
+        };
       }
       let info: ImportErrorInfo;
       if (error instanceof ImportError) {
@@ -1880,7 +2043,340 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().applySettings({ sampleSeeded: true });
       }
       set({ importUi: { ...EMPTY_IMPORT_UI, fileName: file.name, error: info } });
-      return null;
+      return {
+        documentId: null,
+        format: 'pdf',
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
+    } finally {
+      if (currentAbort === controller) currentAbort = null;
+    }
+  },
+
+  async importFileEntry(file, options = {}) {
+    let kind: DocumentFormat;
+    try {
+      kind = await detectImportKind(file);
+    } catch (error) {
+      const info = importFailureInfo(
+        error,
+        "Couldn't read this file",
+        'The file type could not be determined. Choose another file.',
+      );
+      return {
+        documentId: null,
+        format: null,
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
+    }
+    if (kind === 'pdf') {
+      return get().importPdfEntry(file, { sample: options.sample });
+    }
+    lastAttemptedFile = file;
+    lastImportWasSample = false;
+    currentAbort?.abort();
+    const controller = new AbortController();
+    currentAbort = controller;
+    set({
+      importUi: {
+        active: true,
+        fileName: file.name,
+        stage: 'Reading file',
+        current: 0,
+        total: 1,
+        error: null,
+        isSample: false,
+      },
+    });
+    const onProgress = (progress: ImportProgress) => {
+      if (currentAbort !== controller) return;
+      set({
+        importUi: {
+          ...get().importUi,
+          active: true,
+          stage: progress.stage,
+          current: progress.current,
+          total: progress.total,
+        },
+      });
+    };
+    try {
+      const parsed = await parseNonPdfFile(kind, file, {
+        signal: controller.signal,
+        onProgress,
+        now: Date.now(),
+        recognizeImage: options.recognizeImage,
+      });
+      if (controller.signal.aborted) {
+        set({ importUi: EMPTY_IMPORT_UI });
+        return {
+          documentId: null,
+          format: kind,
+          cancelled: true,
+          error: null,
+          summary: null,
+        };
+      }
+      const { documentId, summary } = await saveParsedImport(
+        parsed,
+        parsed.originalBytes,
+      );
+      set({ importUi: EMPTY_IMPORT_UI });
+      if (parsed.document.format !== 'markdown') {
+        await get().setActiveDocument(documentId);
+      }
+      get().noteLocalMutation();
+      const ocrNote =
+        summary.ocr === 'empty'
+          ? ' — no text recognized; image kept'
+          : summary.ocr === 'text'
+            ? ' with OCR text'
+            : '';
+      get().toast(`Imported “${parsed.document.title}”${ocrNote}`, {
+        tone: 'success',
+      });
+      return {
+        documentId,
+        format: parsed.document.format,
+        cancelled: false,
+        error: null,
+        summary,
+      };
+    } catch (error) {
+      if (isAbortError(error)) {
+        set({ importUi: EMPTY_IMPORT_UI });
+        return {
+          documentId: null,
+          format: kind,
+          cancelled: true,
+          error: null,
+          summary: null,
+        };
+      }
+      const info = importFailureInfo(
+        error,
+        "Couldn't import this file",
+        'The file could not be read. Check that it is a supported format and try again.',
+      );
+      set({ importUi: { ...EMPTY_IMPORT_UI, fileName: file.name, error: info } });
+      return {
+        documentId: null,
+        format: kind,
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
+    } finally {
+      if (currentAbort === controller) currentAbort = null;
+    }
+  },
+
+  async importPasted(input) {
+    const text = input.text ?? '';
+    const html = (input.html ?? '').trim();
+    const trimmedText = text.trim();
+    const looksHtml =
+      html.length > 0 ||
+      /^\s*<(!doctype html|html|body|article|main|section|div|p|h[1-6]|table|ul|ol|blockquote|pre|figure)\b/i.test(
+        text,
+      );
+    if (!trimmedText && !html) {
+      const info: ImportErrorInfo = {
+        code: 'empty',
+        title: 'Nothing to capture',
+        message: 'Paste some Markdown or HTML, or choose a file to import.',
+        actions: ['choose'],
+      };
+      return {
+        documentId: null,
+        format: null,
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
+    }
+    try {
+      let parsed: ParsedImport;
+      if (looksHtml) {
+        const sourceHtml = html || text;
+        const result = await parsePastedHtml(sourceHtml, {
+          title: input.title?.trim() || undefined,
+          now: Date.now(),
+        });
+        if (result.chapters.every((chapter) => chapter.paragraphs.length === 0)) {
+          throw new ImportPipelineError({
+            code: 'empty',
+            title: 'No article text found',
+            message: 'The pasted HTML had no readable article text. Try pasting the visible text instead.',
+            actions: ['choose'],
+          });
+        }
+        parsed = {
+          document: result.document,
+          chapters: result.chapters,
+          figures: result.figures,
+          originalBytes: result.originalBytes,
+          summary: {
+            format: 'html',
+            chapters: result.chapters.length,
+            paragraphs: result.chapters.reduce(
+              (sum, chapter) => sum + chapter.paragraphs.length,
+              0,
+            ),
+            figures: result.figures.length,
+            words: result.wordCount,
+          },
+        };
+      } else {
+        parsed = await importMarkdownText(text, {
+          title: input.title?.trim() || undefined,
+          fileName: 'pasted-note.md',
+          now: Date.now(),
+        });
+      }
+      const { documentId, summary } = await saveParsedImport(
+        parsed,
+        parsed.originalBytes,
+      );
+      if (parsed.document.format !== 'markdown') {
+        await get().setActiveDocument(documentId);
+      }
+      get().noteLocalMutation();
+      get().toast(
+        parsed.document.format === 'markdown'
+          ? `Created note “${parsed.document.title}”`
+          : `Saved “${parsed.document.title}” from pasted HTML`,
+        { tone: 'success' },
+      );
+      return {
+        documentId,
+        format: parsed.document.format,
+        cancelled: false,
+        error: null,
+        summary,
+      };
+    } catch (error) {
+      const info = importFailureInfo(
+        error,
+        "Couldn't capture pasted content",
+        'Try pasting again or paste plain text instead.',
+      );
+      return {
+        documentId: null,
+        format: looksHtml ? 'html' : 'markdown',
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
+    }
+  },
+
+  async clipUrl(url) {
+    try {
+      validateClipUrl(url);
+    } catch (error) {
+      const info =
+        error instanceof ImportPipelineError
+          ? error.info
+          : importFailureInfo(error, 'Enter a valid URL', 'Use an http:// or https:// page address.');
+      return {
+        documentId: null,
+        format: null,
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
+    }
+    currentAbort?.abort();
+    const controller = new AbortController();
+    currentAbort = controller;
+    set({
+      importUi: {
+        active: true,
+        fileName: url.trim(),
+        stage: 'Fetching page',
+        current: 0,
+        total: 1,
+        error: null,
+        isSample: false,
+      },
+    });
+    try {
+      const clipped = await clipUrlToParsedDocument(url, {
+        signal: controller.signal,
+        now: Date.now(),
+      });
+      if (controller.signal.aborted) {
+        set({ importUi: EMPTY_IMPORT_UI });
+        return {
+          documentId: null,
+          format: clipped.document.format,
+          cancelled: true,
+          error: null,
+          summary: null,
+        };
+      }
+      set({
+        importUi: {
+          ...get().importUi,
+          stage: 'Saving clipped page',
+          current: 1,
+          total: 1,
+        },
+      });
+      const parsed: ParsedImport = {
+        document: clipped.document,
+        chapters: clipped.chapters,
+        figures: clipped.figures,
+        originalBytes: clipped.originalBytes,
+        summary: clipped.summary,
+      };
+      const { documentId, summary } = await saveParsedImport(
+        parsed,
+        parsed.originalBytes,
+      );
+      set({ importUi: EMPTY_IMPORT_UI });
+      await get().setActiveDocument(documentId);
+      get().noteLocalMutation();
+      get().toast(`Clipped “${parsed.document.title}”`, { tone: 'success' });
+      return {
+        documentId,
+        format: parsed.document.format,
+        cancelled: false,
+        error: null,
+        summary: { ...summary, sourceUrl: clipped.summary.sourceUrl },
+      };
+    } catch (error) {
+      if (isAbortError(error)) {
+        set({ importUi: EMPTY_IMPORT_UI });
+        return {
+          documentId: null,
+          format: null,
+          cancelled: true,
+          error: null,
+          summary: null,
+        };
+      }
+      const info =
+        error instanceof ImportPipelineError
+          ? error.info
+          : importFailureInfo(
+              error,
+              "Couldn't fetch this page",
+              'Check the address and your connection, or paste the page content instead.',
+            );
+      set({ importUi: { ...EMPTY_IMPORT_UI, fileName: url.trim(), error: info } });
+      return {
+        documentId: null,
+        format: null,
+        cancelled: false,
+        error: info,
+        summary: null,
+      };
     } finally {
       if (currentAbort === controller) currentAbort = null;
     }

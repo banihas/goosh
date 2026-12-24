@@ -257,6 +257,13 @@ export function createNoteDocument(input: {
   title?: string;
   content?: string;
   tags?: string[];
+  aliases?: string[];
+  author?: string;
+  language?: string;
+  fileName?: string;
+  description?: string;
+  contentHash?: string;
+  sourceUrl?: string;
   sourceRefs?: NoteSourceRef[];
   now?: number;
 }): Document {
@@ -268,12 +275,12 @@ export function createNoteDocument(input: {
     id,
     format: 'markdown',
     title,
-    author: '',
-    fileName: `${slugifyTitle(title)}.md`,
-    contentHash: '',
+    author: input.author?.trim() ?? '',
+    fileName: input.fileName?.trim() || `${slugifyTitle(title)}.md`,
+    contentHash: input.contentHash ?? '',
     pageCount: 0,
     coverDataUrl: null,
-    description: '',
+    description: input.description?.trim() ?? '',
     tags: input.tags ?? [],
     collection: null,
     createdAt: now,
@@ -292,6 +299,9 @@ export function createNoteDocument(input: {
     deletedAt: null,
     content,
     wordCount: countNoteWords(content),
+    ...(input.aliases && input.aliases.length > 0 ? { aliases: input.aliases } : {}),
+    ...(input.language?.trim() ? { language: input.language.trim() } : {}),
+    ...(input.sourceUrl?.trim() ? { sourceUrl: input.sourceUrl.trim() } : {}),
     ...(input.sourceRefs && input.sourceRefs.length > 0
       ? { sourceRefs: input.sourceRefs }
       : {}),

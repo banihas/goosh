@@ -46,15 +46,9 @@ interface PdfTextContent {
 const { OPS, Util } = pdfjsLib;
 const PAGE_EXTRACTION_CONCURRENCY = 4;
 
-export class ImportError extends Error {
-  readonly info: ImportErrorInfo;
+import { ImportError } from './importErrors';
 
-  constructor(info: ImportErrorInfo) {
-    super(info.message);
-    this.name = 'ImportError';
-    this.info = info;
-  }
-}
+export { ImportError, isAbortError } from './importErrors';
 
 function errorInfo(
   code: ImportErrorCode,
@@ -63,12 +57,6 @@ function errorInfo(
   actions: ImportErrorInfo['actions'],
 ): ImportErrorInfo {
   return { code, title, message, actions };
-}
-
-export function isAbortError(error: unknown): boolean {
-  return (
-    error instanceof DOMException && error.name === 'AbortError'
-  ) || (error instanceof Error && error.name === 'AbortError');
 }
 
 export interface ExtractOptions {

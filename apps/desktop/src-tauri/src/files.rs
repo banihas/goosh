@@ -110,6 +110,34 @@ pub async fn pick_pdf_path(app: tauri::AppHandle) -> Result<Option<String>, Stri
         .map(|p| p.to_string_lossy().into_owned()))
 }
 
+pub async fn pick_import_paths(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let builder = app
+        .dialog()
+        .file()
+        .set_title("Import or clip")
+        .add_filter(
+            "Documents and images",
+            &[
+                "pdf", "md", "markdown", "txt", "text", "log", "html", "htm", "xhtml", "epub",
+                "docx", "png", "jpg", "jpeg", "webp", "gif",
+            ],
+        )
+        .add_filter("All files", &["*"]);
+    let mut builder = builder;
+    if let Ok(download_dir) = app.path().download_dir() {
+        builder = builder.set_directory(download_dir);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || builder.blocking_pick_files())
+        .await
+        .map_err(|e| format!("File dialog failed: {e}"))?;
+    Ok(picked
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|file| file.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect())
+}
+
 pub async fn pick_backup_path(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let (filters, _) = filters_for_kind("backup");
     let builder = app

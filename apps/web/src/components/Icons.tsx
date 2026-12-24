@@ -42,6 +42,7 @@ export type IconName =
   | 'arrow-right'
   | 'ruler'
   | 'file-text'
+  | 'image'
   | 'type'
   | 'columns'
   | 'rotate'
@@ -263,6 +264,13 @@ const ICONS: Record<IconName, ReactNode> = {
     <>
       <path d="M3 8h18v8H3z" />
       <path d="M7 8v3M11 8v4M15 8v3M19 8v4" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m21 16-5-5-8 9" />
     </>
   ),
   'file-text': (

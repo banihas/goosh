@@ -299,8 +299,8 @@ export function Sidebar({
             to="/import"
             key="import"
             className="icon-btn has-tooltip"
-            data-tooltip="Import PDF"
-            aria-label="Import PDF"
+            data-tooltip="Import & capture"
+            aria-label="Import & capture"
             onClick={onNavigate}
           >
             <Icon name="plus" />
@@ -352,7 +352,7 @@ export function Sidebar({
       >
         {visibleBooks.length === 0 ? (
           <p className="sidebar-empty">
-            Your library is empty. Import a PDF or create a note to start.
+            Your library is empty. Import a file or create a note to start.
           </p>
         ) : (
           visibleBooks.map(renderRow)
