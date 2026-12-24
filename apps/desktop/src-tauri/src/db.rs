@@ -381,7 +381,14 @@ fn put_highlight_conn(conn: &Connection, value: &Value) -> Result<(), String> {
            deleted_at = excluded.deleted_at,
            dirty = excluded.dirty,
            data = excluded.data",
-        params![id, book_id, created_at, deleted_at, dirty, encode(value)?],
+        params![
+            id,
+            document_id,
+            created_at,
+            deleted_at,
+            dirty,
+            encode(value)?
+        ],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
@@ -824,8 +831,11 @@ impl Db {
             })
             .map_err(|e| e.to_string())?;
         }
-        tx.execute("DELETE FROM pdfs WHERE book_id = ?1", params![book_id])
-            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM pdfs WHERE document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(Some(json!({
             "document": book,
@@ -1030,7 +1040,10 @@ impl Db {
         Ok(())
     }
 
-    pub fn list_audio_for_book(&self, book_id: &str) -> Result<Vec<AudioRowOutput>, String> {
+    pub fn list_audio_for_document(
+        &self,
+        document_id: &str,
+    ) -> Result<Vec<AudioRowOutput>, String> {
         let mut stmt = self
             .conn
             .prepare("SELECT data, audio FROM audio_cache WHERE document_id = ?1")
@@ -1162,7 +1175,10 @@ impl Db {
         tx.commit().map_err(|e| e.to_string())
     }
 
-    pub fn list_collection_books(&self, collection_id: Option<&str>) -> Result<Vec<Value>, String> {
+    pub fn list_collection_documents(
+        &self,
+        collection_id: Option<&str>,
+    ) -> Result<Vec<Value>, String> {
         match collection_id {
             Some(id) => query_values(
                 &self.conn,
@@ -1176,7 +1192,11 @@ impl Db {
         }
     }
 
-    pub fn add_book_to_collection(&self, collection_id: &str, book_id: &str) -> Result<(), String> {
+    pub fn add_document_to_collection(
+        &self,
+        collection_id: &str,
+        document_id: &str,
+    ) -> Result<(), String> {
         if self.get_collection(collection_id)?.is_none() {
             return Ok(());
         }
@@ -1216,7 +1236,10 @@ impl Db {
     ) -> Result<(), String> {
         let id = format!("{collection_id}:{document_id}");
         self.conn
-            .execute("DELETE FROM collection_books WHERE id = ?1", params![id])
+            .execute(
+                "DELETE FROM collection_documents WHERE id = ?1",
+                params![id],
+            )
             .map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -1239,8 +1262,11 @@ impl Db {
             let cid = jstr(row, "collectionId").unwrap_or_default();
             if !collection_ids.iter().any(|id| id == &cid) {
                 let key = jstr(row, "id").unwrap_or_default();
-                tx.execute("DELETE FROM collection_books WHERE id = ?1", params![key])
-                    .map_err(|e| e.to_string())?;
+                tx.execute(
+                    "DELETE FROM collection_documents WHERE id = ?1",
+                    params![key],
+                )
+                .map_err(|e| e.to_string())?;
             }
         }
         for cid in collection_ids {
@@ -1542,7 +1568,10 @@ impl Db {
 
     pub fn delete_pdf_meta(&self, document_id: &str) -> Result<(), String> {
         self.conn
-            .execute("DELETE FROM pdfs WHERE book_id = ?1", params![book_id])
+            .execute(
+                "DELETE FROM pdfs WHERE document_id = ?1",
+                params![document_id],
+            )
             .map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -1638,6 +1667,97 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
     Ok(())
 }
 
+fn migrate_book_id_field(value: &mut Value) {
+    if let Some(obj) = value.as_object_mut() {
+        if let Some(book_id) = obj.remove("bookId") {
+            obj.insert("documentId".to_string(), book_id);
+        }
+    }
+}
+
+/// Rewrites legacy v3 JSON rows after migration 4 renames the tables/columns:
+/// documents gain `format: "pdf"`, chapters/paragraphs and all document-scoped
+/// rows map `bookId` → `documentId`, and settings map `activeBookId`.
+fn migrate_v4_rows(tx: &Transaction) -> Result<(), String> {
+    let tables = [
+        "documents",
+        "chapters",
+        "figures",
+        "positions",
+        "bookmarks",
+        "highlights",
+        "audio_cache",
+        "collection_documents",
+        "reading_queue",
+        "assessments",
+        "assessment_attempts",
+        "study_review_cards",
+        "study_review_events",
+    ];
+    for table in tables {
+        let rows: Vec<(i64, String)> = {
+            let mut stmt = tx
+                .prepare(&format!("SELECT rowid, data FROM {table}"))
+                .map_err(|e| e.to_string())?;
+            let mapped = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(|e| e.to_string())?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(|e| e.to_string())?);
+            }
+            out
+        };
+        for (rowid, raw) in rows {
+            let mut value = decode(raw)?;
+            if table == "documents" {
+                if let Some(obj) = value.as_object_mut() {
+                    obj.entry("format".to_string())
+                        .or_insert_with(|| Value::String("pdf".to_string()));
+                }
+            } else if table == "chapters" {
+                migrate_book_id_field(&mut value);
+                if let Some(paragraphs) = value.get_mut("paragraphs").and_then(Value::as_array_mut)
+                {
+                    for paragraph in paragraphs {
+                        migrate_book_id_field(paragraph);
+                    }
+                }
+            } else {
+                migrate_book_id_field(&mut value);
+            }
+            tx.execute(
+                &format!("UPDATE {table} SET data = ?1 WHERE rowid = ?2"),
+                params![encode(&value)?, rowid],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(raw) = tx
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'appSettings'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+    {
+        if let Ok(mut value) = serde_json::from_str::<Value>(&raw) {
+            if let Some(obj) = value.as_object_mut() {
+                if let Some(active_book_id) = obj.remove("activeBookId") {
+                    obj.insert("activeDocumentId".to_string(), active_book_id);
+                    tx.execute(
+                        "UPDATE settings SET value = ?1 WHERE key = 'appSettings'",
+                        params![encode(&value)?],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1690,6 +1810,210 @@ mod tests {
         ] {
             assert!(tables.iter().any(|t| t == expected), "missing {expected}");
         }
+    }
+
+    #[test]
+    fn migrates_v3_database_preserving_rows() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+               version INTEGER PRIMARY KEY,
+               applied_at INTEGER NOT NULL
+             );",
+        )
+        .unwrap();
+        for (version, sql) in &SCHEMA_MIGRATIONS[..3] {
+            conn.execute_batch(sql).unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![version, 1_000],
+            )
+            .unwrap();
+        }
+        let legacy_document = json!({
+            "id": "b1",
+            "title": "Legacy PDF",
+            "author": "Ada",
+            "createdAt": 10,
+            "updatedAt": 20,
+            "deletedAt": null,
+            "contentHash": "hash-a",
+            "dirty": true,
+            "sample": false
+        });
+        let legacy_chapter = json!({
+            "id": "c1",
+            "bookId": "b1",
+            "title": "Chapter 1",
+            "orderIndex": 0,
+            "startPage": 1,
+            "paragraphs": [
+                {"id": "p1", "bookId": "b1", "chapterId": "c1", "orderIndex": 0, "kind": "body", "text": "Hello", "sourcePage": 1}
+            ]
+        });
+        conn.execute(
+            "INSERT INTO books (id, created_at, updated_at, deleted_at, content_hash, dirty, data)
+             VALUES ('b1', 10, 20, NULL, 'hash-a', 1, ?1)",
+            params![encode(&legacy_document).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chapters (id, book_id, order_index, data) VALUES ('c1', 'b1', 0, ?1)",
+            params![encode(&legacy_chapter).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO positions (id, book_id, kind, dirty, data)
+             VALUES ('b1:reading', 'b1', 'reading', 1, ?1)",
+            params![encode(
+                &json!({"id": "b1:reading", "bookId": "b1", "kind": "reading", "percent": 42})
+            )
+            .unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO bookmarks (id, book_id, created_at, data)
+             VALUES ('m1', 'b1', 5, ?1)",
+            params![encode(&json!({"id": "m1", "bookId": "b1", "createdAt": 5})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO highlights (id, book_id, created_at, deleted_at, dirty, data)
+             VALUES ('h1', 'b1', 6, NULL, 1, ?1)",
+            params![
+                encode(&json!({"id": "h1", "bookId": "b1", "createdAt": 6, "note": "Keep"}))
+                    .unwrap()
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO collections (id, name, created_at, data)
+             VALUES ('col1', 'Research', 7, ?1)",
+            params![encode(&json!({"id": "col1", "name": "Research"})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO collection_books (id, collection_id, book_id, added_at, data)
+             VALUES ('col1:b1', 'col1', 'b1', 8, ?1)",
+            params![
+                encode(&json!({"id": "col1:b1", "collectionId": "col1", "bookId": "b1"})).unwrap()
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO reading_queue (book_id, position, added_at, data)
+             VALUES ('b1', 0, 9, ?1)",
+            params![encode(&json!({"bookId": "b1", "position": 0})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO audio_cache (cache_key, book_id, bytes, audio, data)
+             VALUES ('tts-1', 'b1', 2, X'0102', ?1)",
+            params![encode(&json!({"cacheKey": "tts-1", "bookId": "b1", "bytes": 2})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pdfs (book_id, file_name, size_bytes, sha256, stored_at)
+             VALUES ('b1', 'legacy.pdf', 4, 'sha', 10)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('appSettings', ?1)",
+            params![encode(&json!({"activeBookId": "b1", "sidebarCollapsed": true})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO assessments (id, book_id, created_at, data)
+             VALUES ('a1', 'b1', 11, ?1)",
+            params![encode(&json!({"id": "a1", "bookId": "b1"})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO assessment_attempts (id, assessment_id, book_id, created_at, updated_at, data)
+             VALUES ('att1', 'a1', 'b1', 12, 12, ?1)",
+            params![encode(&json!({"id": "att1", "bookId": "b1"})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO study_review_cards (id, book_id, assessment_id, due_at, data)
+             VALUES ('rc1', 'b1', 'a1', 13, ?1)",
+            params![encode(&json!({"id": "rc1", "bookId": "b1"})).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO study_review_events (id, card_id, book_id, created_at, data)
+             VALUES ('re1', 'rc1', 'b1', 14, ?1)",
+            params![encode(&json!({"id": "re1", "bookId": "b1"})).unwrap()],
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+        let db = Db { conn };
+
+        assert_eq!(db.schema_version().unwrap(), 4);
+        let table_exists = |name: &str| -> bool {
+            db.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                    params![name],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+                > 0
+        };
+        assert!(table_exists("documents"));
+        assert!(!table_exists("books"));
+        assert!(table_exists("collection_documents"));
+        assert!(!table_exists("collection_books"));
+
+        let documents = db.list_documents(false).unwrap();
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0]["id"], "b1");
+        assert_eq!(documents[0]["format"], "pdf");
+        assert_eq!(documents[0]["title"], "Legacy PDF");
+
+        let chapters = db.get_chapters("b1").unwrap();
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(chapters[0]["documentId"], "b1");
+        assert_eq!(chapters[0]["paragraphs"][0]["documentId"], "b1");
+        assert!(chapters[0].get("bookId").is_none());
+
+        let position = db.get_position("b1:reading").unwrap().unwrap();
+        assert_eq!(position["documentId"], "b1");
+        assert_eq!(position["percent"], 42);
+        let bookmarks = db.list_bookmarks("b1").unwrap();
+        assert_eq!(bookmarks[0]["documentId"], "b1");
+        let highlights = db.list_highlights("b1").unwrap();
+        assert_eq!(highlights[0]["documentId"], "b1");
+        assert_eq!(highlights[0]["note"], "Keep");
+        let members = db.list_collection_documents(Some("col1")).unwrap();
+        assert_eq!(members[0]["documentId"], "b1");
+        let queue = db.list_reading_queue().unwrap();
+        assert_eq!(queue[0]["documentId"], "b1");
+        let audio = db.list_audio_for_document("b1").unwrap();
+        assert_eq!(audio[0].data["documentId"], "b1");
+        let meta = db.get_pdf_meta("b1").unwrap().unwrap();
+        assert_eq!(meta["fileName"], "legacy.pdf");
+        let settings = db.get_setting("appSettings").unwrap().unwrap();
+        assert_eq!(settings["activeDocumentId"], "b1");
+        assert!(settings.get("activeBookId").is_none());
+        assert_eq!(
+            db.list_assessments(Some("b1")).unwrap()[0]["documentId"],
+            "b1"
+        );
+        assert_eq!(
+            db.list_assessment_attempts("b1").unwrap()[0]["documentId"],
+            "b1"
+        );
+        assert_eq!(
+            db.list_review_cards(Some("b1"), None).unwrap()[0]["documentId"],
+            "b1"
+        );
+        assert_eq!(
+            db.list_review_events(Some("b1"), None).unwrap()[0]["documentId"],
+            "b1"
+        );
     }
 
     #[test]
@@ -1768,9 +2092,11 @@ mod tests {
         db.delete_bookmark("m2").unwrap();
         assert_eq!(db.list_bookmarks("b1").unwrap().len(), 1);
 
-        db.put_highlight(&json!({"id": "h1", "bookId": "b1", "createdAt": 1, "deletedAt": null}))
-            .unwrap();
-        db.put_highlight(&json!({"id": "h2", "bookId": "b1", "createdAt": 2, "deletedAt": 9}))
+        db.put_highlight(
+            &json!({"id": "h1", "documentId": "b1", "createdAt": 1, "deletedAt": null}),
+        )
+        .unwrap();
+        db.put_highlight(&json!({"id": "h2", "documentId": "b1", "createdAt": 2, "deletedAt": 9}))
             .unwrap();
         assert_eq!(db.list_highlights("b1").unwrap().len(), 1);
         assert_eq!(db.list_all_highlights().unwrap().len(), 2);
@@ -2061,7 +2387,10 @@ mod tests {
             .unwrap();
         db.put_review_card(&card("rc-4", "b1", "study-9", 400))
             .unwrap();
-        assert_eq!(db.get_review_card("rc-1").unwrap().unwrap()["bookId"], "b1");
+        assert_eq!(
+            db.get_review_card("rc-1").unwrap().unwrap()["documentId"],
+            "b1"
+        );
         let all = db.list_review_cards(None, None).unwrap();
         assert_eq!(
             all.iter().map(|row| row["id"].clone()).collect::<Vec<_>>(),
@@ -2162,6 +2491,83 @@ mod tests {
             }])
             .is_ok());
         assert_eq!(db.load_store_rows("studyReviewCards").unwrap().len(), 3);
+    }
+
+    #[test]
+    fn notes_roundtrip_with_content_and_derived_chapters() {
+        let db = Db::open_in_memory().unwrap();
+        let note = json!({
+            "id": "note-1",
+            "format": "markdown",
+            "title": "Research note",
+            "author": "",
+            "fileName": "research-note.md",
+            "contentHash": "",
+            "pageCount": 0,
+            "coverDataUrl": null,
+            "description": "",
+            "tags": ["research", "ideas"],
+            "collection": null,
+            "createdAt": 1,
+            "updatedAt": 2,
+            "lastOpenedAt": null,
+            "listenedAt": null,
+            "sizeBytes": 20,
+            "toc": [],
+            "progressPercent": 0,
+            "progressChapterTitle": null,
+            "sample": false,
+            "hasLocalPdf": false,
+            "content": "# Research note\n\nBody with a quote.",
+            "wordCount": 6,
+            "sourceRefs": [{
+                "documentId": "pdf-1",
+                "chapterId": "c1",
+                "paragraphId": "p1",
+                "start": 0,
+                "end": 5,
+                "page": 2
+            }]
+        });
+        let chapters = vec![json!({
+            "id": "note-1-c0",
+            "documentId": "note-1",
+            "title": "Research note",
+            "orderIndex": 0,
+            "startPage": 0,
+            "paragraphs": [{
+                "id": "note-1-p0",
+                "documentId": "note-1",
+                "chapterId": "note-1-c0",
+                "orderIndex": 0,
+                "kind": "body",
+                "text": "Body with a quote.",
+                "sourcePage": 0
+            }]
+        })];
+        db.put_document_details(&note, &chapters, &[]).unwrap();
+        let stored = db.get_document("note-1").unwrap().unwrap();
+        assert_eq!(stored["format"], "markdown");
+        assert_eq!(stored["content"], "# Research note\n\nBody with a quote.");
+        assert_eq!(stored["wordCount"], 6);
+        assert_eq!(stored["sourceRefs"][0]["documentId"], "pdf-1");
+        assert_eq!(db.list_documents(false).unwrap().len(), 1);
+        let loaded_chapters = db.get_chapters("note-1").unwrap();
+        assert_eq!(loaded_chapters.len(), 1);
+        assert_eq!(loaded_chapters[0]["documentId"], "note-1");
+
+        let snapshot = db.delete_document_cascade("note-1").unwrap().unwrap();
+        assert_eq!(
+            snapshot["document"]["content"],
+            "# Research note\n\nBody with a quote."
+        );
+        assert!(db.get_document("note-1").unwrap().is_none());
+        db.restore_document_snapshot(&snapshot).unwrap();
+        assert_eq!(
+            db.get_document("note-1").unwrap().unwrap()["content"],
+            "# Research note\n\nBody with a quote."
+        );
+        assert_eq!(db.get_chapters("note-1").unwrap().len(), 1);
     }
 
     #[test]

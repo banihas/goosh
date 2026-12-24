@@ -36,8 +36,11 @@ fn with_db<T>(
 /* ---------- SQLite storage commands ---------- */
 
 #[tauri::command]
-fn db_list_books(state: State<'_, AppState>, include_deleted: bool) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.list_books(include_deleted))
+fn db_list_documents(
+    state: State<'_, AppState>,
+    include_deleted: bool,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_documents(include_deleted))
 }
 
 #[tauri::command]
@@ -57,7 +60,9 @@ fn db_put_document_details(
     chapters: Vec<Value>,
     figures: Vec<Value>,
 ) -> Result<(), String> {
-    with_db(&state, |db| db.put_book_details(&book, &chapters, &figures))
+    with_db(&state, |db| {
+        db.put_document_details(&document, &chapters, &figures)
+    })
 }
 
 #[tauri::command]
@@ -86,8 +91,11 @@ fn db_put_position(state: State<'_, AppState>, position: Value) -> Result<(), St
 }
 
 #[tauri::command]
-fn db_list_bookmarks(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.list_bookmarks(&book_id))
+fn db_list_bookmarks(
+    state: State<'_, AppState>,
+    document_id: String,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_bookmarks(&document_id))
 }
 
 #[tauri::command]
@@ -101,8 +109,11 @@ fn db_delete_bookmark(state: State<'_, AppState>, id: String) -> Result<(), Stri
 }
 
 #[tauri::command]
-fn db_list_highlights(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.list_highlights(&book_id))
+fn db_list_highlights(
+    state: State<'_, AppState>,
+    document_id: String,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.list_highlights(&document_id))
 }
 
 #[tauri::command]
@@ -189,8 +200,11 @@ fn db_clear_audio_cache(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn db_delete_audio_for_book(state: State<'_, AppState>, book_id: String) -> Result<usize, String> {
-    with_db(&state, |db| db.delete_audio_for_book(&book_id))
+fn db_delete_audio_for_document(
+    state: State<'_, AppState>,
+    document_id: String,
+) -> Result<usize, String> {
+    with_db(&state, |db| db.delete_audio_for_document(&document_id))
 }
 
 #[tauri::command]
@@ -283,7 +297,9 @@ fn db_save_reading_queue(state: State<'_, AppState>, items: Vec<Value>) -> Resul
 fn db_delete_reading_queue(state: State<'_, AppState>, document_id: String) -> Result<(), String> {
     with_db(&state, |db| {
         let mut items = db.list_reading_queue()?;
-        items.retain(|item| item.get("bookId").and_then(Value::as_str) != Some(book_id.as_str()));
+        items.retain(|item| {
+            item.get("documentId").and_then(Value::as_str) != Some(document_id.as_str())
+        });
         db.save_reading_queue(&items)
     })
 }
@@ -343,9 +359,7 @@ fn db_list_attempts_for_assessment(
 }
 
 #[tauri::command]
-fn db_list_all_assessment_attempts(
-    state: State<'_, AppState>,
-) -> Result<Vec<Value>, String> {
+fn db_list_all_assessment_attempts(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
     with_db(&state, |db| db.list_all_assessment_attempts())
 }
 
@@ -458,8 +472,11 @@ fn pdf_store_bytes(
 }
 
 #[tauri::command]
-fn pdf_load(state: State<'_, AppState>, book_id: String) -> Result<tauri::ipc::Response, String> {
-    let bytes = files::load_stored_pdf(&state, &book_id)?;
+fn pdf_load(
+    state: State<'_, AppState>,
+    document_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = files::load_stored_pdf(&state, &document_id)?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 

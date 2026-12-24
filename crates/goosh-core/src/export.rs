@@ -2134,4 +2134,91 @@ mod tests {
         assert_eq!(reparsed["data"]["books"][0]["title"], "Untitled");
         assert_eq!(reparsed["data"]["books"][0]["format"], "pdf");
     }
+
+    #[test]
+    fn validates_and_builds_note_documents_in_backups() {
+        let raw = json!({
+            "format": "goosh.backup",
+            "version": 3,
+            "data": {
+                "books": [
+                    {
+                        "id": "note-1",
+                        "format": "markdown",
+                        "title": "Reading notes",
+                        "author": "",
+                        "pageCount": 0,
+                        "sourceFileName": "reading-notes.md",
+                        "addedAt": "2026-01-01T00:00:00.000Z",
+                        "lastOpenedAt": null,
+                        "content": "# Reading notes\n\n> Quoted passage",
+                        "wordCount": 4,
+                        "sourceRefs": [
+                            {
+                                "documentId": "doc-1",
+                                "chapterId": "c1",
+                                "paragraphId": "p1",
+                                "start": 0,
+                                "end": 14,
+                                "page": 3
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        let parsed = parse_backup_json(&raw.to_string());
+        assert!(parsed.valid, "errors: {:?}", parsed.errors);
+        let data = parsed.data.unwrap();
+        let note = &data.books[0];
+        assert_eq!(note.format, "markdown");
+        assert_eq!(
+            note.content.as_deref(),
+            Some("# Reading notes\n\n> Quoted passage")
+        );
+        assert_eq!(note.word_count, Some(4));
+        assert_eq!(note.source_refs.len(), 1);
+        assert_eq!(note.source_refs[0].document_id, "doc-1");
+        assert_eq!(note.source_refs[0].page, Some(3));
+
+        let export = build_backup_json("2026-01-02T00:00:00.000Z", &data);
+        let reparsed: Value = serde_json::from_str(&export).unwrap();
+        assert_eq!(reparsed["version"], 3);
+        assert_eq!(reparsed["data"]["books"][0]["format"], "markdown");
+        assert_eq!(
+            reparsed["data"]["books"][0]["content"],
+            "# Reading notes\n\n> Quoted passage"
+        );
+        assert_eq!(
+            reparsed["data"]["books"][0]["sourceRefs"][0]["documentId"],
+            "doc-1"
+        );
+        assert_eq!(reparsed["data"]["books"][0]["sourceRefs"][0]["page"], 3);
+        let round_trip = parse_backup_json(&export);
+        assert!(round_trip.valid, "errors: {:?}", round_trip.errors);
+        assert_eq!(round_trip.data.unwrap().books[0].format, "markdown");
+
+        let invalid = json!({
+            "format": "goosh.backup",
+            "version": 3,
+            "data": {
+                "books": [{
+                    "id": "bad",
+                    "format": "zip",
+                    "title": "Bad",
+                    "author": "",
+                    "pageCount": 0,
+                    "sourceFileName": "bad.bin",
+                    "addedAt": "2026-01-01T00:00:00.000Z",
+                    "lastOpenedAt": null
+                }]
+            }
+        });
+        let rejected = parse_backup_json(&invalid.to_string());
+        assert!(!rejected.valid);
+        assert!(rejected
+            .errors
+            .iter()
+            .any(|e| e == "books[0].format is invalid."));
+    }
 }

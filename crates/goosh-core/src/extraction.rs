@@ -1745,8 +1745,15 @@ pub fn build_structure(
                 .iter()
                 .filter(|b| b.block.source_page >= *page && b.block.source_page < end_page)
                 .collect();
-            let chapter_id = format!("{book_id}-c{i}");
-            chapters.push(make_chapter(title, *page, &items, &chapter_id, i, book_id));
+            let chapter_id = format!("{document_id}-c{i}");
+            chapters.push(make_chapter(
+                title,
+                *page,
+                &items,
+                &chapter_id,
+                i,
+                document_id,
+            ));
         }
         let first_start = starts[0].1;
         if first_start > first_page {
