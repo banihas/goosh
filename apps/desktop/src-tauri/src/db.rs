@@ -1340,6 +1340,123 @@ impl Db {
         )
     }
 
+    /* ---------- Spaced review ---------- */
+
+    pub fn put_review_card(&self, card: &Value) -> Result<(), String> {
+        put_study_review_card_conn(&self.conn, card)
+    }
+
+    pub fn get_review_card(&self, id: &str) -> Result<Option<Value>, String> {
+        query_one(
+            &self.conn,
+            "SELECT data FROM study_review_cards WHERE id = ?1",
+            id,
+        )
+    }
+
+    pub fn list_review_cards(
+        &self,
+        book_id: Option<&str>,
+        assessment_id: Option<&str>,
+    ) -> Result<Vec<Value>, String> {
+        match (book_id, assessment_id) {
+            (Some(book), Some(assessment)) => {
+                let rows = query_values(
+                    &self.conn,
+                    "SELECT data FROM study_review_cards
+                     WHERE assessment_id = ?1 ORDER BY due_at ASC, id ASC",
+                    assessment,
+                )?;
+                Ok(rows
+                    .into_iter()
+                    .filter(|row| row.get("bookId").and_then(Value::as_str) == Some(book))
+                    .collect())
+            }
+            (Some(book), None) => query_values(
+                &self.conn,
+                "SELECT data FROM study_review_cards
+                 WHERE book_id = ?1 ORDER BY due_at ASC, id ASC",
+                book,
+            ),
+            (None, Some(assessment)) => query_values(
+                &self.conn,
+                "SELECT data FROM study_review_cards
+                 WHERE assessment_id = ?1 ORDER BY due_at ASC, id ASC",
+                assessment,
+            ),
+            (None, None) => query_all_values(
+                &self.conn,
+                "SELECT data FROM study_review_cards ORDER BY due_at ASC, id ASC",
+            ),
+        }
+    }
+
+    pub fn delete_review_card(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM study_review_cards WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn due_review_cards(&self, now: i64) -> Result<Vec<Value>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT data FROM study_review_cards
+                 WHERE due_at <= ?1 ORDER BY due_at ASC, id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![now], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode(row.map_err(|e| e.to_string())?)?);
+        }
+        Ok(out)
+    }
+
+    pub fn put_review_event(&self, event: &Value) -> Result<(), String> {
+        put_study_review_event_conn(&self.conn, event)
+    }
+
+    pub fn list_review_events(
+        &self,
+        book_id: Option<&str>,
+        card_id: Option<&str>,
+    ) -> Result<Vec<Value>, String> {
+        match (book_id, card_id) {
+            (Some(book), Some(card)) => {
+                let rows = query_values(
+                    &self.conn,
+                    "SELECT data FROM study_review_events
+                     WHERE card_id = ?1 ORDER BY created_at ASC, id ASC",
+                    card,
+                )?;
+                Ok(rows
+                    .into_iter()
+                    .filter(|row| row.get("bookId").and_then(Value::as_str) == Some(book))
+                    .collect())
+            }
+            (Some(book), None) => query_values(
+                &self.conn,
+                "SELECT data FROM study_review_events
+                 WHERE book_id = ?1 ORDER BY created_at ASC, id ASC",
+                book,
+            ),
+            (None, Some(card)) => query_values(
+                &self.conn,
+                "SELECT data FROM study_review_events
+                 WHERE card_id = ?1 ORDER BY created_at ASC, id ASC",
+                card,
+            ),
+            (None, None) => query_all_values(
+                &self.conn,
+                "SELECT data FROM study_review_events ORDER BY created_at ASC, id ASC",
+            ),
+        }
+    }
+
     pub fn put_pdf_meta(
         &self,
         book_id: &str,
@@ -1873,6 +1990,132 @@ mod tests {
             }])
             .is_ok());
         assert!(db.load_store_rows("assessments").unwrap().is_empty());
+    }
+
+    #[test]
+    fn review_cards_and_events_roundtrip_and_cascade() {
+        let db = Db::open_in_memory().unwrap();
+        db.put_book(&sample_book("b1")).unwrap();
+        db.put_book(&sample_book("b2")).unwrap();
+        let card = |id: &str, book: &str, assessment: &str, due: i64| {
+            json!({
+                "id": id,
+                "bookId": book,
+                "assessmentId": assessment,
+                "dueAt": due,
+                "state": "review",
+                "createdAt": 10
+            })
+        };
+        db.put_review_card(&card("rc-1", "b1", "study-1", 200))
+            .unwrap();
+        db.put_review_card(&card("rc-2", "b1", "study-1", 100))
+            .unwrap();
+        db.put_review_card(&card("rc-3", "b2", "study-2", 50))
+            .unwrap();
+        db.put_review_card(&card("rc-4", "b1", "study-9", 400))
+            .unwrap();
+        assert_eq!(db.get_review_card("rc-1").unwrap().unwrap()["bookId"], "b1");
+        let all = db.list_review_cards(None, None).unwrap();
+        assert_eq!(
+            all.iter().map(|row| row["id"].clone()).collect::<Vec<_>>(),
+            vec![json!("rc-3"), json!("rc-2"), json!("rc-1"), json!("rc-4")]
+        );
+        let book_only = db.list_review_cards(Some("b1"), None).unwrap();
+        assert_eq!(book_only.len(), 3);
+        let assessment_only = db.list_review_cards(None, Some("study-1")).unwrap();
+        assert_eq!(assessment_only.len(), 2);
+        let both = db.list_review_cards(Some("b1"), Some("study-1")).unwrap();
+        assert_eq!(
+            both.iter().map(|row| row["id"].clone()).collect::<Vec<_>>(),
+            vec![json!("rc-2"), json!("rc-1")]
+        );
+        assert_eq!(
+            db.due_review_cards(100)
+                .unwrap()
+                .iter()
+                .map(|row| row["id"].clone())
+                .collect::<Vec<_>>(),
+            vec![json!("rc-3"), json!("rc-2")]
+        );
+
+        let event = |id: &str, card_id: &str, book: &str, created: i64| {
+            json!({
+                "id": id,
+                "cardId": card_id,
+                "bookId": book,
+                "rating": "good",
+                "createdAt": created
+            })
+        };
+        db.put_review_event(&event("ev-1", "rc-1", "b1", 300))
+            .unwrap();
+        db.put_review_event(&event("ev-2", "rc-1", "b1", 200))
+            .unwrap();
+        db.put_review_event(&event("ev-3", "rc-3", "b2", 100))
+            .unwrap();
+        assert_eq!(db.list_review_events(None, None).unwrap().len(), 3);
+        assert_eq!(db.list_review_events(Some("b1"), None).unwrap().len(), 2);
+        assert_eq!(db.list_review_events(None, Some("rc-1")).unwrap().len(), 2);
+        assert_eq!(
+            db.list_review_events(Some("b1"), Some("rc-1"))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            db.list_review_events(Some("b2"), Some("rc-1"))
+                .unwrap()
+                .len(),
+            0
+        );
+
+        db.apply_ops(&[
+            StorageOp::Put {
+                store: "studyReviewCards".into(),
+                value: card("rc-5", "b1", "study-2", 300),
+            },
+            StorageOp::Put {
+                store: "studyReviewEvents".into(),
+                value: event("ev-4", "rc-5", "b1", 400),
+            },
+        ])
+        .unwrap();
+        assert_eq!(db.load_store_rows("studyReviewCards").unwrap().len(), 5);
+        assert_eq!(db.load_store_rows("studyReviewEvents").unwrap().len(), 4);
+
+        let snapshot = db.delete_book_cascade("b1").unwrap().unwrap();
+        assert_eq!(snapshot["reviewCards"].as_array().unwrap().len(), 4);
+        assert_eq!(snapshot["reviewEvents"].as_array().unwrap().len(), 3);
+        assert!(db.get_review_card("rc-1").unwrap().is_none());
+        assert!(db.list_review_cards(Some("b1"), None).unwrap().is_empty());
+        assert!(db.list_review_events(Some("b1"), None).unwrap().is_empty());
+        assert!(db.get_review_card("rc-3").unwrap().is_some());
+
+        db.restore_book_snapshot(&snapshot).unwrap();
+        assert!(db.get_review_card("rc-1").unwrap().is_some());
+        assert_eq!(db.list_review_events(Some("b1"), None).unwrap().len(), 3);
+
+        db.delete_review_card("rc-1").unwrap();
+        assert!(db.get_review_card("rc-1").unwrap().is_none());
+        assert_eq!(
+            db.list_review_events(None, Some("rc-1")).unwrap().len(),
+            2,
+            "deleting a card keeps its historical events"
+        );
+
+        db.apply_ops(&[StorageOp::Clear {
+            store: "studyReviewEvents".into(),
+        }])
+        .unwrap();
+        assert!(db.load_store_rows("studyReviewEvents").unwrap().is_empty());
+        assert!(db
+            .apply_ops(&[StorageOp::Delete {
+                store: "studyReviewCards".into(),
+                key: "rc-5".into(),
+            }])
+            .is_ok());
+        assert_eq!(db.load_store_rows("studyReviewCards").unwrap().len(), 3);
     }
 
     #[test]
