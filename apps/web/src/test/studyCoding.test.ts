@@ -127,7 +127,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b-coding',
+    documentId: 'b-coding',
     chapterId,
     orderIndex: 0,
     kind,
@@ -144,7 +144,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b-coding',
+    documentId: 'b-coding',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -725,7 +725,7 @@ describe('coding generation validation, repair, and fill', () => {
     overrides: Record<string, unknown> = {},
   ) {
     return {
-      bookId: 'b-coding',
+      documentId: 'b-coding',
       contentHash: 'hash-b-coding',
       chapters: codeChapters(),
       targetChapterId: 'c1',
@@ -1734,7 +1734,7 @@ describe('coding AI review client', () => {
 
     const attempt = createStudyAttempt({
       id: 'assessment',
-      bookId: 'b',
+      documentId: 'b',
       contentHash: 'h',
       scope: 'chapter',
       targetChapterId: 'c',
@@ -1807,7 +1807,7 @@ describe('coding grading, drafts, and persistence', () => {
     ];
     return {
       id: 'study-coding-assessment',
-      bookId: 'b-coding',
+      documentId: 'b-coding',
       contentHash: 'hash-coding',
       scope: 'chapter',
       targetChapterId: 'c1',
@@ -2093,7 +2093,7 @@ describe('coding exercise reliability', () => {
     overrides: Record<string, unknown> = {},
   ) {
     return {
-      bookId: 'b-coding',
+      documentId: 'b-coding',
       contentHash: 'hash-b-coding',
       chapters: codeChapters(),
       targetChapterId: 'c1',

@@ -11,8 +11,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
-  type Book,
-  type BookDetails,
+  type Document,
+  type DocumentDetails,
   type Figure,
   type Paragraph,
   type StoredChapter,
@@ -35,7 +35,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind: 'body',
@@ -52,7 +52,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -92,9 +92,10 @@ function fixture() {
     tocEntry('t2', 'Second Chapter', 1, 'c2', 'c2p1'),
   ];
   const now = 1;
-  const book: Book = {
+  const book: Document = {
     id: 'b1',
-    title: 'Study Book',
+    format: 'pdf',
+    title: 'Study Document',
     author: 'Ada Reader',
     fileName: 'study.pdf',
     contentHash: 'hash-b1',
@@ -114,8 +115,8 @@ function fixture() {
     progressChapterTitle: null,
     sample: false,
   };
-  const details: BookDetails = {
-    bookId: 'b1',
+  const details: DocumentDetails = {
+    documentId: 'b1',
     chapters,
     figures: [] as Figure[],
     readingPosition: null,
@@ -129,7 +130,7 @@ function fixture() {
 function readingPosition(chapterId: string, paragraphId: string) {
   return {
     id: 'p1',
-    bookId: 'b1',
+    documentId: 'b1',
     kind: 'reading' as const,
     chapterId,
     paragraphId,
@@ -149,7 +150,7 @@ function LocationProbe() {
 }
 
 function NarrowDrawerHarness({
-  bookId,
+  documentId,
   contentHash,
   chapters,
   figures,
@@ -157,7 +158,7 @@ function NarrowDrawerHarness({
   currentChapter,
   activeTocId = null,
 }: {
-  bookId: string;
+  documentId: string;
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
@@ -170,7 +171,7 @@ function NarrowDrawerHarness({
     'div',
     { className: 'reader-panel', role: 'dialog', 'aria-label': 'Contents' },
     createElement(ContentsStudyHeader, {
-      bookId,
+      documentId,
       contentHash,
       chapters,
       figures,
@@ -260,14 +261,14 @@ describe('Contents study entry points', () => {
     const { book, details, chapters, toc } = fixture();
     const current = useAppStore.getState();
     useAppStore.setState({
-      books: [book],
+      documents: [book],
       details: {
         ...details,
         readingPosition: readingPosition(chapterId, paragraphId),
       },
       detailsLoading: false,
-      settings: { ...DEFAULT_APP_SETTINGS, ...current.settings, activeBookId: 'b1' },
-      selectedBookId: 'b1',
+      settings: { ...DEFAULT_APP_SETTINGS, ...current.settings, activeDocumentId: 'b1' },
+      selectedDocumentId: 'b1',
     });
     return { book, chapters, toc, details };
   };
@@ -320,7 +321,7 @@ describe('Contents study entry points', () => {
           createElement(LocationProbe),
           createElement(ContentsStudyHeader, {
             countLabel: `${toc.length} entries`,
-            bookId: book.id,
+            documentId: book.id,
             contentHash: book.contentHash,
             chapters,
             figures: details.figures,
@@ -376,8 +377,8 @@ describe('Contents study entry points', () => {
       ...toc,
     ];
     const current = useAppStore.getState();
-    const details: BookDetails = {
-      bookId: 'b1',
+    const details: DocumentDetails = {
+      documentId: 'b1',
       chapters: allChapters,
       figures: [],
       readingPosition: readingPosition('c0', 'c0p1'),
@@ -386,11 +387,11 @@ describe('Contents study entry points', () => {
       highlights: [],
     };
     useAppStore.setState({
-      books: [{ ...book, toc: allToc }],
+      documents: [{ ...book, toc: allToc }],
       details,
       detailsLoading: false,
-      settings: { ...DEFAULT_APP_SETTINGS, ...current.settings, activeBookId: 'b1' },
-      selectedBookId: 'b1',
+      settings: { ...DEFAULT_APP_SETTINGS, ...current.settings, activeDocumentId: 'b1' },
+      selectedDocumentId: 'b1',
     });
     const panel = mount(
       createElement(
@@ -398,7 +399,7 @@ describe('Contents study entry points', () => {
         { initialEntries: ['/library'] },
         createElement(ContentsStudyHeader, {
           countLabel: `${allToc.length} entries`,
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters: allChapters,
           figures: [],
@@ -422,7 +423,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: [],
@@ -467,7 +468,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters: [preface, ...chapters],
           figures: [],
@@ -495,7 +496,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: [],
@@ -547,7 +548,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: [],
@@ -585,7 +586,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: [],
@@ -616,7 +617,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: [],
@@ -659,7 +660,7 @@ describe('Contents study entry points', () => {
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: [],

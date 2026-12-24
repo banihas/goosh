@@ -17,8 +17,8 @@ import {
   escapeMarkdownInline,
 } from '../lib/annotations';
 import type {
-  Book,
-  BookDetails,
+  Document,
+  DocumentDetails,
   Paragraph,
 } from '../types';
 
@@ -38,7 +38,7 @@ describe('command palette filtering', () => {
       keywords: ['find text'],
       shortcut: '/',
     }),
-    command('book-1', 'Books', 'Open Deep Work', { subtitle: 'Cal Newport' }),
+    command('book-1', 'Documents', 'Open Deep Work', { subtitle: 'Cal Newport' }),
     command('library-queue', 'Library', 'Open reading queue', {
       subtitle: 'Up next',
       keywords: ['queue', 'reorder'],
@@ -79,7 +79,7 @@ describe('in-book search', () => {
   const paragraphs: Paragraph[] = [
     {
       id: 'p1',
-      bookId: 'b1',
+      documentId: 'b1',
       chapterId: 'c1',
       orderIndex: 0,
       kind: 'body',
@@ -88,7 +88,7 @@ describe('in-book search', () => {
     },
     {
       id: 'p2',
-      bookId: 'b1',
+      documentId: 'b1',
       chapterId: 'c1',
       orderIndex: 1,
       kind: 'pagePlaceholder',
@@ -97,7 +97,7 @@ describe('in-book search', () => {
     },
     {
       id: 'p3',
-      bookId: 'b1',
+      documentId: 'b1',
       chapterId: 'c2',
       orderIndex: 2,
       kind: 'body',
@@ -199,9 +199,10 @@ describe('OCR text helpers', () => {
 });
 
 describe('annotation export', () => {
-  const book: Book = {
+  const book: Document = {
     id: 'b1',
-    title: 'My Book',
+    format: 'pdf',
+    title: 'My Document',
     author: 'Ada Reader',
     fileName: 'my-book.pdf',
     contentHash: 'hash',
@@ -221,19 +222,19 @@ describe('annotation export', () => {
     progressChapterTitle: 'Chapter 1',
     sample: false,
   };
-  const details: BookDetails = {
-    bookId: 'b1',
+  const details: DocumentDetails = {
+    documentId: 'b1',
     chapters: [
       {
         id: 'c1',
-        bookId: 'b1',
+        documentId: 'b1',
         title: 'Chapter 1',
         orderIndex: 0,
         startPage: 1,
         paragraphs: [
           {
             id: 'p1',
-            bookId: 'b1',
+            documentId: 'b1',
             chapterId: 'c1',
             orderIndex: 0,
             kind: 'body',
@@ -246,7 +247,7 @@ describe('annotation export', () => {
     figures: [],
     readingPosition: {
       id: 'b1:reading',
-      bookId: 'b1',
+      documentId: 'b1',
       kind: 'reading',
       chapterId: 'c1',
       paragraphId: 'p1',
@@ -259,7 +260,7 @@ describe('annotation export', () => {
     bookmarks: [
       {
         id: 'bm1',
-        bookId: 'b1',
+        documentId: 'b1',
         chapterId: 'c1',
         paragraphId: 'p1',
         label: 'Saved here',
@@ -270,7 +271,7 @@ describe('annotation export', () => {
     highlights: [
       {
         id: 'hl1',
-        bookId: 'b1',
+        documentId: 'b1',
         chapterId: 'c1',
         paragraphId: 'p1',
         start: 0,
@@ -287,7 +288,7 @@ describe('annotation export', () => {
   it('serializes Markdown and JSON with highlights, notes, bookmarks and positions', () => {
     const data = buildAnnotationExportData(book, details, Date.UTC(2026, 0, 5));
     const markdown = buildAnnotationMarkdown(data);
-    expect(markdown).toContain('# My Book');
+    expect(markdown).toContain('# My Document');
     expect(markdown).toContain('_By Ada Reader_');
     expect(markdown).toContain('## Highlights');
     expect(markdown).toContain('> A highlighted');
@@ -300,7 +301,7 @@ describe('annotation export', () => {
     expect(json).toMatchObject({
       format: 'goosh.annotations',
       version: 1,
-      book: { title: 'My Book', author: 'Ada Reader' },
+      book: { title: 'My Document', author: 'Ada Reader' },
     });
     expect((json.highlights as unknown[]).length).toBe(1);
     expect((json.notes as Array<Record<string, unknown>>)[0]).toMatchObject({

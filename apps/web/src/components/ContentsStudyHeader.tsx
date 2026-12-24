@@ -7,7 +7,7 @@ import { Icon } from './Icons';
 export interface ContentsStudyHeaderProps {
   title?: string;
   countLabel: string;
-  bookId: string;
+  documentId: string;
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
@@ -23,7 +23,7 @@ export interface ContentsStudyHeaderProps {
 export function ContentsStudyHeader({
   title = 'Contents',
   countLabel,
-  bookId,
+  documentId,
   contentHash,
   chapters,
   figures,
@@ -75,7 +75,7 @@ export function ContentsStudyHeader({
         <StudySetupDialog
           open
           onClose={() => setSetupOpen(false)}
-          bookId={bookId}
+          documentId={documentId}
           contentHash={contentHash}
           chapters={chapters}
           figures={figures}

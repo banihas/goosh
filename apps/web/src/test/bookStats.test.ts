@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BookDetails, Paragraph, StoredChapter } from '../types';
+import type { DocumentDetails, Paragraph, StoredChapter } from '../types';
 import {
   bookReadingMinutes,
   chapterProgressPercent,
@@ -12,7 +12,7 @@ import {
 function paragraph(id: string, text: string, kind: Paragraph['kind'] = 'body'): Paragraph {
   return {
     id,
-    bookId: 'bk_test',
+    documentId: 'bk_test',
     chapterId: 'ch_1',
     orderIndex: 0,
     kind,
@@ -23,7 +23,7 @@ function paragraph(id: string, text: string, kind: Paragraph['kind'] = 'body'): 
 
 const chapter: StoredChapter = {
   id: 'ch_1',
-  bookId: 'bk_test',
+  documentId: 'bk_test',
   title: 'Harbor',
   orderIndex: 0,
   startPage: 1,
@@ -34,13 +34,13 @@ const chapter: StoredChapter = {
   ],
 };
 
-const details: BookDetails = {
-  bookId: 'bk_test',
+const details: DocumentDetails = {
+  documentId: 'bk_test',
   chapters: [chapter],
   figures: [],
   readingPosition: {
     id: 'pos_1',
-    bookId: 'bk_test',
+    documentId: 'bk_test',
     kind: 'reading',
     chapterId: 'ch_1',
     paragraphId: 'p_1',

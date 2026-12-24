@@ -1,13 +1,13 @@
 /* tslint:disable */
 /* eslint-disable */
 
-export function buildNarrationUnits(book_id: string, chapters: any, settings: any): any;
+export function buildNarrationUnits(document_id: string, chapters: any, settings: any): any;
 
-export function buildNarrationUnitsJson(book_id: string, chapters_json: string, settings_json: string): string;
+export function buildNarrationUnitsJson(document_id: string, chapters_json: string, settings_json: string): string;
 
-export function buildStructure(blocks: any, outline: any, book_id: string): any;
+export function buildStructure(blocks: any, outline: any, document_id: string): any;
 
-export function buildStructureJson(blocks_json: string, outline_json: string, book_id: string): string;
+export function buildStructureJson(blocks_json: string, outline_json: string, document_id: string): string;
 
 export function classifyStructural(blocks: any, page_count: number): any;
 

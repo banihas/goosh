@@ -1,6 +1,6 @@
 import {
   STUDY_CODING_LANGUAGES,
-  type Book,
+  type Document,
   type StudyAssessment,
   type StudyAttempt,
   type StudyCodingLanguage,
@@ -239,7 +239,7 @@ export interface ChapterMastery extends MasterySummary {
 }
 
 export interface BookMastery extends MasterySummary {
-  bookId: string;
+  documentId: string;
   title: string;
   chapters: ChapterMastery[];
 }
@@ -247,7 +247,7 @@ export interface BookMastery extends MasterySummary {
 export interface SkillProgress extends MasterySummary {
   key: string;
   label: string;
-  bookId: string;
+  documentId: string;
   bookTitle: string;
   chapterId: string;
   chapterTitle: string;
@@ -335,7 +335,7 @@ export interface RecentActivity {
   id: string;
   kind: RecentActivityKind;
   at: number;
-  bookId: string;
+  documentId: string;
   bookTitle: string;
   chapterId?: string;
   chapterTitle: string;
@@ -367,7 +367,7 @@ export interface StudyProgress {
   solvedSummary: string | null;
   solvedBreakdown: SolvedSegment[];
   mastery: MasterySummary;
-  books: BookMastery[];
+  documents: BookMastery[];
   skills: SkillProgress[];
   level: ProgressLevel;
   milestones: Milestone[];
@@ -379,7 +379,7 @@ export interface StudyProgressInput {
   now?: number;
   /** IANA timezone for day bucketing; defaults to the device timezone. */
   timeZone?: string;
-  books?: readonly Book[];
+  documents?: readonly Document[];
   assessments?: readonly StudyAssessment[];
   attempts?: readonly StudyAttempt[];
   reviewCards?: readonly StudyReviewCard[];
@@ -391,7 +391,7 @@ interface QuestionState {
   key: string;
   assessmentId: string;
   questionId: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   chapterTitle: string;
   sectionLabel?: string;
@@ -801,7 +801,7 @@ export function buildStudyProgress(
 ): StudyProgress {
   const now = input.now ?? Date.now();
   const timeZone = input.timeZone;
-  const books = input.books ?? [];
+  const documents = input.documents ?? [];
   const assessments = input.assessments ?? [];
   const attempts = input.attempts ?? [];
   const reviewCards = input.reviewCards ?? [];
@@ -809,9 +809,9 @@ export function buildStudyProgress(
   const recentLimit = Math.max(0, input.recentLimit ?? DEFAULT_RECENT_LIMIT);
 
   const bookTitleById = new Map<string, string>();
-  for (const book of books) bookTitleById.set(book.id, book.title);
-  const bookTitle = (bookId: string): string =>
-    bookTitleById.get(bookId) ?? 'Unknown book';
+  for (const book of documents) bookTitleById.set(book.id, book.title);
+  const bookTitle = (documentId: string): string =>
+    bookTitleById.get(documentId) ?? 'Unknown book';
 
   const assessmentById = new Map<string, StudyAssessment>();
   const questions = new Map<string, QuestionState>();
@@ -839,7 +839,7 @@ export function buildStudyProgress(
         key,
         assessmentId: assessment.id,
         questionId: question.id,
-        bookId: assessment.bookId,
+        documentId: assessment.documentId,
         chapterId,
         chapterTitle,
         ...(sectionLabel ? { sectionLabel } : {}),
@@ -868,7 +868,7 @@ export function buildStudyProgress(
         key,
         assessmentId: card.assessmentId,
         questionId: card.questionId,
-        bookId: card.bookId,
+        documentId: card.documentId,
         chapterId: card.chapterId,
         chapterTitle: card.chapterTitle || 'Untitled chapter',
         ...(card.sectionLabel ? { sectionLabel: card.sectionLabel } : {}),
@@ -930,7 +930,7 @@ export function buildStudyProgress(
 
   for (const attempt of attempts) {
     const assessment = assessmentById.get(attempt.assessmentId);
-    const attemptBookId = assessment?.bookId ?? attempt.bookId;
+    const attemptBookId = assessment?.documentId ?? attempt.documentId;
 
     // Coding exercise results can be persisted before a chapter check is
     // submitted (StudyPage saves a solved exercise on its own), so include
@@ -954,7 +954,7 @@ export function buildStudyProgress(
           key,
           assessmentId: attempt.assessmentId,
           questionId,
-          bookId: attemptBookId,
+          documentId: attemptBookId,
           chapterId:
             sourceQuestion?.sourceAnchor.chapterId ||
             assessment?.targetChapterId ||
@@ -996,8 +996,8 @@ export function buildStudyProgress(
         id: `coding:${attempt.id}:${questionId}`,
         kind: 'coding',
         at,
-        bookId: state.bookId,
-        bookTitle: bookTitle(state.bookId),
+        documentId: state.documentId,
+        bookTitle: bookTitle(state.documentId),
         ...(state.chapterId ? { chapterId: state.chapterId } : {}),
         chapterTitle: state.chapterTitle,
         assessmentId: attempt.assessmentId,
@@ -1055,7 +1055,7 @@ export function buildStudyProgress(
       id: `check:${attempt.id}`,
       kind: 'check',
       at: submittedAt,
-      bookId: attemptBookId,
+      documentId: attemptBookId,
       bookTitle: bookTitle(attemptBookId),
       ...(chapterId ? { chapterId } : {}),
       chapterTitle,
@@ -1084,8 +1084,8 @@ export function buildStudyProgress(
       id: `review:${event.id}`,
       kind: 'review',
       at,
-      bookId: event.bookId,
-      bookTitle: bookTitle(event.bookId),
+      documentId: event.documentId,
+      bookTitle: bookTitle(event.documentId),
       chapterId: event.chapterId || card?.chapterId || undefined,
       chapterTitle,
       title: 'Reviewed a question',
@@ -1189,12 +1189,12 @@ export function buildStudyProgress(
 
   const questionsByBook = new Map<string, QuestionState[]>();
   for (const question of questionStates) {
-    const list = questionsByBook.get(question.bookId);
+    const list = questionsByBook.get(question.documentId);
     if (list) list.push(question);
-    else questionsByBook.set(question.bookId, [question]);
+    else questionsByBook.set(question.documentId, [question]);
   }
   const bookMastery: BookMastery[] = [...questionsByBook.entries()]
-    .map(([bookId, list]) => {
+    .map(([documentId, list]) => {
       const byChapter = new Map<string, QuestionState[]>();
       for (const question of list) {
         const chapterKey = question.chapterId || '';
@@ -1214,20 +1214,20 @@ export function buildStudyProgress(
             a.chapterId.localeCompare(b.chapterId),
         );
       return {
-        bookId,
-        title: bookTitle(bookId),
+        documentId,
+        title: bookTitle(documentId),
         ...summarizeMastery(list),
         chapters,
       };
     })
     .sort(
-      (a, b) => a.title.localeCompare(b.title) || a.bookId.localeCompare(b.bookId),
+      (a, b) => a.title.localeCompare(b.title) || a.documentId.localeCompare(b.documentId),
     );
 
   const skillGroups = new Map<
     string,
     {
-      bookId: string;
+      documentId: string;
       chapterId: string;
       chapterTitle: string;
       sectionLabel?: string;
@@ -1237,11 +1237,11 @@ export function buildStudyProgress(
   for (const question of questionStates) {
     const sectionLabel = question.sectionLabel?.trim() || undefined;
     const chapterId = question.chapterId || '';
-    const key = `${question.bookId}::${chapterId}::${sectionLabel ?? ''}`;
+    const key = `${question.documentId}::${chapterId}::${sectionLabel ?? ''}`;
     let group = skillGroups.get(key);
     if (!group) {
       group = {
-        bookId: question.bookId,
+        documentId: question.documentId,
         chapterId,
         chapterTitle: question.chapterTitle || 'Untitled chapter',
         ...(sectionLabel ? { sectionLabel } : {}),
@@ -1259,8 +1259,8 @@ export function buildStudyProgress(
       return {
         key,
         label,
-        bookId: group.bookId,
-        bookTitle: bookTitle(group.bookId),
+        documentId: group.documentId,
+        bookTitle: bookTitle(group.documentId),
         chapterId: group.chapterId,
         chapterTitle: group.chapterTitle,
         ...(group.sectionLabel
@@ -1355,7 +1355,7 @@ export function buildStudyProgress(
     solvedSummary,
     solvedBreakdown,
     mastery,
-    books: bookMastery,
+    documents: bookMastery,
     skills,
     level,
     milestones,

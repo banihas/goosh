@@ -6,7 +6,16 @@ import type { NarrationState } from '../types';
 import {
   DB_NAME,
   DB_VERSION,
-  listBooks,
+  getCachedAudio,
+  getChapters,
+  getDocument,
+  getPosition,
+  getSetting,
+  listBookmarks,
+  listCollectionDocuments,
+  listDocuments,
+  listHighlights,
+  listReadingQueue,
   openGooshDb,
   resetGooshDb,
 } from '../lib/storage';
@@ -16,8 +25,8 @@ function state(overrides: Partial<NarrationState> = {}): NarrationState {
     supported: true,
     configured: true,
     statusMessage: 'ElevenLabs · online',
-    bookId: 'b1',
-    bookTitle: 'Test Book',
+    documentId: 'b1',
+    bookTitle: 'Test Document',
     chapterId: 'c1',
     chapterTitle: 'Chapter 1',
     paragraphId: 'p1',
@@ -101,7 +110,7 @@ describe('Media Session controller', () => {
     controller.update(state());
     expect(session.metadata?.title).toBe('Chapter 1');
     expect(session.metadata?.artist).toBe('Model · Voice');
-    expect(session.metadata?.album).toBe('Test Book');
+    expect(session.metadata?.album).toBe('Test Document');
     expect(session.metadata?.artwork.length).toBeGreaterThanOrEqual(3);
     expect(session.playbackState).toBe('playing');
     expect(positionCalls.at(-1)).toEqual({
@@ -116,7 +125,7 @@ describe('Media Session controller', () => {
     expect(positionCalls).toHaveLength(2);
     controller.update(state({ status: 'paused', positionMs: 30500 }));
     expect(session.playbackState).toBe('paused');
-    controller.update(state({ bookId: null, status: 'idle' }));
+    controller.update(state({ documentId: null, status: 'idle' }));
     expect(session.metadata).toBeNull();
     expect(session.playbackState).toBe('none');
     expect(positionCalls.at(-1)).toBeUndefined();
@@ -185,67 +194,255 @@ describe('Media Session controller', () => {
   });
 });
 
-describe('IndexedDB v1 -> v2 migration', () => {
-  it('preserves v1 foundation books when upgrading to v2 stores', async () => {
+describe('IndexedDB v4 -> v5 migration', () => {
+  it('preserves v4 library rows and maps bookId to documentId', async () => {
     await resetGooshDb();
-    // Build a v1 database exactly like the foundation ship.
-    const v1 = await openDB(DB_NAME, 1, {
+    const v4 = await openDB(DB_NAME, 4, {
       upgrade(db) {
         db.createObjectStore('books', { keyPath: 'id' });
-        const chapters = db.createObjectStore('chapters', { keyPath: 'id' });
-        chapters.createIndex('byBook', 'bookId');
-        const figures = db.createObjectStore('figures', { keyPath: 'id' });
-        figures.createIndex('byBook', 'bookId');
-        const positions = db.createObjectStore('positions', { keyPath: 'id' });
-        positions.createIndex('byBook', 'bookId');
-        const bookmarks = db.createObjectStore('bookmarks', { keyPath: 'id' });
-        bookmarks.createIndex('byBook', 'bookId');
-        const highlights = db.createObjectStore('highlights', { keyPath: 'id' });
-        highlights.createIndex('byBook', 'bookId');
+        const withBookIndex = (name: string, keyPath = 'id') => {
+          const store = db.createObjectStore(name, { keyPath });
+          store.createIndex('byBook', 'bookId');
+          return store;
+        };
+        withBookIndex('chapters');
+        withBookIndex('figures');
+        withBookIndex('positions');
+        withBookIndex('bookmarks');
+        withBookIndex('highlights');
+        withBookIndex('audioCache', 'cacheKey');
         db.createObjectStore('settings', { keyPath: 'key' });
+        db.createObjectStore('collections', { keyPath: 'id' });
+        const collectionBooks = db.createObjectStore('collectionBooks', {
+          keyPath: 'id',
+        });
+        collectionBooks.createIndex('byBook', 'bookId');
+        collectionBooks.createIndex('byCollection', 'collectionId');
+        db.createObjectStore('readingQueue', { keyPath: 'bookId' });
+        const attempts = withBookIndex('assessmentAttempts');
+        attempts.createIndex('byAssessment', 'assessmentId');
+        const cards = withBookIndex('studyReviewCards');
+        cards.createIndex('byAssessment', 'assessmentId');
+        cards.createIndex('byDue', 'dueAt');
+        const events = withBookIndex('studyReviewEvents');
+        events.createIndex('byCard', 'cardId');
+        withBookIndex('assessments');
       },
     });
-    await v1.put('books', {
+    const legacyBook = {
       id: 'legacy-book',
-      title: 'Legacy Foundation Book',
+      title: 'Legacy Foundation Document',
       author: 'Old Reader',
       fileName: 'legacy.pdf',
       contentHash: 'legacy-hash',
       pageCount: 2,
       coverDataUrl: null,
-      description: '',
-      tags: [],
-      collection: null,
+      description: 'Kept through migration',
+      tags: ['old'],
+      collection: 'Research',
       createdAt: 1,
-      updatedAt: 1,
-      lastOpenedAt: null,
+      updatedAt: 2,
+      lastOpenedAt: 3,
       listenedAt: null,
       sizeBytes: 10,
       pdfBytes: new Uint8Array([37, 80, 68, 70]).buffer,
       toc: [],
-      progressPercent: 0,
-      progressChapterTitle: null,
+      progressPercent: 42,
+      progressChapterTitle: 'Chapter 1',
       sample: false,
+    };
+    await v4.put('books', legacyBook);
+    await v4.put('chapters', {
+      id: 'c1',
+      bookId: 'legacy-book',
+      title: 'Chapter 1',
+      orderIndex: 0,
+      startPage: 1,
+      paragraphs: [
+        {
+          id: 'p1',
+          bookId: 'legacy-book',
+          chapterId: 'c1',
+          orderIndex: 0,
+          kind: 'body',
+          text: 'Migrated paragraph.',
+          sourcePage: 1,
+        },
+      ],
     });
-    v1.close();
+    await v4.put('figures', {
+      id: 'f1',
+      bookId: 'legacy-book',
+      chapterId: 'c1',
+      orderIndex: 0,
+      beforeParagraphId: 'p1',
+      sourcePage: 1,
+      caption: 'Figure',
+      dataUrl: 'data:image/png;base64,AAAA',
+      width: 10,
+      height: 10,
+    });
+    await v4.put('positions', {
+      id: 'legacy-book:reading',
+      bookId: 'legacy-book',
+      kind: 'reading',
+      chapterId: 'c1',
+      paragraphId: 'p1',
+      pageIndex: 1,
+      percent: 42,
+      updatedAt: 4,
+    });
+    await v4.put('bookmarks', {
+      id: 'bm1',
+      bookId: 'legacy-book',
+      chapterId: 'c1',
+      paragraphId: 'p1',
+      label: 'Saved spot',
+      chapterTitle: 'Chapter 1',
+      createdAt: 5,
+    });
+    await v4.put('highlights', {
+      id: 'hl1',
+      bookId: 'legacy-book',
+      chapterId: 'c1',
+      paragraphId: 'p1',
+      start: 0,
+      end: 9,
+      text: 'Migrated',
+      color: 'rose',
+      note: 'Keep this annotation',
+      createdAt: 6,
+      updatedAt: 7,
+    });
+    await v4.put('audioCache', {
+      cacheKey: 'tts-1',
+      bookId: 'legacy-book',
+      providerId: 'system',
+      modelId: '',
+      voiceId: '',
+      audioBytes: new Uint8Array([1, 2, 3]).buffer,
+      timing: null,
+      bytes: 3,
+      createdAt: 8,
+    });
+    await v4.put('collections', {
+      id: 'col1',
+      name: 'Research',
+      createdAt: 9,
+      updatedAt: 9,
+    });
+    await v4.put('collectionBooks', {
+      id: 'col1:legacy-book',
+      collectionId: 'col1',
+      bookId: 'legacy-book',
+      addedAt: 10,
+    });
+    await v4.put('readingQueue', {
+      bookId: 'legacy-book',
+      position: 0,
+      addedAt: 11,
+    });
+    await v4.put('assessments', {
+      id: 'a1',
+      bookId: 'legacy-book',
+      createdAt: 12,
+    });
+    await v4.put('assessmentAttempts', {
+      id: 'att1',
+      assessmentId: 'a1',
+      bookId: 'legacy-book',
+      createdAt: 13,
+      updatedAt: 13,
+    });
+    await v4.put('studyReviewCards', {
+      id: 'rc1',
+      bookId: 'legacy-book',
+      assessmentId: 'a1',
+      dueAt: 14,
+    });
+    await v4.put('studyReviewEvents', {
+      id: 're1',
+      bookId: 'legacy-book',
+      cardId: 'rc1',
+      createdAt: 15,
+    });
+    await v4.put('settings', {
+      key: 'appSettings',
+      value: { activeBookId: 'legacy-book', sidebarCollapsed: true },
+    });
+    v4.close();
 
-    expect(DB_VERSION).toBe(4);
+    expect(DB_VERSION).toBe(5);
     const db = await openGooshDb();
-    expect(db.version).toBe(4);
+    expect(db.version).toBe(5);
+    const storeNames = db.objectStoreNames as unknown as DOMStringList;
+    expect(storeNames.contains('documents')).toBe(true);
+    expect(storeNames.contains('books')).toBe(false);
+    expect(storeNames.contains('collectionDocuments')).toBe(true);
+    expect(storeNames.contains('collectionBooks')).toBe(false);
+
+    const documents = await listDocuments();
+    expect(documents).toHaveLength(1);
+    expect(documents[0]).toMatchObject({
+      id: 'legacy-book',
+      format: 'pdf',
+      title: 'Legacy Foundation Document',
+      tags: ['old'],
+      collection: 'Research',
+      progressPercent: 42,
+      progressChapterTitle: 'Chapter 1',
+    });
+    expect(new Uint8Array(documents[0].pdfBytes)).toEqual(
+      new Uint8Array([37, 80, 68, 70]),
+    );
+    const chapters = await getChapters('legacy-book');
+    expect(chapters).toHaveLength(1);
+    expect(chapters[0].documentId).toBe('legacy-book');
+    expect(chapters[0].paragraphs[0]).toMatchObject({
+      id: 'p1',
+      documentId: 'legacy-book',
+      text: 'Migrated paragraph.',
+    });
+    expect((await getPosition('legacy-book', 'reading'))?.pageIndex).toBe(1);
+    expect((await listBookmarks('legacy-book'))[0]).toMatchObject({
+      documentId: 'legacy-book',
+      label: 'Saved spot',
+    });
+    expect((await listHighlights('legacy-book'))[0]).toMatchObject({
+      documentId: 'legacy-book',
+      note: 'Keep this annotation',
+      color: 'rose',
+    });
+    expect((await listCollectionDocuments('col1'))[0]).toMatchObject({
+      collectionId: 'col1',
+      documentId: 'legacy-book',
+    });
+    expect((await listReadingQueue())[0]).toMatchObject({
+      documentId: 'legacy-book',
+      position: 0,
+    });
+    expect(await getCachedAudio('tts-1')).toMatchObject({
+      documentId: 'legacy-book',
+      bytes: 3,
+    });
+    expect(await getSetting('appSettings', null)).toEqual({
+      activeDocumentId: 'legacy-book',
+      sidebarCollapsed: true,
+    });
     for (const store of [
-      'audioCache',
-      'collections',
-      'collectionBooks',
-      'readingQueue',
       'assessments',
       'assessmentAttempts',
       'studyReviewCards',
       'studyReviewEvents',
     ] as const) {
-      expect(db.objectStoreNames.contains(store)).toBe(true);
+      const rows = (await db.getAll(store)) as unknown as Array<Record<string, unknown>>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].documentId).toBe('legacy-book');
+      expect(rows[0].bookId).toBeUndefined();
     }
-    const books = await listBooks();
-    expect(books.map((book) => book.title)).toContain('Legacy Foundation Book');
-    expect(db.objectStoreNames.contains('settings')).toBe(true);
+    expect(await getDocument('legacy-book')).toMatchObject({
+      format: 'pdf',
+      title: 'Legacy Foundation Document',
+    });
   });
 });

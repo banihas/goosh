@@ -64,7 +64,7 @@ export const EASY_REVIEW_BONUS = 1.3;
 
 export interface StudyReviewCard {
   id: string;
-  bookId: string;
+  documentId: string;
   assessmentId: string;
   questionId: string;
   chapterId: string;
@@ -92,7 +92,7 @@ export interface StudyReviewCard {
 export interface StudyReviewEvent {
   id: string;
   cardId: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   questionType: StudyQuestionType;
   language?: StudyCodingLanguage;
@@ -277,7 +277,7 @@ export function createReviewEvent(
   return {
     id: options.id ?? `review-event-${newLocalSeed()}`,
     cardId: previous.id,
-    bookId: previous.bookId,
+    documentId: previous.documentId,
     chapterId: previous.chapterId,
     questionType: previous.questionType,
     ...(previous.language ? { language: previous.language } : {}),
@@ -410,7 +410,7 @@ export function buildReviewCards(
       question.type === 'coding' ? question.language : undefined;
     return {
       id: reviewCardId(assessment.id, question.id),
-      bookId: assessment.bookId,
+      documentId: assessment.documentId,
       assessmentId: assessment.id,
       questionId: question.id,
       chapterId,

@@ -1,4 +1,4 @@
-import type { Book, BookDetails } from '../../types';
+import type { Document, DocumentDetails } from '../../types';
 import { chapterProgressPercent } from '../bookStats';
 
 export type NarrationProgressScope = 'book' | 'chapter';
@@ -13,7 +13,7 @@ export interface NarrationProgressSource {
   sentenceCount: number;
   unitIndex?: number;
   unitCount?: number;
-  bookId?: string | null;
+  documentId?: string | null;
   chapterId?: string | null;
   paragraphId?: string | null;
 }
@@ -30,7 +30,7 @@ function timelinePercent(index: number, total: number): number {
 }
 
 function bookParagraphPercent(
-  details: BookDetails,
+  details: DocumentDetails,
   chapterId: string | null | undefined,
   paragraphId: string | null | undefined,
 ): number | null {
@@ -60,8 +60,8 @@ function bookParagraphPercent(
 export function narrationContentProgress(
   narration: NarrationProgressSource,
   options: {
-    book?: Pick<Book, 'id' | 'progressPercent'> | null;
-    details?: BookDetails | null;
+    book?: Pick<Document, 'id' | 'progressPercent'> | null;
+    details?: DocumentDetails | null;
   } = {},
 ): NarrationContentProgress | null {
   if (narration.sentenceCount > 0) {
@@ -78,7 +78,7 @@ export function narrationContentProgress(
   }
 
   const details =
-    options.details && options.details.bookId === narration.bookId
+    options.details && options.details.documentId === narration.documentId
       ? options.details
       : null;
   if (details) {
@@ -92,9 +92,9 @@ export function narrationContentProgress(
     }
   }
 
-  if (narration.bookId) {
+  if (narration.documentId) {
     const storedPercent =
-      options.book && options.book.id === narration.bookId
+      options.book && options.book.id === narration.documentId
         ? options.book.progressPercent
         : details?.readingPosition?.percent ?? 0;
     if (Number.isFinite(storedPercent) && storedPercent > 0) {
@@ -110,7 +110,7 @@ export function narrationContentProgress(
       const chapterPercent = chapterProgressPercent(
         chapter,
         details,
-        details.bookId,
+        details.documentId,
       );
       if (chapterPercent > 0) {
         return { percent: chapterPercent, scope: 'chapter' };
@@ -118,7 +118,7 @@ export function narrationContentProgress(
     }
   }
 
-  return narration.bookId ? { percent: 0, scope: 'book' } : null;
+  return narration.documentId ? { percent: 0, scope: 'book' } : null;
 }
 
 export function formatNarrationContentProgress(

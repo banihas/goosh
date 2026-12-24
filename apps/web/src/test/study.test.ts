@@ -4,7 +4,7 @@ import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_STUDY_PROVIDER_BASE_URL,
   DEFAULT_STUDY_SETTINGS,
-  type Book,
+  type Document,
   type Figure,
   type Paragraph,
   type StoredChapter,
@@ -65,10 +65,10 @@ import {
 } from '../lib/tts/credentials';
 import {
   DB_VERSION,
-  deleteBookCascade,
+  deleteDocumentCascade,
   getAssessment,
   getAssessmentAttempt,
-  getBook,
+  getDocument,
   getSetting,
   listAssessmentAttempts,
   listAssessments,
@@ -76,10 +76,10 @@ import {
   openGooshDb,
   putAssessment,
   putAssessmentAttempt,
-  putBook,
+  putDocument,
   removeAllLocalData,
   resetGooshDb,
-  restoreBookSnapshot,
+  restoreDocumentSnapshot,
   setSetting,
 } from '../lib/storage';
 
@@ -92,7 +92,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind,
@@ -109,7 +109,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -117,11 +117,12 @@ function chapter(
   };
 }
 
-function makeBook(id: string): Book {
+function makeBook(id: string): Document {
   const now = Date.now();
   return {
     id,
-    title: `Book ${id}`,
+    format: 'pdf',
+    title: `Document ${id}`,
     author: 'Ada Reader',
     fileName: `${id}.pdf`,
     contentHash: `hash-${id}`,
@@ -146,7 +147,7 @@ function makeBook(id: string): Book {
 function makeFigure(): Figure {
   return {
     id: 'f1',
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId: 'c2',
     orderIndex: 0,
     beforeParagraphId: 'c2p1',
@@ -254,7 +255,7 @@ function sampleAssessment(): StudyAssessment {
   ];
   return {
     id: 'study-seed',
-    bookId: 'b1',
+    documentId: 'b1',
     contentHash: 'hash-b1',
     scope: 'chapter',
     targetChapterId: 'c2',
@@ -1043,7 +1044,7 @@ describe('study generation and response validation', () => {
     }) as unknown as typeof fetch;
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       chapters: sampleChapters(),
       figures: [makeFigure()],
@@ -1061,7 +1062,7 @@ describe('study generation and response validation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(assessment).toMatchObject({
       id: 'study-fixed',
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       scope: 'chapter',
       targetChapterId: 'c2',
@@ -1092,7 +1093,7 @@ describe('study generation and response validation', () => {
     const fetchMock = vi.fn() as unknown as typeof fetch;
     await expect(
       generateStudyAssessment({
-        bookId: 'b1',
+        documentId: 'b1',
         contentHash: 'hash-b1',
         chapters: sampleChapters(),
         targetChapterId: 'c2',
@@ -1105,7 +1106,7 @@ describe('study generation and response validation', () => {
     ).rejects.toMatchObject({ code: 'missing-key' });
     await expect(
       generateStudyAssessment({
-        bookId: 'b1',
+        documentId: 'b1',
         contentHash: 'hash-b1',
         chapters: sampleChapters(),
         targetChapterId: 'c2',
@@ -1128,7 +1129,7 @@ describe('study grading and attempts', () => {
     expect(created).toMatchObject({
       id: 'attempt-fixed',
       assessmentId: 'study-seed',
-      bookId: 'b1',
+      documentId: 'b1',
       status: 'in-progress',
       objectiveTotal: 3,
       objectiveScore: 0,
@@ -1229,7 +1230,7 @@ describe('study grading and attempts', () => {
     installLocalStorage();
     const secret = 'sk-storage-never';
     await saveStudyApiKey(secret);
-    await putBook(makeBook('b1'));
+    await putDocument(makeBook('b1'));
     await putAssessment(assessment);
     const created = createStudyAttempt(assessment, { now: 10, id: 'attempt-resume' });
     let attempt = updateStudyAttemptAnswer(
@@ -1310,32 +1311,32 @@ describe('study grading and attempts', () => {
 
   it('removes related assessments and attempts with book deletion and data wipe', async () => {
     await resetGooshDb();
-    await putBook(makeBook('b1'));
-    await putBook(makeBook('b2'));
+    await putDocument(makeBook('b1'));
+    await putDocument(makeBook('b2'));
     await putAssessment(assessment);
     await putAssessmentAttempt(
       createStudyAttempt(assessment, { now: 1, id: 'attempt-b1' }),
     );
-    const other = { ...assessment, id: 'study-other', bookId: 'b2' };
+    const other = { ...assessment, id: 'study-other', documentId: 'b2' };
     await putAssessment(other);
     await putAssessmentAttempt(
       createStudyAttempt(other, { now: 2, id: 'attempt-b2' }),
     );
 
-    const snapshot = await deleteBookCascade('b1');
+    const snapshot = await deleteDocumentCascade('b1');
     expect(snapshot).not.toBeNull();
     expect(snapshot?.assessments.map((item) => item.id)).toEqual([assessment.id]);
     expect(snapshot?.assessmentAttempts.map((item) => item.id)).toEqual([
       'attempt-b1',
     ]);
-    expect(await getBook('b1')).toBeUndefined();
+    expect(await getDocument('b1')).toBeUndefined();
     expect(await getAssessment(assessment.id)).toBeUndefined();
     expect(await getAssessmentAttempt('attempt-b1')).toBeUndefined();
     expect(await getAssessment('study-other')).toEqual(other);
     expect(await getAssessmentAttempt('attempt-b2')).toBeDefined();
 
-    await restoreBookSnapshot(snapshot as NonNullable<typeof snapshot>);
-    expect(await getBook('b1')).toBeDefined();
+    await restoreDocumentSnapshot(snapshot as NonNullable<typeof snapshot>);
+    expect(await getDocument('b1')).toBeDefined();
     expect(await getAssessment(assessment.id)).toEqual(assessment);
     expect(await getAssessmentAttempt('attempt-b1')).toBeDefined();
 

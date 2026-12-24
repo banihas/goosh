@@ -190,7 +190,7 @@ describe('narration units with Text Filter', () => {
     structural?: Paragraph['layout'],
   ): Paragraph => ({
     id,
-    bookId: 'book1',
+    documentId: 'book1',
     chapterId: 'c1',
     orderIndex: 0,
     kind: 'body',
@@ -202,7 +202,7 @@ describe('narration units with Text Filter', () => {
   const chapters: StoredChapter[] = [
     {
       id: 'c1',
-      bookId: 'book1',
+      documentId: 'book1',
       title: 'One',
       orderIndex: 0,
       startPage: 1,

@@ -3,18 +3,18 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
   type AppSettings,
-  type Book,
+  type Document,
   type Highlight,
   type ReadingPosition,
 } from '../types';
 import {
-  deleteBookCascade,
-  getBook,
+  deleteDocumentCascade,
+  getDocument,
   getSetting,
   getSyncState,
-  listBooks,
-  putBook,
-  putBookDetails,
+  listDocuments,
+  putDocument,
+  putDocumentDetails,
   putHighlight,
   putPosition,
   resetGooshDb,
@@ -40,7 +40,7 @@ import {
 import type { SyncAuthGateway, SyncGateway } from '../lib/sync/gateway';
 
 class MemoryGateway implements SyncGateway {
-  books = new Map<string, RemoteBook>();
+  documents = new Map<string, RemoteBook>();
   positions = new Map<string, RemoteReadingPosition>();
   highlights = new Map<string, RemoteHighlight>();
   settings: RemoteSettings | null = null;
@@ -59,7 +59,7 @@ class MemoryGateway implements SyncGateway {
     this.deletedCovers.push(bookHash);
   }
   async pushBooks(rows: RemoteBook[]): Promise<void> {
-    for (const row of rows) this.books.set(row.bookHash, row);
+    for (const row of rows) this.documents.set(row.bookHash, row);
   }
   async pushReadingPositions(rows: RemoteReadingPosition[]): Promise<void> {
     for (const row of rows) this.positions.set(row.bookHash, row);
@@ -71,7 +71,7 @@ class MemoryGateway implements SyncGateway {
     this.settings = settings;
   }
   async pullBooks(): Promise<RemoteBook[]> {
-    return [...this.books.values()];
+    return [...this.documents.values()];
   }
   async pullReadingPositions(): Promise<RemoteReadingPosition[]> {
     return [...this.positions.values()];
@@ -116,10 +116,11 @@ function fakeAuth(user: SyncUser | null): SyncAuthGateway {
   };
 }
 
-function makeBook(id: string, overrides: Partial<Book> = {}): Book {
+function makeBook(id: string, overrides: Partial<Document> = {}): Document {
   return {
     id,
-    title: `Book ${id}`,
+    format: 'pdf',
+    title: `Document ${id}`,
     author: 'Ada Reader',
     fileName: `${id}.pdf`,
     contentHash: `hash-${id}`,
@@ -143,10 +144,10 @@ function makeBook(id: string, overrides: Partial<Book> = {}): Book {
   };
 }
 
-function makePosition(bookId: string, overrides: Partial<ReadingPosition> = {}): ReadingPosition {
+function makePosition(documentId: string, overrides: Partial<ReadingPosition> = {}): ReadingPosition {
   return {
-    id: `${bookId}:reading`,
-    bookId,
+    id: `${documentId}:reading`,
+    documentId,
     kind: 'reading',
     chapterId: 'c1',
     paragraphId: 'p1',
@@ -159,10 +160,10 @@ function makePosition(bookId: string, overrides: Partial<ReadingPosition> = {}):
   };
 }
 
-function makeHighlight(bookId: string, overrides: Partial<Highlight> = {}): Highlight {
+function makeHighlight(documentId: string, overrides: Partial<Highlight> = {}): Highlight {
   return {
     id: 'hl1',
-    bookId,
+    documentId,
     chapterId: 'c1',
     paragraphId: 'p1',
     start: 0,
@@ -188,7 +189,7 @@ beforeEach(async () => {
 });
 
 describe('sync engine push and pull', () => {
-  it('pushes dirty books, progress, highlights, settings and covers before pulling', async () => {
+  it('pushes dirty documents, progress, highlights, settings and covers before pulling', async () => {
     const repo = new IndexedDbSyncRepository();
     const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
     const gateway = new MemoryGateway();
@@ -196,7 +197,7 @@ describe('sync engine push and pull', () => {
       coverDataUrl: 'data:image/jpeg;base64,/9j/',
       dirty: true,
     });
-    await putBookDetails(book, [], []);
+    await putDocumentDetails(book, [], []);
     await putPosition(makePosition('b1'));
     await putHighlight(makeHighlight('b1'));
     await setSetting('appSettings', settingsWithDirty());
@@ -213,8 +214,8 @@ describe('sync engine push and pull', () => {
     expect(result.pushedReadingPositions).toBe(1);
     expect(result.pushedHighlights).toBe(1);
     expect(result.pushedSettings).toBe(1);
-    expect(gateway.books.get('hash-b1')).toMatchObject({
-      title: 'Book b1',
+    expect(gateway.documents.get('hash-b1')).toMatchObject({
+      title: 'Document b1',
       deletedAt: null,
       author: 'Ada Reader',
     });
@@ -237,7 +238,7 @@ describe('sync engine push and pull', () => {
     expect((await repo.isSettingsDirty())).toBe(false);
   });
 
-  it('pulls a synced library to a second empty client as metadata-only books', async () => {
+  it('pulls a synced library to a second empty client as metadata-only documents', async () => {
     const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
     const gateway = new MemoryGateway();
     const repoA = new IndexedDbSyncRepository();
@@ -245,7 +246,7 @@ describe('sync engine push and pull', () => {
       coverDataUrl: 'data:image/jpeg;base64,/9j/',
       dirty: true,
     });
-    await putBookDetails(book, [], []);
+    await putDocumentDetails(book, [], []);
     await putPosition(makePosition('b1'));
     await putHighlight(makeHighlight('b1'));
     await setSetting('appSettings', settingsWithDirty());
@@ -261,16 +262,17 @@ describe('sync engine push and pull', () => {
     expect(result.pulledReadingPositions).toBe(1);
     expect(result.pulledHighlights).toBe(1);
     expect(result.downloadedCovers).toBe(1);
-    const books = await listBooks();
-    expect(books).toHaveLength(1);
-    expect(books[0]).toMatchObject({
+    const documents = await listDocuments();
+    expect(documents).toHaveLength(1);
+    expect(documents[0]).toMatchObject({
       id: localBookIdForHash('hash-b1'),
-      title: 'Book b1',
+      format: 'pdf',
+      title: 'Document b1',
       hasLocalPdf: false,
       dirty: false,
     });
-    expect(books[0].coverDataUrl).toMatch(/^data:image\/jpeg;base64,/);
-    expect(books[0].pdfBytes.byteLength).toBe(0);
+    expect(documents[0].coverDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(documents[0].pdfBytes.byteLength).toBe(0);
     const pulledSettings = await getSetting<AppSettings>('appSettings', DEFAULT_APP_SETTINGS);
     expect(pulledSettings.reader.theme).toBe(DEFAULT_APP_SETTINGS.reader.theme);
   });
@@ -283,28 +285,28 @@ describe('sync engine push and pull', () => {
       coverDataUrl: 'data:image/jpeg;base64,/9j/',
       dirty: true,
     });
-    await putBookDetails(book, [], []);
+    await putDocumentDetails(book, [], []);
     await putPosition(makePosition('b1'));
     const engine = new SyncEngine({ auth, gateway, repository: repo });
     await engine.syncOnce();
     expect(gateway.positions.has('hash-b1')).toBe(true);
 
     // Delete everywhere keeps a tombstone row while local content is removed.
-    const snapshot = await deleteBookCascade('b1');
+    const snapshot = await deleteDocumentCascade('b1');
     expect(snapshot).not.toBeNull();
-    await putBook({
-      ...snapshot!.book,
+    await putDocument({
+      ...snapshot!.document,
       deletedAt: 9000,
       dirty: true,
       pdfBytes: new ArrayBuffer(0),
       coverDataUrl: null,
       hasLocalPdf: false,
     });
-    expect(await listBooks()).toHaveLength(0);
+    expect(await listDocuments()).toHaveLength(0);
 
     const result = await engine.syncOnce();
     expect(result.pushedBooks).toBe(1);
-    expect(gateway.books.get('hash-b1')?.deletedAt).toBe(9000);
+    expect(gateway.documents.get('hash-b1')?.deletedAt).toBe(9000);
     expect(gateway.deletedContent).toContain('hash-b1');
     expect(gateway.deletedCovers).toContain('hash-b1');
     expect(gateway.positions.has('hash-b1')).toBe(false);
@@ -333,7 +335,7 @@ describe('sync engine push and pull', () => {
     const repo = new IndexedDbSyncRepository();
     const gateway = new MemoryGateway();
     const book = makeBook('b1', { dirty: true });
-    await putBookDetails(book, [], []);
+    await putDocumentDetails(book, [], []);
     const engine = new SyncEngine({
       auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
       gateway,
@@ -350,9 +352,9 @@ describe('sync engine push and pull', () => {
     await expect(engine.syncOnce()).rejects.toThrow(
       'Goosh Sync is not active for this account.',
     );
-    expect(gateway.books.size).toBe(0);
+    expect(gateway.documents.size).toBe(0);
     expect(gateway.covers.size).toBe(0);
-    expect(await listBooks()).toHaveLength(1);
+    expect(await listDocuments()).toHaveLength(1);
     expect((await repo.getDirtyBooks())).toHaveLength(1);
 
     // Past-due grace expiry gets the renewal-specific message.
@@ -373,7 +375,7 @@ describe('sync engine push and pull', () => {
     const repo = new IndexedDbSyncRepository();
     const gateway = new MemoryGateway();
     const book = makeBook('b1', { dirty: true });
-    await putBookDetails(book, [], []);
+    await putDocumentDetails(book, [], []);
     const hosted = new SyncEngine({
       auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
       gateway,
@@ -386,7 +388,7 @@ describe('sync engine push and pull', () => {
     });
     const result = await hosted.syncOnce();
     expect(result.outcome).toBe('synced');
-    expect(gateway.books.has('hash-b1')).toBe(true);
+    expect(gateway.documents.has('hash-b1')).toBe(true);
 
     await resetGooshDb();
     const selfHostedGateway = new MemoryGateway();
@@ -429,7 +431,7 @@ describe('sync repository apply-remote conflict rules', () => {
   it('local dirty rows win and remote rows are skipped', async () => {
     const repo = new IndexedDbSyncRepository();
     const book = makeBook('b1', { dirty: true, title: 'Local title' });
-    await putBook(book);
+    await putDocument(book);
     const status = await repo.applyRemoteBook({
       bookHash: remoteBookHash(book),
       title: 'Remote title',
@@ -441,7 +443,7 @@ describe('sync repository apply-remote conflict rules', () => {
       deletedAt: null,
     });
     expect(status).toBe('skippedDirty');
-    expect((await getBook('b1'))?.title).toBe('Local title');
+    expect((await getDocument('b1'))?.title).toBe('Local title');
 
     await putPosition(makePosition('b1', { percent: 70, dirty: true }));
     expect(
@@ -484,7 +486,7 @@ describe('sync repository apply-remote conflict rules', () => {
   it('applies remote rows when local rows are clean and preserves device-local reader prefs', async () => {
     const repo = new IndexedDbSyncRepository();
     const book = makeBook('b1', { dirty: false });
-    await putBook(book);
+    await putDocument(book);
     const status = await repo.applyRemoteBook({
       bookHash: remoteBookHash(book),
       title: 'Remote title',
@@ -496,7 +498,7 @@ describe('sync repository apply-remote conflict rules', () => {
       deletedAt: null,
     });
     expect(status).toBe('applied');
-    expect((await getBook('b1'))?.title).toBe('Remote title');
+    expect((await getDocument('b1'))?.title).toBe('Remote title');
     await putPosition(makePosition('b1', { dirty: false }));
     expect(
       await repo.applyRemoteReadingPosition({

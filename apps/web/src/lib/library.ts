@@ -1,6 +1,6 @@
 import {
   DEFAULT_LIBRARY_PREFS,
-  type Book,
+  type Document,
   type Collection,
   type LibraryPrefs,
   type LibraryFilterKey,
@@ -71,19 +71,19 @@ export interface LibraryQueryOptions {
   prefs: LibraryPrefs;
   query?: string;
   /** Collection id -> book ids, or a Set of book ids for the active collection. */
-  collectionBookIds?: Set<string> | null;
+  collectionDocumentIds?: Set<string> | null;
   tag?: string | null;
 }
 
 export function filterAndSortLibrary(
-  books: Book[],
+  documents: Document[],
   options: LibraryQueryOptions,
-): Book[] {
-  const { prefs, collectionBookIds = null, tag = null } = options;
+): Document[] {
+  const { prefs, collectionDocumentIds = null, tag = null } = options;
   const needle = (options.query ?? '').trim().toLowerCase();
-  const filtered = books.filter((book) => {
+  const filtered = documents.filter((book) => {
     if ((book.deletedAt ?? null) !== null) return false;
-    if (collectionBookIds && !collectionBookIds.has(book.id)) return false;
+    if (collectionDocumentIds && !collectionDocumentIds.has(book.id)) return false;
     if (tag) {
       if (book.collection !== tag && !book.tags.includes(tag)) return false;
     }
@@ -94,16 +94,17 @@ export function filterAndSortLibrary(
       if (!finished) return false;
     }
     if (needle) {
-      const haystack = `${book.title} ${book.author} ${book.description} ${book.tags.join(' ')} ${book.collection ?? ''}`.toLowerCase();
+      const haystack =
+        `${book.title} ${book.author} ${book.description} ${book.tags.join(' ')} ${book.collection ?? ''} ${book.content ?? ''}`.toLowerCase();
       if (!haystack.includes(needle)) return false;
     }
     return true;
   });
 
-  const titleCompare = (a: Book, b: Book) =>
+  const titleCompare = (a: Document, b: Document) =>
     a.title.toLowerCase().localeCompare(b.title.toLowerCase()) ||
     a.createdAt - b.createdAt;
-  const recent = (book: Book) => book.lastOpenedAt ?? book.createdAt;
+  const recent = (book: Document) => book.lastOpenedAt ?? book.createdAt;
 
   return [...filtered].sort((a, b) => {
     switch (prefs.sort) {
@@ -151,7 +152,7 @@ export function normalizeQueueOrder(
   items: ReadingQueueItem[],
   orderedIds?: string[],
 ): ReadingQueueItem[] {
-  const existing = new Map(items.map((item) => [item.bookId, item]));
+  const existing = new Map(items.map((item) => [item.documentId, item]));
   const seen = new Set<string>();
   const ordered: ReadingQueueItem[] = [];
   if (orderedIds) {
@@ -163,8 +164,8 @@ export function normalizeQueueOrder(
     }
   }
   for (const item of [...items].sort((a, b) => a.position - b.position)) {
-    if (seen.has(item.bookId)) continue;
-    seen.add(item.bookId);
+    if (seen.has(item.documentId)) continue;
+    seen.add(item.documentId);
     ordered.push(item);
   }
   return ordered.map((item, index) => ({ ...item, position: index }));

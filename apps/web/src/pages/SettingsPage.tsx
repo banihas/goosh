@@ -55,7 +55,7 @@ export function SettingsPage() {
   const narration = useAppStore((s) => s.narration);
   const importSample = useAppStore((s) => s.importSample);
   const importUi = useAppStore((s) => s.importUi);
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const details = useAppStore((s) => s.details);
   const hostedCloud = useAppStore((s) => s.syncUi.hostedCloud);
 
@@ -238,7 +238,7 @@ export function SettingsPage() {
                 <li>
                   Goosh Ask and hosted sync/billing are deferred and disabled
                   in this build; when a self-hosted Ask backend is enabled,
-                  only books you explicitly index have their extracted chapter
+                  only documents you explicitly index have their extracted chapter
                   text sent to the configured AI provider. PDFs stay on this
                   device.
                 </li>
@@ -269,9 +269,9 @@ export function SettingsPage() {
                 <div className="settings-row-label">
                   <strong>Local library</strong>
                   <span>
-                    {books.length} book{books.length === 1 ? '' : 's'}
+                    {documents.length} document{documents.length === 1 ? '' : 's'}
                     {details
-                      ? ` · ${details.bookmarks.length} bookmark${details.bookmarks.length === 1 ? '' : 's'} · ${details.highlights.length} highlight${details.highlights.length === 1 ? '' : 's'} on the active book`
+                      ? ` · ${details.bookmarks.length} bookmark${details.bookmarks.length === 1 ? '' : 's'} · ${details.highlights.length} highlight${details.highlights.length === 1 ? '' : 's'} on the active document`
                       : ''}
                   </span>
                 </div>

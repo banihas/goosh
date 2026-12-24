@@ -1,4 +1,4 @@
-import type { Book, Paragraph, StoredChapter } from '../../types';
+import type { Document, Paragraph, StoredChapter } from '../../types';
 import { sha256Hex } from '../hash';
 
 export interface RagChunkDraft {
@@ -110,7 +110,7 @@ function groupChapterParagraphs(
  * chapters. Only paragraphs the reader explicitly chose to index are included;
  * every chunk keeps the chapter/paragraph/page anchor the reader jumps to. */
 export async function buildBookChunks(
-  book: Pick<Book, 'id' | 'title' | 'contentHash'>,
+  book: Pick<Document, 'id' | 'title' | 'contentHash'>,
   chapters: StoredChapter[],
   options: ChunkOptions = {},
 ): Promise<BookChunkPlan> {

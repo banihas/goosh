@@ -28,20 +28,23 @@ Listen, More tools) with labels shown only when the pane is wide enough.
 
 ## Source of truth
 
-The Flutter client's tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`,
-`PageVoiceTokens`, `ReaderPalette`, `PageVoiceType`, `PageVoiceSpace`,
-`PageVoiceRadii`, `PageVoiceMotion`, `PageVoiceTargets`,
-`PageVoiceBookplates`); the React web lead ports the same Margin tokens to
-`apps/web/src/styles/tokens.css` and adds the web type scale (`--text-xs`
-through `--text-3xl`) and shell geometry (`--topbar-h`, `--player-h`,
-`--sidebar-w`). The Tauri desktop app embeds the React web build
-and shares those tokens (including the window background). Widgets/components
-use the semantic roles; raw color literals and ad-hoc font sizes belong
-nowhere else.
+The supported surfaces are **browser (web/PWA)** and **desktop (Tauri 2,
+macOS + Windows)**. The React client in `apps/web` is the source of truth for
+the Margin tokens in `apps/web/src/styles/tokens.css`, including the web type
+scale (`--text-xs` through `--text-3xl`) and shell geometry (`--topbar-h`,
+`--player-h`, `--sidebar-w`). The Tauri desktop app embeds the React web build
+and shares those tokens (including the window background). Components and the
+note editor/Markdown preview use the semantic roles; raw color literals and
+ad-hoc font sizes belong nowhere else.
 
-Goosh was formerly PageVoice: internal Dart class names (`PageVoice*`) are kept
-to avoid churning the Flutter client and tests; user-visible names are Goosh.
-See the technical identity table in `README.md`.
+The frozen Flutter client's tokens remain in `lib/ui/theme.dart`
+(`PageVoiceBrand`, `PageVoiceTokens`, `ReaderPalette`, `PageVoiceType`,
+`PageVoiceSpace`, `PageVoiceRadii`, `PageVoiceMotion`, `PageVoiceTargets`,
+`PageVoiceBookplates`) until a separate archive decision; Flutter/Android is
+not a supported surface and is not developed or documented as one. Goosh was
+formerly PageVoice: internal Dart class names (`PageVoice*`) are kept with the
+frozen sources; user-visible names are Goosh. See the technical identity table
+in `README.md`.
 
 ### Color — official Rosé Pine palette
 
@@ -183,10 +186,12 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
 
 ### Touch targets, semantics, keyboard
 
-- Minimum pointer target: **48 dp Android**, **44 pt web pointer**; ~8 dp
-  spacing. Enforced on compact mini-player controls, speed control, book-tile
-  actions, theme swatches, sidebar rows, TOC rows, segmented controls, and all
-  new controls. Compact mode never shrinks targets.
+- Minimum pointer target: **44 px browser/desktop pointer**; ~8 px spacing.
+  Enforced on compact mini-player controls, speed control, book-tile actions,
+  theme swatches, sidebar rows, TOC rows, segmented controls, note editor
+  controls, and all new controls. Compact mode never shrinks targets. The
+  frozen Flutter sources retain their 48 dp target constants but are not part of
+  current scope.
 - Custom interactive widgets carry explicit `Semantics`: sidebar destinations
   (button + selected), book covers (`Open <title> by <author>`, button +
   hint), grouped title/author/progress, theme swatches (button + selected +
@@ -208,11 +213,11 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
   strokes all meet >=3:1.
 - Modal overlays (narrow/desktop contents drawers, modal bottom sheets, dialogs,
   and popovers) trap focus while open, expose a labelled scrim where modal,
-  close on Escape and Android back, exclude background controls from pointer
-  and semantics, and restore focus to the invoking control on close.
-- Flutter web semantics are enabled at app startup; there is no accessibility
-  placeholder step. The React web lead (`apps/web`) exposes native HTML/ARIA
-  semantics and keyboard focus across its shell, reader, and dialogs.
+  close on Escape, exclude background controls from pointer and semantics, and
+  restore focus to the invoking control on close.
+- `apps/web` exposes native HTML/ARIA semantics and keyboard focus across its
+  shell, reader, note editor/preview, and dialogs. Frozen Flutter semantics are
+  not part of current supported surface checks.
 
 ### Layout and text scaling
 
@@ -227,7 +232,7 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
 - Reader surfaces set system bar icon brightness from the active Rosé Pine
   theme. The selected theme also drives app chrome (Rosé Pine and Moon dark;
   Dawn light), so reading surfaces and shell stay consistent.
-- Unsupported options (Two-page spread on Android/narrow web, or while
+- Unsupported options (Two-page spread on narrow web/desktop, or while
   Original page is visible) are disabled in place with an explanation.
 - Start/end directional spacing, positioning, text alignment, timeline
   mapping, ribbon anchoring, and directional icon mirroring are used for RTL
@@ -273,29 +278,25 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
 The in-app Goosh mark (`PageVoiceMark`/`PageVoiceWordmark` in
 `lib/ui/brand.dart`, and the matching React `BrandMark` in
 `apps/web/src/components/BookCover.tsx`) matches the generated assets:
-`apps/web/public/favicon.png`, `apps/web/public/icons/`, `web/favicon.png`,
-`web/icons/Icon-192.png`,
-`Icon-512.png`, `Icon-maskable-192.png`, `Icon-maskable-512.png`, Android
-legacy mipmaps (mdpi–xxxhdpi), adaptive icons
-(`mipmap-anydpi-v26/ic_launcher.xml` with foreground, background, and
-monochrome vector layers), and the dark-aware launch screen
-(`drawable*/launch_background.xml`, `drawable-night/`, `values-night/colors.xml`
-and `values-night/styles.xml`). PWA maskable icons keep the mark inside the
-central safe zone.
+`apps/web/public/favicon.png` and `apps/web/public/icons/` (the supported
+browser/desktop assets). PWA maskable icons keep the mark inside the central
+safe zone. The frozen Flutter sources also retain `web/favicon.png`,
+`web/icons/`, Android legacy mipmaps/adaptive icons, and the dark-aware launch
+screen until a separate archive decision.
 
 ## Accessibility commitments
 
-- WCAG 2.2 AA on web: 4.5:1 normal text / 3:1 large text and non-text
-  affordances, 200% zoom/reflow, 44 pt pointer targets, visible focus,
+- WCAG 2.2 AA on browser and desktop: 4.5:1 normal text / 3:1 large text and
+  non-text affordances, 200% zoom/reflow, 44 px pointer targets, visible focus,
   non-color-only state, reduced motion, explicit control labels and states.
-- Android: TalkBack labels/states/actions, 48 dp targets, 200% font scale,
-  no clipped bars, and dark-aware launch.
-- Automated coverage lives in `test/theme_tokens_test.dart`,
-  `test/accessibility_ui_test.dart`, and web tests under
-  `apps/web/src/test/` (contrast/tokens, storage, extraction, TTS, sync,
-  backup, OCR helpers, and export); runtime checks are captured in the ship's
-  Chrome and emulator proof. Placeholders use `--muted` (never UA gray) so
-  every input passes 4.5:1 in Rosé Pine chrome.
+  Notes add a labelled title, tags, editor, preview, and source controls with
+  keyboard access and responsive layouts at narrow and wide widths.
+- Automated coverage lives in web tests under `apps/web/src/test/`
+  (contrast/tokens, storage migrations, Markdown rendering, notes, extraction,
+  TTS, sync, backup, OCR helpers, and export) plus Rust desktop/core tests;
+  runtime checks are captured in browser proof. Placeholders use `--muted`
+  (never UA gray) so every input passes 4.5:1 in Rosé Pine chrome. Frozen
+  Flutter widget/accessibility tests under `test/` are not part of active CI.
 - Web reader toolbar: one row at wide widths with Contents, Appearance,
   Search, Bookmark, Listen, and a More tools menu (Text Filter, Original page,
   Reading ruler); labels appear when the reader pane is at least 1080 px wide

@@ -46,21 +46,21 @@ const SIZE_CLASS: Record<CoverSize, string> = {
 };
 
 export function BookCover({
-  bookId,
+  documentId,
   title,
   author,
   coverDataUrl,
   size = 'md',
   className,
 }: {
-  bookId: string;
+  documentId: string;
   title: string;
   author: string;
   coverDataUrl?: string | null;
   size?: CoverSize;
   className?: string;
 }) {
-  const palette = fnv1a32(bookId) % 2 === 0 ? 'dawn' : 'main';
+  const palette = fnv1a32(documentId) % 2 === 0 ? 'dawn' : 'main';
   return (
     <div className={`cover ${SIZE_CLASS[size]} ${className ?? ''}`}>
       {coverDataUrl ? (

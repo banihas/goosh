@@ -78,7 +78,7 @@ function ReviewSolutionPanel({
   userAnswer: string | null;
 }) {
   if (question.type === 'coding') {
-    return <StudyCodingSolutionPanel question={question} bookId={card.bookId} />;
+    return <StudyCodingSolutionPanel question={question} documentId={card.documentId} />;
   }
   if (question.type === 'multiple-choice' || question.type === 'true-false') {
     return (
@@ -99,7 +99,7 @@ function ReviewSolutionPanel({
             <strong>Common mistake:</strong> {question.commonMistake}
           </p>
         ) : null}
-        <StudySourceLink bookId={card.bookId} anchor={question.sourceAnchor} />
+        <StudySourceLink documentId={card.documentId} anchor={question.sourceAnchor} />
       </section>
     );
   }
@@ -134,7 +134,7 @@ function ReviewSolutionPanel({
           <strong>Common mistake:</strong> {question.commonMistake}
         </p>
       ) : null}
-      <StudySourceLink bookId={card.bookId} anchor={question.sourceAnchor} />
+      <StudySourceLink documentId={card.documentId} anchor={question.sourceAnchor} />
     </section>
   );
 }
@@ -611,7 +611,7 @@ export function ReviewPage() {
                 <StudyCodingWorkspace
                   key={currentCard.id}
                   question={question}
-                  bookId={currentCard.bookId}
+                  documentId={currentCard.documentId}
                   codeText={codeText}
                   onChangeCode={handleChangeCode}
                   preview={preview}

@@ -16,6 +16,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { StudyPage } from './pages/StudyPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { ProgressPage } from './pages/ProgressPage';
+import { NotePage } from './pages/NotePage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
@@ -109,8 +110,8 @@ export default function App() {
     const sync = () => {
       const state = useAppStore.getState();
       const book =
-        state.books.find((item) => item.id === state.narration.bookId) ??
-        state.books.find((item) => item.id === state.settings.activeBookId);
+        state.documents.find((item) => item.id === state.narration.documentId) ??
+        state.documents.find((item) => item.id === state.settings.activeDocumentId);
       const cover = book?.coverDataUrl ?? null;
       if (cover !== lastCover) {
         controller.setCover(cover);
@@ -214,7 +215,8 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="/import" element={<ImportPage />} />
-            <Route path="/reader/:bookId" element={<ReaderPage />} />
+            <Route path="/reader/:documentId" element={<ReaderPage />} />
+            <Route path="/note/:documentId" element={<NotePage />} />
             <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/review" element={<ReviewPage />} />
             <Route path="/progress" element={<ProgressPage />} />

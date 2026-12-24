@@ -388,14 +388,11 @@ without production credentials.
   and displays "Current plan" when active. The hosted operator must set
   `PADDLE_ASK_CHECKOUT_ENABLED=true` in the edge-function env.
 
-### Flutter Android gap
+### Frozen Flutter sources
 
-The Flutter Android client is unchanged and continues to compile and pass its
-tests; local reading, sync, OCR, and narration keep working. Ask is currently
-wired in the web/desktop client only. The JSON endpoints in section 4 are
-client-agnostic; adding a native Flutter Ask screen later can reuse the same
-JWT-authenticated calls and reader deep links (`/reader/...` equivalents)
-without backend changes.
+The Flutter/Android client is frozen and out of current scope. Ask is wired in
+the supported browser and desktop client only. The JSON endpoints in section 4
+remain client-agnostic if a future surface is ever revived.
 
 ## 7. Self-hosted deployment
 

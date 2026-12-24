@@ -333,7 +333,7 @@ fn extraction_layout_and_classification_parity() {
     for case in data["structureCases"].as_array().unwrap() {
         let blocks: Vec<ExtractedBlock> = from_value(&case["blocks"]);
         let outline: Vec<OutlineItem> = from_value(&case["outline"]);
-        let book_id = case["bookId"].as_str().unwrap();
+        let book_id = case["documentId"].as_str().unwrap();
         let structure = build_structure(&blocks, &outline, book_id);
         assert_json_eq(
             &to_value(&structure),

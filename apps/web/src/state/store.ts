@@ -5,16 +5,17 @@ import {
   DEFAULT_READER_SETTINGS,
   DEFAULT_TEXT_FILTER,
   type AppSettings,
-  type Book,
-  type BookDetails,
+  type Document,
+  type DocumentDetails,
   type Bookmark,
   type Collection,
-  type CollectionBook,
+  type CollectionDocument,
   type Highlight,
   type ImportErrorInfo,
   type ImportProgress,
   type LibraryPrefs,
   type NarrationState,
+  type NoteSourceRef,
   type ReaderSettings,
   type ReadingPosition,
   type ReadingQueueItem,
@@ -27,40 +28,49 @@ import {
   type TtsVoice,
 } from '../types';
 import {
-  addBookToCollection,
+  addDocumentToCollection,
   addToReadingQueue,
-  deleteBookCascade,
+  deleteDocumentCascade,
   deleteBookmark,
   deleteCollection as storageDeleteCollection,
   deleteHighlight,
-  getBook,
+  getDocument,
   getChapters,
   getFigures,
   getPosition,
   getSetting,
   listBookmarks,
-  listBooks,
-  listCollectionBooks,
+  listDocuments,
+  listCollectionDocuments,
   listCollections,
   listHighlights,
   listReadingQueue,
   moveReadingQueueItem,
-  putBook,
-  putBookDetails,
+  putDocument,
+  putDocumentDetails,
   putBookmark,
   putCollection,
   putHighlight,
   putPosition,
   removeAllLocalData,
-  removeBookFromCollection,
+  removeDocumentFromCollection,
   removeFromReadingQueue,
-  replaceBookCollections,
-  restoreBookSnapshot,
+  replaceDocumentCollections,
+  restoreDocumentSnapshot,
   setSetting,
   positionId,
-  type DeletedBookSnapshot,
+  type DeletedDocumentSnapshot,
 } from '../lib/storage';
 import { newId } from '../lib/hash';
+import {
+  appendExcerptToNoteContent,
+  countNoteWords,
+  createNoteDocument,
+  deriveNoteChapters,
+  highlightExcerptMarkdown,
+  highlightSourceRef,
+  sourceRefKey,
+} from '../lib/notes';
 import { storeImportedPdf } from '../lib/platform';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
@@ -74,7 +84,7 @@ import {
   narrationCacheTotalBytes,
   narrationCacheUsage,
   pruneNarrationCache,
-  removeBookNarrationCache,
+  removeDocumentNarrationCache,
   synthesizeAndStore,
   lookupNarration,
 } from '../lib/tts/audioCache';
@@ -165,7 +175,7 @@ export interface ImportUiState {
 }
 
 export interface RagUiState {
-  books: Record<string, RagBookIndexState>;
+  documents: Record<string, RagBookIndexState>;
   usage: RagUsage | null;
   usageLoading: boolean;
   searchQuery: string;
@@ -215,7 +225,7 @@ export interface SpeechUiState {
   message: string | null;
   cacheBytes: number;
   cacheByBook: Array<{
-    bookId: string;
+    documentId: string;
     bookTitle: string;
     clipCount: number;
     bytes: number;
@@ -225,13 +235,13 @@ export interface SpeechUiState {
 
 interface AppState {
   ready: boolean;
-  books: Book[];
-  details: BookDetails | null;
+  documents: Document[];
+  details: DocumentDetails | null;
   detailsLoading: boolean;
   settings: AppSettings;
   libraryPrefs: LibraryPrefs;
   collections: Collection[];
-  collectionBooks: CollectionBook[];
+  collectionDocuments: CollectionDocument[];
   queue: ReadingQueueItem[];
   narration: NarrationState;
   speech: SpeechUiState;
@@ -240,7 +250,7 @@ interface AppState {
   offlineJob: OfflineDownloadJob | null;
   toasts: Toast[];
   importUi: ImportUiState;
-  selectedBookId: string | null;
+  selectedDocumentId: string | null;
   zenMode: boolean;
   init: () => Promise<void>;
   applySettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
@@ -268,41 +278,61 @@ interface AppState {
   togglePronunciation: (id: string, enabled: boolean) => Promise<void>;
   refreshSpeechCache: (prune?: boolean) => Promise<void>;
   clearNarrationCacheAction: () => Promise<void>;
-  removeBookNarrationCacheAction: (bookId: string) => Promise<void>;
+  removeDocumentNarrationCacheAction: (documentId: string) => Promise<void>;
   pruneNarrationCacheAction: () => Promise<void>;
-  startOfflineDownload: (bookId: string, chapterId?: string | null) => Promise<void>;
+  startOfflineDownload: (documentId: string, chapterId?: string | null) => Promise<void>;
   cancelOfflineDownload: () => void;
   retryOfflineDownload: () => Promise<void>;
   dismissOfflineDownload: () => void;
-  refreshBooks: () => Promise<Book[]>;
+  refreshDocuments: () => Promise<Document[]>;
   refreshLibraryData: () => Promise<void>;
   setLibraryPrefs: (patch: Partial<LibraryPrefs>) => Promise<void>;
   createCollection: (name: string) => Promise<string | null>;
   renameCollection: (id: string, name: string) => Promise<string | null>;
   deleteCollection: (id: string) => Promise<void>;
-  toggleCollectionBook: (collectionId: string, bookId: string) => Promise<void>;
-  setBookCollections: (bookId: string, collectionIds: string[]) => Promise<void>;
-  addQueueItem: (bookId: string) => Promise<void>;
-  removeQueueItem: (bookId: string) => Promise<void>;
-  moveQueueItem: (bookId: string, delta: number) => Promise<void>;
-  setActiveBook: (bookId: string) => Promise<void>;
-  loadBookDetails: (bookId: string) => Promise<BookDetails | null>;
+  toggleCollectionBook: (collectionId: string, documentId: string) => Promise<void>;
+  setBookCollections: (documentId: string, collectionIds: string[]) => Promise<void>;
+  addQueueItem: (documentId: string) => Promise<void>;
+  removeQueueItem: (documentId: string) => Promise<void>;
+  moveQueueItem: (documentId: string, delta: number) => Promise<void>;
+  setActiveDocument: (documentId: string) => Promise<void>;
+  loadDocumentDetails: (documentId: string) => Promise<DocumentDetails | null>;
   importFile: (file: File, options?: { sample?: boolean }) => Promise<string | null>;
   importSample: () => Promise<string | null>;
   retryImport: () => Promise<string | null>;
   importFileWithOcr: () => Promise<string | null>;
   cancelImport: () => void;
   clearImportError: () => void;
-  deleteBook: (bookId: string) => Promise<void>;
+  deleteDocument: (documentId: string) => Promise<void>;
   undoDelete: () => Promise<void>;
-  updateBookMetadata: (
-    bookId: string,
-    patch: Partial<Pick<Book, 'title' | 'author' | 'description' | 'tags' | 'collection'>>,
+  updateDocumentMetadata: (
+    documentId: string,
+    patch: Partial<Pick<Document, 'title' | 'author' | 'description' | 'tags' | 'collection'>>,
   ) => Promise<void>;
+  createNote: (input?: {
+    title?: string;
+    content?: string;
+    tags?: string[];
+    sourceRefs?: NoteSourceRef[];
+  }) => Promise<string>;
+  saveNote: (
+    documentId: string,
+    patch: {
+      content?: string;
+      title?: string;
+      tags?: string[];
+      sourceRefs?: NoteSourceRef[];
+    },
+  ) => Promise<void>;
+  sendHighlightToNote: (input: {
+    documentId: string;
+    highlight: Highlight;
+    targetNoteId?: string | null;
+  }) => Promise<string>;
   saveReadingPosition: (position: ReadingPosition) => Promise<void>;
   saveListeningPosition: (location: NarrationLocation) => Promise<void>;
   addBookmark: (input: {
-    bookId: string;
+    documentId: string;
     chapterId: string;
     paragraphId: string;
     label: string;
@@ -310,7 +340,7 @@ interface AppState {
   }) => Promise<void>;
   removeBookmark: (id: string) => Promise<void>;
   addHighlight: (input: {
-    bookId: string;
+    documentId: string;
     chapterId: string;
     paragraphId: string;
     start: number;
@@ -321,7 +351,7 @@ interface AppState {
   }) => Promise<void>;
   updateHighlight: (highlight: Highlight) => Promise<void>;
   removeHighlight: (id: string) => Promise<void>;
-  startListening: (bookId: string, chapterId?: string) => Promise<void>;
+  startListening: (documentId: string, chapterId?: string) => Promise<void>;
   togglePlay: () => Promise<void>;
   pauseNarration: () => void;
   nextSentence: () => void;
@@ -353,9 +383,9 @@ interface AppState {
   openBillingPortal: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   refreshRagUsage: () => Promise<void>;
-  indexBookForAsk: (bookId: string) => Promise<void>;
-  removeBookFromAsk: (
-    bookId: string,
+  indexDocumentForAsk: (documentId: string) => Promise<void>;
+  removeDocumentFromAsk: (
+    documentId: string,
     options?: { silent?: boolean },
   ) => Promise<void>;
   setRagSearchQuery: (query: string) => void;
@@ -380,7 +410,7 @@ const UNCONFIGURED_NARRATION: NarrationState = {
   supported: false,
   configured: false,
   statusMessage: "Device voice isn't available in this browser.",
-  bookId: null,
+  documentId: null,
   bookTitle: null,
   chapterId: null,
   chapterTitle: null,
@@ -473,7 +503,7 @@ const INITIAL_SYNC: SyncUiState = {
 };
 
 const INITIAL_RAG: RagUiState = {
-  books: {},
+  documents: {},
   usage: null,
   usageLoading: false,
   searchQuery: '',
@@ -497,8 +527,8 @@ function isRagBookStatus(value: unknown): value is RagBookIndexState['status'] {
 
 function decodeRagBooks(raw: unknown): Record<string, RagBookIndexState> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const books: Record<string, RagBookIndexState> = {};
-  for (const [bookId, value] of Object.entries(raw)) {
+  const documents: Record<string, RagBookIndexState> = {};
+  for (const [documentId, value] of Object.entries(raw)) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
     const record = value as Record<string, unknown>;
     if (!isRagBookStatus(record.status)) continue;
@@ -510,14 +540,14 @@ function decodeRagBooks(raw: unknown): Record<string, RagBookIndexState> {
       typeof record.error === 'string' || record.error === null
         ? record.error
         : undefined;
-    books[bookId] = {
+    documents[documentId] = {
       status: record.status,
       ...(typeof record.chunkCount === 'number' ? { chunkCount: record.chunkCount } : {}),
       ...(indexedAt !== undefined ? { indexedAt } : {}),
       ...(error !== undefined ? { error } : {}),
     };
   }
-  return books;
+  return documents;
 }
 
 function canUseAsk(state: { syncUi: SyncUiState }): boolean {
@@ -538,10 +568,10 @@ function getRagGateway(): RagGateway {
 }
 
 async function persistRagBooks(
-  books: Record<string, RagBookIndexState>,
+  documents: Record<string, RagBookIndexState>,
 ): Promise<void> {
   try {
-    await setSetting('ragBooks', books);
+    await setSetting('ragBooks', documents);
   } catch {
     // Local index status is a convenience; server state is authoritative.
   }
@@ -552,7 +582,7 @@ let currentAbort: AbortController | null = null;
 let lastAttemptedFile: File | null = null;
 let lastImportWasSample = false;
 let engineInstance: NarrationEngine | null = null;
-let lastDeletedSnapshot: DeletedBookSnapshot | null = null;
+let lastDeletedSnapshot: DeletedDocumentSnapshot | null = null;
 
 let syncAuth: SupabaseAuthGateway | SyncAuthGateway | null = null;
 let syncRepository: IndexedDbSyncRepository | null = null;
@@ -565,7 +595,7 @@ let refusedUserId: string | null = null;
 
 let offlineToken = 0;
 let offlineCancelled = false;
-let offlineLastRequest: { bookId: string; chapterId?: string | null } | null = null;
+let offlineLastRequest: { documentId: string; chapterId?: string | null } | null = null;
 
 const speechCatalogs: Record<
   'openrouter' | 'elevenlabs',
@@ -600,7 +630,7 @@ function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
 }
 
 export function computePercent(
-  details: BookDetails,
+  details: DocumentDetails,
   chapterId: string,
   paragraphId: string,
 ): number {
@@ -633,15 +663,15 @@ function getEngine(): NarrationEngine {
 }
 
 function loadEngineForBook(
-  book: Book,
-  details: BookDetails,
+  book: Document,
+  details: DocumentDetails,
   settings: AppSettings,
   resume?: { chapterId?: string | null; paragraphId?: string | null } | null,
 ): void {
   const engine = getEngine();
   engine.setSettings(settings.tts);
   engine.load({
-    bookId: book.id,
+    documentId: book.id,
     bookTitle: book.title,
     chapters: details.chapters,
     textFilter: settings.textFilter,
@@ -651,12 +681,12 @@ function loadEngineForBook(
 }
 
 async function refreshLibraryData(): Promise<void> {
-  const [collections, collectionBooks, queue] = await Promise.all([
+  const [collections, collectionDocuments, queue] = await Promise.all([
     listCollections(),
-    listCollectionBooks(),
+    listCollectionDocuments(),
     listReadingQueue(),
   ]);
-  useAppStore.setState({ collections, collectionBooks, queue });
+  useAppStore.setState({ collections, collectionDocuments, queue });
 }
 
 async function computePendingChanges(): Promise<number> {
@@ -678,11 +708,11 @@ async function computePendingChanges(): Promise<number> {
 
 function remapExtractedToExisting(
   extracted: {
-    book: Book;
+    book: Document;
     chapters: StoredChapter[];
     figures: Array<{
       id: string;
-      bookId: string;
+      documentId: string;
       chapterId: string;
       orderIndex: number;
       beforeParagraphId: string | null;
@@ -693,7 +723,7 @@ function remapExtractedToExisting(
       height: number;
     }>;
   },
-  existing: Book,
+  existing: Document,
 ): typeof extracted {
   if (extracted.book.id === existing.id) return extracted;
   const chapterMap = new Map<string, string>();
@@ -708,18 +738,18 @@ function remapExtractedToExisting(
   const chapters = extracted.chapters.map((chapter) => ({
     ...chapter,
     id: chapterMap.get(chapter.id) ?? chapter.id,
-    bookId: existing.id,
+    documentId: existing.id,
     paragraphs: chapter.paragraphs.map((paragraph) => ({
       ...paragraph,
       id: paragraphMap.get(paragraph.id) ?? paragraph.id,
-      bookId: existing.id,
+      documentId: existing.id,
       chapterId: chapterMap.get(chapter.id) ?? paragraph.chapterId,
     })),
   }));
   const figures = extracted.figures.map((figure) => ({
     ...figure,
     id: `${existing.id}-${figure.id}`,
-    bookId: existing.id,
+    documentId: existing.id,
     chapterId: chapterMap.get(figure.chapterId) ?? figure.chapterId,
     beforeParagraphId: figure.beforeParagraphId
       ? paragraphMap.get(figure.beforeParagraphId) ?? figure.beforeParagraphId
@@ -745,13 +775,13 @@ function remapExtractedToExisting(
 
 export const useAppStore = create<AppState>((set, get) => ({
   ready: false,
-  books: [],
+  documents: [],
   details: null,
   detailsLoading: false,
   settings: DEFAULT_APP_SETTINGS,
   libraryPrefs: DEFAULT_LIBRARY_PREFS,
   collections: [],
-  collectionBooks: [],
+  collectionDocuments: [],
   queue: [],
   narration: UNCONFIGURED_NARRATION,
   speech: EMPTY_SPEECH,
@@ -760,7 +790,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   offlineJob: null,
   toasts: [],
   importUi: EMPTY_IMPORT_UI,
-  selectedBookId: null,
+  selectedDocumentId: null,
   zenMode: false,
 
   async init() {
@@ -770,17 +800,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       const [
         storedSettings,
         rawPrefs,
-        books,
+        documents,
         collections,
-        collectionBooks,
+        collectionDocuments,
         queue,
         storedRagBooks,
       ] = await Promise.all([
         getSetting<Partial<AppSettings> | undefined>('appSettings', undefined),
         getSetting<unknown>('libraryPrefs', undefined),
-        listBooks(),
+        listDocuments(),
         listCollections(),
-        listCollectionBooks(),
+        listCollectionDocuments(),
         listReadingQueue(),
         getSetting<unknown>('ragBooks', {}),
       ]);
@@ -809,11 +839,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         ready: true,
         settings,
         libraryPrefs,
-        books,
+        documents,
         collections,
-        collectionBooks,
+        collectionDocuments,
         queue,
-        ragUi: { ...INITIAL_RAG, books: decodeRagBooks(storedRagBooks) },
+        ragUi: { ...INITIAL_RAG, documents: decodeRagBooks(storedRagBooks) },
         narration: engine.state(),
         speech: {
           ...EMPTY_SPEECH,
@@ -847,13 +877,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Cache is best effort.
       }
       const activeId =
-        settings.activeBookId && books.some((b) => b.id === settings.activeBookId)
-          ? settings.activeBookId
+        settings.activeDocumentId && documents.some((b) => b.id === settings.activeDocumentId)
+          ? settings.activeDocumentId
           : null;
       if (activeId) {
-        await get().loadBookDetails(activeId);
+        await get().loadDocumentDetails(activeId);
         const details = get().details;
-        const book = books.find((b) => b.id === activeId);
+        const book = documents.find((b) => b.id === activeId);
         if (details && book) {
           loadEngineForBook(book, details, settings, {
             chapterId:
@@ -866,15 +896,15 @@ export const useAppStore = create<AppState>((set, get) => ({
               null,
           });
         }
-      } else if (books.length > 0) {
-        set({ selectedBookId: books[0].id });
-        await get().loadBookDetails(books[0].id);
+      } else if (documents.length > 0) {
+        set({ selectedDocumentId: documents[0].id });
+        await get().loadDocumentDetails(documents[0].id);
         const details = get().details;
         if (details) {
-          loadEngineForBook(books[0], details, settings, null);
+          loadEngineForBook(documents[0], details, settings, null);
         }
       }
-      if (books.length === 0 && !settings.sampleSeeded && !settings.sampleBypassed) {
+      if (documents.length === 0 && !settings.sampleSeeded && !settings.sampleBypassed) {
         await get().importSample();
       }
       void get().initSync();
@@ -946,10 +976,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...patch,
     });
     const settings = await get().applySettings({ textFilter });
-    const bookId = get().settings.activeBookId;
-    const book = bookId ? get().books.find((b) => b.id === bookId) : null;
+    const documentId = get().settings.activeDocumentId;
+    const book = documentId ? get().documents.find((b) => b.id === documentId) : null;
     const details = get().details;
-    if (book && details && details.bookId === book.id) {
+    if (book && details && details.documentId === book.id) {
       loadEngineForBook(book, details, settings, {
         chapterId: previousLocation?.chapterId ?? details.readingPosition?.chapterId ?? null,
         paragraphId:
@@ -1327,9 +1357,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  async removeBookNarrationCacheAction(bookId) {
+  async removeDocumentNarrationCacheAction(documentId) {
     try {
-      await removeBookNarrationCache(bookId);
+      await removeDocumentNarrationCache(documentId);
       await get().refreshSpeechCache(true);
       get().toast('Removed downloaded narration audio for this book.', {
         tone: 'success',
@@ -1356,17 +1386,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  async startOfflineDownload(bookId, chapterId = null) {
+  async startOfflineDownload(documentId, chapterId = null) {
     if (get().offlineJob?.status === 'running') return;
     const state = get();
     const settings = state.settings.tts;
     const provider = settings.providerId;
     const label = ttsProviderLabel(provider);
-    const book = state.books.find((item) => item.id === bookId);
+    const book = state.documents.find((item) => item.id === documentId);
     if (!book) return;
-    const chapters = await getChapters(bookId);
+    const chapters = await getChapters(documentId);
     const segments = narrationSegmentsForBook(
-      bookId,
+      documentId,
       chapters,
       state.settings.textFilter,
       chapterId,
@@ -1386,7 +1416,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           }
         : null);
     const baseJob: OfflineDownloadJob = {
-      bookId,
+      documentId,
       bookTitle: book.title,
       scopeLabel: offlineJobScopeLabel(chapters, chapterId),
       providerId: provider,
@@ -1423,7 +1453,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       failJob(`Add your ${label} API key in Settings → Speech before downloading audio.`);
       return;
     }
-    offlineLastRequest = { bookId, chapterId };
+    offlineLastRequest = { documentId, chapterId };
     offlineCancelled = false;
     const token = ++offlineToken;
     set({ offlineJob: { ...baseJob, totalClips: segments.length, totalCharacters } });
@@ -1489,7 +1519,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           cached++;
         } else {
           await synthesizeAndStore({
-            bookId,
+            documentId,
             providerId: provider,
             apiKey,
             model,
@@ -1564,7 +1594,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async retryOfflineDownload() {
     const request = offlineLastRequest;
     if (!request) return;
-    await get().startOfflineDownload(request.bookId, request.chapterId ?? null);
+    await get().startOfflineDownload(request.documentId, request.chapterId ?? null);
   },
 
   dismissOfflineDownload() {
@@ -1573,10 +1603,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ offlineJob: null });
   },
 
-  async refreshBooks() {
-    const books = await listBooks();
-    set({ books });
-    return books;
+  async refreshDocuments() {
+    const documents = await listDocuments();
+    set({ documents });
+    return documents;
   },
 
   async refreshLibraryData() {
@@ -1629,49 +1659,49 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().toast('Collection deleted.', { tone: 'success' });
   },
 
-  async toggleCollectionBook(collectionId, bookId) {
-    const exists = get().collectionBooks.some(
-      (item) => item.collectionId === collectionId && item.bookId === bookId,
+  async toggleCollectionBook(collectionId, documentId) {
+    const exists = get().collectionDocuments.some(
+      (item) => item.collectionId === collectionId && item.documentId === documentId,
     );
-    if (exists) await removeBookFromCollection(collectionId, bookId);
-    else await addBookToCollection(collectionId, bookId);
+    if (exists) await removeDocumentFromCollection(collectionId, documentId);
+    else await addDocumentToCollection(collectionId, documentId);
     await refreshLibraryData();
   },
 
-  async setBookCollections(bookId, collectionIds) {
-    await replaceBookCollections(bookId, collectionIds);
+  async setBookCollections(documentId, collectionIds) {
+    await replaceDocumentCollections(documentId, collectionIds);
     await refreshLibraryData();
   },
 
-  async addQueueItem(bookId) {
-    await addToReadingQueue(bookId);
+  async addQueueItem(documentId) {
+    await addToReadingQueue(documentId);
     await refreshLibraryData();
   },
 
-  async removeQueueItem(bookId) {
-    await removeFromReadingQueue(bookId);
+  async removeQueueItem(documentId) {
+    await removeFromReadingQueue(documentId);
     await refreshLibraryData();
   },
 
-  async moveQueueItem(bookId, delta) {
-    await moveReadingQueueItem(bookId, delta);
+  async moveQueueItem(documentId, delta) {
+    await moveReadingQueueItem(documentId, delta);
     await refreshLibraryData();
   },
 
-  async loadBookDetails(bookId) {
+  async loadDocumentDetails(documentId) {
     set({ detailsLoading: true });
     try {
       const [chapters, figures, readingPosition, listeningPosition, bookmarks, highlights] =
         await Promise.all([
-          getChapters(bookId),
-          getFigures(bookId),
-          getPosition(bookId, 'reading'),
-          getPosition(bookId, 'listening'),
-          listBookmarks(bookId),
-          listHighlights(bookId),
+          getChapters(documentId),
+          getFigures(documentId),
+          getPosition(documentId, 'reading'),
+          getPosition(documentId, 'listening'),
+          listBookmarks(documentId),
+          listHighlights(documentId),
         ]);
-      const details: BookDetails = {
-        bookId,
+      const details: DocumentDetails = {
+        documentId,
         chapters,
         figures,
         readingPosition,
@@ -1679,7 +1709,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         bookmarks,
         highlights,
       };
-      set({ details, selectedBookId: bookId, detailsLoading: false });
+      set({ details, selectedDocumentId: documentId, detailsLoading: false });
       return details;
     } catch (error) {
       console.error('Failed to load book details', error);
@@ -1688,15 +1718,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  async setActiveBook(bookId) {
-    const book = get().books.find((b) => b.id === bookId);
+  async setActiveDocument(documentId) {
+    const book = get().documents.find((b) => b.id === documentId);
     if (!book) return;
-    const sameBook = get().settings.activeBookId === bookId;
-    await get().applySettings({ activeBookId: bookId });
-    const details = await get().loadBookDetails(bookId);
+    const sameBook = get().settings.activeDocumentId === documentId;
+    await get().applySettings({ activeDocumentId: documentId });
+    const details = await get().loadDocumentDetails(documentId);
     if (!details) return;
     const engine = getEngine();
-    if (!sameBook || engine.state().bookId !== bookId || engine.state().sentenceCount === 0) {
+    if (!sameBook || engine.state().documentId !== documentId || engine.state().sentenceCount === 0) {
       loadEngineForBook(book, details, get().settings, {
         chapterId:
           details.listeningPosition?.chapterId ??
@@ -1750,7 +1780,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ...extractedRaw,
         book: { ...extractedRaw.book, dirty: true },
       };
-      const existing = get().books.find(
+      const existing = get().documents.find(
         (b) => b.contentHash === extracted.book.contentHash,
       );
       if (existing && existing.hasLocalPdf !== false) {
@@ -1760,14 +1790,14 @@ export const useAppStore = create<AppState>((set, get) => ({
           message:
             'This PDF is already imported. Open it from your library, or choose a different file.',
           actions: ['open', 'choose'],
-          existingBookId: existing.id,
+          existingDocumentId: existing.id,
         };
         set({ importUi: { ...EMPTY_IMPORT_UI, error: info } });
         return null;
       }
       if (existing && existing.hasLocalPdf === false) {
         const remapped = remapExtractedToExisting(extracted, existing);
-        const attachedBook: Book = {
+        const attachedBook: Document = {
           ...remapped.book,
           id: existing.id,
           title: existing.title,
@@ -1786,9 +1816,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           dirty: true,
           deletedAt: null,
         };
-        await putBookDetails(attachedBook, remapped.chapters, remapped.figures);
+        await putDocumentDetails(attachedBook, remapped.chapters, remapped.figures);
       } else {
-        await putBookDetails(extracted.book, extracted.chapters, extracted.figures);
+        await putDocumentDetails(extracted.book, extracted.chapters, extracted.figures);
       }
       if (isSample) {
         await get().applySettings({ sampleSeeded: true });
@@ -1800,8 +1830,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         // The extracted text is already saved; PDF byte storage is best effort.
         console.warn('Could not store the imported PDF file', error);
       }
-      await get().refreshBooks();
-      await get().setActiveBook(importedBookId);
+      await get().refreshDocuments();
+      await get().setActiveDocument(importedBookId);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
       get().toast(
@@ -1906,7 +1936,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // can open original pages later.
       extracted.book.pdfBytes = await file.arrayBuffer();
       extracted.book.sizeBytes = file.size;
-      const existing = get().books.find(
+      const existing = get().documents.find(
         (b) => b.contentHash === extracted.book.contentHash,
       );
       if (existing && existing.hasLocalPdf !== false) {
@@ -1919,7 +1949,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               message:
                 'This PDF is already imported. Open it from your library, or choose a different file.',
               actions: ['open', 'choose'],
-              existingBookId: existing.id,
+              existingDocumentId: existing.id,
             },
           },
         });
@@ -1942,15 +1972,15 @@ export const useAppStore = create<AppState>((set, get) => ({
             existing,
           )
         : { ...extracted, book: targetBook };
-      await putBookDetails(remapped.book, remapped.chapters, remapped.figures);
+      await putDocumentDetails(remapped.book, remapped.chapters, remapped.figures);
       if (isSample) await get().applySettings({ sampleSeeded: true });
       try {
         await storeImportedPdf(remapped.book.id, file);
       } catch (error) {
         console.warn('Could not store the OCR-imported PDF file', error);
       }
-      await get().refreshBooks();
-      await get().setActiveBook(remapped.book.id);
+      await get().refreshDocuments();
+      await get().setActiveDocument(remapped.book.id);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
       get().toast(`Imported “${remapped.book.title}” with on-device OCR`, {
@@ -2003,19 +2033,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ importUi: { ...get().importUi, error: null } });
   },
 
-  async deleteBook(bookId) {
-    const snapshot = await deleteBookCascade(bookId);
+  async deleteDocument(documentId) {
+    const snapshot = await deleteDocumentCascade(documentId);
     if (!snapshot) return;
-    if (get().ragUi.books[bookId]) {
-      void get().removeBookFromAsk(bookId, { silent: true });
+    if (get().ragUi.documents[documentId]) {
+      void get().removeDocumentFromAsk(documentId, { silent: true });
     }
     // When linked to an account, keep a tombstone so the next sync deletes
     // remote rows and covers (delete-everywhere).
     if (syncRepository) {
       const syncState = await syncRepository.getSyncState();
       if (syncState.userId) {
-        await putBook({
-          ...snapshot.book,
+        await putDocument({
+          ...snapshot.document,
           deletedAt: Date.now(),
           dirty: true,
           pdfBytes: new ArrayBuffer(0),
@@ -2024,16 +2054,16 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
       }
     }
-    const books = await get().refreshBooks();
+    const documents = await get().refreshDocuments();
     const settings = get().settings;
-    let activeBookId = settings.activeBookId;
-    if (activeBookId === bookId) {
-      activeBookId = books[0]?.id ?? null;
-      await get().applySettings({ activeBookId });
+    let activeDocumentId = settings.activeDocumentId;
+    if (activeDocumentId === documentId) {
+      activeDocumentId = documents[0]?.id ?? null;
+      await get().applySettings({ activeDocumentId });
     }
-    if (activeBookId) {
-      await get().loadBookDetails(activeBookId);
-      const book = books.find((b) => b.id === activeBookId);
+    if (activeDocumentId) {
+      await get().loadDocumentDetails(activeDocumentId);
+      const book = documents.find((b) => b.id === activeDocumentId);
       if (book) {
         const details = get().details;
         if (details) {
@@ -2045,11 +2075,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     } else {
       getEngine().stop();
-      set({ details: null, selectedBookId: null });
+      set({ details: null, selectedDocumentId: null });
     }
     lastDeletedSnapshot = snapshot;
     get().noteLocalMutation();
-    get().toast(`Deleted “${snapshot.book.title}”`, {
+    get().toast(`Deleted “${snapshot.document.title}”`, {
       actionLabel: 'Undo',
       onAction: () => {
         void get().undoDelete();
@@ -2062,17 +2092,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!lastDeletedSnapshot) return;
     const snapshot = lastDeletedSnapshot;
     lastDeletedSnapshot = null;
-    await restoreBookSnapshot(snapshot);
-    await get().refreshBooks();
-    await get().setActiveBook(snapshot.book.id);
+    await restoreDocumentSnapshot(snapshot);
+    await get().refreshDocuments();
+    await get().setActiveDocument(snapshot.document.id);
     get().noteLocalMutation();
-    get().toast(`Restored “${snapshot.book.title}”`, { tone: 'success' });
+    get().toast(`Restored “${snapshot.document.title}”`, { tone: 'success' });
   },
 
-  async updateBookMetadata(bookId, patch) {
-    const existing = await getBook(bookId);
+  async updateDocumentMetadata(documentId, patch) {
+    const existing = await getDocument(documentId);
     if (!existing) return;
-    const updated: Book = {
+    const updated: Document = {
       ...existing,
       ...patch,
       tags: patch.tags ? patch.tags.map((t) => t.trim()).filter(Boolean) : existing.tags,
@@ -2085,10 +2115,120 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: Date.now(),
       dirty: true,
     };
-    await putBook(updated);
-    await get().refreshBooks();
+    await putDocument(updated);
+    await get().refreshDocuments();
     get().noteLocalMutation();
     get().toast('Details saved', { tone: 'success' });
+  },
+
+  async createNote(input = {}) {
+    const document = createNoteDocument(input);
+    await putDocumentDetails(
+      document,
+      deriveNoteChapters(document.id, document.content ?? '', document.title),
+      [],
+    );
+    set({
+      documents: [
+        document,
+        ...get().documents.filter((item) => item.id !== document.id),
+      ],
+    });
+    get().noteLocalMutation();
+    return document.id;
+  },
+
+  async saveNote(documentId, patch) {
+    const existing =
+      get().documents.find((item) => item.id === documentId) ??
+      (await getDocument(documentId));
+    if (!existing || existing.format !== 'markdown') return;
+    const content = patch.content ?? existing.content ?? '';
+    const title =
+      patch.title !== undefined
+        ? patch.title.trim() || 'Untitled note'
+        : existing.title;
+    const tags = patch.tags
+      ? patch.tags.map((tag) => tag.trim()).filter(Boolean)
+      : existing.tags;
+    const updated: Document = {
+      ...existing,
+      title,
+      tags,
+      content,
+      wordCount: countNoteWords(content),
+      sizeBytes: content.length,
+      sourceRefs: patch.sourceRefs ?? existing.sourceRefs,
+      updatedAt: Date.now(),
+      dirty: true,
+    };
+    await putDocumentDetails(
+      updated,
+      deriveNoteChapters(updated.id, content, title),
+      [],
+    );
+    set({
+      documents: get().documents.map((item) =>
+        item.id === updated.id ? updated : item,
+      ),
+    });
+    get().noteLocalMutation();
+  },
+
+  async sendHighlightToNote(input) {
+    const source =
+      get().documents.find((item) => item.id === input.documentId) ??
+      (await getDocument(input.documentId));
+    const currentDetails = get().details;
+    const cachedChapters =
+      currentDetails && currentDetails.documentId === input.documentId
+        ? currentDetails.chapters
+        : null;
+    const chapters = cachedChapters ?? (await getChapters(input.documentId));
+    const chapter = chapters.find(
+      (item) => item.id === input.highlight.chapterId,
+    );
+    const paragraph = chapter?.paragraphs.find(
+      (item) => item.id === input.highlight.paragraphId,
+    );
+    const page =
+      paragraph?.sourcePage && paragraph.sourcePage > 0
+        ? paragraph.sourcePage
+        : undefined;
+    const ref = highlightSourceRef(input.highlight, page);
+    const excerpt = highlightExcerptMarkdown(
+      source?.title ?? 'Untitled',
+      input.highlight.text,
+      chapter?.title,
+      page,
+    );
+
+    if (input.targetNoteId) {
+      const target =
+        get().documents.find((item) => item.id === input.targetNoteId) ??
+        (await getDocument(input.targetNoteId));
+      if (target && target.format === 'markdown') {
+        const existingRefs = target.sourceRefs ?? [];
+        const alreadyLinked = existingRefs.some(
+          (item) => sourceRefKey(item) === sourceRefKey(ref),
+        );
+        const existingContent = target.content ?? '';
+        const nextContent = appendExcerptToNoteContent(
+          existingContent,
+          excerpt,
+          !existingContent.trim(),
+        );
+        await get().saveNote(target.id, {
+          content: nextContent,
+          sourceRefs: alreadyLinked ? existingRefs : [...existingRefs, ref],
+        });
+        return target.id;
+      }
+    }
+
+    const title = source ? `${source.title} — notes` : 'Reading notes';
+    const content = `# ${title}\n\n${excerpt}`;
+    return get().createNote({ title, content, sourceRefs: [ref] });
   },
 
   async saveReadingPosition(position) {
@@ -2100,12 +2240,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       dirty: true,
     };
     await putPosition(stored);
-    const book = get().books.find((b) => b.id === position.bookId);
+    const book = get().documents.find((b) => b.id === position.documentId);
     if (book) {
-      const details = get().details?.bookId === position.bookId ? get().details : null;
+      const details = get().details?.documentId === position.documentId ? get().details : null;
       const chapterTitle =
         details?.chapters.find((c) => c.id === position.chapterId)?.title ?? null;
-      const updated: Book = {
+      const updated: Document = {
         ...book,
         progressPercent: stored.percent,
         progressChapterTitle: chapterTitle,
@@ -2113,12 +2253,12 @@ export const useAppStore = create<AppState>((set, get) => ({
         lastOpenedAt: Date.now(),
         dirty: true,
       };
-      await putBook(updated);
+      await putDocument(updated);
       const currentDetails = get().details;
       set({
-        books: get().books.map((b) => (b.id === book.id ? updated : b)),
+        documents: get().documents.map((b) => (b.id === book.id ? updated : b)),
         details:
-          currentDetails && currentDetails.bookId === position.bookId
+          currentDetails && currentDetails.documentId === position.documentId
             ? { ...currentDetails, readingPosition: stored }
             : currentDetails,
       });
@@ -2127,15 +2267,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async saveListeningPosition(location) {
-    const book = get().books.find((b) => b.id === location.bookId);
-    const details = get().details?.bookId === location.bookId ? get().details : null;
+    const book = get().documents.find((b) => b.id === location.documentId);
+    const details = get().details?.documentId === location.documentId ? get().details : null;
     const percent =
       details && details.chapters.length > 0
         ? computePercent(details, location.chapterId, location.paragraphId)
         : 0;
     const position: ReadingPosition = {
-      id: positionId(location.bookId, 'listening'),
-      bookId: location.bookId,
+      id: positionId(location.documentId, 'listening'),
+      documentId: location.documentId,
       kind: 'listening',
       chapterId: location.chapterId,
       paragraphId: location.paragraphId,
@@ -2147,13 +2287,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     await putPosition(position);
     if (book) {
-      const updated: Book = { ...book, listenedAt: Date.now() };
-      await putBook(updated);
+      const updated: Document = { ...book, listenedAt: Date.now() };
+      await putDocument(updated);
       const currentDetails = get().details;
       set({
-        books: get().books.map((b) => (b.id === book.id ? updated : b)),
+        documents: get().documents.map((b) => (b.id === book.id ? updated : b)),
         details:
-          currentDetails && currentDetails.bookId === location.bookId
+          currentDetails && currentDetails.documentId === location.documentId
             ? { ...currentDetails, listeningPosition: position }
             : currentDetails,
       });
@@ -2163,7 +2303,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async addBookmark(input) {
     const bookmark: Bookmark = {
       id: newId('bm'),
-      bookId: input.bookId,
+      documentId: input.documentId,
       chapterId: input.chapterId,
       paragraphId: input.paragraphId,
       label: input.label,
@@ -2172,7 +2312,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     await putBookmark(bookmark);
     const details = get().details;
-    if (details && details.bookId === input.bookId) {
+    if (details && details.documentId === input.documentId) {
       set({ details: { ...details, bookmarks: [bookmark, ...details.bookmarks] } });
     }
     get().toast('Bookmark added', { tone: 'success' });
@@ -2194,7 +2334,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async addHighlight(input) {
     const highlight: Highlight = {
       id: newId('hl'),
-      bookId: input.bookId,
+      documentId: input.documentId,
       chapterId: input.chapterId,
       paragraphId: input.paragraphId,
       start: input.start,
@@ -2209,7 +2349,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     await putHighlight(highlight);
     const details = get().details;
-    if (details && details.bookId === input.bookId) {
+    if (details && details.documentId === input.documentId) {
       set({ details: { ...details, highlights: [...details.highlights, highlight] } });
     }
     get().noteLocalMutation();
@@ -2223,7 +2363,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     await putHighlight(updated);
     const details = get().details;
-    if (details && details.bookId === highlight.bookId) {
+    if (details && details.documentId === highlight.documentId) {
       set({
         details: {
           ...details,
@@ -2264,15 +2404,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().noteLocalMutation();
   },
 
-  async startListening(bookId, chapterId) {
-    const book = get().books.find((b) => b.id === bookId);
+  async startListening(documentId, chapterId) {
+    const book = get().documents.find((b) => b.id === documentId);
     if (!book) return;
     if (book.hasLocalPdf === false) return;
     if (
-      get().settings.activeBookId !== bookId ||
-      get().details?.bookId !== bookId
+      get().settings.activeDocumentId !== documentId ||
+      get().details?.documentId !== documentId
     ) {
-      await get().setActiveBook(bookId);
+      await get().setActiveDocument(documentId);
     }
     const details = get().details;
     if (!details) return;
@@ -2282,7 +2422,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         chapterId,
         paragraphId: null,
       });
-    } else if (engine.state().bookId !== bookId || engine.state().sentenceCount === 0) {
+    } else if (engine.state().documentId !== documentId || engine.state().sentenceCount === 0) {
       loadEngineForBook(book, details, get().settings, {
         chapterId:
           details.listeningPosition?.chapterId ??
@@ -2301,14 +2441,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     const state = get();
     const engine = getEngine();
     if (
-      state.narration.bookId &&
-      state.narration.bookId === state.settings.activeBookId &&
+      state.narration.documentId &&
+      state.narration.documentId === state.settings.activeDocumentId &&
       engine.state().sentenceCount > 0
     ) {
       engine.toggle();
       return;
     }
-    const targetId = state.settings.activeBookId ?? state.selectedBookId ?? state.books[0]?.id;
+    const targetId = state.settings.activeDocumentId ?? state.selectedDocumentId ?? state.documents[0]?.id;
     if (targetId) await state.startListening(targetId);
   },
 
@@ -2402,13 +2542,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ libraryPrefs: result.libraryPrefs });
       await setSetting('libraryPrefs', encodeLibraryPrefs(result.libraryPrefs));
     }
-    const books = await get().refreshBooks();
+    const documents = await get().refreshDocuments();
     await refreshLibraryData();
-    const activeId = nextSettings.activeBookId;
-    if (activeId && books.some((b) => b.id === activeId)) {
-      await get().loadBookDetails(activeId);
-    } else if (books.length > 0) {
-      await get().setActiveBook(books[0].id);
+    const activeId = nextSettings.activeDocumentId;
+    if (activeId && documents.some((b) => b.id === activeId)) {
+      await get().loadDocumentDetails(activeId);
+    } else if (documents.length > 0) {
+      await get().setActiveDocument(documents[0].id);
     }
     const engine = getEngine();
     engine.setSettings(nextSettings.tts);
@@ -2431,13 +2571,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       syncDirty: false,
     };
     set({
-      books: [],
+      documents: [],
       details: null,
-      selectedBookId: null,
+      selectedDocumentId: null,
       settings: fresh,
       libraryPrefs: DEFAULT_LIBRARY_PREFS,
       collections: [],
-      collectionBooks: [],
+      collectionDocuments: [],
       queue: [],
       speech: { ...EMPTY_SPEECH, loading: false },
       syncUi: {
@@ -2805,7 +2945,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         codeSent: false,
         pendingEmail: null,
         error: null,
-        message: 'Signed out. Local books and progress stay on this device.',
+        message: 'Signed out. Local documents and progress stay on this device.',
         syncing: false,
         entitlement: get().syncUi.hostedCloud ? null : selfHostedEntitlement(),
         billingBusy: null,
@@ -2887,8 +3027,8 @@ export const useAppStore = create<AppState>((set, get) => ({
               : 'Sync complete.',
         },
       });
-      // Refresh local views because pull may have changed books/details/settings.
-      const books = await get().refreshBooks();
+      // Refresh local views because pull may have changed documents/details/settings.
+      const documents = await get().refreshDocuments();
       const stored = await getSetting<Partial<AppSettings> | undefined>(
         'appSettings',
         undefined,
@@ -2897,11 +3037,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ settings: freshSettings });
       const engine = getEngine();
       engine.setSettings(freshSettings.tts);
-      const activeId = freshSettings.activeBookId;
-      if (activeId && books.some((book) => book.id === activeId)) {
-        await get().loadBookDetails(activeId);
-      } else if (books.length > 0 && get().details === null) {
-        await get().setActiveBook(books[0].id);
+      const activeId = freshSettings.activeDocumentId;
+      if (activeId && documents.some((book) => book.id === activeId)) {
+        await get().loadDocumentDetails(activeId);
+      } else if (documents.length > 0 && get().details === null) {
+        await get().setActiveDocument(documents[0].id);
       }
     } catch (error) {
       if (error instanceof SyncAccountMismatchException) {
@@ -3098,7 +3238,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           entitlement: null,
           pendingChanges: pending,
           message:
-            'Your Goosh account and synced cloud data were deleted. Local books on this device stay until you remove them under Settings → Data.',
+            'Your Goosh account and synced cloud data were deleted. Local documents on this device stay until you remove them under Settings → Data.',
         },
         ragUi: INITIAL_RAG,
       });
@@ -3141,21 +3281,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  async indexBookForAsk(bookId) {
+  async indexDocumentForAsk(documentId) {
     if (!canUseAsk(get())) {
       get().toast('Goosh Ask is not active for this account.', { tone: 'error' });
       return;
     }
-    const book = get().books.find((item) => item.id === bookId) ?? (await getBook(bookId));
+    const book = get().documents.find((item) => item.id === documentId) ?? (await getDocument(documentId));
     if (!book) return;
     const setBookState = async (state: RagBookIndexState) => {
-      const books = { ...get().ragUi.books, [bookId]: state };
-      set({ ragUi: { ...get().ragUi, books } });
-      await persistRagBooks(books);
+      const documents = { ...get().ragUi.documents, [documentId]: state };
+      set({ ragUi: { ...get().ragUi, documents } });
+      await persistRagBooks(documents);
     };
     await setBookState({ status: 'queued', error: null });
     try {
-      const chapters = await getChapters(bookId);
+      const chapters = await getChapters(documentId);
       const plan = await buildBookChunks(book, chapters);
       if (plan.chunks.length === 0) {
         await setBookState({
@@ -3213,26 +3353,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  async removeBookFromAsk(bookId, options) {
-    const existing = get().ragUi.books[bookId];
+  async removeDocumentFromAsk(documentId, options) {
+    const existing = get().ragUi.documents[documentId];
     if (!existing) return;
     try {
-      await getRagGateway().deleteBookIndex(bookId);
-      const books = { ...get().ragUi.books };
-      delete books[bookId];
-      set({ ragUi: { ...get().ragUi, books } });
-      await persistRagBooks(books);
+      await getRagGateway().deleteBookIndex(documentId);
+      const documents = { ...get().ragUi.documents };
+      delete documents[documentId];
+      set({ ragUi: { ...get().ragUi, documents } });
+      await persistRagBooks(documents);
       if (!options?.silent) {
         get().toast('Removed the book from the Ask index.', { tone: 'success' });
       }
     } catch (error) {
       const message = ragErrorMessage(error);
-      const books = {
-        ...get().ragUi.books,
-        [bookId]: { ...existing, status: 'error' as const, error: message },
+      const documents = {
+        ...get().ragUi.documents,
+        [documentId]: { ...existing, status: 'error' as const, error: message },
       };
-      set({ ragUi: { ...get().ragUi, books } });
-      await persistRagBooks(books);
+      set({ ragUi: { ...get().ragUi, documents } });
+      await persistRagBooks(documents);
       get().toast(
         options?.silent
           ? 'Could not remove this book from the Ask index. Try again from Ask.'
@@ -3253,7 +3393,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         ragUi: {
           ...get().ragUi,
-          searchError: 'Enter a word or phrase to search your indexed books.',
+          searchError: 'Enter a word or phrase to search your indexed documents.',
         },
       });
       return;
@@ -3304,7 +3444,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         ragUi: {
           ...get().ragUi,
-          askError: 'Enter a question about your indexed books.',
+          askError: 'Enter a question about your indexed documents.',
         },
       });
       return;

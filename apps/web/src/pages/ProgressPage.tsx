@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../components/Icons';
 import {
   listAllAssessmentAttempts,
   listAssessments,
-  listBooks,
+  listDocuments,
   listReviewCards,
   listReviewEvents,
 } from '../lib/storage';
@@ -62,8 +62,8 @@ function formatActivityTime(timestamp: number): string {
   });
 }
 
-function readerHref(bookId: string, chapterId?: string): string {
-  const base = `/reader/${encodeURIComponent(bookId)}`;
+function readerHref(documentId: string, chapterId?: string): string {
+  const base = `/reader/${encodeURIComponent(documentId)}`;
   return chapterId
     ? `${base}?chapter=${encodeURIComponent(chapterId)}`
     : base;
@@ -280,7 +280,7 @@ function StatTiles({ progress }: { progress: StudyProgress }) {
 }
 
 function SolvedMastery({ progress }: { progress: StudyProgress }) {
-  const { questions, mastery, books, hasCoding, solvedSummary, solvedBreakdown } =
+  const { questions, mastery, documents, hasCoding, solvedSummary, solvedBreakdown } =
     progress;
   const codingSegments = solvedBreakdown.map((segment) => ({
     color: LANGUAGE_COLORS[segment.language],
@@ -382,12 +382,12 @@ function SolvedMastery({ progress }: { progress: StudyProgress }) {
             {mastery.total} questions fully mastered
           </p>
           <h3 className="progress-subtitle">By book</h3>
-          {books.length > 0 ? (
+          {documents.length > 0 ? (
             <ul className="progress-book-list" aria-label="Mastery by book">
-              {books.map((book) => (
-                <li key={book.bookId}>
+              {documents.map((book) => (
+                <li key={book.documentId}>
                   <Link
-                    to={readerHref(book.bookId)}
+                    to={readerHref(book.documentId)}
                     className="progress-row progress-book-row"
                     aria-label={`Open ${book.title} in the reader — ${book.percent}% mastery`}
                   >
@@ -453,7 +453,7 @@ function Skills({ progress }: { progress: StudyProgress }) {
           {skills.map((skill) => (
             <li key={skill.key}>
               <Link
-                to={readerHref(skill.bookId, skill.chapterId)}
+                to={readerHref(skill.documentId, skill.chapterId)}
                 className="progress-row progress-skill-row"
                 aria-label={`Open ${skill.label} in ${skill.bookTitle} — ${skill.percent}% mastery`}
               >
@@ -703,9 +703,9 @@ export function ProgressPage() {
     setPhase('loading');
     setError(null);
     try {
-      const [books, assessments, attempts, reviewCards, reviewEvents] =
+      const [documents, assessments, attempts, reviewCards, reviewEvents] =
         await Promise.all([
-          listBooks(),
+          listDocuments(),
           listAssessments(),
           listAllAssessmentAttempts(),
           listReviewCards(),
@@ -714,7 +714,7 @@ export function ProgressPage() {
       if (!mountedRef.current) return;
       setProgress(
         buildStudyProgress({
-          books,
+          documents,
           assessments,
           attempts,
           reviewCards,

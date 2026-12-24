@@ -273,7 +273,7 @@ function chaptersFromContext(context: StudyContext): StoredChapter[] {
       );
       chapter = {
         id: item.chapterId,
-        bookId: '',
+        documentId: '',
         title: item.chapterTitle,
         orderIndex: meta?.orderIndex ?? byChapter.size,
         startPage: item.page ?? 1,
@@ -283,7 +283,7 @@ function chaptersFromContext(context: StudyContext): StoredChapter[] {
     }
     chapter.paragraphs.push({
       id: item.paragraphId,
-      bookId: '',
+      documentId: '',
       chapterId: item.chapterId,
       orderIndex: item.orderIndex,
       kind: item.kind,
@@ -734,7 +734,7 @@ export function formatBookExercisesForPrompt(
 ): string {
   if (exercises.length === 0) return '';
   const lines: string[] = [
-    'Book exercises already present in this material (PRIMARY question source; adapt these first):',
+    'Document exercises already present in this material (PRIMARY question source; adapt these first):',
   ];
   for (const exercise of exercises) {
     const number = exercise.number ? ` ${exercise.number}` : '';
@@ -749,7 +749,7 @@ export function formatBookExercisesForPrompt(
     }
     if (exercise.solution) {
       lines.push(
-        'Book solution (use this as the reference answer/solution and explanation; do not invent a different one):',
+        'Document solution (use this as the reference answer/solution and explanation; do not invent a different one):',
       );
       if (exercise.solution.text.trim()) {
         lines.push(exercise.solution.text.trim());

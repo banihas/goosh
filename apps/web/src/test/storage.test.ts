@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
-  Book,
+  Document,
   Bookmark,
   Figure,
   Highlight,
@@ -10,33 +10,35 @@ import type {
 } from '../types';
 import {
   DB_VERSION,
-  deleteBookCascade,
+  deleteDocumentCascade,
   deleteBookmark,
   deleteHighlight,
-  getBook,
+  getDocument,
   getChapters,
   getFigures,
   getPosition,
   getSetting,
   listBookmarks,
-  listBooks,
+  listDocuments,
   listHighlights,
   openGooshDb,
-  putBook,
-  putBookDetails,
+  putDocument,
+  putDocumentDetails,
   putBookmark,
   putHighlight,
   putPosition,
   resetGooshDb,
-  restoreBookSnapshot,
+  restoreDocumentSnapshot,
   setSetting,
-} from '../lib/storage';
+ } from '../lib/storage';
+import { deriveNoteChapters } from '../lib/notes';
 
-function makeBook(id: string, overrides: Partial<Book> = {}): Book {
+function makeBook(id: string, overrides: Partial<Document> = {}): Document {
   const now = Date.now();
   return {
     id,
-    title: `Book ${id}`,
+    format: 'pdf',
+    title: `Document ${id}`,
     author: 'Ada Reader',
     fileName: `${id}.pdf`,
     contentHash: `hash-${id}`,
@@ -59,18 +61,18 @@ function makeBook(id: string, overrides: Partial<Book> = {}): Book {
   };
 }
 
-function makeChapter(bookId: string, index: number): StoredChapter {
+function makeChapter(documentId: string, index: number): StoredChapter {
   return {
-    id: `${bookId}-c${index}`,
-    bookId,
+    id: `${documentId}-c${index}`,
+    documentId,
     title: `Chapter ${index}`,
     orderIndex: index,
     startPage: index + 1,
     paragraphs: [
       {
-        id: `${bookId}-p${index}`,
-        bookId,
-        chapterId: `${bookId}-c${index}`,
+        id: `${documentId}-p${index}`,
+        documentId,
+        chapterId: `${documentId}-c${index}`,
         orderIndex: index,
         kind: 'body',
         text: `Paragraph ${index}`,
@@ -80,13 +82,13 @@ function makeChapter(bookId: string, index: number): StoredChapter {
   };
 }
 
-function makeFigure(bookId: string, index: number): Figure {
+function makeFigure(documentId: string, index: number): Figure {
   return {
-    id: `${bookId}-f${index}`,
-    bookId,
-    chapterId: `${bookId}-c0`,
+    id: `${documentId}-f${index}`,
+    documentId,
+    chapterId: `${documentId}-c0`,
     orderIndex: index,
-    beforeParagraphId: `${bookId}-p0`,
+    beforeParagraphId: `${documentId}-p0`,
     sourcePage: 1,
     caption: 'Figure 1: Test',
     dataUrl: 'data:image/jpeg;base64,AAAA',
@@ -96,39 +98,39 @@ function makeFigure(bookId: string, index: number): Figure {
 }
 
 function makePosition(
-  bookId: string,
+  documentId: string,
   kind: 'reading' | 'listening',
 ): ReadingPosition {
   return {
-    id: `${bookId}:${kind}`,
-    bookId,
+    id: `${documentId}:${kind}`,
+    documentId,
     kind,
-    chapterId: `${bookId}-c0`,
-    paragraphId: `${bookId}-p0`,
+    chapterId: `${documentId}-c0`,
+    paragraphId: `${documentId}-p0`,
     pageIndex: 2,
     percent: 42,
     updatedAt: Date.now(),
   };
 }
 
-function makeBookmark(bookId: string): Bookmark {
+function makeBookmark(documentId: string): Bookmark {
   return {
-    id: `${bookId}:bm1`,
-    bookId,
-    chapterId: `${bookId}-c0`,
-    paragraphId: `${bookId}-p0`,
+    id: `${documentId}:bm1`,
+    documentId,
+    chapterId: `${documentId}-c0`,
+    paragraphId: `${documentId}-p0`,
     label: 'Resume here',
     chapterTitle: 'Chapter 0',
     createdAt: Date.now(),
   };
 }
 
-function makeHighlight(bookId: string): Highlight {
+function makeHighlight(documentId: string): Highlight {
   return {
-    id: `${bookId}:hl1`,
-    bookId,
-    chapterId: `${bookId}-c0`,
-    paragraphId: `${bookId}-p0`,
+    id: `${documentId}:hl1`,
+    documentId,
+    chapterId: `${documentId}-c0`,
+    paragraphId: `${documentId}-p0`,
     start: 0,
     end: 9,
     text: 'Paragraph',
@@ -146,9 +148,9 @@ describe('versioned IndexedDB schema', () => {
   it('creates every object store with the current version', async () => {
     const db = await openGooshDb();
     expect(db.version).toBe(DB_VERSION);
-    expect(DB_VERSION).toBe(4);
+    expect(DB_VERSION).toBe(5);
     const stores = [
-      'books',
+      'documents',
       'chapters',
       'figures',
       'positions',
@@ -157,7 +159,7 @@ describe('versioned IndexedDB schema', () => {
       'settings',
       'audioCache',
       'collections',
-      'collectionBooks',
+      'collectionDocuments',
       'readingQueue',
       'assessments',
       'assessmentAttempts',
@@ -171,22 +173,22 @@ describe('versioned IndexedDB schema', () => {
 });
 
 describe('repositories', () => {
-  it('stores and lists books with binary PDF bytes and metadata', async () => {
+  it('stores and lists documents with binary PDF bytes and metadata', async () => {
     const book = makeBook('b1');
-    await putBook(book);
-    expect((await getBook('b1'))?.title).toBe('Book b1');
-    const fetched = await getBook('b1');
+    await putDocument(book);
+    expect((await getDocument('b1'))?.title).toBe('Document b1');
+    const fetched = await getDocument('b1');
     expect(new Uint8Array(fetched!.pdfBytes)).toEqual(
       new Uint8Array([37, 80, 68, 70]),
     );
-    await putBook(makeBook('b2', { createdAt: book.createdAt + 10 }));
-    const listed = await listBooks();
+    await putDocument(makeBook('b2', { createdAt: book.createdAt + 10 }));
+    const listed = await listDocuments();
     expect(listed.map((b) => b.id)).toEqual(['b2', 'b1']);
   });
 
   it('stores chapters and figures per book in order', async () => {
     const book = makeBook('b1');
-    await putBookDetails(
+    await putDocumentDetails(
       book,
       [makeChapter('b1', 1), makeChapter('b1', 0)],
       [makeFigure('b1', 1), makeFigure('b1', 0)],
@@ -243,17 +245,17 @@ describe('repositories', () => {
 describe('delete with undo snapshot', () => {
   it('removes a book and every related record, then restores them', async () => {
     const book = makeBook('b1');
-    await putBookDetails(book, [makeChapter('b1', 0)], [makeFigure('b1', 0)]);
+    await putDocumentDetails(book, [makeChapter('b1', 0)], [makeFigure('b1', 0)]);
     await putPosition(makePosition('b1', 'reading'));
     await putPosition(makePosition('b1', 'listening'));
     await putBookmark(makeBookmark('b1'));
     await putHighlight(makeHighlight('b1'));
-    await putBook(makeBook('b2'));
+    await putDocument(makeBook('b2'));
 
-    const snapshot = await deleteBookCascade('b1');
+    const snapshot = await deleteDocumentCascade('b1');
     expect(snapshot).not.toBeNull();
-    expect(await getBook('b1')).toBeUndefined();
-    expect(await getBook('b2')).toBeDefined();
+    expect(await getDocument('b1')).toBeUndefined();
+    expect(await getDocument('b2')).toBeDefined();
     expect(await getChapters('b1')).toEqual([]);
     expect(await getFigures('b1')).toEqual([]);
     expect(await listBookmarks('b1')).toEqual([]);
@@ -261,8 +263,8 @@ describe('delete with undo snapshot', () => {
     expect(await getPosition('b1', 'reading')).toBeNull();
     expect(await getPosition('b1', 'listening')).toBeNull();
 
-    await restoreBookSnapshot(snapshot!);
-    expect((await getBook('b1'))?.title).toBe('Book b1');
+    await restoreDocumentSnapshot(snapshot!);
+    expect((await getDocument('b1'))?.title).toBe('Document b1');
     expect(await getChapters('b1')).toHaveLength(1);
     expect(await getFigures('b1')).toHaveLength(1);
     expect(await listBookmarks('b1')).toHaveLength(1);
@@ -272,6 +274,77 @@ describe('delete with undo snapshot', () => {
   });
 
   it('returns null when deleting an unknown book', async () => {
-    expect(await deleteBookCascade('missing')).toBeNull();
+    expect(await deleteDocumentCascade('missing')).toBeNull();
+  });
+});
+
+describe('markdown notes', () => {
+  it('persists note documents, content, tags, and derived chapters', async () => {
+    const now = Date.UTC(2026, 0, 10);
+    const note: Document = {
+      ...makeBook('note-1'),
+      format: 'markdown',
+      title: 'Research notes',
+      author: '',
+      fileName: 'research-notes.md',
+      contentHash: '',
+      pageCount: 0,
+      pdfBytes: new ArrayBuffer(0),
+      hasLocalPdf: false,
+      content: '# Research notes\n\nA paragraph with **bold** text. ^para-1\n\n## Details\n\nDetail paragraph.',
+      wordCount: 6,
+      tags: ['research', 'ideas'],
+      createdAt: now,
+      updatedAt: now,
+    };
+    await putDocumentDetails(
+      note,
+      deriveNoteChapters(note.id, note.content ?? '', note.title),
+      [],
+    );
+    const stored = await getDocument(note.id);
+    expect(stored).toMatchObject({
+      id: 'note-1',
+      format: 'markdown',
+      title: 'Research notes',
+      content: note.content,
+      wordCount: 6,
+      tags: ['research', 'ideas'],
+    });
+    expect((await listDocuments()).map((item) => item.id)).toContain('note-1');
+    const chapters = await getChapters(note.id);
+    expect(chapters).toHaveLength(2);
+    expect(chapters[0].title).toBe('Research notes');
+    expect(chapters[0].paragraphs[0]).toMatchObject({
+      blockId: 'para-1',
+      documentId: 'note-1',
+      kind: 'body',
+    });
+    expect(chapters[0].paragraphs[0].text).toBe('A paragraph with **bold** text.');
+
+    const updated: Document = {
+      ...stored!,
+      content: '# Research notes\n\nUpdated body.',
+      wordCount: 5,
+      tags: ['updated'],
+      updatedAt: now + 1000,
+    };
+    await putDocumentDetails(
+      updated,
+      deriveNoteChapters(updated.id, updated.content ?? '', updated.title),
+      [],
+    );
+    expect(await getDocument(note.id)).toMatchObject({
+      content: '# Research notes\n\nUpdated body.',
+      tags: ['updated'],
+    });
+    expect(await getChapters(note.id)).toHaveLength(1);
+    expect((await getChapters(note.id))[0].paragraphs[0].text).toBe('Updated body.');
+
+    const snapshot = await deleteDocumentCascade(note.id);
+    expect(snapshot?.document.content).toBe('# Research notes\n\nUpdated body.');
+    await restoreDocumentSnapshot(snapshot!);
+    expect((await getDocument(note.id))?.format).toBe('markdown');
+    expect((await getChapters(note.id))[0].paragraphs[0].text).toBe('Updated body.');
   });
 });

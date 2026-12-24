@@ -1,19 +1,20 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Book, StudyAttempt } from '../types';
+import type { Document, StudyAttempt } from '../types';
 import {
-  deleteBookCascade,
+  deleteDocumentCascade,
   listAllAssessmentAttempts,
   putAssessmentAttempt,
-  putBook,
+  putDocument,
   resetGooshDb,
 } from '../lib/storage';
 
-function makeBook(id: string): Book {
+function makeBook(id: string): Document {
   const now = Date.UTC(2026, 0, 1);
   return {
     id,
-    title: `Book ${id}`,
+    format: 'pdf',
+    title: `Document ${id}`,
     author: 'Ada Reader',
     fileName: `${id}.pdf`,
     contentHash: `hash-${id}`,
@@ -37,13 +38,13 @@ function makeBook(id: string): Book {
 
 function makeAttempt(
   id: string,
-  bookId: string,
+  documentId: string,
   createdAt: number,
 ): StudyAttempt {
   return {
     id,
-    assessmentId: `assessment-${bookId}`,
-    bookId,
+    assessmentId: `assessment-${documentId}`,
+    documentId,
     answers: {},
     status: 'submitted',
     objectiveScore: 0,
@@ -61,9 +62,9 @@ beforeEach(async () => {
 });
 
 describe('listAllAssessmentAttempts', () => {
-  it('returns attempts across books newest first and follows cascade deletes', async () => {
-    await putBook(makeBook('b1'));
-    await putBook(makeBook('b2'));
+  it('returns attempts across documents newest first and follows cascade deletes', async () => {
+    await putDocument(makeBook('b1'));
+    await putDocument(makeBook('b2'));
     await putAssessmentAttempt(makeAttempt('attempt-1', 'b1', 10));
     await putAssessmentAttempt(makeAttempt('attempt-2', 'b2', 20));
     await putAssessmentAttempt(makeAttempt('attempt-3', 'b1', 30));
@@ -75,9 +76,9 @@ describe('listAllAssessmentAttempts', () => {
       'attempt-1',
     ]);
 
-    await deleteBookCascade('b1');
+    await deleteDocumentCascade('b1');
     expect(await listAllAssessmentAttempts()).toEqual([
-      expect.objectContaining({ id: 'attempt-2', bookId: 'b2' }),
+      expect.objectContaining({ id: 'attempt-2', documentId: 'b2' }),
     ]);
 
     await resetGooshDb();

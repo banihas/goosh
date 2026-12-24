@@ -308,7 +308,7 @@ export function SyncSettings() {
 
       <p className="muted small">
         Sign-in uses an email one-time code. This install stays linked to the
-        first account that signs in; signing out keeps your local books and
+        first account that signs in; signing out keeps your local documents and
         progress. Removing local app data is required to use a different
         account. Local use and self-hosted sync stay free — see{' '}
         <code>docs/self-hosting.md</code>.

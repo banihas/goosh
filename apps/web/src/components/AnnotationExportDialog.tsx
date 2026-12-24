@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../state/store';
-import type { Book } from '../types';
+import type { Document } from '../types';
 import {
   ALL_EXPORT_SECTIONS,
   ANNOTATION_FORMATS,
@@ -23,9 +23,9 @@ export function AnnotationExportDialog({
   onClose: () => void;
   initialBookId?: string | null;
 }) {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const details = useAppStore((s) => s.details);
-  const loadBookDetails = useAppStore((s) => s.loadBookDetails);
+  const loadDocumentDetails = useAppStore((s) => s.loadDocumentDetails);
   const toast = useAppStore((s) => s.toast);
   const [selectedId, setSelectedId] = useState<string | null>(initialBookId);
   const [format, setFormat] = useState<AnnotationExportFormat>('markdown');
@@ -44,17 +44,17 @@ export function AnnotationExportDialog({
     setWorking(false);
   }, [open, initialBookId]);
 
-  const selectedBook: Book | null =
-    books.find((book) => book.id === selectedId) ?? null;
+  const selectedBook: Document | null =
+    documents.find((book) => book.id === selectedId) ?? null;
 
   useEffect(() => {
     if (!open || !selectedBook) return;
-    if (details?.bookId !== selectedBook.id) {
-      void loadBookDetails(selectedBook.id);
+    if (details?.documentId !== selectedBook.id) {
+      void loadDocumentDetails(selectedBook.id);
     }
-  }, [open, selectedBook, details?.bookId, loadBookDetails]);
+  }, [open, selectedBook, details?.documentId, loadDocumentDetails]);
 
-  const bookDetails = selectedBook && details?.bookId === selectedBook.id ? details : null;
+  const bookDetails = selectedBook && details?.documentId === selectedBook.id ? details : null;
   const exportData = useMemo(() => {
     if (!selectedBook || !bookDetails) return null;
     return buildAnnotationExportData(selectedBook, bookDetails, exportedAt);
@@ -109,13 +109,13 @@ export function AnnotationExportDialog({
             Choose a book. Exports are created locally as Markdown, plain text,
             HTML, or JSON.
           </p>
-          {books.length === 0 ? (
+          {documents.length === 0 ? (
             <p className="muted small">
               Your library is empty. Import a PDF first.
             </p>
           ) : (
             <div className="export-book-list">
-              {books.map((book) => (
+              {documents.map((book) => (
                 <button
                   key={book.id}
                   type="button"

@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  Book,
+  Document,
   StudyAnswerDraft,
   StudyAssessment,
   StudyAttempt,
@@ -29,7 +29,7 @@ import {
 import {
   putAssessment,
   putAssessmentAttempt,
-  putBook,
+  putDocument,
   putReviewCard,
   putReviewEvent,
   resetGooshDb,
@@ -101,7 +101,7 @@ function coding(
 function assessment(questions: StudyQuestion[]): StudyAssessment {
   return {
     id: 'a1',
-    bookId: 'b1',
+    documentId: 'b1',
     contentHash: 'hash-b1',
     scope: 'chapter',
     targetChapterId: 'c1',
@@ -155,9 +155,10 @@ function codingResult(
   };
 }
 
-function makeBook(): Book {
+function makeBook(): Document {
   return {
     id: 'b1',
+    format: 'pdf',
     title: 'Distributed Systems',
     author: 'Ada Reader',
     fileName: 'b1.pdf',
@@ -189,7 +190,7 @@ function makeCard(input: {
 }): StudyReviewCard {
   return {
     id: input.id,
-    bookId: 'b1',
+    documentId: 'b1',
     assessmentId: 'a1',
     questionId: input.question.id,
     chapterId: 'c1',
@@ -221,7 +222,7 @@ function makeEvent(
   return {
     id,
     cardId,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId: 'c1',
     questionType: 'multiple-choice',
     rating,
@@ -280,7 +281,7 @@ async function seedMixedActivity() {
   const q2 = coding('q2', 'python');
   const q3 = coding('q3', 'sql');
   const test = assessment([q1, q2, q3]);
-  await putBook(makeBook());
+  await putDocument(makeBook());
   await putAssessment(test);
 
   const attemptAt = localNoon(-1);

@@ -275,20 +275,20 @@ impl PositionKind {
 }
 
 /// IndexedDB primary key used by the web client (`bookId:kind`).
-pub fn position_key(book_id: &str, kind: PositionKind) -> String {
-    format!("{book_id}:{}", kind.as_str())
+pub fn position_key(document_id: &str, kind: PositionKind) -> String {
+    format!("{document_id}:{}", kind.as_str())
 }
 
 /// Parses a position key. Book ids containing `:` stay intact because the kind
 /// is resolved from the right-hand suffix.
 pub fn parse_position_key(key: &str) -> Option<(String, PositionKind)> {
-    let (book_id, kind) = key.rsplit_once(':')?;
+    let (document_id, kind) = key.rsplit_once(':')?;
     let kind = match kind {
         "reading" => PositionKind::Reading,
         "listening" => PositionKind::Listening,
         _ => return None,
     };
-    Some((book_id.to_string(), kind))
+    Some((document_id.to_string(), kind))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
@@ -296,7 +296,7 @@ pub fn parse_position_key(key: &str) -> Option<(String, PositionKind)> {
 pub struct ReadingPosition {
     #[serde(default)]
     pub id: String,
-    pub book_id: String,
+    pub document_id: String,
     #[serde(default)]
     pub kind: Option<PositionKind>,
     #[serde(default)]
@@ -328,8 +328,8 @@ fn cmp_f64(a: f64, b: f64) -> Ordering {
 /// Deterministic reading-position comparison: percent, page, then paragraph
 /// identifiers. Used for resume/selection without depending on timestamps.
 pub fn compare_positions(a: &ReadingPosition, b: &ReadingPosition) -> Ordering {
-    a.book_id
-        .cmp(&b.book_id)
+    a.document_id
+        .cmp(&b.document_id)
         .then_with(|| {
             let ka = a.kind.map(PositionKind::as_str).unwrap_or("");
             let kb = b.kind.map(PositionKind::as_str).unwrap_or("");

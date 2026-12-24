@@ -75,7 +75,8 @@ export function CommandPalette({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
+  const createNote = useAppStore((s) => s.createNote);
   const settings = useAppStore((s) => s.settings);
   const zenMode = useAppStore((s) => s.zenMode);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
@@ -107,7 +108,7 @@ export function CommandPalette({
         id: 'go-library',
         group: 'Go to',
         label: 'Go to Library',
-        keywords: ['books', 'shelf'],
+        keywords: ['documents', 'shelf'],
         icon: 'library',
         onRun: () => navigate('/library'),
       },
@@ -353,17 +354,30 @@ export function CommandPalette({
       },
     );
 
-    [...books]
+    [...documents]
       .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
       .forEach((book) => {
+        const isNote = book.format === 'markdown';
         items.push({
           id: `book-${book.id}`,
-          group: 'Books',
-          label: `Open ${book.title}`,
-          subtitle: book.author?.trim() || 'Unknown author',
-          keywords: [book.title, book.author, book.fileName],
-          icon: 'book-open',
+          group: 'Documents',
+          label: isNote ? `Open note: ${book.title}` : `Open ${book.title}`,
+          subtitle: isNote
+            ? `Markdown note · ${book.wordCount ?? 0} words`
+            : book.author?.trim() || 'Unknown author',
+          keywords: [
+            book.title,
+            book.author,
+            book.fileName,
+            isNote ? 'note markdown' : '',
+            ...(isNote ? book.tags : []),
+          ],
+          icon: isNote ? 'note' : 'book-open',
           onRun: () => {
+            if (isNote) {
+              navigate(`/note/${book.id}`);
+              return;
+            }
             if (book.hasLocalPdf === false) {
               toast(
                 'The PDF for this book isn’t on this device. Import it from Library.',
@@ -378,6 +392,17 @@ export function CommandPalette({
       });
 
     items.push(
+      {
+        id: 'library-new-note',
+        group: 'Library',
+        label: 'New note',
+        subtitle: 'Create a Markdown note stored on this device',
+        keywords: ['markdown', 'note', 'write', 'knowledge'],
+        icon: 'note',
+        onRun: () => {
+          void createNote({}).then((id) => navigate(`/note/${id}`));
+        },
+      },
       {
         id: 'library-import',
         group: 'Library',
@@ -490,7 +515,7 @@ export function CommandPalette({
     );
     return items;
   }, [
-    books,
+    documents,
     location.pathname,
     navigate,
     onOpenShortcuts,

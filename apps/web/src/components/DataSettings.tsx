@@ -24,13 +24,13 @@ export function formatStorageBytes(bytes: number): string {
 }
 
 export function DataSettings() {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const speech = useAppStore((s) => s.speech);
   const syncUi = useAppStore((s) => s.syncUi);
   const exportBackup = useAppStore((s) => s.exportBackup);
   const applyBackup = useAppStore((s) => s.applyBackup);
   const removeAllData = useAppStore((s) => s.removeAllData);
-  const deleteBook = useAppStore((s) => s.deleteBook);
+  const deleteDocument = useAppStore((s) => s.deleteDocument);
   const clearNarrationCacheAction = useAppStore((s) => s.clearNarrationCacheAction);
   const toast = useAppStore((s) => s.toast);
 
@@ -50,12 +50,12 @@ export function DataSettings() {
       .estimate()
       .then((value) => setStorageEstimate(value.usage ?? null))
       .catch(() => undefined);
-  }, [books.length, speech.cacheBytes]);
+  }, [documents.length, speech.cacheBytes]);
 
   const summary = useMemo(() => {
-    const pdfBytes = books.reduce((sum, book) => sum + (book.sizeBytes || 0), 0);
-    const localBooks = books.filter((book) => book.hasLocalPdf !== false).length;
-    const coverBytes = books.reduce(
+    const pdfBytes = documents.reduce((sum, book) => sum + (book.sizeBytes || 0), 0);
+    const localBooks = documents.filter((book) => book.hasLocalPdf !== false).length;
+    const coverBytes = documents.reduce(
       (sum, book) => sum + (book.coverDataUrl?.length ?? 0),
       0,
     );
@@ -65,14 +65,14 @@ export function DataSettings() {
     );
     const total = pdfBytes + coverBytes + speech.cacheBytes;
     return {
-      booksCount: books.length,
+      booksCount: documents.length,
       localBooks,
       pdfBytes,
       coverBytes,
       ttsEntries,
       total,
     };
-  }, [books, speech.cacheByBook, speech.cacheBytes]);
+  }, [documents, speech.cacheByBook, speech.cacheBytes]);
 
   const doExport = async () => {
     try {
@@ -152,7 +152,7 @@ export function DataSettings() {
       notes: d.notes.length,
       bookmarks: d.bookmarks.length,
       collections: d.collections.length,
-      collectionBooks: d.collectionBooks.length,
+      collectionDocuments: d.collectionBooks.length,
       queue: d.readingQueue.length,
       settings: Boolean(
         d.settings.readerJson ||
@@ -167,12 +167,12 @@ export function DataSettings() {
     if (working) return;
     setWorking(true);
     try {
-      const ids = books.map((book) => book.id);
+      const ids = documents.map((book) => book.id);
       for (const id of ids) {
-        await deleteBook(id);
+        await deleteDocument(id);
       }
       toast(
-        ids.length === 1 ? 'Book removed.' : 'All books removed from this device.',
+        ids.length === 1 ? 'Document removed.' : 'All documents removed from this device.',
         { tone: 'success' },
       );
     } finally {
@@ -196,7 +196,7 @@ export function DataSettings() {
         </h2>
         <div className="storage-rows">
           <div className="storage-row">
-            <span>Books in library</span>
+            <span>Documents in library</span>
             <strong>{summary.booksCount}</strong>
           </div>
           <div className="storage-row">
@@ -304,10 +304,10 @@ export function DataSettings() {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            disabled={books.length === 0}
+            disabled={documents.length === 0}
             onClick={() => setRemoveBooksOpen(true)}
           >
-            Remove all books
+            Remove all documents
           </button>
           <button
             type="button"
@@ -371,8 +371,8 @@ export function DataSettings() {
               <li>
                 {backupCounts.collections} collection
                 {backupCounts.collections === 1 ? '' : 's'} ·{' '}
-                {backupCounts.collectionBooks} membership
-                {backupCounts.collectionBooks === 1 ? '' : 's'}
+                {backupCounts.collectionDocuments} membership
+                {backupCounts.collectionDocuments === 1 ? '' : 's'}
               </li>
               <li>
                 {backupCounts.queue} queue entr{backupCounts.queue === 1 ? 'y' : 'ies'}
@@ -380,7 +380,7 @@ export function DataSettings() {
               <li>Settings: {backupCounts.settings ? 'included' : 'not included'}</li>
             </ul>
             <p>
-              Restoring updates matching books and annotations, adds missing
+              Restoring updates matching documents and annotations, adds missing
               ones, and replaces settings and queue order from the backup.
               Existing local PDFs, covers, and caches on this device are kept.
               No API keys are included or changed.
@@ -414,7 +414,7 @@ export function DataSettings() {
         <div className="modal-form">
           <p>
             This deletes {formatCacheBytes(speech.cacheBytes)} of cached
-            narration audio from this device. Books, highlights, annotations,
+            narration audio from this device. Documents, highlights, annotations,
             and sync are unchanged. Clips are generated again the next time you
             listen.
           </p>
@@ -443,11 +443,11 @@ export function DataSettings() {
       <Modal
         open={removeBooksOpen}
         onClose={() => setRemoveBooksOpen(false)}
-        title="Remove all books?"
+        title="Remove all documents?"
       >
         <div className="modal-form">
           <p>
-            This removes all {books.length} book{books.length === 1 ? '' : 's'},
+            This removes all {documents.length} document{documents.length === 1 ? '' : 's'},
             their extracted chapters, figures, reading and listening positions,
             highlights, bookmarks, and notes from this device. Collections,
             settings, and the narration cache stay. This cannot be undone.
@@ -466,7 +466,7 @@ export function DataSettings() {
               disabled={working}
               onClick={() => void removeAllBooks()}
             >
-              {working ? 'Removing…' : 'Remove all books'}
+              {working ? 'Removing…' : 'Remove all documents'}
             </button>
           </div>
         </div>

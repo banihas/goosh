@@ -56,7 +56,7 @@ export function isCoreReady(): boolean {
  * WASM JSON boundary outweighs the work, so that stays in TS.
  */
 export function buildNarrationUnits(
-  bookId: string,
+  documentId: string,
   chapters: StoredChapter[],
   settings: TextFilterSettings,
 ): NarrationUnit[] {
@@ -64,7 +64,7 @@ export function buildNarrationUnits(
     try {
       const parsed: unknown = JSON.parse(
         core.buildNarrationUnitsJson(
-          bookId,
+          documentId,
           JSON.stringify(chapters),
           JSON.stringify(settings),
         ),
@@ -74,7 +74,7 @@ export function buildNarrationUnits(
       // Fall back to the TypeScript implementation.
     }
   }
-  return buildNarrationUnitsTs(bookId, chapters, settings);
+  return buildNarrationUnitsTs(documentId, chapters, settings);
 }
 
 /** Filters one paragraph and returns only the filtered text (reader summaries). */

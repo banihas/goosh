@@ -1,5 +1,5 @@
 import type {
-  Book,
+  Document,
   Figure,
   Paragraph,
   StoredChapter,
@@ -94,13 +94,13 @@ function firstNonEmptyLine(text: string): string {
 }
 
 export function buildOcrDocument(input: OcrDocumentInput): {
-  book: Book;
+  book: Document;
   chapters: StoredChapter[];
   figures: Figure[];
 } {
   const pageCount = input.pageTexts.length;
   const hashShort = input.contentHash.slice(0, 20);
-  const bookId = `bk_${hashShort}`;
+  const documentId = `bk_${hashShort}`;
   const title =
     input.title.trim() || input.file.name.replace(/\.pdf$/i, '') || 'Scanned PDF';
   const author = input.author.trim() || 'Unknown author';
@@ -121,7 +121,7 @@ export function buildOcrDocument(input: OcrDocumentInput): {
     if (parsed.length === 0) {
       paragraphs.push({
         id: `p${String(paragraphOrder + 1).padStart(6, '0')}`,
-        bookId,
+        documentId,
         chapterId,
         orderIndex: paragraphOrder++,
         kind: 'pagePlaceholder',
@@ -130,7 +130,7 @@ export function buildOcrDocument(input: OcrDocumentInput): {
       });
       chapters.push({
         id: chapterId,
-        bookId,
+        documentId,
         title: `Page ${page}`,
         orderIndex: index,
         startPage: page,
@@ -149,7 +149,7 @@ export function buildOcrDocument(input: OcrDocumentInput): {
     const headingId = `p${String(paragraphOrder + 1).padStart(6, '0')}`;
     paragraphs.push({
       id: headingId,
-      bookId,
+      documentId,
       chapterId,
       orderIndex: paragraphOrder++,
       kind: 'heading',
@@ -159,7 +159,7 @@ export function buildOcrDocument(input: OcrDocumentInput): {
     for (let i = bodyStart; i < parsed.length; i++) {
       paragraphs.push({
         id: `p${String(paragraphOrder + 1).padStart(6, '0')}`,
-        bookId,
+        documentId,
         chapterId,
         orderIndex: paragraphOrder++,
         kind: 'body',
@@ -169,7 +169,7 @@ export function buildOcrDocument(input: OcrDocumentInput): {
     }
     chapters.push({
       id: chapterId,
-      bookId,
+      documentId,
       title: chapterTitle,
       orderIndex: index,
       startPage: page,
@@ -190,8 +190,9 @@ export function buildOcrDocument(input: OcrDocumentInput): {
     throw new Error(OCR_COPY.noText);
   }
 
-  const book: Book = {
-    id: bookId,
+  const book: Document = {
+    id: documentId,
+    format: 'pdf',
     title,
     author,
     fileName: input.file.name,

@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import type { Book } from '../types';
+import type { Document } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon, type IconName } from './Icons';
 import { ActionMenu, type MenuAction } from './ui';
 import { BookMetadataDialog } from './BookMetadataDialog';
 import { askNavigationVisible } from '../lib/rag/citations';
+import { formatLabel, isNoteDocument } from '../lib/notes';
+import { Modal } from './ui';
 
 interface NavItem {
   to: string;
@@ -22,20 +24,22 @@ export function Sidebar({
   variant?: 'desktop' | 'drawer';
   onNavigate?: () => void;
 }) {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const collapsedSetting = useAppStore((s) => s.settings.sidebarCollapsed);
   const collapsed = variant === 'desktop' ? collapsedSetting : false;
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
-  const activeBookId = useAppStore((s) => s.settings.activeBookId);
+  const activeDocumentId = useAppStore((s) => s.settings.activeDocumentId);
   const narration = useAppStore((s) => s.narration);
   const startListening = useAppStore((s) => s.startListening);
   const togglePlay = useAppStore((s) => s.togglePlay);
-  const deleteBook = useAppStore((s) => s.deleteBook);
+  const deleteDocument = useAppStore((s) => s.deleteDocument);
+  const createNote = useAppStore((s) => s.createNote);
   const syncUi = useAppStore((s) => s.syncUi);
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [editingBook, setEditingBook] = useState<Book | null>(null);
+  const [editingBook, setEditingBook] = useState<Document | null>(null);
+  const [deletingDocument, setDeletingDocument] = useState<Document | null>(null);
 
   const params = new URLSearchParams(location.search);
   const collectionsRoute =
@@ -98,16 +102,43 @@ export function Sidebar({
 
   const visibleBooks = useMemo(
     () =>
-      [...books].sort(
+      [...documents].sort(
         (a, b) =>
           (b.lastOpenedAt ?? b.updatedAt) -
             (a.lastOpenedAt ?? a.updatedAt) || b.createdAt - a.createdAt,
       ),
-    [books],
+    [documents],
   );
 
-  const actionsFor = (book: Book): MenuAction[] => {
+  const actionsFor = (book: Document): MenuAction[] => {
     const percent = Math.round(book.progressPercent);
+    const isNote = isNoteDocument(book);
+    if (isNote) {
+      return [
+        {
+          key: 'open',
+          label: 'Open note',
+          icon: 'note',
+          onSelect: () => {
+            onNavigate?.();
+            navigate(`/note/${book.id}`);
+          },
+        },
+        {
+          key: 'edit',
+          label: 'Edit note details',
+          icon: 'edit',
+          onSelect: () => setEditingBook(book),
+        },
+        {
+          key: 'delete',
+          label: 'Delete note',
+          icon: 'trash',
+          danger: true,
+          onSelect: () => setDeletingDocument(book),
+        },
+      ];
+    }
     return [
       {
         key: 'open',
@@ -121,12 +152,12 @@ export function Sidebar({
       {
         key: 'listen',
         label:
-          narration.playing && narration.bookId === book.id
+          narration.playing && narration.documentId === book.id
             ? 'Pause listening'
             : 'Listen to this book',
         icon: 'headphones',
         onSelect: () => {
-          if (narration.playing && narration.bookId === book.id) {
+          if (narration.playing && narration.documentId === book.id) {
             void togglePlay();
           } else {
             void startListening(book.id);
@@ -144,16 +175,20 @@ export function Sidebar({
         label: 'Delete book',
         icon: 'trash',
         danger: true,
-        onSelect: () => void deleteBook(book.id),
+        onSelect: () => setDeletingDocument(book),
       },
     ];
   };
 
-  const renderRow = (book: Book) => {
-    const isCurrent = book.id === activeBookId;
+  const renderRow = (book: Document) => {
+    const isCurrent = book.id === activeDocumentId;
+    const isNote = isNoteDocument(book);
     const percent = Math.round(book.progressPercent);
-    const playingThis = narration.playing && narration.bookId === book.id;
-    const rowLabel = `${book.title} by ${book.author}`;
+    const playingThis = narration.playing && narration.documentId === book.id;
+    const rowLabel = isNote
+      ? `${book.title}, ${formatLabel(book.format)}`
+      : `${book.title} by ${book.author}`;
+    const openHref = isNote ? `/note/${book.id}` : `/reader/${book.id}`;
     return (
       <div
         key={book.id}
@@ -161,7 +196,7 @@ export function Sidebar({
         role="listitem"
       >
         <Link
-          to={`/reader/${book.id}`}
+          to={openHref}
           className={`book-row-main ${collapsed ? 'has-tooltip' : ''}`}
           data-tooltip={collapsed ? book.title : undefined}
           title={collapsed ? rowLabel : undefined}
@@ -169,7 +204,7 @@ export function Sidebar({
           onClick={onNavigate}
         >
           <BookCover
-            bookId={book.id}
+            documentId={book.id}
             title={book.title}
             author={book.author}
             coverDataUrl={book.coverDataUrl}
@@ -178,7 +213,7 @@ export function Sidebar({
           <span className="book-row-text">
             <span className="book-row-title">{book.title}</span>
             <span className="book-row-sub">
-              {book.author}
+              {isNote ? formatLabel(book.format) : book.author}
               {!isCurrent && percent > 0 ? ` · ${percent}%` : ''}
             </span>
             {isCurrent ? (
@@ -192,24 +227,26 @@ export function Sidebar({
           </span>
         </Link>
         <div className="book-row-actions">
-          <button
-            type="button"
-            className="icon-btn row-play has-tooltip"
-            data-tooltip={playingThis ? 'Pause' : 'Listen'}
-            aria-label={
-              playingThis
-                ? `Pause listening to ${book.title}`
-                : `Listen to ${book.title}`
-            }
-            onClick={() => {
-              if (playingThis) void togglePlay();
-              else void startListening(book.id);
-            }}
-          >
-            <span className="row-play-disc" aria-hidden="true">
-              <Icon name={playingThis ? 'pause' : 'play'} size={14} />
-            </span>
-          </button>
+          {isNote ? null : (
+            <button
+              type="button"
+              className="icon-btn row-play has-tooltip"
+              data-tooltip={playingThis ? 'Pause' : 'Listen'}
+              aria-label={
+                playingThis
+                  ? `Pause listening to ${book.title}`
+                  : `Listen to ${book.title}`
+              }
+              onClick={() => {
+                if (playingThis) void togglePlay();
+                else void startListening(book.id);
+              }}
+            >
+              <span className="row-play-disc" aria-hidden="true">
+                <Icon name={playingThis ? 'pause' : 'play'} size={14} />
+              </span>
+            </button>
+          )}
           <ActionMenu
             actions={actionsFor(book)}
             label={`More actions for ${book.title}`}
@@ -236,6 +273,21 @@ export function Sidebar({
           </h2>
         ) : null}
         <div className="sidebar-header-actions" key="actions">
+          <button
+            type="button"
+            key="new-note"
+            className="icon-btn has-tooltip"
+            data-tooltip="New note"
+            aria-label="New note"
+            onClick={() => {
+              void createNote({}).then((id) => {
+                onNavigate?.();
+                navigate(`/note/${id}`);
+              });
+            }}
+          >
+            <Icon name="note" />
+          </button>
           <Link
             to="/import"
             key="import"
@@ -289,11 +341,11 @@ export function Sidebar({
       <div
         className="sidebar-list"
         role="list"
-        aria-label="Books in your library"
+        aria-label="Documents in your library"
       >
         {visibleBooks.length === 0 ? (
           <p className="sidebar-empty">
-            Your library is empty. Import a PDF to start reading.
+            Your library is empty. Import a PDF or create a note to start.
           </p>
         ) : (
           visibleBooks.map(renderRow)
@@ -305,6 +357,44 @@ export function Sidebar({
         open={editingBook !== null}
         onClose={() => setEditingBook(null)}
       />
+      <Modal
+        open={deletingDocument !== null}
+        onClose={() => setDeletingDocument(null)}
+        title={
+          deletingDocument?.format === 'markdown' ? 'Delete note' : 'Delete document'
+        }
+      >
+        <div className="modal-form">
+          <p>
+            Delete “{deletingDocument?.title ?? 'Untitled'}” from this device?
+            Annotations and reading progress for it will be removed too.
+          </p>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setDeletingDocument(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              data-autofocus
+              onClick={() => {
+                const target = deletingDocument;
+                if (!target) return;
+                setDeletingDocument(null);
+                void deleteDocument(target.id);
+              }}
+            >
+              {deletingDocument?.format === 'markdown'
+                ? 'Delete note'
+                : 'Delete document'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </aside>
   );
 }

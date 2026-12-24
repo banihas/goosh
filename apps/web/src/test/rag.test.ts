@@ -412,7 +412,7 @@ describe('RAG configuration, chunking, and prompt helpers', () => {
   it('builds book chunks with page/section anchors and stable hashes', async () => {
     const paragraph = (overrides: Partial<Paragraph>): Paragraph => ({
       id: 'p1',
-      bookId: 'book-1',
+      documentId: 'book-1',
       chapterId: 'c1',
       orderIndex: 0,
       kind: 'body',
@@ -423,7 +423,7 @@ describe('RAG configuration, chunking, and prompt helpers', () => {
     const chapters: StoredChapter[] = [
       {
         id: 'c1',
-        bookId: 'book-1',
+        documentId: 'book-1',
         title: 'Chapter One',
         orderIndex: 0,
         startPage: 3,
@@ -435,7 +435,7 @@ describe('RAG configuration, chunking, and prompt helpers', () => {
       },
       {
         id: 'c2',
-        bookId: 'book-1',
+        documentId: 'book-1',
         title: 'Long Chapter',
         orderIndex: 1,
         startPage: 10,

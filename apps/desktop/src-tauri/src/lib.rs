@@ -41,19 +41,19 @@ fn db_list_books(state: State<'_, AppState>, include_deleted: bool) -> Result<Ve
 }
 
 #[tauri::command]
-fn db_get_book(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
-    with_db(&state, |db| db.get_book(&id))
+fn db_get_document(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_document(&id))
 }
 
 #[tauri::command]
-fn db_put_book(state: State<'_, AppState>, book: Value) -> Result<(), String> {
-    with_db(&state, |db| db.put_book(&book))
+fn db_put_document(state: State<'_, AppState>, document: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_document(&document))
 }
 
 #[tauri::command]
-fn db_put_book_details(
+fn db_put_document_details(
     state: State<'_, AppState>,
-    book: Value,
+    document: Value,
     chapters: Vec<Value>,
     figures: Vec<Value>,
 ) -> Result<(), String> {
@@ -61,13 +61,13 @@ fn db_put_book_details(
 }
 
 #[tauri::command]
-fn db_get_chapters(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.get_chapters(&book_id))
+fn db_get_chapters(state: State<'_, AppState>, document_id: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.get_chapters(&document_id))
 }
 
 #[tauri::command]
-fn db_get_figures(state: State<'_, AppState>, book_id: String) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.get_figures(&book_id))
+fn db_get_figures(state: State<'_, AppState>, document_id: String) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.get_figures(&document_id))
 }
 
 #[tauri::command]
@@ -136,12 +136,12 @@ fn db_set_setting(state: State<'_, AppState>, key: String, value: Value) -> Resu
 }
 
 #[tauri::command]
-fn db_delete_book_cascade(
+fn db_delete_document_cascade(
     state: State<'_, AppState>,
-    book_id: String,
+    document_id: String,
 ) -> Result<Option<Value>, String> {
-    let snapshot = with_db(&state, |db| db.delete_book_cascade(&book_id))?;
-    if let Ok(safe_id) = files::sanitize_book_id(&book_id) {
+    let snapshot = with_db(&state, |db| db.delete_document_cascade(&document_id))?;
+    if let Ok(safe_id) = files::sanitize_document_id(&document_id) {
         let path = state.paths.pdfs_dir.join(format!("{safe_id}.pdf"));
         if let Err(err) = std::fs::remove_file(path) {
             if err.kind() != std::io::ErrorKind::NotFound {
@@ -153,8 +153,8 @@ fn db_delete_book_cascade(
 }
 
 #[tauri::command]
-fn db_restore_book_snapshot(state: State<'_, AppState>, snapshot: Value) -> Result<(), String> {
-    with_db(&state, |db| db.restore_book_snapshot(&snapshot))
+fn db_restore_document_snapshot(state: State<'_, AppState>, snapshot: Value) -> Result<(), String> {
+    with_db(&state, |db| db.restore_document_snapshot(&snapshot))
 }
 
 #[tauri::command]
@@ -176,11 +176,11 @@ fn db_delete_audio(state: State<'_, AppState>, cache_key: String) -> Result<(), 
 }
 
 #[tauri::command]
-fn db_list_audio_for_book(
+fn db_list_audio_for_document(
     state: State<'_, AppState>,
-    book_id: String,
+    document_id: String,
 ) -> Result<Vec<AudioRowOutput>, String> {
-    with_db(&state, |db| db.list_audio_for_book(&book_id))
+    with_db(&state, |db| db.list_audio_for_document(&document_id))
 }
 
 #[tauri::command]
@@ -201,9 +201,9 @@ fn db_audio_cache_usage(state: State<'_, AppState>) -> Result<Vec<AudioCacheUsag
 #[tauri::command]
 fn db_prune_audio_cache(
     state: State<'_, AppState>,
-    valid_book_ids: Vec<String>,
+    document_ids: Vec<String>,
 ) -> Result<usize, String> {
-    with_db(&state, |db| db.prune_audio_cache(&valid_book_ids))
+    with_db(&state, |db| db.prune_audio_cache(&document_ids))
 }
 
 #[tauri::command]
@@ -227,45 +227,45 @@ fn db_delete_collection(state: State<'_, AppState>, id: String) -> Result<(), St
 }
 
 #[tauri::command]
-fn db_list_collection_books(
+fn db_list_collection_documents(
     state: State<'_, AppState>,
     collection_id: Option<String>,
 ) -> Result<Vec<Value>, String> {
     with_db(&state, |db| {
-        db.list_collection_books(collection_id.as_deref())
+        db.list_collection_documents(collection_id.as_deref())
     })
 }
 
 #[tauri::command]
-fn db_add_book_to_collection(
+fn db_add_document_to_collection(
     state: State<'_, AppState>,
     collection_id: String,
-    book_id: String,
+    document_id: String,
 ) -> Result<(), String> {
     with_db(&state, |db| {
-        db.add_book_to_collection(&collection_id, &book_id)
+        db.add_document_to_collection(&collection_id, &document_id)
     })
 }
 
 #[tauri::command]
-fn db_remove_book_from_collection(
+fn db_remove_document_from_collection(
     state: State<'_, AppState>,
     collection_id: String,
-    book_id: String,
+    document_id: String,
 ) -> Result<(), String> {
     with_db(&state, |db| {
-        db.remove_book_from_collection(&collection_id, &book_id)
+        db.remove_document_from_collection(&collection_id, &document_id)
     })
 }
 
 #[tauri::command]
-fn db_replace_book_collections(
+fn db_replace_document_collections(
     state: State<'_, AppState>,
-    book_id: String,
+    document_id: String,
     collection_ids: Vec<String>,
 ) -> Result<(), String> {
     with_db(&state, |db| {
-        db.replace_book_collections(&book_id, &collection_ids)
+        db.replace_document_collections(&document_id, &collection_ids)
     })
 }
 
@@ -280,7 +280,7 @@ fn db_save_reading_queue(state: State<'_, AppState>, items: Vec<Value>) -> Resul
 }
 
 #[tauri::command]
-fn db_delete_reading_queue(state: State<'_, AppState>, book_id: String) -> Result<(), String> {
+fn db_delete_reading_queue(state: State<'_, AppState>, document_id: String) -> Result<(), String> {
     with_db(&state, |db| {
         let mut items = db.list_reading_queue()?;
         items.retain(|item| item.get("bookId").and_then(Value::as_str) != Some(book_id.as_str()));
@@ -303,9 +303,9 @@ fn db_get_assessment(state: State<'_, AppState>, id: String) -> Result<Option<Va
 #[tauri::command]
 fn db_list_assessments(
     state: State<'_, AppState>,
-    book_id: Option<String>,
+    document_id: Option<String>,
 ) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.list_assessments(book_id.as_deref()))
+    with_db(&state, |db| db.list_assessments(document_id.as_deref()))
 }
 
 #[tauri::command]
@@ -329,9 +329,9 @@ fn db_get_assessment_attempt(
 #[tauri::command]
 fn db_list_assessment_attempts(
     state: State<'_, AppState>,
-    book_id: String,
+    document_id: String,
 ) -> Result<Vec<Value>, String> {
-    with_db(&state, |db| db.list_assessment_attempts(&book_id))
+    with_db(&state, |db| db.list_assessment_attempts(&document_id))
 }
 
 #[tauri::command]
@@ -362,11 +362,11 @@ fn db_get_review_card(state: State<'_, AppState>, id: String) -> Result<Option<V
 #[tauri::command]
 fn db_list_review_cards(
     state: State<'_, AppState>,
-    book_id: Option<String>,
+    document_id: Option<String>,
     assessment_id: Option<String>,
 ) -> Result<Vec<Value>, String> {
     with_db(&state, |db| {
-        db.list_review_cards(book_id.as_deref(), assessment_id.as_deref())
+        db.list_review_cards(document_id.as_deref(), assessment_id.as_deref())
     })
 }
 
@@ -388,11 +388,11 @@ fn db_put_review_event(state: State<'_, AppState>, event: Value) -> Result<(), S
 #[tauri::command]
 fn db_list_review_events(
     state: State<'_, AppState>,
-    book_id: Option<String>,
+    document_id: Option<String>,
     card_id: Option<String>,
 ) -> Result<Vec<Value>, String> {
     with_db(&state, |db| {
-        db.list_review_events(book_id.as_deref(), card_id.as_deref())
+        db.list_review_events(document_id.as_deref(), card_id.as_deref())
     })
 }
 
@@ -440,21 +440,21 @@ fn db_apply_ops(state: State<'_, AppState>, ops: Vec<StorageOp>) -> Result<(), S
 #[tauri::command]
 fn pdf_store_from_path(
     state: State<'_, AppState>,
-    book_id: String,
+    document_id: String,
     source_path: String,
 ) -> Result<files::StoredPdfInfo, String> {
-    files::store_pdf_from_path(&state, &book_id, &source_path)
+    files::store_pdf_from_path(&state, &document_id, &source_path)
 }
 
 #[tauri::command]
 fn pdf_store_bytes(
     state: State<'_, AppState>,
-    book_id: String,
+    document_id: String,
     file_name: String,
     bytes_base64: String,
 ) -> Result<files::StoredPdfInfo, String> {
     let bytes = core_bridge::decode_base64(&bytes_base64)?;
-    files::store_pdf_bytes(&state, &book_id, &file_name, &bytes)
+    files::store_pdf_bytes(&state, &document_id, &file_name, &bytes)
 }
 
 #[tauri::command]
@@ -464,8 +464,8 @@ fn pdf_load(state: State<'_, AppState>, book_id: String) -> Result<tauri::ipc::R
 }
 
 #[tauri::command]
-fn pdf_delete(state: State<'_, AppState>, book_id: String) -> Result<(), String> {
-    files::delete_stored_pdf(&state, &book_id)
+fn pdf_delete(state: State<'_, AppState>, document_id: String) -> Result<(), String> {
+    files::delete_stored_pdf(&state, &document_id)
 }
 
 /* ---------- Native dialogs & filesystem ---------- */
@@ -663,10 +663,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            db_list_books,
-            db_get_book,
-            db_put_book,
-            db_put_book_details,
+            db_list_documents,
+            db_get_document,
+            db_put_document,
+            db_put_document_details,
             db_get_chapters,
             db_get_figures,
             db_list_positions,
@@ -682,24 +682,24 @@ pub fn run() {
             db_delete_highlight,
             db_get_setting,
             db_set_setting,
-            db_delete_book_cascade,
-            db_restore_book_snapshot,
+            db_delete_document_cascade,
+            db_restore_document_snapshot,
             db_get_audio,
             db_put_audio,
             db_delete_audio,
-            db_list_audio_for_book,
+            db_list_audio_for_document,
             db_clear_audio_cache,
-            db_delete_audio_for_book,
+            db_delete_audio_for_document,
             db_audio_cache_usage,
             db_prune_audio_cache,
             db_list_collections,
             db_get_collection,
             db_put_collection,
             db_delete_collection,
-            db_list_collection_books,
-            db_add_book_to_collection,
-            db_remove_book_from_collection,
-            db_replace_book_collections,
+            db_list_collection_documents,
+            db_add_document_to_collection,
+            db_remove_document_from_collection,
+            db_replace_document_collections,
             db_list_reading_queue,
             db_save_reading_queue,
             db_delete_reading_queue,

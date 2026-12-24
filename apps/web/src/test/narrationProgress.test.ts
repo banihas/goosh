@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BookDetails, Paragraph, StoredChapter } from '../types';
+import type { DocumentDetails, Paragraph, StoredChapter } from '../types';
 import {
   formatNarrationContentProgress,
   narrationContentProgress,
@@ -8,7 +8,7 @@ import {
 function paragraph(chapterId: string, id: string): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind: 'body',
@@ -24,7 +24,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title: `Chapter ${orderIndex + 1}`,
     orderIndex,
     startPage: orderIndex + 1,
@@ -35,8 +35,8 @@ function chapter(
   };
 }
 
-const details: BookDetails = {
-  bookId: 'b1',
+const details: DocumentDetails = {
+  documentId: 'b1',
   chapters: [
     chapter('c1', 0, ['c1p1', 'c1p2']),
     chapter('c2', 1, ['c2p1', 'c2p2']),
@@ -53,7 +53,7 @@ describe('narration content progress', () => {
     const progress = narrationContentProgress({
       sentenceIndex: 57,
       sentenceCount: 100,
-      bookId: 'b1',
+      documentId: 'b1',
       chapterId: 'c2',
       paragraphId: 'c2p1',
     });
@@ -66,14 +66,14 @@ describe('narration content progress', () => {
       narrationContentProgress({
         sentenceIndex: 500,
         sentenceCount: 100,
-        bookId: 'b1',
+        documentId: 'b1',
       }),
     ).toEqual({ percent: 100, scope: 'book' });
     expect(
       narrationContentProgress({
         sentenceIndex: -5,
         sentenceCount: 100,
-        bookId: 'b1',
+        documentId: 'b1',
       }),
     ).toEqual({ percent: 1, scope: 'book' });
   });
@@ -84,7 +84,7 @@ describe('narration content progress', () => {
         {
           sentenceIndex: 0,
           sentenceCount: 0,
-          bookId: 'b1',
+          documentId: 'b1',
           chapterId: 'c2',
           paragraphId: 'c2p1',
         },
@@ -99,7 +99,7 @@ describe('narration content progress', () => {
         {
           sentenceIndex: 0,
           sentenceCount: 0,
-          bookId: 'b1',
+          documentId: 'b1',
           chapterId: null,
           paragraphId: null,
         },
@@ -109,11 +109,11 @@ describe('narration content progress', () => {
   });
 
   it('uses a chapter percentage only when no whole-book position is available', () => {
-    const chapterOnlyDetails: BookDetails = {
+    const chapterOnlyDetails: DocumentDetails = {
       ...details,
       readingPosition: {
         id: 'pos-c2',
-        bookId: 'b1',
+        documentId: 'b1',
         kind: 'reading',
         chapterId: 'c2',
         paragraphId: 'c2p2',
@@ -127,7 +127,7 @@ describe('narration content progress', () => {
         {
           sentenceIndex: 0,
           sentenceCount: 0,
-          bookId: 'b1',
+          documentId: 'b1',
           chapterId: 'c2',
           paragraphId: null,
         },
@@ -141,7 +141,7 @@ describe('narration content progress', () => {
       narrationContentProgress({
         sentenceIndex: 0,
         sentenceCount: 0,
-        bookId: null,
+        documentId: null,
       }),
     ).toBeNull();
   });

@@ -5,7 +5,7 @@ import {
   askAvailable,
   splitAnswerCitations,
 } from '../lib/rag/citations';
-import type { Book } from '../types';
+import type { Document } from '../types';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/ui';
 
@@ -35,10 +35,10 @@ function pageLabel(result: { pageStart: number | null; pageEnd: number | null; s
 export function AskPage() {
   const sync = useAppStore((s) => s.syncUi);
   const rag = useAppStore((s) => s.ragUi);
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const refreshRagUsage = useAppStore((s) => s.refreshRagUsage);
-  const indexBookForAsk = useAppStore((s) => s.indexBookForAsk);
-  const removeBookFromAsk = useAppStore((s) => s.removeBookFromAsk);
+  const indexDocumentForAsk = useAppStore((s) => s.indexDocumentForAsk);
+  const removeDocumentFromAsk = useAppStore((s) => s.removeDocumentFromAsk);
   const setRagSearchQuery = useAppStore((s) => s.setRagSearchQuery);
   const searchLibraryRag = useAppStore((s) => s.searchLibraryRag);
   const setRagQuestion = useAppStore((s) => s.setRagQuestion);
@@ -46,7 +46,7 @@ export function AskPage() {
 
   const [mode, setMode] = useState<AskMode>('ask');
   const [searchAttempted, setSearchAttempted] = useState(false);
-  const [pendingIndexBook, setPendingIndexBook] = useState<Book | null>(null);
+  const [pendingIndexBook, setPendingIndexBook] = useState<Document | null>(null);
 
   const available = askAvailable({
     configured: sync.configured,
@@ -62,10 +62,10 @@ export function AskPage() {
 
   const liveBooks = useMemo(
     () =>
-      books
+      documents
         .filter((book) => (book.deletedAt ?? null) === null)
         .sort((a, b) => a.title.localeCompare(b.title)),
-    [books],
+    [documents],
   );
 
   const submitSearch = (event: FormEvent) => {
@@ -81,9 +81,9 @@ export function AskPage() {
 
   const confirmIndex = () => {
     if (!pendingIndexBook) return;
-    const bookId = pendingIndexBook.id;
+    const documentId = pendingIndexBook.id;
     setPendingIndexBook(null);
-    void indexBookForAsk(bookId);
+    void indexDocumentForAsk(documentId);
   };
 
   if (!sync.configured) {
@@ -93,7 +93,7 @@ export function AskPage() {
           <div>
             <h1 className="page-title">Ask your library</h1>
             <p className="page-subtitle">
-              Search and ask questions across books you choose to index.
+              Search and ask questions across documents you choose to index.
             </p>
           </div>
         </div>
@@ -121,7 +121,7 @@ export function AskPage() {
           <div>
             <h1 className="page-title">Ask your library</h1>
             <p className="page-subtitle">
-              Search and ask questions across books you choose to index.
+              Search and ask questions across documents you choose to index.
             </p>
           </div>
         </div>
@@ -147,7 +147,7 @@ export function AskPage() {
           <div>
             <h1 className="page-title">Ask your library</h1>
             <p className="page-subtitle">
-              Search and ask questions across books you choose to index.
+              Search and ask questions across documents you choose to index.
             </p>
           </div>
         </div>
@@ -157,7 +157,7 @@ export function AskPage() {
             <>
               <p>
                 Goosh Ask includes everything in Goosh Sync plus library-wide
-                search and cited answers across books you choose to index, with
+                search and cited answers across documents you choose to index, with
                 an included monthly question quota.
               </p>
               <div className="settings-inline">
@@ -209,7 +209,7 @@ export function AskPage() {
         <div>
           <h1 className="page-title">Ask your library</h1>
           <p className="page-subtitle">
-            Search and ask questions across books you choose to index. Cited
+            Search and ask questions across documents you choose to index. Cited
             answers open directly at the book, page, and section.
           </p>
         </div>
@@ -220,7 +220,7 @@ export function AskPage() {
           <h2 id="ask-privacy-title">What leaves this device</h2>
           <ul className="about-list">
             <li>
-              Only books you explicitly opt in to index have their extracted
+              Only documents you explicitly opt in to index have their extracted
               chapter text sent to the AI provider configured for this backend.
               PDFs themselves are never uploaded.
             </li>
@@ -302,7 +302,7 @@ export function AskPage() {
           <div className="ask-mode-panel">
             <form className="ask-form" onSubmit={submitAsk}>
               <label className="field-label" htmlFor="ask-question">
-                Question for your indexed books
+                Question for your indexed documents
               </label>
               <div className="ask-form-row">
                 <span className="field">
@@ -376,7 +376,7 @@ export function AskPage() {
             ) : null}
             {rag.asking ? (
               <p className="muted small" role="status">
-                Searching your indexed books and drafting a cited answer…
+                Searching your indexed documents and drafting a cited answer…
               </p>
             ) : null}
           </div>
@@ -384,7 +384,7 @@ export function AskPage() {
           <div className="ask-mode-panel">
             <form className="ask-form" onSubmit={submitSearch}>
               <label className="field-label" htmlFor="ask-search">
-                Search your indexed books
+                Search your indexed documents
               </label>
               <div className="ask-form-row">
                 <span className="field">
@@ -394,7 +394,7 @@ export function AskPage() {
                     name="ask-search"
                     value={rag.searchQuery}
                     onChange={(event) => setRagSearchQuery(event.target.value)}
-                    placeholder="Search passages across indexed books"
+                    placeholder="Search passages across indexed documents"
                     maxLength={500}
                     autoComplete="off"
                   />
@@ -434,7 +434,7 @@ export function AskPage() {
               </div>
             ) : searchAttempted && !rag.searching ? (
               <p className="muted small" role="status">
-                No matches in your indexed books. Index more books below, or try
+                No matches in your indexed documents. Index more documents below, or try
                 a different word.
               </p>
             ) : null}
@@ -443,9 +443,9 @@ export function AskPage() {
       </section>
 
       <section className="settings-section ask-index" aria-labelledby="ask-index-title">
-        <h2 id="ask-index-title">Indexed books</h2>
+        <h2 id="ask-index-title">Indexed documents</h2>
         <p>
-          Choose which books Goosh Ask can search. Indexing a book sends text of
+          Choose which documents Goosh Ask can search. Indexing a book sends text of
           this book to the AI provider configured for this backend; nothing is
           indexed until you opt in.
         </p>
@@ -454,9 +454,9 @@ export function AskPage() {
             Your library is empty. Import a PDF and open it once before indexing.
           </p>
         ) : (
-          <div className="ask-books" role="list" aria-label="Books available for Ask indexing">
+          <div className="ask-documents" role="list" aria-label="Documents available for Ask indexing">
             {liveBooks.map((book) => {
-              const state = rag.books[book.id];
+              const state = rag.documents[book.id];
               const status = state?.status ?? 'idle';
               const busy = status === 'queued' || status === 'indexing';
               return (
@@ -501,7 +501,7 @@ export function AskPage() {
                           type="button"
                           className="btn btn-ghost btn-sm"
                           disabled={busy}
-                          onClick={() => void removeBookFromAsk(book.id)}
+                          onClick={() => void removeDocumentFromAsk(book.id)}
                         >
                           Remove from Ask
                         </button>
@@ -523,7 +523,7 @@ export function AskPage() {
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            onClick={() => void removeBookFromAsk(book.id)}
+                            onClick={() => void removeDocumentFromAsk(book.id)}
                           >
                             Remove from Ask
                           </button>

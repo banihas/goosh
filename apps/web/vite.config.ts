@@ -26,10 +26,10 @@ export default defineConfig({
         'ocr/eng.traineddata.gz',
       ],
       manifest: {
-        name: 'Goosh — Private reading room',
+        name: 'Goosh — Private knowledge room',
         short_name: 'Goosh',
         description:
-          'A local-first PDF reading room with reflowed chapters, highlights and device narration.',
+          'A local-first knowledge and reading workspace for browser and desktop, with reflowed PDF chapters, Markdown notes, highlights and device narration.',
         theme_color: '#232136',
         background_color: '#232136',
         display: 'standalone',

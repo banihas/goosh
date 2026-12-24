@@ -421,9 +421,9 @@ opens library search, cited answers with reader deep links, quota usage, and
 per-book opt-in indexing; accounts without Ask see an upgrade prompt. Upgrade
 UI appears only when both Supabase is configured and `VITE_GOOSH_HOSTED=true`.
 
-The Flutter Android client continues to work against self-hosted/free mode; it
-does not yet expose hosted checkout and relies on server RLS for enforcement if
-pointed at a hosted project.
+Flutter/Android is frozen and out of current scope; supported browser and
+desktop clients enforce hosted access through the same Supabase RLS and
+entitlement checks.
 
 ## 8. Security review notes
 

@@ -44,18 +44,20 @@ export interface ParagraphLayout {
 
 export interface Paragraph {
   id: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   orderIndex: number;
   kind: ParagraphKind;
   text: string;
   sourcePage: number;
   layout?: ParagraphLayout;
+  /** Stable block identifier (for example an Obsidian `^block-id` suffix). */
+  blockId?: string;
 }
 
 export interface StoredChapter {
   id: string;
-  bookId: string;
+  documentId: string;
   title: string;
   orderIndex: number;
   startPage: number;
@@ -74,7 +76,7 @@ export interface TocEntry {
 
 export interface Figure {
   id: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   orderIndex: number;
   beforeParagraphId: string | null;
@@ -85,8 +87,38 @@ export interface Figure {
   height: number;
 }
 
-export interface Book {
+export type DocumentFormat =
+  | 'pdf'
+  | 'epub'
+  | 'markdown'
+  | 'html'
+  | 'docx'
+  | 'text'
+  | 'image';
+
+export const DOCUMENT_FORMATS: DocumentFormat[] = [
+  'pdf',
+  'epub',
+  'markdown',
+  'html',
+  'docx',
+  'text',
+  'image',
+];
+
+/** Stable anchor pointing a note back to a passage in another document. */
+export interface NoteSourceRef {
+  documentId: string;
+  chapterId: string;
+  paragraphId: string;
+  start: number;
+  end: number;
+  page?: number;
+}
+
+export interface Document {
   id: string;
+  format: DocumentFormat;
   title: string;
   author: string;
   fileName: string;
@@ -101,6 +133,7 @@ export interface Book {
   lastOpenedAt: number | null;
   listenedAt: number | null;
   sizeBytes: number;
+  /** Original bytes for PDF documents; empty for notes and extracted formats. */
   pdfBytes: ArrayBuffer;
   toc: TocEntry[];
   progressPercent: number;
@@ -110,15 +143,20 @@ export interface Book {
   /** Sync bookkeeping. Device-local; never exported or shown as a conflict. */
   dirty?: boolean;
   deletedAt?: number | null;
-  /** False for metadata-only books attached from another device. */
+  /** False for metadata-only documents attached from another device. */
   hasLocalPdf?: boolean;
+  /** Markdown source for note documents. */
+  content?: string;
+  wordCount?: number;
+  /** Passage anchors attached by "Send to note". */
+  sourceRefs?: NoteSourceRef[];
 }
 
 export type PositionKind = 'reading' | 'listening';
 
 export interface ReadingPosition {
   id: string;
-  bookId: string;
+  documentId: string;
   kind: PositionKind;
   chapterId: string;
   paragraphId: string;
@@ -134,7 +172,7 @@ export type HighlightColor = 'amber' | 'rose' | 'teal' | 'violet';
 
 export interface Highlight {
   id: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   paragraphId: string;
   start: number;
@@ -150,7 +188,7 @@ export interface Highlight {
 
 export interface Bookmark {
   id: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   paragraphId: string;
   label: string;
@@ -328,7 +366,7 @@ export interface TtsOffsetSpan {
 
 export interface TtsSegment {
   id: string;
-  bookId: string;
+  documentId: string;
   paragraphId: string;
   chapterId: string;
   chapterTitle: string;
@@ -500,7 +538,7 @@ export interface StudyContextSummary {
 
 export interface StudyAssessment {
   id: string;
-  bookId: string;
+  documentId: string;
   contentHash: string;
   scope: StudyScope;
   targetChapterId: string;
@@ -595,7 +633,7 @@ export interface StudyShortAnswerFeedback {
 export interface StudyAttempt {
   id: string;
   assessmentId: string;
-  bookId: string;
+  documentId: string;
   answers: Record<string, StudyAnswerDraft>;
   status: 'in-progress' | 'submitted';
   objectiveScore: number;
@@ -619,7 +657,7 @@ export interface AppSettings {
   sidebarCollapsed: boolean;
   sampleSeeded: boolean;
   sampleBypassed: boolean;
-  activeBookId: string | null;
+  activeDocumentId: string | null;
   reader: ReaderSettings;
   textFilter: TextFilterSettings;
   tts: TtsSettings;
@@ -631,7 +669,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   sampleSeeded: false,
   sampleBypassed: false,
-  activeBookId: null,
+  activeDocumentId: null,
   reader: DEFAULT_READER_SETTINGS,
   textFilter: DEFAULT_TEXT_FILTER,
   tts: DEFAULT_TTS_SETTINGS,
@@ -641,7 +679,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 
 export interface NarrationUnit {
   index: number;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   chapterTitle: string;
   paragraphId: string;
@@ -667,7 +705,7 @@ export interface ImportErrorInfo {
   title: string;
   message: string;
   actions: Array<'choose' | 'retry' | 'open' | 'back' | 'ocr'>;
-  existingBookId?: string;
+  existingDocumentId?: string;
   ocrPageCount?: number;
 }
 
@@ -677,8 +715,8 @@ export interface ImportProgress {
   total: number;
 }
 
-export interface BookDetails {
-  bookId: string;
+export interface DocumentDetails {
+  documentId: string;
   chapters: StoredChapter[];
   figures: Figure[];
   readingPosition: ReadingPosition | null;
@@ -700,7 +738,7 @@ export interface NarrationState {
   supported: boolean;
   configured: boolean;
   statusMessage: string;
-  bookId: string | null;
+  documentId: string | null;
   bookTitle: string | null;
   chapterId: string | null;
   chapterTitle: string | null;
@@ -752,15 +790,15 @@ export interface Collection {
   updatedAt: number;
 }
 
-export interface CollectionBook {
+export interface CollectionDocument {
   id: string;
   collectionId: string;
-  bookId: string;
+  documentId: string;
   addedAt: number;
 }
 
 export interface ReadingQueueItem {
-  bookId: string;
+  documentId: string;
   position: number;
   addedAt: number;
 }
@@ -773,7 +811,7 @@ export interface SyncState {
 
 export interface CachedTtsAudio {
   cacheKey: string;
-  bookId: string;
+  documentId: string;
   providerId: TtsProviderId;
   modelId: string;
   voiceId: string;
@@ -784,7 +822,7 @@ export interface CachedTtsAudio {
 }
 
 export interface TtsCacheUsage {
-  bookId: string;
+  documentId: string;
   bookTitle: string;
   clipCount: number;
   bytes: number;
@@ -807,7 +845,7 @@ export const DEFAULT_LIBRARY_PREFS: LibraryPrefs = {
 
 export interface BookmarkExportRecord {
   id: string;
-  bookId: string;
+  documentId: string;
   chapterId: string;
   paragraphId: string;
   charOffset: number;

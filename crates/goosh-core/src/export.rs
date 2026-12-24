@@ -874,18 +874,44 @@ pub fn build_annotation_html(
 // ---- Backup validation / serialization ------------------------------------
 
 pub const BACKUP_FORMAT: &str = "goosh.backup";
-pub const BACKUP_VERSION: i64 = 1;
+pub const BACKUP_VERSION: i64 = 3;
+
+fn default_backup_format() -> String {
+    "pdf".to_string()
+}
+
+pub const BACKUP_FORMATS: &[&str] = &["pdf", "epub", "markdown", "html", "docx", "text", "image"];
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSourceRef {
+    pub document_id: String,
+    pub chapter_id: String,
+    pub paragraph_id: String,
+    pub start: i64,
+    pub end: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupBook {
     pub id: String,
+    #[serde(default = "default_backup_format")]
+    pub format: String,
     pub title: String,
     pub author: String,
     pub page_count: i64,
     pub source_file_name: String,
     pub added_at: String,
     pub last_opened_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_refs: Vec<BackupSourceRef>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
@@ -1114,7 +1140,7 @@ pub fn parse_backup_json(raw: &str) -> BackupParseResult {
         return BackupParseResult {
             valid: false,
             errors: vec![format!(
-                "This backup uses version {version}. This version of Goosh supports backup version {BACKUP_VERSION}."
+                "This backup uses version {version}. This version of Goosh supports backup versions 1, 2, {BACKUP_VERSION}."
             )],
             data: None,
             total_records: 0,
@@ -1292,6 +1318,89 @@ pub fn parse_backup_json(raw: &str) -> BackupParseResult {
             false,
             &mut errors,
         );
+        let format = match map.get("format") {
+            None | Some(Value::Null) => "pdf".to_string(),
+            Some(Value::String(value)) if BACKUP_FORMATS.contains(&value.as_str()) => value.clone(),
+            Some(_) => {
+                errors.push(format!("{context}.format is invalid."));
+                "pdf".to_string()
+            }
+        };
+        let content = match map.get("content") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => Some(value.clone()),
+            Some(_) => {
+                errors.push(format!("{context}.content is invalid."));
+                None
+            }
+        };
+        let word_count = match map.get("wordCount") {
+            None | Some(Value::Null) => None,
+            Some(Value::Number(n)) if n.is_i64() || n.is_u64() => {
+                let value = n.as_i64().unwrap_or(0);
+                if value < 0 {
+                    errors.push(format!("{context}.wordCount is out of range."));
+                    None
+                } else {
+                    Some(value)
+                }
+            }
+            Some(_) => {
+                errors.push(format!("{context}.wordCount must be a whole number."));
+                None
+            }
+        };
+        let mut source_refs: Vec<BackupSourceRef> = Vec::new();
+        match map.get("sourceRefs") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(items)) => {
+                for (index, item) in items.iter().enumerate() {
+                    let ref_context = format!("{context}.sourceRefs[{index}]");
+                    let Some(ref_map) = item.as_object() else {
+                        errors.push(format!("{ref_context} is invalid."));
+                        continue;
+                    };
+                    let document_id =
+                        require_string(ref_map, "documentId", &ref_context, false, &mut errors);
+                    let chapter_id =
+                        require_string(ref_map, "chapterId", &ref_context, true, &mut errors);
+                    let paragraph_id =
+                        require_string(ref_map, "paragraphId", &ref_context, true, &mut errors);
+                    let start =
+                        require_int(ref_map, "start", &ref_context, Some(0), None, &mut errors);
+                    let end = require_int(ref_map, "end", &ref_context, Some(0), None, &mut errors);
+                    let page = match ref_map.get("page") {
+                        None | Some(Value::Null) => None,
+                        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => {
+                            let value = n.as_i64().unwrap_or(0);
+                            if value < 1 {
+                                errors.push(format!("{ref_context}.page is out of range."));
+                                None
+                            } else {
+                                Some(value)
+                            }
+                        }
+                        Some(_) => {
+                            errors.push(format!("{ref_context}.page must be a whole number."));
+                            None
+                        }
+                    };
+                    if let (Some(document_id), Some(chapter_id), Some(paragraph_id)) =
+                        (document_id, chapter_id, paragraph_id)
+                    {
+                        source_refs.push(BackupSourceRef {
+                            document_id,
+                            chapter_id,
+                            paragraph_id,
+                            start,
+                            end: end.max(start),
+                            page,
+                        });
+                    }
+                }
+            }
+            Some(_) => errors.push(format!("{context}.sourceRefs must be a list.")),
+        }
         if let (Some(id), Some(title), Some(author), Some(source), Some(added_at)) =
             (id, title, author, source, added_at)
         {
@@ -1302,12 +1411,16 @@ pub fn parse_backup_json(raw: &str) -> BackupParseResult {
             };
             books.push(BackupBook {
                 id,
+                format,
                 title,
                 author,
                 page_count,
                 source_file_name: source,
                 added_at,
                 last_opened_at: last_opened,
+                content,
+                word_count,
+                source_refs,
             });
         }
     }
@@ -1766,17 +1879,48 @@ pub fn build_backup_json(exported_at: &str, data: &BackupData) -> String {
         "version": BACKUP_VERSION,
         "exportedAt": exported_at,
         "app": "Goosh",
-        "note": "Local library metadata, annotations, collections, reading queue, and settings. PDF files, caches, and API keys are never included.",
+        "note": "Local library metadata, Markdown notes, annotations, collections, reading queue, and settings. PDF files, caches, and API keys are never included.",
         "data": {
-            "books": data.books.iter().map(|book| json!({
-                "id": book.id,
-                "title": book.title,
-                "author": book.author,
-                "pageCount": book.page_count,
-                "sourceFileName": book.source_file_name,
-                "addedAt": book.added_at,
-                "lastOpenedAt": book.last_opened_at,
-            })).collect::<Vec<_>>(),
+            "books": data.books.iter().map(|book| {
+                let mut row = serde_json::Map::new();
+                row.insert("id".into(), json!(book.id));
+                row.insert("format".into(), json!(book.format));
+                row.insert("title".into(), json!(book.title));
+                row.insert("author".into(), json!(book.author));
+                row.insert("pageCount".into(), json!(book.page_count));
+                row.insert("sourceFileName".into(), json!(book.source_file_name));
+                row.insert("addedAt".into(), json!(book.added_at));
+                row.insert("lastOpenedAt".into(), json!(book.last_opened_at));
+                if let Some(content) = &book.content {
+                    row.insert("content".into(), json!(content));
+                }
+                if let Some(word_count) = book.word_count {
+                    row.insert("wordCount".into(), json!(word_count));
+                }
+                if !book.source_refs.is_empty() {
+                    row.insert(
+                        "sourceRefs".into(),
+                        Value::Array(
+                            book.source_refs
+                                .iter()
+                                .map(|source_ref| {
+                                    let mut item = serde_json::Map::new();
+                                    item.insert("documentId".into(), json!(source_ref.document_id));
+                                    item.insert("chapterId".into(), json!(source_ref.chapter_id));
+                                    item.insert("paragraphId".into(), json!(source_ref.paragraph_id));
+                                    item.insert("start".into(), json!(source_ref.start));
+                                    item.insert("end".into(), json!(source_ref.end));
+                                    if let Some(page) = source_ref.page {
+                                        item.insert("page".into(), json!(page));
+                                    }
+                                    Value::Object(item)
+                                })
+                                .collect(),
+                        ),
+                    );
+                }
+                Value::Object(row)
+            }).collect::<Vec<_>>(),
             "readingPositions": data.reading_positions.iter().map(|row| json!({
                 "bookId": row.book_id,
                 "chapterId": row.chapter_id,
@@ -1988,5 +2132,6 @@ mod tests {
         let reparsed: Value = serde_json::from_str(&export).unwrap();
         assert_eq!(reparsed["format"], "goosh.backup");
         assert_eq!(reparsed["data"]["books"][0]["title"], "Untitled");
+        assert_eq!(reparsed["data"]["books"][0]["format"], "pdf");
     }
 }

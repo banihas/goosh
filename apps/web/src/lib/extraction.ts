@@ -1029,11 +1029,11 @@ export interface StructureResult {
 export function buildStructure(
   blocks: ExtractedBlock[],
   outline: OutlineItem[],
-  bookId: string,
+  documentId: string,
 ): StructureResult {
   const withIds = blocks.map((block, index) => ({
     block,
-    id: `${bookId}-p${index}`,
+    id: `${documentId}-p${index}`,
     orderIndex: index,
   }));
   const toc: TocEntry[] = [];
@@ -1046,14 +1046,14 @@ export function buildStructure(
     chapterId: string,
   ): StoredChapter => ({
     id: chapterId,
-    bookId,
+    documentId,
     title,
     orderIndex: chapters.length,
     startPage,
     paragraphs: items.map(({ block, id, orderIndex }) => {
       const paragraph: Paragraph = {
         id,
-        bookId,
+        documentId,
         chapterId,
         orderIndex,
         kind: block.kind,
@@ -1067,20 +1067,20 @@ export function buildStructure(
 
   if (withIds.length === 0) {
     chapters.push({
-      id: `${bookId}-c0`,
-      bookId,
+      id: `${documentId}-c0`,
+      documentId,
       title: 'Document',
       orderIndex: 0,
       startPage: 1,
       paragraphs: [],
     });
     toc.push({
-      id: `${bookId}-t0`,
+      id: `${documentId}-t0`,
       parentId: null,
       title: 'Document',
       depth: 0,
       orderIndex: 0,
-      targetChapterId: `${bookId}-c0`,
+      targetChapterId: `${documentId}-c0`,
       targetParagraphId: '',
     });
     return { chapters, toc };
@@ -1130,7 +1130,7 @@ export function buildStructure(
       const items = withIds.filter(
         (b) => b.block.sourcePage >= start.page && b.block.sourcePage < endPage,
       );
-      const chapterId = `${bookId}-c${i}`;
+      const chapterId = `${documentId}-c${i}`;
       chapters.push(makeChapter(start.title, start.page, items, chapterId));
     }
     // Any blocks left before the first chapter (front matter not detected).
@@ -1138,13 +1138,13 @@ export function buildStructure(
     if (firstStart > firstPage) {
       const frontItems = withIds.filter((b) => b.block.sourcePage < firstStart);
       if (frontItems.length > 0) {
-        chapters.unshift(makeChapter('Front matter', firstPage, frontItems, `${bookId}-c-front`));
+        chapters.unshift(makeChapter('Front matter', firstPage, frontItems, `${documentId}-c-front`));
       }
     }
     // Rewrite chapter ids/order after possible unshift.
     chapters.forEach((chapter, i) => {
       chapter.orderIndex = i;
-      chapter.id = `${bookId}-c${i}`;
+      chapter.id = `${documentId}-c${i}`;
       for (const paragraph of chapter.paragraphs) paragraph.chapterId = chapter.id;
     });
 
@@ -1183,7 +1183,7 @@ export function buildStructure(
         parentStack.pop();
       }
       const parentId = parentStack.length > 0 ? parentStack[parentStack.length - 1].id : null;
-      const id = `${bookId}-t${index}`;
+      const id = `${documentId}-t${index}`;
       toc.push({
         id,
         parentId,
@@ -1223,7 +1223,7 @@ export function buildStructure(
       });
     });
     specs.forEach((spec, i) => {
-      const chapterId = `${bookId}-c${i}`;
+      const chapterId = `${documentId}-c${i}`;
       chapters.push(
         makeChapter(
           spec.title,
@@ -1234,7 +1234,7 @@ export function buildStructure(
       );
       if (spec.heading) {
         toc.push({
-          id: `${bookId}-t${toc.length}`,
+          id: `${documentId}-t${toc.length}`,
           parentId: null,
           title: spec.title,
           depth: 0,
@@ -1244,13 +1244,13 @@ export function buildStructure(
         });
       } else {
         toc.push({
-          id: `${bookId}-t${toc.length}`,
+          id: `${documentId}-t${toc.length}`,
           parentId: null,
           title: 'Front matter',
           depth: 0,
           orderIndex: toc.length,
           targetChapterId: chapterId,
-          targetParagraphId: `${bookId}-p0`,
+          targetParagraphId: `${documentId}-p0`,
         });
       }
     });
@@ -1258,14 +1258,14 @@ export function buildStructure(
   }
 
   // No outline and no headings: one Document chapter, one TOC entry per page.
-  const chapterId = `${bookId}-c0`;
+  const chapterId = `${documentId}-c0`;
   chapters.push(makeChapter('Document', firstPage, withIds, chapterId));
   const pages = [...new Set(withIds.map((b) => b.block.sourcePage))].sort((a, b) => a - b);
   pages.forEach((pageNumber) => {
     const first = withIds.find((b) => b.block.sourcePage === pageNumber);
     if (!first) return;
     toc.push({
-      id: `${bookId}-t${toc.length}`,
+      id: `${documentId}-t${toc.length}`,
       parentId: null,
       title: `Page ${pageNumber}`,
       depth: 0,

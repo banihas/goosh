@@ -76,7 +76,7 @@ pub fn filter_paragraphs_batch_json(paragraphs_json: &str, settings_json: &str) 
 
 #[wasm_bindgen(js_name = buildNarrationUnitsJson)]
 pub fn build_narration_units_json(
-    book_id: &str,
+    document_id: &str,
     chapters_json: &str,
     settings_json: &str,
 ) -> String {
@@ -85,7 +85,7 @@ pub fn build_narration_units_json(
         Err(_) => return "[]".to_string(),
     };
     let settings: TextFilterSettings = serde_json::from_str(settings_json).unwrap_or_default();
-    let units = build_narration_units(book_id, &chapters, &settings);
+    let units = build_narration_units(document_id, &chapters, &settings);
     dump(&units, "[]")
 }
 
@@ -117,13 +117,13 @@ pub fn classify_structural_json(blocks_json: &str, page_count: usize) -> String 
 }
 
 #[wasm_bindgen(js_name = buildStructureJson)]
-pub fn build_structure_json(blocks_json: &str, outline_json: &str, book_id: &str) -> String {
+pub fn build_structure_json(blocks_json: &str, outline_json: &str, document_id: &str) -> String {
     let blocks: Vec<ExtractedBlock> = match serde_json::from_str(blocks_json) {
         Ok(value) => value,
         Err(_) => return "{}".to_string(),
     };
     let outline: Vec<OutlineItem> = serde_json::from_str(outline_json).unwrap_or_default();
-    let structure = build_structure(&blocks, &outline, book_id);
+    let structure = build_structure(&blocks, &outline, document_id);
     dump(&structure, "{}")
 }
 
@@ -245,13 +245,13 @@ pub fn filter_paragraphs_text_batch_js(
 
 #[wasm_bindgen(js_name = buildNarrationUnits)]
 pub fn build_narration_units_js(
-    book_id: &str,
+    document_id: &str,
     chapters: JsValue,
     settings: JsValue,
 ) -> Result<JsValue, JsValue> {
     let chapters: Vec<StoredChapter> = from_js(chapters)?;
     let settings: TextFilterSettings = from_js(settings)?;
-    to_js(&build_narration_units(book_id, &chapters, &settings))
+    to_js(&build_narration_units(document_id, &chapters, &settings))
 }
 
 #[wasm_bindgen(js_name = layoutPageBlocks)]
@@ -283,11 +283,11 @@ pub fn classify_structural_js(blocks: JsValue, page_count: usize) -> Result<JsVa
 pub fn build_structure_js(
     blocks: JsValue,
     outline: JsValue,
-    book_id: &str,
+    document_id: &str,
 ) -> Result<JsValue, JsValue> {
     let blocks: Vec<ExtractedBlock> = from_js(blocks)?;
     let outline: Vec<OutlineItem> = from_js(outline)?;
-    to_js(&build_structure(&blocks, &outline, book_id))
+    to_js(&build_structure(&blocks, &outline, document_id))
 }
 
 #[wasm_bindgen(js_name = searchParagraphs)]

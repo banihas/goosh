@@ -1,24 +1,34 @@
 import { Link, useNavigate } from 'react-router-dom';
-import type { Book } from '../types';
+import type { Document } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu, type MenuAction } from './ui';
+import { formatLabel, isNoteDocument } from '../lib/notes';
 
-function useBookActions(book: Book, onEdit?: (book: Book) => void) {
+function useBookActions(
+  book: Document,
+  onEdit?: (book: Document) => void,
+  onDelete?: (book: Document) => void,
+) {
   const navigate = useNavigate();
   const startListening = useAppStore((s) => s.startListening);
   const togglePlay = useAppStore((s) => s.togglePlay);
-  const deleteBook = useAppStore((s) => s.deleteBook);
+  const deleteDocument = useAppStore((s) => s.deleteDocument);
   const narration = useAppStore((s) => s.narration);
   const queue = useAppStore((s) => s.queue);
   const addQueueItem = useAppStore((s) => s.addQueueItem);
   const removeQueueItem = useAppStore((s) => s.removeQueueItem);
-  const playingThis = narration.playing && narration.bookId === book.id;
+  const playingThis = narration.playing && narration.documentId === book.id;
   const percent = Math.round(book.progressPercent);
-  const metadataOnly = book.hasLocalPdf === false;
-  const inQueue = queue.some((item) => item.bookId === book.id);
-  const readHref = metadataOnly ? '/import' : `/reader/${book.id}`;
+  const isNote = isNoteDocument(book);
+  const metadataOnly = !isNote && book.hasLocalPdf === false;
+  const inQueue = queue.some((item) => item.documentId === book.id);
+  const readHref = isNote
+    ? `/note/${book.id}`
+    : metadataOnly
+      ? '/import'
+      : `/reader/${book.id}`;
 
   const toggleListen = () => {
     if (playingThis) void togglePlay();
@@ -28,38 +38,44 @@ function useBookActions(book: Book, onEdit?: (book: Book) => void) {
   const actions: MenuAction[] = [
     {
       key: 'read',
-      label: metadataOnly
-        ? 'Import PDF to read on this device'
-        : percent > 0
-          ? `Resume reading · ${percent}%`
-          : 'Start reading',
-      icon: 'book-open',
+      label: isNote
+        ? 'Open note'
+        : metadataOnly
+          ? 'Import PDF to read on this device'
+          : percent > 0
+            ? `Resume reading · ${percent}%`
+            : 'Start reading',
+      icon: isNote ? 'note' : 'book-open',
       onSelect: () => navigate(readHref),
     },
-    {
-      key: 'listen',
-      label: metadataOnly
-        ? 'Import PDF to listen'
-        : playingThis
-          ? 'Pause listening'
-          : 'Listen with narration',
-      icon: 'headphones',
-      onSelect: toggleListen,
-    },
-    {
-      key: 'queue',
-      label: inQueue ? 'Remove from reading queue' : 'Add to reading queue',
-      icon: 'queue',
-      onSelect: () => {
-        if (inQueue) void removeQueueItem(book.id);
-        else void addQueueItem(book.id);
-      },
-    },
+    ...(isNote
+      ? []
+      : ([
+          {
+            key: 'listen',
+            label: metadataOnly
+              ? 'Import PDF to listen'
+              : playingThis
+                ? 'Pause listening'
+                : 'Listen with narration',
+            icon: 'headphones',
+            onSelect: toggleListen,
+          },
+          {
+            key: 'queue',
+            label: inQueue ? 'Remove from reading queue' : 'Add to reading queue',
+            icon: 'queue',
+            onSelect: () => {
+              if (inQueue) void removeQueueItem(book.id);
+              else void addQueueItem(book.id);
+            },
+          },
+        ] as MenuAction[])),
     ...(onEdit
       ? [
           {
             key: 'edit',
-            label: 'Edit details',
+            label: isNote ? 'Edit note details' : 'Edit details',
             icon: 'edit' as const,
             onSelect: () => onEdit(book),
           },
@@ -67,14 +83,25 @@ function useBookActions(book: Book, onEdit?: (book: Book) => void) {
       : []),
     {
       key: 'delete',
-      label: 'Delete book',
+      label: isNote ? 'Delete note' : 'Delete book',
       icon: 'trash',
       danger: true,
-      onSelect: () => void deleteBook(book.id),
+      onSelect: () => {
+        if (onDelete) onDelete(book);
+        else void deleteDocument(book.id);
+      },
     },
   ];
 
-  return { playingThis, percent, toggleListen, actions, metadataOnly, readHref };
+  return {
+    playingThis,
+    percent,
+    toggleListen,
+    actions,
+    metadataOnly,
+    readHref,
+    isNote,
+  };
 }
 
 function listenLabel(playing: boolean, title: string) {
@@ -84,19 +111,29 @@ function listenLabel(playing: boolean, title: string) {
 export function BookCard({
   book,
   onEdit,
+  onDelete,
 }: {
-  book: Book;
-  onEdit?: (book: Book) => void;
+  book: Document;
+  onEdit?: (book: Document) => void;
+  onDelete?: (book: Document) => void;
 }) {
-  const activeBookId = useAppStore((s) => s.settings.activeBookId);
-  const { playingThis, percent, toggleListen, actions, metadataOnly, readHref } = useBookActions(book, onEdit);
-  const isCurrent = book.id === activeBookId;
+  const activeDocumentId = useAppStore((s) => s.settings.activeDocumentId);
+  const {
+    playingThis,
+    percent,
+    toggleListen,
+    actions,
+    metadataOnly,
+    readHref,
+    isNote,
+  } = useBookActions(book, onEdit, onDelete);
+  const isCurrent = book.id === activeDocumentId;
 
   return (
     <article className={`book-card ${isCurrent ? 'is-current' : ''}`}>
       <div className="book-card-cover">
         <BookCover
-          bookId={book.id}
+          documentId={book.id}
           title={book.title}
           author={book.author}
           coverDataUrl={book.coverDataUrl}
@@ -108,25 +145,30 @@ export function BookCard({
           aria-label={
             metadataOnly
               ? `Import PDF for ${book.title}`
-              : `Open ${book.title} by ${book.author}`
+              : `Open ${book.title}${book.author ? ` by ${book.author}` : ''}`
           }
         />
-        <button
-          type="button"
-          className="play-circle book-card-play"
-          aria-label={listenLabel(playingThis, book.title)}
-          title={playingThis ? 'Pause' : 'Listen'}
-          onClick={toggleListen}
-          disabled={metadataOnly}
-        >
-          <Icon name={playingThis ? 'pause' : 'play'} size={18} />
-        </button>
+        {isNote ? null : (
+          <button
+            type="button"
+            className="play-circle book-card-play"
+            aria-label={listenLabel(playingThis, book.title)}
+            title={playingThis ? 'Pause' : 'Listen'}
+            onClick={toggleListen}
+            disabled={metadataOnly}
+          >
+            <Icon name={playingThis ? 'pause' : 'play'} size={18} />
+          </button>
+        )}
       </div>
       <div className="book-card-body">
         <Link to={readHref} className="book-card-title">
           {book.title}
         </Link>
-        <span className="book-card-author">{book.author}</span>
+        <span className="book-card-author">
+          {isNote ? `${book.wordCount ?? 0} words` : book.author}
+        </span>
+        <span className="format-badge">{formatLabel(book.format)}</span>
         {isCurrent || percent > 0 ? (
           <span className="book-card-status">
             {isCurrent ? 'Current' : null}
@@ -156,11 +198,13 @@ export function BookCard({
           aria-label={
             metadataOnly
               ? `Import PDF for ${book.title}`
-              : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
+              : isNote
+                ? `Open note ${book.title}`
+                : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
           }
         >
-          <Icon name="book-open" size={14} />
-          {metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
+          <Icon name={isNote ? 'note' : 'book-open'} size={14} />
+          {isNote ? 'Open' : metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
         </Link>
         <div className="book-card-actions">
           <ActionMenu
@@ -182,19 +226,29 @@ export function BookRow({
   index,
   mode,
   onEdit,
+  onDelete,
 }: {
-  book: Book;
+  book: Document;
   index: number;
   mode: 'queue' | 'listening' | 'library';
-  onEdit?: (book: Book) => void;
+  onEdit?: (book: Document) => void;
+  onDelete?: (book: Document) => void;
 }) {
-  const activeBookId = useAppStore((s) => s.settings.activeBookId);
+  const activeDocumentId = useAppStore((s) => s.settings.activeDocumentId);
   const narration = useAppStore((s) => s.narration);
   const queue = useAppStore((s) => s.queue);
   const moveQueueItem = useAppStore((s) => s.moveQueueItem);
-  const { playingThis, percent, toggleListen, actions, metadataOnly, readHref } = useBookActions(book, onEdit);
-  const isCurrent = book.id === activeBookId;
-  const queueIndex = queue.findIndex((item) => item.bookId === book.id);
+  const {
+    playingThis,
+    percent,
+    toggleListen,
+    actions,
+    metadataOnly,
+    readHref,
+    isNote,
+  } = useBookActions(book, onEdit, onDelete);
+  const isCurrent = book.id === activeDocumentId;
+  const queueIndex = queue.findIndex((item) => item.documentId === book.id);
   const rowActions: MenuAction[] =
     mode === 'queue' && queueIndex >= 0
       ? [
@@ -214,7 +268,7 @@ export function BookRow({
         ]
       : actions;
   const listeningChapter =
-    narration.bookId === book.id && narration.chapterTitle
+    narration.documentId === book.id && narration.chapterTitle
       ? narration.chapterTitle
       : book.listenedAt
         ? 'Resume listening'
@@ -234,7 +288,7 @@ export function BookRow({
       </span>
       <div className="track-cover">
         <BookCover
-          bookId={book.id}
+          documentId={book.id}
           title={book.title}
           author={book.author}
           coverDataUrl={book.coverDataUrl}
@@ -246,17 +300,29 @@ export function BookRow({
           {book.title}
         </Link>
         <div className="track-meta">
-          <span>{book.author}</span>
-          <span className="dot" aria-hidden="true">
-            ·
-          </span>
-          {mode === 'listening' ? (
-            <span>{listeningChapter}</span>
+          <span className="format-badge">{formatLabel(book.format)}</span>
+          {isNote ? (
+            <>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <span>{book.wordCount ?? 0} words</span>
+            </>
           ) : (
-            <span>
-              {book.pageCount} pages
-              {percent > 0 ? ` · ${percent}% read` : ''}
-            </span>
+            <>
+              <span>{book.author}</span>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              {mode === 'listening' ? (
+                <span>{listeningChapter}</span>
+              ) : (
+                <span>
+                  {book.pageCount} pages
+                  {percent > 0 ? ` · ${percent}% read` : ''}
+                </span>
+              )}
+            </>
           )}
           {isCurrent ? (
             <>
@@ -321,26 +387,32 @@ export function BookRow({
         <Link
           to={readHref}
           className="btn btn-ghost btn-sm queue-read-btn"
-          aria-label={`${percent > 0 ? 'Resume' : 'Read'} ${book.title}`}
-        >
-          {metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
-        </Link>
-        <button
-          type="button"
-          className="play-circle"
-          aria-label={listenLabel(playingThis, book.title)}
-          title={
-            metadataOnly
-              ? 'Import the PDF on this device to listen.'
-              : playingThis
-                ? 'Pause'
-                : 'Listen'
+          aria-label={
+            isNote
+              ? `Open note ${book.title}`
+              : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
           }
-          onClick={toggleListen}
-          disabled={metadataOnly}
         >
-          <Icon name={playingThis ? 'pause' : 'play'} size={18} />
-        </button>
+          {isNote ? 'Open' : metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
+        </Link>
+        {isNote ? null : (
+          <button
+            type="button"
+            className="play-circle"
+            aria-label={listenLabel(playingThis, book.title)}
+            title={
+              metadataOnly
+                ? 'Import the PDF on this device to listen.'
+                : playingThis
+                  ? 'Pause'
+                  : 'Listen'
+            }
+            onClick={toggleListen}
+            disabled={metadataOnly}
+          >
+            <Icon name={playingThis ? 'pause' : 'play'} size={18} />
+          </button>
+        )}
         <ActionMenu
           actions={rowActions}
           label={`More actions for ${book.title}`}

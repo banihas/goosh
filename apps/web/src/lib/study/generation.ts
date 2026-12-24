@@ -228,7 +228,7 @@ export function buildStudyGenerationMessages(
   const exerciseBlock = formatBookExercisesForPrompt(suppliedExercises);
   const exerciseRules =
     suppliedExercises.length > 0
-      ? `- Book exercises are listed below. Use them as the PRIMARY question source: adapt the supplied book exercises into questions first, before synthesizing questions from other passages.
+      ? `- Document exercises are listed below. Use them as the PRIMARY question source: adapt the supplied book exercises into questions first, before synthesizing questions from other passages.
 - For each supplied book exercise, use its bracketed citation id (for example [s7]) as sourceParagraphId so the source anchor stays on the exercise paragraph.
 - Match the question type to the exercise: code-bearing exercises become coding exercises when coding is allowed and a runtime language fits; otherwise adapt code-bearing exercises into objective questions about the code. Non-code exercises become multiple-choice, true-false, short-answer, or long-answer to fit the material.
 - When a book solution is supplied for an exercise, use it as the reference answer, reference solution, and explanation rather than inventing a different one. If only part is supplied, preserve its substance and fill the requested shape fields.
@@ -978,7 +978,7 @@ function validateCodingQuestion(
 }
 
 export interface GenerateStudyAssessmentInput {
-  bookId: string;
+  documentId: string;
   contentHash: string;
   chapters: StoredChapter[];
   figures?: Figure[];
@@ -1661,7 +1661,7 @@ function generateStudyAssessmentEffect(
       };
       return {
         id: localStudyId('study', seed),
-        bookId: input.bookId,
+        documentId: input.documentId,
         contentHash: input.contentHash,
         scope: input.scope,
         targetChapterId: input.targetChapterId,

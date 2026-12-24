@@ -61,7 +61,7 @@ fn make_chapters() -> Vec<StoredChapter> {
             };
             paragraphs.push(Paragraph {
                 id: format!("b-p{order}"),
-                book_id: "book1".into(),
+                document_id: "book1".into(),
                 chapter_id: format!("b-c{c}"),
                 order_index: order as i64,
                 kind,
@@ -73,7 +73,7 @@ fn make_chapters() -> Vec<StoredChapter> {
         }
         chapters.push(StoredChapter {
             id: format!("b-c{c}"),
-            book_id: "book1".into(),
+            document_id: "book1".into(),
             title: format!("Chapter {}", c + 1),
             order_index: c as i64,
             start_page: c + 1,

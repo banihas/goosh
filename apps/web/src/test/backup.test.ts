@@ -4,19 +4,19 @@ import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_LIBRARY_PREFS,
   type AppSettings,
-  type Book,
+  type Document,
   type StoredChapter,
 } from '../types';
 import {
-  getBook,
+  getDocument,
+  listDocuments,
   getChapters,
   listBookmarks,
-  listBooks,
-  listCollections,
+   listCollections,
   listHighlights,
   listReadingQueue,
-  putBook,
-  putBookDetails,
+  putDocument,
+  putDocumentDetails,
   putBookmark,
   putCollection,
   putHighlight,
@@ -34,9 +34,10 @@ import {
   restoreBackup,
 } from '../lib/backup';
 
-function makeBook(overrides: Partial<Book> = {}): Book {
+function makeBook(overrides: Partial<Document> = {}): Document {
   return {
     id: 'bk_abc',
+    format: 'pdf',
     title: 'Backup Book',
     author: 'Ada Reader',
     fileName: 'backup.pdf',
@@ -62,17 +63,17 @@ function makeBook(overrides: Partial<Book> = {}): Book {
   };
 }
 
-function makeChapter(bookId: string): StoredChapter {
+function makeChapter(documentId: string): StoredChapter {
   return {
     id: 'c1',
-    bookId,
+    documentId,
     title: 'Chapter 1',
     orderIndex: 0,
     startPage: 1,
     paragraphs: [
       {
         id: 'p1',
-        bookId,
+        documentId,
         chapterId: 'c1',
         orderIndex: 0,
         kind: 'body',
@@ -90,10 +91,10 @@ beforeEach(async () => {
 describe('backup export and validation', () => {
   it('exports versioned metadata without PDFs, caches or API keys', async () => {
     const book = makeBook();
-    await putBookDetails(book, [makeChapter(book.id)], []);
+    await putDocumentDetails(book, [makeChapter(book.id)], []);
     await putPosition({
       id: `${book.id}:reading`,
-      bookId: book.id,
+      documentId: book.id,
       kind: 'reading',
       chapterId: 'c1',
       paragraphId: 'p1',
@@ -104,7 +105,7 @@ describe('backup export and validation', () => {
     });
     await putHighlight({
       id: 'hl1',
-      bookId: book.id,
+      documentId: book.id,
       chapterId: 'c1',
       paragraphId: 'p1',
       start: 0,
@@ -116,7 +117,7 @@ describe('backup export and validation', () => {
     });
     await putBookmark({
       id: 'bm1',
-      bookId: book.id,
+      documentId: book.id,
       chapterId: 'c1',
       paragraphId: 'p1',
       label: 'Hello backup',
@@ -129,7 +130,7 @@ describe('backup export and validation', () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    await saveReadingQueue([{ bookId: book.id, position: 0, addedAt: 10 }]);
+    await saveReadingQueue([{ documentId: book.id, position: 0, addedAt: 10 }]);
     const settings: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       reader: { ...DEFAULT_APP_SETTINGS.reader, theme: 'rose-pine-dawn', fontSize: 21 },
@@ -204,12 +205,12 @@ describe('backup export and validation', () => {
     });
     expect(
       parseBackupJson(
-        JSON.stringify({ format: BACKUP_FORMAT, version: 3, data: {} }),
+        JSON.stringify({ format: BACKUP_FORMAT, version: 4, data: {} }),
       ),
     ).toEqual({
       ok: false,
       errors: [
-        'This backup uses version 3. This version of Goosh supports backup versions 1 and 2.',
+        'This backup uses version 4. This version of Goosh supports backup versions 1, 2, 3.',
       ],
     });
     expect(
@@ -222,6 +223,11 @@ describe('backup export and validation', () => {
         JSON.stringify({ format: BACKUP_FORMAT, version: 2, data: {} }),
       ),
     ).toMatchObject({ ok: true, backup: { data: { reviewCards: [], reviewEvents: [] } } });
+    expect(
+      parseBackupJson(
+        JSON.stringify({ format: BACKUP_FORMAT, version: 3, data: {} }),
+      ),
+    ).toMatchObject({ ok: true });
     expect(
       parseBackupJson(JSON.stringify({ format: BACKUP_FORMAT, version: 1 })),
     ).toEqual({
@@ -415,7 +421,7 @@ describe('backup restore', () => {
       queueEntries: 1,
       settingsUpdated: true,
     });
-    const books = await listBooks();
+    const books = await listDocuments();
     expect(books).toHaveLength(1);
     expect(books[0]).toMatchObject({
       title: 'Remote Book',
@@ -423,7 +429,7 @@ describe('backup restore', () => {
       dirty: true,
     });
     expect(books[0].pdfBytes.byteLength).toBe(0);
-    expect((await getBook(books[0].id))?.hasLocalPdf).toBe(false);
+    expect((await getDocument(books[0].id))?.hasLocalPdf).toBe(false);
     expect(await getChapters(books[0].id)).toEqual([]);
     const position = await getPosition(books[0].id, 'reading');
     expect(position).toMatchObject({ chapterId: 'c1', paragraphId: 'p1', percent: 40 });
@@ -439,7 +445,7 @@ describe('backup restore', () => {
     const bookmarks = await listBookmarks(books[0].id);
     expect(bookmarks[0]).toMatchObject({ label: 'Saved spot', chapterTitle: 'Chapter 1' });
     expect((await listCollections())[0].name).toBe('Research');
-    expect((await listReadingQueue())[0].bookId).toBe(books[0].id);
+    expect((await listReadingQueue())[0].documentId).toBe(books[0].id);
     // Legacy Night in the backup migrates to Rosé Pine while keeping settings.
     expect(result.settings?.reader?.theme).toBe('rose-pine');
     expect(result.libraryPrefs?.sort).toBe('title');
@@ -447,7 +453,7 @@ describe('backup restore', () => {
 
   it('updates matching local books while keeping local PDFs and covers', async () => {
     const local = makeBook({ id: 'bk_abc', title: 'Old title', hasLocalPdf: true });
-    await putBook(local);
+    await putDocument(local);
     const parsed = parseBackupJson(
       JSON.stringify({
         format: BACKUP_FORMAT,
@@ -472,7 +478,7 @@ describe('backup restore', () => {
     if (!parsed.ok) return;
     const result = await restoreBackup(parsed.backup);
     expect(result.summary.booksUpdated).toBe(1);
-    const updated = await getBook('bk_abc');
+    const updated = await getDocument('bk_abc');
     expect(updated).toMatchObject({
       title: 'New title',
       author: 'New author',
@@ -481,5 +487,104 @@ describe('backup restore', () => {
     });
     expect(new Uint8Array(updated!.pdfBytes)).toEqual(new Uint8Array([37, 80, 68, 70, 1, 2, 3]));
     expect(updated!.coverDataUrl).toBe(local.coverDataUrl);
+  });
+});
+
+describe('backup notes and formats', () => {
+  it('round-trips markdown notes, formats, and source refs', async () => {
+    const pdf = makeBook({ id: 'pdf-1', title: 'Source PDF' });
+    await putDocument(pdf);
+    const note: Document = {
+      ...makeBook({ id: 'note-1' }),
+      format: 'markdown',
+      title: 'Reading notes',
+      author: '',
+      fileName: 'reading-notes.md',
+      contentHash: '',
+      pageCount: 0,
+      pdfBytes: new ArrayBuffer(0),
+      hasLocalPdf: false,
+      content: '# Reading notes\n\n> Quoted passage\n\n— *Source PDF*',
+      wordCount: 5,
+      tags: ['notes', 'research'],
+      sourceRefs: [
+        {
+          documentId: 'pdf-1',
+          chapterId: 'c1',
+          paragraphId: 'p1',
+          start: 0,
+          end: 6,
+          page: 2,
+        },
+      ],
+    };
+    await putDocument(note);
+
+    const json = await exportBackupJson(DEFAULT_APP_SETTINGS, DEFAULT_LIBRARY_PREFS, new Date('2026-02-01T00:00:00Z'));
+    const parsed = parseBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const exportedNote = parsed.backup.data.books.find((item) => item.id === 'note-1');
+    expect(exportedNote).toMatchObject({
+      format: 'markdown',
+      content: note.content,
+      tags: ['notes', 'research'],
+    });
+    expect(exportedNote?.sourceRefs).toEqual([
+      {
+        documentId: 'pdf-1',
+        chapterId: 'c1',
+        paragraphId: 'p1',
+        start: 0,
+        end: 6,
+        page: 2,
+      },
+    ]);
+    expect(parsed.backup.data.books.find((item) => item.id === 'pdf-1')?.format).toBe('pdf');
+
+    await resetGooshDb();
+    const restored = await restoreBackup(parsed.backup);
+    expect(restored.summary.booksAdded).toBe(2);
+    const storedNote = await getDocument('note-1');
+    expect(storedNote).toMatchObject({
+      format: 'markdown',
+      title: 'Reading notes',
+      content: note.content,
+      wordCount: 5,
+      tags: ['notes', 'research'],
+      sourceRefs: note.sourceRefs,
+    });
+    expect((await getDocument('pdf-1'))?.format).toBe('pdf');
+  });
+
+  it('imports legacy backups without format as pdf documents', async () => {
+    const legacy = parseBackupJson(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: 2,
+        data: {
+          books: [
+            {
+              id: 'legacy-pdf',
+              title: 'Legacy PDF',
+              author: 'Ada',
+              pageCount: 3,
+              sourceFileName: 'legacy.pdf',
+              addedAt: '2026-01-01T00:00:00.000Z',
+              lastOpenedAt: null,
+            },
+          ],
+        },
+      }),
+    );
+    expect(legacy.ok).toBe(true);
+    if (!legacy.ok) return;
+    expect(legacy.backup.data.books[0].format).toBeUndefined();
+    await restoreBackup(legacy.backup);
+    expect(await getDocument('legacy-pdf')).toMatchObject({
+      format: 'pdf',
+      title: 'Legacy PDF',
+      pageCount: 3,
+    });
   });
 });

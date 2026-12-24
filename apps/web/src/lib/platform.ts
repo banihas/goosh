@@ -106,24 +106,24 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
  * came from a native picker/drop are copied by path; bundled or blob-backed
  * files (the sample PDF) are sent as base64 bytes.
  */
-export async function storeImportedPdf(bookId: string, file: File): Promise<void> {
+export async function storeImportedPdf(documentId: string, file: File): Promise<void> {
   if (!isTauriRuntime()) return;
   const path = sourcePaths.get(file);
   if (path) {
-    await invoke('pdf_store_from_path', { bookId, sourcePath: path });
+    await invoke('pdf_store_from_path', { documentId, sourcePath: path });
     return;
   }
   const bytes = await file.arrayBuffer();
   await invoke('pdf_store_bytes', {
-    bookId,
+    documentId,
     fileName: file.name,
     bytesBase64: arrayBufferToBase64(bytes),
   });
 }
 
 /** Loads the original PDF bytes from the desktop app data PDF store. */
-export async function loadStoredPdf(bookId: string): Promise<ArrayBuffer> {
-  return invokeBytes('pdf_load', { bookId });
+export async function loadStoredPdf(documentId: string): Promise<ArrayBuffer> {
+  return invokeBytes('pdf_load', { documentId });
 }
 
 type DropListener = (files: File[]) => void;

@@ -3,6 +3,11 @@
 This is the operator guide for publishing Goosh installers and updates from
 the public repository. Releases are built and published by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) when a `v*`
+
+Supported surfaces are **browser (web/PWA)** and **desktop (Tauri 2, macOS and
+Windows)**. The Flutter Android sources are frozen and out of current scope: the
+legacy Android job in the release workflow may still emit an artifact until a
+separate archive decision, but Android is not a supported surface.
 tag is pushed; no local build is required to publish.
 
 ## What the release workflow publishes
@@ -14,7 +19,7 @@ working across releases:
 | --- | --- | --- |
 | macOS (Apple Silicon, macOS 13+) | `Goosh-macOS-arm64.dmg`, `Goosh-macOS-arm64.app.zip` | `https://github.com/banihas/goosh/releases/latest/download/Goosh-macOS-arm64.dmg` |
 | Windows (x64) | `Goosh-Windows-x64.msi`, `Goosh-Windows-x64-setup.exe` | `https://github.com/banihas/goosh/releases/latest/download/Goosh-Windows-x64.msi` |
-| Android | `Goosh-Android.apk` | `https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk` |
+| Android (frozen legacy, not supported) | `Goosh-Android.apk` | `https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk` |
 | Web / self-host | `Goosh-web.zip` (contents of `apps/web/dist`) | `https://github.com/banihas/goosh/releases/latest/download/Goosh-web.zip` |
 | Desktop updater bundle | `Goosh-macOS-arm64.app.tar.gz` (+ `.sig`) | `https://github.com/banihas/goosh/releases/latest/download/Goosh-macOS-arm64.app.tar.gz` |
 | Desktop updater signatures | `Goosh-Windows-x64-setup.exe.sig` (a `.nsis.zip`/`.msi` variant is also published if Tauri emits it) | `https://github.com/banihas/goosh/releases/latest/download/Goosh-Windows-x64-setup.exe.sig` |
@@ -40,11 +45,12 @@ The workflow builds:
   collects those too and points `latest.json` at whichever bundle has a
   signature. The Windows updater extraction accepts raw `.exe`/`.msi` or the
   `.zip` forms.
-- **Android** (`ubuntu-latest`, Flutter 3.50.1, JDK 17): `flutter build apk --release`
-  produces `build/app/outputs/flutter-apk/app-release.apk`. Signing comes from
-  `android/key.properties` when the Android secrets are configured; otherwise
-  Gradle's debug signing fallback keeps the APK installable and the release
-  notes label it as a preview/unsigned build.
+- **Android (frozen legacy, not supported)** (`ubuntu-latest`, Flutter 3.50.1,
+  JDK 17): the release workflow retains the existing `flutter build apk
+  --release` job while the Flutter sources stay frozen in the repository.
+  Signing comes from `android/key.properties` when the Android secrets are
+  configured; otherwise Gradle's debug signing fallback keeps the APK
+  installable. This artifact is not a supported surface.
 - **Web** (`ubuntu-latest`): `pnpm -C apps/web build` packages `apps/web/dist`
   as a zip for self-hosting. No hosted Supabase URL/key or
   `VITE_GOOSH_HOSTED`/`VITE_GOOSH_ASK_ENABLED` flags are set in the release
@@ -153,7 +159,7 @@ unsigned/unnotarized app or an app replaced by an update; users accept
 notarization secrets below produces a signed, notarized app with no such
 warning.
 
-### Android signing and in-place updates
+### Android signing and in-place updates (frozen legacy)
 
 Android requires every update APK to be signed with the same key as the
 installed app. Use one stable **preview/release test keystore** for all

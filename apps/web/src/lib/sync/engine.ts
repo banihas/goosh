@@ -106,7 +106,7 @@ export class SyncEngine {
     const result = emptySyncResult('synced', now);
 
     const dirtyBooks = await repository.getDirtyBooks();
-    // 1. Covers for dirty, live books.
+    // 1. Covers for dirty, live documents.
     for (const book of dirtyBooks) {
       if ((book.deletedAt ?? null) !== null) continue;
       if (!book.coverDataUrl) continue;

@@ -14,8 +14,8 @@ export function CollectionsManagerDialog({
   onSelectCollection?: (collectionId: string) => void;
 }) {
   const collections = useAppStore((s) => s.collections);
-  const collectionBooks = useAppStore((s) => s.collectionBooks);
-  const books = useAppStore((s) => s.books);
+  const collectionDocuments = useAppStore((s) => s.collectionDocuments);
+  const documents = useAppStore((s) => s.documents);
   const createCollection = useAppStore((s) => s.createCollection);
   const renameCollection = useAppStore((s) => s.renameCollection);
   const deleteCollection = useAppStore((s) => s.deleteCollection);
@@ -30,11 +30,11 @@ export function CollectionsManagerDialog({
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
-    for (const item of collectionBooks) {
+    for (const item of collectionDocuments) {
       map.set(item.collectionId, (map.get(item.collectionId) ?? 0) + 1);
     }
     return map;
-  }, [collectionBooks]);
+  }, [collectionDocuments]);
 
   const managedCollection =
     collections.find((collection) => collection.id === manageId) ?? null;
@@ -71,7 +71,7 @@ export function CollectionsManagerDialog({
     <Modal open={open} onClose={onClose} title="Collections">
       <div className="modal-form">
         <p className="muted small">
-          Organize books into collections. Collections stay on this device and
+          Organize documents into collections. Collections stay on this device and
           are not synced.
         </p>
         {status ? (
@@ -87,7 +87,7 @@ export function CollectionsManagerDialog({
 
         {collections.length === 0 ? (
           <p className="muted small">
-            No collections yet. Create one below, then add books from a book’s
+            No collections yet. Create one below, then add documents from a book’s
             menu or this dialog.
           </p>
         ) : (
@@ -126,7 +126,7 @@ export function CollectionsManagerDialog({
                       <div className="collection-row-text">
                         <strong>{collection.name}</strong>
                         <span className="muted small">
-                          {count} book{count === 1 ? '' : 's'}
+                          {count} document{count === 1 ? '' : 's'}
                         </span>
                       </div>
                       <div className="collection-row-actions">
@@ -139,18 +139,18 @@ export function CollectionsManagerDialog({
                               onClose();
                             }}
                           >
-                            Show {count} book{count === 1 ? '' : 's'}
+                            Show {count} document{count === 1 ? '' : 's'}
                           </button>
                         ) : null}
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
-                          aria-label={`Manage books in ${collection.name}`}
+                          aria-label={`Manage documents in ${collection.name}`}
                           onClick={() =>
                             setManageId(manageId === collection.id ? null : collection.id)
                           }
                         >
-                          Books
+                          Documents
                         </button>
                         <button
                           type="button"
@@ -179,7 +179,7 @@ export function CollectionsManagerDialog({
                     <div className="collection-confirm" role="alertdialog" aria-label={`Delete ${collection.name}?`}>
                       <p className="small">
                         <strong>Delete “{collection.name}”?</strong> The collection
-                        is removed from this device. Its books stay in your
+                        is removed from this device. Its documents stay in your
                         library with their progress and annotations unchanged.
                       </p>
                       <div className="menu-actions">
@@ -212,20 +212,20 @@ export function CollectionsManagerDialog({
 
         {managedCollection ? (
           <div className="collection-manage">
-            <h3>Books in {managedCollection.name}</h3>
+            <h3>Documents in {managedCollection.name}</h3>
             <p className="muted small">
-              Check books to add them to this collection. Membership stays on
+              Check documents to add them to this collection. Membership stays on
               this device and is not synced.
             </p>
-            {books.length === 0 ? (
+            {documents.length === 0 ? (
               <p className="muted small">Your library is empty. Import a book first.</p>
             ) : (
               <div className="collection-book-list">
-                {books.map((book) => {
-                  const checked = collectionBooks.some(
+                {documents.map((book) => {
+                  const checked = collectionDocuments.some(
                     (item) =>
                       item.collectionId === managedCollection.id &&
-                      item.bookId === book.id,
+                      item.documentId === book.id,
                   );
                   return (
                     <label className="checkbox-row" key={book.id}>
@@ -287,9 +287,9 @@ export function QueueDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onOpenBook?: (bookId: string) => void;
+  onOpenBook?: (documentId: string) => void;
 }) {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const queue = useAppStore((s) => s.queue);
   const addQueueItem = useAppStore((s) => s.addQueueItem);
   const removeQueueItem = useAppStore((s) => s.removeQueueItem);
@@ -300,27 +300,27 @@ export function QueueDialog({
   const [search, setSearch] = useState('');
 
   const bookById = useMemo(
-    () => new Map(books.map((book) => [book.id, book])),
-    [books],
+    () => new Map(documents.map((book) => [book.id, book])),
+    [documents],
   );
   const queued = queue
-    .map((item) => ({ item, book: bookById.get(item.bookId) }))
-    .filter((entry): entry is { item: typeof entry.item; book: (typeof books)[number] } =>
+    .map((item) => ({ item, book: bookById.get(item.documentId) }))
+    .filter((entry): entry is { item: typeof entry.item; book: (typeof documents)[number] } =>
       Boolean(entry.book),
     );
   const sortedBooks = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return [...books]
+    return [...documents]
       .filter((book) =>
         needle
           ? `${book.title} ${book.author}`.toLowerCase().includes(needle)
           : true,
       )
       .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
-  }, [books, search]);
+  }, [documents, search]);
 
-  const openBook = (bookId: string) => {
-    const book = bookById.get(bookId);
+  const openBook = (documentId: string) => {
+    const book = bookById.get(documentId);
     if (!book) return;
     if (book.hasLocalPdf === false) {
       toast('The PDF for this book isn’t on this device. Import it from Library.', {
@@ -330,10 +330,10 @@ export function QueueDialog({
     }
     if (onOpenBook) {
       onClose();
-      onOpenBook(bookId);
+      onOpenBook(documentId);
     } else {
       onClose();
-      navigate(`/reader/${bookId}`);
+      navigate(`/reader/${documentId}`);
     }
   };
 
@@ -350,20 +350,20 @@ export function QueueDialog({
             className="btn btn-tonal btn-sm"
             onClick={() => setAddOpen((value) => !value)}
           >
-            {addOpen ? 'Done adding' : 'Add books to queue'}
+            {addOpen ? 'Done adding' : 'Add documents to queue'}
           </button>
         </div>
         {addOpen ? (
           <div className="queue-add">
             <p className="muted small">
-              Check books to add them to the end of your reading queue.
+              Check documents to add them to the end of your reading queue.
             </p>
             <label className="field-label">
-              Filter books
+              Filter documents
               <span className="field">
                 <input
-                  id="queue-filter-books"
-                  name="queue-filter-books"
+                  id="queue-filter-documents"
+                  name="queue-filter-documents"
                   type="search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -371,12 +371,12 @@ export function QueueDialog({
                 />
               </span>
             </label>
-            {books.length === 0 ? (
+            {documents.length === 0 ? (
               <p className="muted small">Your library is empty. Import a book first.</p>
             ) : (
               <div className="collection-book-list">
                 {sortedBooks.map((book) => {
-                  const checked = queue.some((item) => item.bookId === book.id);
+                  const checked = queue.some((item) => item.documentId === book.id);
                   return (
                     <label className="checkbox-row" key={book.id}>
                       <input
@@ -399,7 +399,7 @@ export function QueueDialog({
 
         {queued.length === 0 ? (
           <p className="muted small">
-            Your queue is empty. Add books from a book’s menu in Library or Home
+            Your queue is empty. Add documents from a book’s menu in Library or Home
             to plan what to read next.
           </p>
         ) : (

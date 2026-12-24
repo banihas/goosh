@@ -120,7 +120,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b-effect',
+    documentId: 'b-effect',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -136,7 +136,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b-effect',
+    documentId: 'b-effect',
     chapterId,
     orderIndex,
     kind: 'body',
@@ -289,7 +289,7 @@ describe('effect study runtime behavior', () => {
     try {
       vi.useFakeTimers();
       const pending = generateStudyAssessment({
-        bookId: 'b-effect',
+        documentId: 'b-effect',
         contentHash: 'hash-effect',
         chapters,
         targetChapterId: 'c1',
@@ -348,7 +348,7 @@ describe('effect study runtime behavior', () => {
         }),
     );
     const pending = generateStudyAssessment({
-      bookId: 'b-effect',
+      documentId: 'b-effect',
       contentHash: 'hash-effect',
       chapters,
       targetChapterId: 'c5',

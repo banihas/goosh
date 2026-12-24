@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import type { Book, BookDetails, StoredChapter } from '../types';
+import type { Document, DocumentDetails, StoredChapter } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover, BrandMark } from '../components/BookCover';
 import { BookCard, BookRow } from '../components/BookItems';
@@ -23,10 +23,10 @@ function ChapterRow({
   activeChapterId,
   metadataOnly,
 }: {
-  book: Book;
+  book: Document;
   chapter: StoredChapter;
   index: number;
-  details: BookDetails | null;
+  details: DocumentDetails | null;
   activeChapterId: string | null;
   metadataOnly: boolean;
 }) {
@@ -37,7 +37,7 @@ function ChapterRow({
 
   const playingThis =
     narration.playing &&
-    narration.bookId === book.id &&
+    narration.documentId === book.id &&
     narration.chapterId === chapter.id;
   const isCurrent = activeChapterId === chapter.id;
   const remaining = chapterRemainingMinutes(chapter, details, book.id);
@@ -151,18 +151,20 @@ function ChapterRow({
 }
 
 export function HomePage() {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const details = useAppStore((s) => s.details);
   const settings = useAppStore((s) => s.settings);
   const narration = useAppStore((s) => s.narration);
   const queue = useAppStore((s) => s.queue);
   const importUi = useAppStore((s) => s.importUi);
   const importSample = useAppStore((s) => s.importSample);
+  const createNote = useAppStore((s) => s.createNote);
+  const navigate = useNavigate();
   const startListening = useAppStore((s) => s.startListening);
   const togglePlay = useAppStore((s) => s.togglePlay);
-  const deleteBook = useAppStore((s) => s.deleteBook);
+  const deleteDocument = useAppStore((s) => s.deleteDocument);
   const location = useLocation();
-  const [editingBook, setEditingBook] = useState<Book | null>(null);
+  const [editingBook, setEditingBook] = useState<Document | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
 
@@ -175,26 +177,28 @@ export function HomePage() {
     if (params.get('queue') === '1') setQueueOpen(true);
     if (params.get('collections') === '1') setCollectionsOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.hash, location.key, location.search, books.length]);
+  }, [location.hash, location.key, location.search, documents.length]);
 
   const sortedBooks = useMemo(
     () =>
-      [...books].sort(
-        (a, b) =>
-          (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt) ||
-          b.createdAt - a.createdAt,
-      ),
-    [books],
+      documents
+        .filter((document) => document.format !== 'markdown')
+        .sort(
+          (a, b) =>
+            (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt) ||
+            b.createdAt - a.createdAt,
+        ),
+    [documents],
   );
 
   const queuedBooks = useMemo(() => {
-    const byId = new Map(books.map((book) => [book.id, book]));
+    const byId = new Map(documents.map((book) => [book.id, book]));
     return queue
-      .map((item) => byId.get(item.bookId))
-      .filter((book): book is Book => Boolean(book));
-  }, [books, queue]);
+      .map((item) => byId.get(item.documentId))
+      .filter((book): book is Document => Boolean(book));
+  }, [documents, queue]);
 
-  if (books.length === 0) {
+  if (documents.length === 0) {
     return (
       <div className="page">
         <div className="empty-state">
@@ -227,15 +231,48 @@ export function HomePage() {
     );
   }
 
+  const activeReadingDocument = documents.find(
+    (item) => item.id === settings.activeDocumentId && item.format !== 'markdown',
+  );
   const currentBook =
-    books.find((book) => book.id === settings.activeBookId) ??
-    sortedBooks[0] ??
-    null;
-  if (!currentBook) return null;
+    activeReadingDocument ?? sortedBooks[0] ?? null;
+  if (!currentBook) {
+    return (
+      <div className="page">
+        <div className="empty-state">
+          <BrandMark className="brand-mark" />
+          <h1 className="page-title">Your reading room is quiet</h1>
+          <p>
+            You have {documents.length} note{documents.length === 1 ? '' : 's'} in
+            your Library. Import a PDF to feature a book here, or keep writing.
+          </p>
+          <div className="empty-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                void createNote({}).then((id) => navigate(`/note/${id}`));
+              }}
+            >
+              <Icon name="note" size={18} />
+              New note
+            </button>
+            <Link to="/import" className="btn btn-tonal">
+              <Icon name="upload" size={18} />
+              Import a PDF
+            </Link>
+            <Link to="/library" className="link-btn">
+              Open Library
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const otherBooks = sortedBooks.filter((book) => book.id !== currentBook.id);
+  const otherBooks = documents.filter((book) => book.id !== currentBook.id);
   const currentDetails =
-    details && details.bookId === currentBook.id ? details : null;
+    details && details.documentId === currentBook.id ? details : null;
   const chapters = currentDetails?.chapters ?? [];
   const percent = Math.round(currentBook.progressPercent);
   const minutes = bookReadingMinutes(currentDetails, currentBook.id);
@@ -250,11 +287,11 @@ export function HomePage() {
   const chapterLabel =
     currentChapter ?? currentBook.progressChapterTitle ?? null;
   const playingCurrent =
-    narration.playing && narration.bookId === currentBook.id;
+    narration.playing && narration.documentId === currentBook.id;
   const metadataOnly = currentBook.hasLocalPdf === false;
   const activeChapterId =
     narration.started &&
-    narration.bookId === currentBook.id &&
+    narration.documentId === currentBook.id &&
     narration.chapterId
       ? narration.chapterId
       : currentDetails?.readingPosition?.chapterId ?? null;
@@ -278,7 +315,7 @@ export function HomePage() {
       label: 'Delete book',
       icon: 'trash',
       danger: true,
-      onSelect: () => void deleteBook(currentBook.id),
+      onSelect: () => void deleteDocument(currentBook.id),
     },
   ];
 
@@ -288,7 +325,7 @@ export function HomePage() {
         <div>
           <h1>Your reading room</h1>
           <p>
-            {books.length} book{books.length === 1 ? '' : 's'} · saved on this
+            {documents.length} document{documents.length === 1 ? '' : 's'} · saved on this
             device
           </p>
         </div>
@@ -297,7 +334,7 @@ export function HomePage() {
       <section className="hero" aria-label="Featured book">
         <div className="hero-cover">
           <BookCover
-            bookId={currentBook.id}
+            documentId={currentBook.id}
             title={currentBook.title}
             author={currentBook.author}
             coverDataUrl={currentBook.coverDataUrl}
@@ -426,7 +463,7 @@ export function HomePage() {
         </div>
         {queuedBooks.length === 0 ? (
           <p className="section-empty muted small">
-            Nothing queued yet. Add books from Library to plan what to read
+            Nothing queued yet. Add documents from Library to plan what to read
             next.
           </p>
         ) : (

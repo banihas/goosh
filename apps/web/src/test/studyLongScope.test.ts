@@ -33,7 +33,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind,
@@ -50,7 +50,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -136,7 +136,7 @@ function mcRecord(
 function makeFigure(overrides: Partial<Figure> = {}): Figure {
   return {
     id: 'f1',
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId: 'c2',
     orderIndex: 0,
     beforeParagraphId: 'c2p1',
@@ -464,7 +464,7 @@ describe('chunked generation reliability', () => {
     }) as unknown as typeof fetch;
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       chapters,
       targetChapterId: 'c3',
@@ -531,7 +531,7 @@ describe('chunked generation reliability', () => {
     }) as unknown as typeof fetch;
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       chapters,
       targetChapterId: 'c1',
@@ -599,7 +599,7 @@ describe('chunked generation reliability', () => {
     }) as unknown as typeof fetch;
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       chapters,
       targetChapterId: 'c1',
@@ -646,7 +646,7 @@ describe('chunked generation reliability', () => {
     );
     const controller = new AbortController();
     const pending = generateStudyAssessment({
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       chapters,
       targetChapterId: 'c3',

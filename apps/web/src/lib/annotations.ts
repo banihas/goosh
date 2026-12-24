@@ -1,4 +1,4 @@
-import type { Book, BookDetails, Highlight, StoredChapter } from '../types';
+import type { Document, DocumentDetails, Highlight, StoredChapter } from '../types';
 import { searchSnippet } from './bookSearch';
 import { saveTextFileNative } from './platform';
 
@@ -137,8 +137,8 @@ function clampPercent(value: number): number {
 }
 
 export function buildAnnotationExportData(
-  book: Book,
-  details: BookDetails,
+  book: Document,
+  details: DocumentDetails,
   exportedAt = Date.now(),
 ): AnnotationExportData {
   const paragraphs = new Map<string, { text: string; chapterTitle: string }>();
@@ -197,7 +197,7 @@ export function buildAnnotationExportData(
     }));
 
   const toPosition = (
-    position: BookDetails['readingPosition'],
+    position: DocumentDetails['readingPosition'],
     includeFinished: boolean,
   ): ExportPosition | null => {
     if (!position) return null;

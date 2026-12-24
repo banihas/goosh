@@ -15,7 +15,7 @@ const SENTENCE_PATTERN = /[^.!?\n]+(?:[.!?]+["'\u201D\u2019)\]]*|(?=\n)|$)/g;
  * are omitted from narration and highlighting.
  */
 export function buildNarrationUnits(
-  bookId: string,
+  documentId: string,
   chapters: StoredChapter[],
   settings: TextFilterSettings,
 ): NarrationUnit[] {
@@ -48,7 +48,7 @@ export function buildNarrationUnits(
           : paragraph.text.length;
         units.push({
           index: units.length,
-          bookId,
+          documentId,
           chapterId: chapter.id,
           chapterTitle: chapter.title,
           paragraphId: paragraph.id,

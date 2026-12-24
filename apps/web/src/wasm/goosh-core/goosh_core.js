@@ -1,13 +1,13 @@
 /* @ts-self-types="./goosh_core.d.ts" */
 
 /**
- * @param {string} book_id
+ * @param {string} document_id
  * @param {any} chapters
  * @param {any} settings
  * @returns {any}
  */
-export function buildNarrationUnits(book_id, chapters, settings) {
-    const ptr0 = passStringToWasm0(book_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+export function buildNarrationUnits(document_id, chapters, settings) {
+    const ptr0 = passStringToWasm0(document_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.buildNarrationUnits(ptr0, len0, chapters, settings);
     if (ret[2]) {
@@ -17,18 +17,18 @@ export function buildNarrationUnits(book_id, chapters, settings) {
 }
 
 /**
- * @param {string} book_id
+ * @param {string} document_id
  * @param {string} chapters_json
  * @param {string} settings_json
  * @returns {string}
  */
-export function buildNarrationUnitsJson(book_id, chapters_json, settings_json) {
+export function buildNarrationUnitsJson(document_id, chapters_json, settings_json) {
     let deferred4_0;
     let deferred4_1;
     try {
         let ptr0, len0, ptr1, len1, ptr2, len2;
         try {
-            ptr0 = passStringToWasm0(book_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            ptr0 = passStringToWasm0(document_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len0 = WASM_VECTOR_LEN;
             ptr1 = passStringToWasm0(chapters_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len1 = WASM_VECTOR_LEN;
@@ -52,11 +52,11 @@ export function buildNarrationUnitsJson(book_id, chapters_json, settings_json) {
 /**
  * @param {any} blocks
  * @param {any} outline
- * @param {string} book_id
+ * @param {string} document_id
  * @returns {any}
  */
-export function buildStructure(blocks, outline, book_id) {
-    const ptr0 = passStringToWasm0(book_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+export function buildStructure(blocks, outline, document_id) {
+    const ptr0 = passStringToWasm0(document_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.buildStructure(blocks, outline, ptr0, len0);
     if (ret[2]) {
@@ -68,10 +68,10 @@ export function buildStructure(blocks, outline, book_id) {
 /**
  * @param {string} blocks_json
  * @param {string} outline_json
- * @param {string} book_id
+ * @param {string} document_id
  * @returns {string}
  */
-export function buildStructureJson(blocks_json, outline_json, book_id) {
+export function buildStructureJson(blocks_json, outline_json, document_id) {
     let deferred4_0;
     let deferred4_1;
     try {
@@ -81,7 +81,7 @@ export function buildStructureJson(blocks_json, outline_json, book_id) {
             len0 = WASM_VECTOR_LEN;
             ptr1 = passStringToWasm0(outline_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(book_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            ptr2 = passStringToWasm0(document_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len2 = WASM_VECTOR_LEN;
         } catch (e) {
             if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }

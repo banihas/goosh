@@ -159,7 +159,7 @@ export class MediaSessionController {
   update(state: NarrationState): void {
     const session = this.session;
     if (!session) return;
-    const active = Boolean(state.bookId);
+    const active = Boolean(state.documentId);
     if (!active) {
       if (this.lastMetadataKey !== '') {
         session.metadata = null;

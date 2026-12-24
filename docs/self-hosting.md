@@ -11,7 +11,7 @@ This guide covers **free self-hosting**:
 1. Hosting the static web/PWA build
 2. Running the optional Supabase sync backend (local or hosted)
 3. Configuring email OTP and redirect URLs
-4. Required build-time env vars for web, desktop, and Android
+4. Required build-time env vars for browser and desktop
 5. Bring-your-own-key TTS providers
 6. Privacy and security notes
 7. Optional Goosh Ask (RAG) backend
@@ -223,54 +223,29 @@ Vite embeds `VITE_*` values into the client bundle. Only the anon/publishable
 key belongs in client env; Paddle and service-role keys stay in edge functions
 (see [`hosted-cloud.md`](hosted-cloud.md)).
 
-### Flutter Android (Dart defines)
+### Frozen Flutter / Android sources
 
-The Flutter app reads compile-time defines in `lib/config/app_config.dart`.
-Pass them on the command line:
-
-```sh
-flutter run \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_PUBLISHABLE_KEY
-```
-
-Or copy [`env/example.json`](../env/example.json) to `env/local.json` (ignored
-by Git) and run:
-
-```sh
-flutter run --dart-define-from-file=env/local.json
-```
-
-`OPENROUTER_BASE_URL` and `ELEVENLABS_BASE_URL` in that file are debug-only
-mock/proxy overrides and are ignored in release builds. Real provider API keys
-are never build-time env values.
-
-For a release build with self-hosted sync:
-
-```sh
-flutter build apk \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_PUBLISHABLE_KEY
-```
-
+The Flutter Android app and Flutter web preview are frozen and out of current
+scope. Their sources remain in the repository until a separate archive
+decision; do not configure, build, or document them as supported self-hosted
+surfaces. Browser and desktop builds use the `VITE_*` variables above.
 ## 5. Bring-your-own-key TTS providers
 
 Goosh ships no hosted narration service and does not bundle provider keys.
 Readers choose a voice source in **Settings → Narration**:
 
 - **Device voice** — offline OS/browser speech (macOS `say`, Windows SAPI,
-  Android `TextToSpeech`, or Web Speech API). No key, no network.
+  or Web Speech API). No key, no network.
 - **OpenRouter / ElevenLabs** — the reader pastes their own provider API key in
-  Settings. Keys are stored in the OS keychain (desktop/Android secure storage)
-  or encrypted with AES-GCM using a per-device key in the browser; they are
+  Settings. Keys are stored in the OS keychain (desktop) or encrypted with
+  AES-GCM using a per-device key in the browser; they are
   never synced, backed up, exported, or logged.
 - Only the current passage is sent to the chosen provider; the provider bills
   the reader's account directly. Optional offline cloud-audio downloads require
   an explicit confirmation before network calls.
 
 If you operate a self-hosted proxy, point `VITE_OPENROUTER_BASE_URL` /
-`VITE_ELEVENLABS_BASE_URL` (web/desktop) or the debug-only Flutter overrides at
-it during development. Do not ship shared provider keys inside a client build;
+`VITE_ELEVENLABS_BASE_URL` (browser/desktop) during development. Do not ship shared provider keys inside a client build;
 each user must supply their own key unless you run a separate server-side
 proxy with its own authentication and abuse controls (out of scope for this
 repository).

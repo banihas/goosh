@@ -7,7 +7,6 @@
 - [ ] Web (`apps/web`)
 - [ ] Desktop / Tauri (`apps/desktop`)
 - [ ] Rust core (`crates/goosh-core`)
-- [ ] Android / Flutter (repo root)
 - [ ] Sync / Supabase (`supabase/`)
 - [ ] Docs / site (`README.md`, `docs/`, `site/`, `.github/`)
 
@@ -29,9 +28,6 @@
 - [ ] `cargo fmt --all --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`
-- [ ] `flutter analyze`
-- [ ] `flutter test`
-- [ ] `flutter build web` (or `flutter build apk`)
 - [ ] `scripts/secret-scan.sh`
 
 <!-- Mark checks that do not apply as N/A and explain any that were not run. -->

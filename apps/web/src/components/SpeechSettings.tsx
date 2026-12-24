@@ -124,12 +124,12 @@ function OfflineDownloadDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const settings = useAppStore((s) => s.settings);
   const speech = useAppStore((s) => s.speech);
   const job = useAppStore((s) => s.offlineJob);
   const startOfflineDownload = useAppStore((s) => s.startOfflineDownload);
-  const [bookId, setBookId] = useState<string>('');
+  const [documentId, setBookId] = useState<string>('');
   const [chapterId, setChapterId] = useState<string>('');
   const [chapters, setChapters] = useState<StoredChapter[]>([]);
   const [costConfirmed, setCostConfirmed] = useState(false);
@@ -139,18 +139,18 @@ function OfflineDownloadDialog({
 
   useEffect(() => {
     if (!open) return;
-    const localBooks = books.filter((book) => book.hasLocalPdf !== false);
-    if (!bookId && localBooks.length > 0) setBookId(localBooks[0].id);
-  }, [open, books, bookId]);
+    const localBooks = documents.filter((book) => book.hasLocalPdf !== false);
+    if (!documentId && localBooks.length > 0) setBookId(localBooks[0].id);
+  }, [open, documents, documentId]);
 
   useEffect(() => {
-    if (!open || !bookId) {
+    if (!open || !documentId) {
       setChapters([]);
       return;
     }
     let cancelled = false;
     setLoadingChapters(true);
-    void getChapters(bookId)
+    void getChapters(documentId)
       .then((rows) => {
         if (cancelled) return;
         setChapters(rows);
@@ -163,7 +163,7 @@ function OfflineDownloadDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, bookId]);
+  }, [open, documentId]);
 
   useEffect(() => {
     setCostConfirmed(false);
@@ -171,21 +171,21 @@ function OfflineDownloadDialog({
 
   const segments = useMemo(
     () =>
-      bookId
+      documentId
         ? narrationSegmentsForBook(
-            bookId,
+            documentId,
             chapters,
             settings.textFilter,
             chapterId || null,
           )
         : [],
-    [bookId, chapters, settings.textFilter, chapterId],
+    [documentId, chapters, settings.textFilter, chapterId],
   );
   const totalCharacters = useMemo(
     () => estimateOfflineCharacters(segments, settings.tts.pronunciations),
     [segments, settings.tts.pronunciations],
   );
-  const selectedBook = books.find((book) => book.id === bookId) ?? null;
+  const selectedBook = documents.find((book) => book.id === documentId) ?? null;
   const primaryVoice =
     speech.voices.find((voice) => voice.id === settings.tts.voiceId) ??
     speech.voices[0] ??
@@ -222,23 +222,23 @@ function OfflineDownloadDialog({
           </p>
         ) : (
           <>
-            {books.filter((book) => book.hasLocalPdf !== false).length === 0 ? (
+            {documents.filter((book) => book.hasLocalPdf !== false).length === 0 ? (
               <p className="muted small">
-                No local books with readable text are available to download.
+                No local documents with readable text are available to download.
               </p>
             ) : (
               <>
                 <label className="field-label">
-                  Book
+                  Document
                   <span className="field">
                     <select
                       id="offline-audio-book"
                       name="offline-audio-book"
-                      value={bookId}
+                      value={documentId}
                       disabled={running}
                       onChange={(event) => setBookId(event.target.value)}
                     >
-                      {books
+                      {documents
                         .filter((book) => book.hasLocalPdf !== false)
                         .map((book) => (
                           <option key={book.id} value={book.id}>
@@ -320,7 +320,7 @@ function OfflineDownloadDialog({
                 disabled={!canStart}
                 onClick={() => {
                   setCostConfirmed(false);
-                  if (bookId) void startOfflineDownload(bookId, chapterId || null);
+                  if (documentId) void startOfflineDownload(documentId, chapterId || null);
                 }}
               >
                 Confirm download
@@ -350,7 +350,7 @@ export function SpeechSettings() {
   const deletePronunciation = useAppStore((s) => s.deletePronunciation);
   const togglePronunciation = useAppStore((s) => s.togglePronunciation);
   const clearNarrationCacheAction = useAppStore((s) => s.clearNarrationCacheAction);
-  const removeBookNarrationCacheAction = useAppStore((s) => s.removeBookNarrationCacheAction);
+  const removeDocumentNarrationCacheAction = useAppStore((s) => s.removeDocumentNarrationCacheAction);
   const pruneNarrationCacheAction = useAppStore((s) => s.pruneNarrationCacheAction);
 
   const tts = settings.tts;
@@ -385,7 +385,7 @@ export function SpeechSettings() {
   const wasSystemRef = useRef(isSystem);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [removeBookTarget, setRemoveBookTarget] = useState<{
-    bookId: string;
+    documentId: string;
     bookTitle: string;
     bytes: number;
   } | null>(null);
@@ -1213,7 +1213,7 @@ export function SpeechSettings() {
             </p>
             <div className="cache-list">
               {speech.cacheByBook.map((entry) => (
-                <div className="cache-row" key={entry.bookId}>
+                <div className="cache-row" key={entry.documentId}>
                   <span>
                     <strong>{entry.bookTitle}</strong>
                     <br />
@@ -1227,7 +1227,7 @@ export function SpeechSettings() {
                     className="btn btn-ghost btn-sm"
                     onClick={() =>
                       setRemoveBookTarget({
-                        bookId: entry.bookId,
+                        documentId: entry.documentId,
                         bookTitle: entry.bookTitle,
                         bytes: entry.bytes,
                       })
@@ -1329,7 +1329,7 @@ export function SpeechSettings() {
         <div className="modal-form">
           <p>
             This deletes {formatCacheBytes(speech.cacheBytes)} of cached narration
-            audio (including downloaded offline clips) from this device. Books,
+            audio (including downloaded offline clips) from this device. Documents,
             highlights, annotations, and sync are unchanged. Clips are generated
             again the next time you listen.
           </p>
@@ -1382,7 +1382,7 @@ export function SpeechSettings() {
                 onClick={() => {
                   const target = removeBookTarget;
                   setRemoveBookTarget(null);
-                  void removeBookNarrationCacheAction(target.bookId);
+                  void removeDocumentNarrationCacheAction(target.documentId);
                 }}
               >
                 Remove audio

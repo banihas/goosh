@@ -77,7 +77,7 @@ function spansForSplit(
  * Segment ids stay deterministic so cache keys and resume positions are stable.
  */
 export function buildTtsSegments(
-  bookId: string,
+  documentId: string,
   chapters: StoredChapter[],
   textFilter: TextFilterSettings,
 ): TtsSegment[] {
@@ -102,7 +102,7 @@ export function buildTtsSegments(
         const offsetSpans = spansForSplit(filtered.runs, range.start, range.end);
         segments.push({
           id: `${paragraph.id}:${range.start}-${range.end}`,
-          bookId,
+          documentId,
           paragraphId: paragraph.id,
           chapterId: chapter.id,
           chapterTitle: chapter.title,

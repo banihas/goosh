@@ -51,7 +51,7 @@ export function TopBar({
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useAppStore((s) => s.toast);
-  const activeBookId = useAppStore((s) => s.settings.activeBookId);
+  const activeDocumentId = useAppStore((s) => s.settings.activeDocumentId);
   const updateSupported = useUpdatesStore((s) => s.supported);
   const updateStatus = useUpdatesStore((s) => s.status);
   const dismissedUpdateVersion = useUpdatesStore((s) => s.dismissedVersion);
@@ -163,10 +163,10 @@ export function TopBar({
         ]),
     {
       key: 'reader',
-      label: activeBookId ? 'Continue reading' : 'Browse library',
-      icon: activeBookId ? 'book-open' as const : 'library' as const,
+      label: activeDocumentId ? 'Continue reading' : 'Browse library',
+      icon: activeDocumentId ? 'book-open' as const : 'library' as const,
       onSelect: () =>
-        navigate(activeBookId ? `/reader/${activeBookId}` : '/library'),
+        navigate(activeDocumentId ? `/reader/${activeDocumentId}` : '/library'),
     },
   ];
 

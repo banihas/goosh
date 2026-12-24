@@ -90,7 +90,7 @@ export function createStudyAttempt(
   return {
     id: options.id ?? `attempt-${newLocalSeed()}`,
     assessmentId: assessment.id,
-    bookId: assessment.bookId,
+    documentId: assessment.documentId,
     answers: {},
     status: 'in-progress',
     objectiveScore: 0,

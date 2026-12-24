@@ -4,34 +4,47 @@
 
 ## Users
 
-Goosh is for readers who want a private, calm PDF reading room on their own
-devices: people who read long documents, need a reflowed mobile-friendly
-edition, highlight passages, and want text-synced narration without handing a
-library or an API key to a hosted service. It is open source under
-`AGPL-3.0-only` and supports web (the lead surface), macOS and Windows desktop,
-and Android, with a WCAG 2.2 AA commitment on web and TalkBack plus 200% text
-support on Android per release.
+Goosh is for readers and writers who want a private, calm knowledge workspace
+on their own device: people who read long documents, keep Markdown notes,
+highlight passages, and want text-synced narration without handing a library or
+an API key to a hosted service. It is open source under `AGPL-3.0-only` and
+supports **browser (web/PWA)** and **desktop (Tauri 2, macOS and Windows)**,
+with a WCAG 2.2 AA commitment on both surfaces. The Flutter Android app and
+Flutter web preview are frozen and not part of current scope.
 
 ## Product Purpose
 
-Give readers a private, local-first PDF reading room: reflowed chapters,
-highlights, bookmarks, notes, Text Filter, in-book search, reading queue and
-collections, and text-synced narration on their own device, with optional
-sync and grounded Ask only when explicitly configured.
+Give readers a private, local-first knowledge workspace: reflowed chapters,
+Markdown notes, highlights, bookmarks, Text Filter, in-book search, reading
+queue and collections, and text-synced narration stored in a local library on
+their own device, with optional sync and grounded Ask only when explicitly
+configured.
 
 ## Positioning
 
-A local-first reading room with reflowed PDF chapters, device or BYO-key
-narration, and optional content-hash sync. PDFs never leave the device; there
-is no hosted Goosh voice and no account requirement for local use.
+A local-first knowledge and reading workspace for browser and desktop: PDFs
+and Markdown notes stored locally, with reflowed reading, on-device authoring,
+device or BYO-key narration, and optional content-hash sync. Documents and
+notes never leave the device unless explicitly synced; there is no hosted
+Goosh voice and no account requirement for local use.
 
 ## Operating Context
 
-Readers use Goosh on long documents at a desk or on the go: reading ahead in a
-chapter, listening sentence by sentence, pausing and resuming later, and
-keeping annotations and positions across sessions. Web and desktop share the
-three-pane shell and bottom narration transport; Android remains the separate
-Flutter client.
+Readers use Goosh at a desk or in the browser: reading ahead in a chapter,
+listening sentence by sentence, writing and tagging Markdown notes, sending a
+highlight into a note and returning to the passage, and keeping annotations and
+notes across sessions. Browser and desktop share the three-pane shell, note
+editor, and bottom narration transport.
+
+## Knowledge-workspace direction
+
+Goosh is moving from a PDF reading room to a local-first knowledge workspace:
+store documents and Markdown notes on device, then search and retrieve across
+them. Current releases deliver the unified `Document` model (PDF and other
+formats), first-class Markdown notes with local storage and backup, and
+highlight-to-note passage links. Later phases — library-wide lexical search,
+additional import formats, wikilinks/backlinks, Graph RAG/hybrid retrieval,
+cloud sync upgrades, publishing, and multiplayer — are planned, not shipped.
 
 ## Local-first product truth
 
@@ -49,9 +62,9 @@ Flutter client.
   answering from general knowledge. Unindexed/local-only builds never call Ask
   endpoints.
 - Web stores data in IndexedDB (`goosh-web`); the Tauri desktop app stores it in
-  SQLite (`goosh.sqlite3`) with original PDFs in app data; Android uses its
-  local SQLite/IndexedDB store. Existing storage keys and schemas remain
-  compatible.
+  SQLite (`goosh.sqlite3`) with original PDFs in app data. Markdown notes live
+  in the same local store alongside books; storage schemas migrate forward
+  without losing existing libraries, annotations, or settings.
 - Reading progress and the listening position are stored separately so reading
   ahead and listening ahead do not overwrite each other. The listening position
   is device-local (not synced); an existing reading bookmark seeds it once on
@@ -89,13 +102,13 @@ Flutter client.
   unavailable state with a Use device voice fallback, and the app never calls
   a cloud provider while offline or without an explicit user action.
 - On-device OCR can turn scanned PDFs into normal reflowed books using
-  Tesseract.js in the web/desktop webview and ML Kit on Android. OCR stays on
-  device, is cancellable, and leaves no partial book behind. Password-protected
-  PDFs are rejected before OCR with recovery copy.
-- API keys are stored only in platform secure storage (OS keychain on desktop
-  and Android secure storage; AES-GCM-encrypted local storage in the browser,
-  with an obfuscated fallback where WebCrypto is unavailable). They never
-  enter the database, sync payloads, logs, or the UI.
+  Tesseract.js in the browser and desktop webview. OCR stays on device, is
+  cancellable, and leaves no partial book behind. Password-protected PDFs are
+  rejected before OCR with recovery copy.
+- API keys are stored only in platform secure storage (OS keychain on desktop;
+  AES-GCM-encrypted local storage in the browser, with an obfuscated fallback
+  where WebCrypto is unavailable). They never enter the database, sync
+  payloads, logs, or the UI.
 - Existing local data, schema, and sync compatibility are preserved: legacy
   `Inter` reader preferences decode to the bundled Atkinson Hyperlegible UI
   face, and device-local layout preferences remain stripped from sync.
@@ -106,33 +119,31 @@ Flutter client.
 
 ## Platform
 
-web
+browser (web/PWA), desktop (Tauri 2, macOS and Windows)
 
 ### Platform details
 
-- **Web (lead):** React + TypeScript + Vite PWA in `apps/web`. Spotify-style
-  desktop shell around the Rosé Pine reading room with an opaque spine rail
-  at wide widths, instant Home/Library/Settings switching, drag-and-drop
-  import feedback, keyboard reading, and a persistent bottom narration
-  transport. Client-side IndexedDB storage, pdf.js extraction, Tesseract.js
-  OCR, Web Audio/HTMLAudio narration, Media Session integration, and optional
-  Supabase sync. Builds static assets deployable anywhere over HTTPS.
+- **Browser / web (lead):** React + TypeScript + Vite PWA in `apps/web`. Quiet
+  shelved shell around the Rosé Pine reading room with an opaque spine rail at
+  wide widths, instant Home/Library/Settings switching, drag-and-drop import
+  feedback, Markdown note authoring with preview, keyboard reading, and a
+  persistent bottom narration transport. Client-side IndexedDB storage, pdf.js
+  extraction, Tesseract.js OCR, Web Audio/HTMLAudio narration, Media Session
+  integration, and optional Supabase sync. Builds static assets deployable
+  anywhere over HTTPS.
 - **Desktop (macOS and Windows):** Tauri 2 shell in `apps/desktop` embedding the
   production `apps/web` build, with a Rust backend for local SQLite storage,
   OS keychain secrets, native file dialogs/drag-drop, original PDF storage in
   app data, and native text-to-speech (macOS `say`, Windows SAPI) through the
   shared `crates/goosh-core` crate. macOS build is verified; Windows bundles
   are configured and covered by CI.
-- **Android (fully supported):** Flutter app at the repository root with a
-  compact app bar + bottom navigation, adaptive and legacy launcher icons,
-  dark-aware launch screen, Device speech (`TextToSpeech`), background media
-  controls, ML Kit OCR, and 48 dp pointer targets. Test at 200% font scale and
-  narrow widths.
-- **Flutter web preview:** the existing `web/` Flutter web output remains as a
-  preview of the Flutter client; the React app in `apps/web` is the web lead.
 - **Shared core:** `crates/goosh-core` provides deterministic text filtering,
   code detection, layout extraction, narration chunking, search, hashing, sync
-  diffing, and export formatting for the WASM web client and native desktop.
+  diffing, and export formatting for the WASM browser client and native desktop.
+- **Frozen and not supported:** the Flutter Android app and Flutter web preview
+  under `lib/`, `android/`, `test/`, `web/`, and `pubspec.yaml` are out of
+  current scope. They remain in the repository until a separate archive
+  decision and are not built or tested by CI.
 - **Hosted cloud vs. self-host:** local use and self-hosted Supabase sync are
   free; there is no free hosted-sync tier. The separate paid Goosh hosted cloud
   service funds development: Goosh Sync ($3.99/month or $39/year) adds hosted
@@ -147,9 +158,9 @@ web
   fully usable and AGPL-3.0-only, and self-hosters can run the same RAG
   functions with their own provider key.
 - **Not in scope for the open-source release:** hosted narration voices,
-  production Paddle/Supabase/email/AI-provider accounts and keys, native Ask UI
-  on Flutter Android (the web/desktop Ask surface is wired; the JSON API is
-  client-agnostic), full localization, and Linux desktop packaging.
+  production Paddle/Supabase/email/AI-provider accounts and keys, full
+  localization, Linux desktop packaging, Android/Flutter targets, and the later
+  knowledge-workspace phases listed above.
 
 ## Brand Commitments
 
@@ -174,15 +185,21 @@ web
 
 ## Accessibility & Inclusion
 
-- Web and desktop aim at WCAG 2.2 AA: 4.5:1 normal text, 3:1 large text and
+- Browser and desktop aim at WCAG 2.2 AA: 4.5:1 normal text, 3:1 large text and
   non-text affordances, 44 px pointer targets, visible focus rings, state not
   conveyed by color alone, reduced-motion support, and 200% zoom/reflow.
-- Android targets TalkBack labels and actions, 48 dp targets, 200% text scale,
-  and dark-aware launch.
+- The note editor and Markdown preview follow the same commitments: labelled
+  controls, focus rings, keyboard access, reduced motion, and responsive
+  layouts at narrow and wide widths.
 
 ## Terminology
 
-- **Reading room / library:** the reader's local collection of books.
+- **Reading room / library:** the reader's local collection of documents and
+  Markdown notes.
+- **Document:** one unified local entity (`id`, `format`, metadata, optional
+  inline Markdown `content`) covering PDF books and Markdown notes.
+- **Note:** a first-class Markdown document stored locally, editable with
+  rendered preview and tags; notes are not narrated or chapter-checked.
 - **Bookplate:** deterministic typographic fallback cover (monogram + title +
   author on chalk or ink) used when no rendered page-1 cover exists.
 - **Contents leaf:** the contents/highlights/bookmarks/notes panel styled as a
@@ -218,22 +235,22 @@ web
   over books the reader explicitly opts in to indexing on the hosted Ask tier
   or a self-hosted RAG backend; includes per-book consent and removal, monthly
   question quota, privacy disclosure, and reader deep links from citations.
-  The web/desktop client is wired; Flutter Android remains a documented gap.
+  The browser and desktop client is wired.
 
 ## Evidence on Hand
 
 - Bundled sample PDF: `apps/web/public/sample.pdf` and the "Try sample PDF"
   path in the app.
-- Automated web checks under `apps/web/src/test` (contrast/tokens, storage,
-  extraction, TTS, sync, backup, OCR helpers, and export); Flutter checks under
-  `test/` including `test/theme_tokens_test.dart` and
-  `test/accessibility_ui_test.dart`.
+- Automated web checks under `apps/web/src/test` (contrast/tokens, storage
+  migrations, Markdown rendering and notes, extraction, TTS, sync, backup, OCR
+  helpers, and export) plus Rust desktop/core tests. Frozen Flutter tests under
+  `test/` are not part of active CI.
 - Brand assets under `apps/web/public/` and `assets/fonts/`.
 
 ## Product commitments
 
 - No control is a no-op: unsupported layouts (for example Two-page spread on
-  Android or narrow web) are disabled with a short explanation.
+  narrow web) are disabled with a short explanation.
 - Import is cancellable and leaves no partial book, asset, or cache behind;
   errors offer Choose another file / Back / Retry.
 - Errors and offline states are plain-spoken and recoverable (inline Retry and

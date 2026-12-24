@@ -19,12 +19,12 @@ export function TextFilterControls({
 }) {
   const settings = useAppStore((s) => s.settings);
   const details = useAppStore((s) => s.details);
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const updateTextFilter = useAppStore((s) => s.updateTextFilter);
   const resetTextFilter = useAppStore((s) => s.resetTextFilter);
-  const activeBookId = useAppStore((s) => s.settings.activeBookId);
+  const activeDocumentId = useAppStore((s) => s.settings.activeDocumentId);
   const book =
-    books.find((item) => item.id === activeBookId) ?? books[0] ?? null;
+    documents.find((item) => item.id === activeDocumentId) ?? documents[0] ?? null;
   const chapters = details?.chapters ?? [];
 
   const filterSummary = useMemo(

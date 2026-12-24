@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
-  type Book,
+  type Document,
   type NarrationState,
 } from '../types';
 import { useAppStore } from '../state/store';
@@ -16,9 +16,10 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
   value: true,
 });
 
-function bookFixture(): Book {
+function bookFixture(): Document {
   return {
     id: 'b1',
+    format: 'pdf',
     title: 'Database Internals',
     author: 'Alex Petrov',
     fileName: 'database-internals.pdf',
@@ -45,11 +46,11 @@ const initial = useAppStore.getState();
 
 function setNarration(overrides: Partial<NarrationState>) {
   useAppStore.setState({
-    books: [bookFixture()],
+    documents: [bookFixture()],
     details: null,
     queue: [],
-    selectedBookId: 'b1',
-    settings: { ...DEFAULT_APP_SETTINGS, activeBookId: 'b1' },
+    selectedDocumentId: 'b1',
+    settings: { ...DEFAULT_APP_SETTINGS, activeDocumentId: 'b1' },
     narration: {
       ...initial.narration,
       ...overrides,
@@ -119,7 +120,7 @@ describe('PlayerBar', () => {
       supported: true,
       configured: true,
       statusMessage: 'OpenRouter · online',
-      bookId: 'b1',
+      documentId: 'b1',
       bookTitle: 'Database Internals',
       chapterId: 'c2',
       chapterTitle: '2. B-Tree Basics',
@@ -161,7 +162,7 @@ describe('PlayerBar', () => {
       supported: true,
       configured: true,
       statusMessage: 'OpenRouter · online',
-      bookId: 'b1',
+      documentId: 'b1',
       bookTitle: 'Database Internals',
       chapterId: 'c2',
       chapterTitle: '2. B-Tree Basics',
@@ -217,7 +218,7 @@ describe('PlayerBar', () => {
       configured: false,
       statusMessage:
         "OpenRouter isn't configured. Add an API key in Settings → Speech.",
-      bookId: 'b1',
+      documentId: 'b1',
       bookTitle: 'Database Internals',
       providerId: 'openrouter',
       status: 'idle',

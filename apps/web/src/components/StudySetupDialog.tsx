@@ -32,7 +32,7 @@ const LENGTH_OPTIONS = [5, 8, 10] as const;
 export interface StudySetupDialogProps {
   open: boolean;
   onClose: () => void;
-  bookId: string;
+  documentId: string;
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
@@ -46,7 +46,7 @@ export interface StudySetupDialogProps {
 export function StudySetupDialog({
   open,
   onClose,
-  bookId,
+  documentId,
   contentHash,
   chapters,
   figures,
@@ -267,7 +267,7 @@ export function StudySetupDialog({
       setCapabilities(runtimeCapabilities);
       const codingEnabled = scopeHasCode && includeCoding;
       const assessment = await generateStudyAssessment({
-        bookId,
+        documentId,
         contentHash,
         chapters,
         figures,

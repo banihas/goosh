@@ -54,7 +54,7 @@ import {
 } from './systemSpeech';
 
 export interface NarrationLocation {
-  bookId: string;
+  documentId: string;
   chapterId: string;
   chapterTitle: string;
   paragraphId: string;
@@ -71,7 +71,7 @@ export interface NarrationEngineHooks {
 }
 
 export interface NarrationLoadInput {
-  bookId: string;
+  documentId: string;
   bookTitle: string;
   chapters: StoredChapter[];
   textFilter: TextFilterSettings;
@@ -117,7 +117,7 @@ const EMPTY_STATE: NarrationState = {
   supported: false,
   configured: false,
   statusMessage: 'Narration is not configured.',
-  bookId: null,
+  documentId: null,
   bookTitle: null,
   chapterId: null,
   chapterTitle: null,
@@ -199,7 +199,7 @@ export class NarrationEngine {
   private settings: TtsSettings;
   private credentials: Record<TtsProviderId, boolean>;
 
-  private bookId: string | null = null;
+  private documentId: string | null = null;
   private bookTitle: string | null = null;
   private segments: TtsSegment[] = [];
   private sentences: NarrationSentence[] = [];
@@ -324,10 +324,10 @@ export class NarrationEngine {
 
   load(input: NarrationLoadInput): void {
     this.cancelAll();
-    this.bookId = input.bookId;
+    this.documentId = input.documentId;
     this.bookTitle = input.bookTitle;
     this.settings = normalizeTtsSettings(input.settings);
-    this.segments = buildTtsSegments(input.bookId, input.chapters, input.textFilter);
+    this.segments = buildTtsSegments(input.documentId, input.chapters, input.textFilter);
     this.rebuildTimeline();
     this.status = 'idle';
     this.started = false;
@@ -537,12 +537,12 @@ export class NarrationEngine {
     const segment =
       this.segments[currentSegmentIndexFrom(this.segments, sentence, this.currentSegmentIndex)] ??
       null;
-    const providerId = this.bookId ? this.settings.providerId : null;
-    const model = this.bookId ? this.resolveModel() : null;
+    const providerId = this.documentId ? this.settings.providerId : null;
+    const model = this.documentId ? this.resolveModel() : null;
     const voice =
-      this.bookId && sentence
+      this.documentId && sentence
         ? this.voiceForSegment(sentence.segmentIndex)
-        : this.bookId
+        : this.documentId
           ? this.primaryVoice()
           : null;
     const playing = this.status === 'playing' || this.status === 'buffering';
@@ -557,7 +557,7 @@ export class NarrationEngine {
       supported: this.isSystem() ? speechSupported() : true,
       configured: this.configured(),
       statusMessage: this.statusMessage(),
-      bookId: this.bookId,
+      documentId: this.documentId,
       bookTitle: this.bookTitle,
       chapterId: sentence?.chapterId ?? null,
       chapterTitle: sentence?.chapterTitle ?? null,
@@ -565,7 +565,7 @@ export class NarrationEngine {
       unitIndex: this.currentSentenceIndex,
       unitCount: this.sentences.length,
       playing,
-      started: this.started || (this.bookId !== null && this.status !== 'idle'),
+      started: this.started || (this.documentId !== null && this.status !== 'idle'),
       rate: this.settings.speed,
       activeText: sentence?.text ?? segment?.text ?? '',
       activeChapterTitle: sentence?.chapterTitle ?? '',
@@ -635,9 +635,9 @@ export class NarrationEngine {
 
   currentLocation(): NarrationLocation | null {
     const sentence = this.sentences[this.currentSentenceIndex];
-    if (!sentence || !this.bookId) return null;
+    if (!sentence || !this.documentId) return null;
     return {
-      bookId: this.bookId,
+      documentId: this.documentId,
       chapterId: sentence.chapterId,
       chapterTitle: sentence.chapterTitle,
       paragraphId: sentence.paragraphId,
@@ -657,7 +657,7 @@ export class NarrationEngine {
       location.chapterId &&
       location.paragraphId
     ) {
-      const key = `${location.bookId}:${location.paragraphId}:${location.index}`;
+      const key = `${location.documentId}:${location.paragraphId}:${location.index}`;
       if (key !== this.lastLocationKey) {
         this.lastLocationKey = key;
         this.hooks.onLocation?.(location);
@@ -943,7 +943,7 @@ export class NarrationEngine {
       );
     }
     const { audio } = await synthesizeAndStore({
-      bookId: this.bookId ?? '',
+      documentId: this.documentId ?? '',
       providerId,
       apiKey,
       model,
@@ -1001,7 +1001,7 @@ export class NarrationEngine {
   /* ---------- Playback control ---------- */
 
   play(): void {
-    if (!this.bookId || this.segments.length === 0) return;
+    if (!this.documentId || this.segments.length === 0) return;
     if (this.status === 'playing' || this.status === 'buffering') return;
     if (this.status === 'paused') {
       if (!this.isSystem() && this.audio) {
@@ -1030,7 +1030,7 @@ export class NarrationEngine {
   }
 
   pause(): void {
-    if (!this.bookId) return;
+    if (!this.documentId) return;
     if (this.boundaryPauseTimer !== null) {
       clearTimeout(this.boundaryPauseTimer);
       this.boundaryPauseTimer = null;
@@ -1070,7 +1070,7 @@ export class NarrationEngine {
   stop(): void {
     this.cancelAll();
     this.clearSleep();
-    this.bookId = null;
+    this.documentId = null;
     this.bookTitle = null;
     this.segments = [];
     this.sentences = [];
@@ -1089,7 +1089,7 @@ export class NarrationEngine {
   }
 
   retry(): void {
-    if (!this.bookId) return;
+    if (!this.documentId) return;
     void this.beginSentence(this.currentSentenceIndex);
   }
 
@@ -1100,7 +1100,7 @@ export class NarrationEngine {
       modelId: '',
       voiceId: '',
     });
-    if (!this.bookId || this.segments.length === 0) {
+    if (!this.documentId || this.segments.length === 0) {
       this.emit();
       return;
     }
@@ -1174,7 +1174,7 @@ export class NarrationEngine {
   }
 
   jumpToSentence(target: number): void {
-    if (!this.bookId || this.sentences.length === 0) return;
+    if (!this.documentId || this.sentences.length === 0) return;
     const index = clamp(target, 0, this.sentences.length - 1);
     if (this.status === 'idle') {
       this.currentSentenceIndex = index;
@@ -1221,7 +1221,7 @@ export class NarrationEngine {
   }
 
   seekTo(positionMs: number): void {
-    if (!this.bookId || this.status === 'idle') return;
+    if (!this.documentId || this.status === 'idle') return;
     const target = Math.max(0, positionMs);
     if (!this.isSystem() && this.audio && this.durationMs && this.durationMs > 0) {
       const clamped = clamp(target, 0, this.durationMs);
@@ -1730,11 +1730,11 @@ export class NarrationEngine {
   }
 
   private finishBook(): void {
-    const finishedBookId = this.bookId;
+    const finishedBookId = this.documentId;
     const speed = this.settings.speed;
     this.cancelAll();
     this.clearSleep();
-    this.bookId = finishedBookId;
+    this.documentId = finishedBookId;
     this.status = 'idle';
     this.started = false;
     this.completed = true;

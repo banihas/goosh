@@ -1,4 +1,4 @@
-export const PALETTE_GROUP_ORDER = ['Go to', 'Reader', 'Books', 'Library', 'Help'];
+export const PALETTE_GROUP_ORDER = ['Go to', 'Reader', 'Documents', 'Library', 'Help'];
 
 export interface PaletteCommand {
   id: string;

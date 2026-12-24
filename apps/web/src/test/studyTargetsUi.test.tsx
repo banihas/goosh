@@ -5,8 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
-  type Book,
-  type BookDetails,
+  type Document,
+  type DocumentDetails,
   type Paragraph,
   type StoredChapter,
   type TocEntry,
@@ -27,7 +27,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind,
@@ -44,7 +44,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -102,9 +102,10 @@ function fixture() {
     tocEntry('t6', 'Searching', 1, 6, 'c2', 'c2p3'),
   ];
   const now = 1;
-  const book: Book = {
+  const book: Document = {
     id: 'b1',
-    title: 'Study Book',
+    format: 'pdf',
+    title: 'Study Document',
     author: 'Ada Reader',
     fileName: 'study.pdf',
     contentHash: 'hash-b1',
@@ -124,8 +125,8 @@ function fixture() {
     progressChapterTitle: null,
     sample: false,
   };
-  const details: BookDetails = {
-    bookId: 'b1',
+  const details: DocumentDetails = {
+    documentId: 'b1',
     chapters,
     figures: [],
     readingPosition: null,
@@ -211,15 +212,15 @@ describe('Study setup target picker', () => {
     const { chapters, toc, book, details } = fixture();
     const current = useAppStore.getState();
     useAppStore.setState({
-      books: [book],
+      documents: [book],
       details,
       detailsLoading: false,
       settings: {
         ...DEFAULT_APP_SETTINGS,
         ...current.settings,
-        activeBookId: 'b1',
+        activeDocumentId: 'b1',
       },
-      selectedBookId: 'b1',
+      selectedDocumentId: 'b1',
     });
     const panel = mount(
       createElement(
@@ -227,7 +228,7 @@ describe('Study setup target picker', () => {
         { initialEntries: ['/library'] },
         createElement(ContentsStudyHeader, {
           countLabel: `${toc.length} entries`,
-          bookId: book.id,
+          documentId: book.id,
           contentHash: book.contentHash,
           chapters,
           figures: details.figures,

@@ -4,7 +4,7 @@ import { isStudyableChapter } from '../lib/study/material';
 import { StudySetupDialog } from './StudySetupDialog';
 
 export interface StudyLauncherProps {
-  bookId: string;
+  documentId: string;
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
@@ -13,7 +13,7 @@ export interface StudyLauncherProps {
 }
 
 export function StudyLauncher({
-  bookId,
+  documentId,
   contentHash,
   chapters,
   figures,
@@ -76,7 +76,7 @@ export function StudyLauncher({
       <StudySetupDialog
         open={setupOpen}
         onClose={() => setSetupOpen(false)}
-        bookId={bookId}
+        documentId={documentId}
         contentHash={contentHash}
         chapters={chapters}
         figures={figures}

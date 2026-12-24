@@ -39,9 +39,9 @@ export function ImportPage() {
   const handleFiles = async (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
-      const bookId = await importFile(file, {});
-      if (bookId) {
-        navigate(`/reader/${bookId}`);
+      const documentId = await importFile(file, {});
+      if (documentId) {
+        navigate(`/reader/${documentId}`);
         return;
       }
     }
@@ -58,13 +58,13 @@ export function ImportPage() {
   }, []);
 
   const importSampleAndOpen = async () => {
-    const bookId = await importSample();
-    if (bookId) navigate(`/reader/${bookId}`);
+    const documentId = await importSample();
+    if (documentId) navigate(`/reader/${documentId}`);
   };
 
   const runOcrAndOpen = async () => {
-    const bookId = await importFileWithOcr();
-    if (bookId) navigate(`/reader/${bookId}`);
+    const documentId = await importFileWithOcr();
+    if (documentId) navigate(`/reader/${documentId}`);
   };
 
   const error = importUi.error;
@@ -189,9 +189,9 @@ export function ImportPage() {
           <h2>{error.title}</h2>
           <p>{error.message}</p>
           <div className="import-error-actions">
-            {error.existingBookId ? (
+            {error.existingDocumentId ? (
               <Link
-                to={`/reader/${error.existingBookId}`}
+                to={`/reader/${error.existingDocumentId}`}
                 className="btn btn-primary btn-sm"
                 onClick={clearImportError}
               >

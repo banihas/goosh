@@ -9,17 +9,17 @@ import type {
 import {
   audioCacheUsageRaw,
   clearAudioCache,
-  deleteAudioCacheForBook,
+  deleteAudioCacheForDocument,
   getCachedAudio,
   getCachedAudio as lookupCachedAudio,
-  listBooks,
+  listDocuments,
   pruneAudioCache,
   putCachedAudio,
 } from '../storage';
 import { TtsProviderError, synthesizeCloud } from './providers';
 
 export interface SynthesisRequest {
-  bookId: string;
+  documentId: string;
   providerId: TtsProviderId;
   apiKey: string;
   model: TtsModel;
@@ -56,7 +56,7 @@ export async function synthesizeAndStore(
   });
   const row: CachedTtsAudio = {
     cacheKey: request.cacheKey,
-    bookId: request.bookId,
+    documentId: request.documentId,
     providerId: request.providerId,
     modelId: request.model.id,
     voiceId: request.voice?.id ?? '',
@@ -74,12 +74,12 @@ export async function synthesizeAndStore(
 }
 
 export async function narrationCacheUsage(): Promise<TtsCacheUsage[]> {
-  const [raw, books] = await Promise.all([audioCacheUsageRaw(), listBooks()]);
-  const titles = new Map(books.map((book) => [book.id, book.title]));
+  const [raw, documents] = await Promise.all([audioCacheUsageRaw(), listDocuments()]);
+  const titles = new Map(documents.map((book) => [book.id, book.title]));
   return raw
     .map((entry) => ({
-      bookId: entry.bookId,
-      bookTitle: titles.get(entry.bookId) ?? 'Removed book',
+      documentId: entry.documentId,
+      bookTitle: titles.get(entry.documentId) ?? 'Removed book',
       clipCount: entry.clipCount,
       bytes: entry.bytes,
     }))
@@ -99,13 +99,13 @@ export async function clearNarrationCache(): Promise<void> {
   await clearAudioCache();
 }
 
-export async function removeBookNarrationCache(bookId: string): Promise<number> {
-  return deleteAudioCacheForBook(bookId);
+export async function removeDocumentNarrationCache(documentId: string): Promise<number> {
+  return deleteAudioCacheForDocument(documentId);
 }
 
 export async function pruneNarrationCache(): Promise<number> {
-  const books = await listBooks();
-  return pruneAudioCache(new Set(books.map((book) => book.id)));
+  const documents = await listDocuments();
+  return pruneAudioCache(new Set(documents.map((book) => book.id)));
 }
 
 export function formatCacheBytes(bytes: number): string {

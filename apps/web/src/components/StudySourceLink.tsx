@@ -3,13 +3,13 @@ import type { StudySourceAnchor } from '../types';
 import { Icon } from './Icons';
 
 export function StudySourceLink({
-  bookId,
+  documentId,
   anchor,
 }: {
-  bookId: string;
+  documentId: string;
   anchor: StudySourceAnchor;
 }) {
-  const to = `/reader/${encodeURIComponent(bookId)}?chapter=${encodeURIComponent(
+  const to = `/reader/${encodeURIComponent(documentId)}?chapter=${encodeURIComponent(
     anchor.chapterId,
   )}&paragraph=${encodeURIComponent(anchor.paragraphId)}`;
   return (

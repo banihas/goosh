@@ -26,7 +26,7 @@ export interface SqlInspectionSnapshot {
 
 export interface StudyCodingWorkspaceProps {
   question: StudyCodingQuestion;
-  bookId: string;
+  documentId: string;
   codeText: string;
   onChangeCode: (code: string) => void;
   preview: StudyCodingResult | null;
@@ -318,10 +318,10 @@ function OutputPreview({ label, text }: { label: string; text: string }) {
 
 export function StudyCodingSolutionPanel({
   question,
-  bookId,
+  documentId,
 }: {
   question: StudyCodingQuestion;
-  bookId: string;
+  documentId: string;
 }) {
   return (
     <section className="study-coding-solution" aria-label="Solution">
@@ -341,7 +341,7 @@ export function StudyCodingSolutionPanel({
           </p>
         ) : null}
       </div>
-      <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
+      <StudySourceLink documentId={documentId} anchor={question.sourceAnchor} />
     </section>
   );
 }
@@ -354,7 +354,7 @@ export function StudyCodingSolutionPanel({
  */
 export function StudyCodingWorkspace({
   question,
-  bookId,
+  documentId,
   codeText,
   onChangeCode,
   preview,
@@ -551,7 +551,7 @@ export function StudyCodingWorkspace({
 
         <section className="study-coding-workbench" aria-label="Hands-on workbench">
           {showSolution ? (
-            <StudyCodingSolutionPanel question={question} bookId={bookId} />
+            <StudyCodingSolutionPanel question={question} documentId={documentId} />
           ) : (
             <>
               <StudyCodeEditor

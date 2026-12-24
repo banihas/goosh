@@ -26,7 +26,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind,
@@ -43,7 +43,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -264,11 +264,11 @@ describe('book exercises in generation prompts and selection', () => {
       availableLanguages: [],
       exercises,
     })[1].content;
-    expect(prompt).toContain('Book exercises already present in this material');
+    expect(prompt).toContain('Document exercises already present in this material');
     expect(prompt).toContain('PRIMARY question source');
     expect(prompt).toContain('What does a table store?');
     expect(prompt).toContain(
-      'Book solution (use this as the reference answer/solution and explanation',
+      'Document solution (use this as the reference answer/solution and explanation',
     );
     expect(prompt).toContain('A table stores records as rows.');
     expect(prompt).toContain(
@@ -280,7 +280,7 @@ describe('book exercises in generation prompts and selection', () => {
       availableLanguages: [],
     })[1].content;
     expect(noExercisePrompt).not.toContain('PRIMARY question source');
-    expect(noExercisePrompt).not.toContain('Book solution');
+    expect(noExercisePrompt).not.toContain('Document solution');
   });
 
   it('generates from book exercises with source anchors on the exercise paragraph', async () => {
@@ -324,7 +324,7 @@ describe('book exercises in generation prompts and selection', () => {
     }) as unknown as typeof fetch;
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b1',
+      documentId: 'b1',
       contentHash: 'hash-b1',
       chapters,
       targetChapterId: 'c1',

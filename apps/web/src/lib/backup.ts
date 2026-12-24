@@ -4,7 +4,8 @@ import {
   DEFAULT_READER_SETTINGS,
   DEFAULT_TEXT_FILTER,
   type AppSettings,
-  type Book,
+  type Document,
+  type DocumentFormat,
   type Highlight,
   type HighlightColor,
   type LibraryPrefs,
@@ -14,8 +15,8 @@ import {
 } from '../types';
 import {
   listBookmarks,
-  listBooks,
-  listCollectionBooks,
+  listDocuments,
+  listCollectionDocuments,
   listCollections,
   listHighlights,
   listReadingQueue,
@@ -38,11 +39,14 @@ import { normalizeTtsSettings, ttsSettingsFromJson, ttsSettingsToJson } from './
 import { parseJsonOption } from './effect/schema';
 
 export const BACKUP_FORMAT = 'goosh.backup';
-export const BACKUP_VERSION = 2;
-/** Version 1 files are still accepted; they simply carry no review records. */
-export const SUPPORTED_BACKUP_VERSIONS = [1, 2] as const;
+export const BACKUP_VERSION = 3;
+/**
+ * Older files stay importable: v1 carries no review records, v2 carries no
+ * note formats/content. Documents without a `format` import as PDFs.
+ */
+export const SUPPORTED_BACKUP_VERSIONS = [1, 2, 3] as const;
 export const BACKUP_NOTE =
-  'Local library metadata, annotations, collections, reading queue, chapter-check review progress, and settings. PDF files, caches, and API keys are never included.';
+  'Local library metadata, Markdown notes, annotations, collections, reading queue, chapter-check review progress, and settings. PDF files, caches, and API keys are never included.';
 
 const SENSITIVE_KEYS = new Set([
   'apikey',
@@ -58,6 +62,8 @@ const SENSITIVE_KEYS = new Set([
 
 export interface BackupBook {
   id: string;
+  /** New in v3; older backups omit it and import as PDF documents. */
+  format?: DocumentFormat;
   title: string;
   author: string;
   pageCount: number;
@@ -70,6 +76,17 @@ export interface BackupBook {
   collection?: string | null;
   sample?: boolean;
   hasLocalPdf?: boolean;
+  /** Inline Markdown source for note documents (v3+). */
+  content?: string;
+  wordCount?: number;
+  sourceRefs?: Array<{
+    documentId: string;
+    chapterId: string;
+    paragraphId: string;
+    start: number;
+    end: number;
+    page?: number;
+  }>;
 }
 
 export interface BackupPosition {
@@ -161,6 +178,14 @@ export interface BackupSettings {
   libraryJson: string | null;
 }
 
+/** Review wire records keep the legacy `bookId` key used by backup files. */
+export type BackupReviewCard = Omit<StudyReviewCard, 'documentId'> & {
+  bookId: string;
+};
+export type BackupReviewEvent = Omit<StudyReviewEvent, 'documentId'> & {
+  bookId: string;
+};
+
 export interface BackupData {
   books: BackupBook[];
   readingPositions: BackupPosition[];
@@ -172,8 +197,8 @@ export interface BackupData {
   collections: BackupCollection[];
   collectionBooks: BackupCollectionBook[];
   readingQueue: BackupQueueItem[];
-  reviewCards: StudyReviewCard[];
-  reviewEvents: StudyReviewEvent[];
+  reviewCards: BackupReviewCard[];
+  reviewEvents: BackupReviewEvent[];
   settings: BackupSettings;
 }
 
@@ -331,20 +356,20 @@ export async function buildBackupData(
   const [
     allBooks,
     collections,
-    collectionBooks,
+    collectionDocuments,
     queue,
     reviewCards,
     reviewEvents,
   ] = await Promise.all([
-    listBooks(),
+    listDocuments(),
     listCollections(),
-    listCollectionBooks(),
+    listCollectionDocuments(),
     listReadingQueue(),
     listReviewCards(),
     listReviewEvents(),
   ]);
-  const activeBooks = allBooks.filter((book) => (book.deletedAt ?? null) === null);
-  const activeIds = new Set(activeBooks.map((book) => book.id));
+  const activeDocuments = allBooks.filter((book) => (book.deletedAt ?? null) === null);
+  const activeIds = new Set(activeDocuments.map((book) => book.id));
   const collectionIds = new Set(collections.map((collection) => collection.id));
 
   const readingPositions: BackupPosition[] = [];
@@ -353,7 +378,7 @@ export async function buildBackupData(
   const bookmarks: BackupBookmark[] = [];
   const notes: BackupNote[] = [];
 
-  for (const book of activeBooks) {
+  for (const book of activeDocuments) {
     const [reading, listening, bookHighlights, bookBookmarks] = await Promise.all([
       getPosition(book.id, 'reading'),
       getPosition(book.id, 'listening'),
@@ -427,8 +452,9 @@ export async function buildBackupData(
   }
 
   return {
-    books: activeBooks.map((book) => ({
+    books: activeDocuments.map((book) => ({
       id: book.id,
+      format: book.format,
       title: book.title,
       author: book.author,
       pageCount: book.pageCount,
@@ -441,6 +467,9 @@ export async function buildBackupData(
       collection: book.collection,
       sample: book.sample,
       hasLocalPdf: book.hasLocalPdf !== false,
+      ...(book.content !== undefined ? { content: book.content } : {}),
+      ...(book.wordCount !== undefined ? { wordCount: book.wordCount } : {}),
+      ...(book.sourceRefs !== undefined ? { sourceRefs: book.sourceRefs } : {}),
     })),
     readingPositions,
     listeningPositions,
@@ -454,25 +483,29 @@ export async function buildBackupData(
       createdAt: collection.createdAt,
       updatedAt: collection.updatedAt,
     })),
-    collectionBooks: collectionBooks
+    collectionBooks: collectionDocuments
       .filter(
         (entry) =>
-          activeIds.has(entry.bookId) && collectionIds.has(entry.collectionId),
+          activeIds.has(entry.documentId) && collectionIds.has(entry.collectionId),
       )
       .map((entry) => ({
         collectionId: entry.collectionId,
-        bookId: entry.bookId,
+        bookId: entry.documentId,
         addedAt: entry.addedAt,
       })),
     readingQueue: queue
-      .filter((item) => activeIds.has(item.bookId))
+      .filter((item) => activeIds.has(item.documentId))
       .map((item) => ({
-        bookId: item.bookId,
+        bookId: item.documentId,
         position: item.position,
         addedAt: item.addedAt,
       })),
-    reviewCards: reviewCards.filter((card) => activeIds.has(card.bookId)),
-    reviewEvents: reviewEvents.filter((event) => activeIds.has(event.bookId)),
+    reviewCards: reviewCards
+      .filter((card) => activeIds.has(card.documentId))
+      .map(({ documentId, ...rest }) => ({ ...rest, bookId: documentId })),
+    reviewEvents: reviewEvents
+      .filter((event) => activeIds.has(event.documentId))
+      .map(({ documentId, ...rest }) => ({ ...rest, bookId: documentId })),
     settings: {
       readerJson: readerSettingsForBackup(settings.reader),
       ttsJson: ttsSettingsToJson(settings.tts),
@@ -639,6 +672,81 @@ function optionalStringArray(value: unknown): string[] | undefined {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
+function parseBackupSourceRefs(
+  ctx: ValidationContext,
+  value: unknown,
+  context: string,
+): BackupBook['sourceRefs'] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    ctx.add(`${context} is invalid.`);
+    return undefined;
+  }
+  const refs: NonNullable<BackupBook['sourceRefs']> = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const raw = value[index];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      ctx.add(`${context}[${index}] is invalid.`);
+      continue;
+    }
+    const record = raw as Record<string, unknown>;
+    const documentId = parseString(
+      ctx,
+      record.documentId,
+      `${context}[${index}].documentId`,
+    );
+    const chapterId = parseString(
+      ctx,
+      record.chapterId,
+      `${context}[${index}].chapterId`,
+      true,
+    );
+    const paragraphId = parseString(
+      ctx,
+      record.paragraphId,
+      `${context}[${index}].paragraphId`,
+      true,
+    );
+    const start = parseInteger(
+      ctx,
+      record.start,
+      `${context}[${index}].start`,
+      { min: 0 },
+    );
+    const end = parseInteger(
+      ctx,
+      record.end,
+      `${context}[${index}].end`,
+      { min: 0 },
+    );
+    const page =
+      record.page === undefined
+        ? undefined
+        : parseInteger(ctx, record.page, `${context}[${index}].page`, {
+            min: 1,
+          });
+    if (
+      !documentId ||
+      chapterId === undefined ||
+      paragraphId === undefined ||
+      start === undefined ||
+      end === undefined ||
+      (record.page !== undefined && page === undefined)
+    ) {
+      continue;
+    }
+    refs.push({
+      documentId,
+      chapterId,
+      paragraphId,
+      start,
+      end: Math.max(start, end),
+      ...(page !== undefined ? { page } : {}),
+    });
+  }
+  return refs;
+}
+
 const BackupEnvelopeSchema = Schema.Struct({
   format: Schema.optional(Schema.Unknown),
   version: Schema.optional(Schema.Unknown),
@@ -677,7 +785,7 @@ export function parseBackupJson(raw: string): BackupParseResult {
     return {
       ok: false,
       errors: [
-        `This backup uses version ${top.version}. This version of Goosh supports backup versions 1 and ${BACKUP_VERSION}.`,
+        `This backup uses version ${top.version}. This version of Goosh supports backup versions ${SUPPORTED_BACKUP_VERSIONS.join(', ')}.`,
       ],
     };
   }
@@ -719,8 +827,39 @@ export function parseBackupJson(raw: string): BackupParseResult {
     ) {
       continue;
     }
+    const rawFormat = item.format;
+    if (
+      rawFormat !== undefined &&
+      (typeof rawFormat !== 'string' ||
+        ![
+          'pdf',
+          'epub',
+          'markdown',
+          'html',
+          'docx',
+          'text',
+          'image',
+        ].includes(rawFormat))
+    ) {
+      ctx.add(`${context}.format is invalid.`);
+    }
+    const format =
+      typeof rawFormat === 'string' &&
+      ['pdf', 'epub', 'markdown', 'html', 'docx', 'text', 'image'].includes(
+        rawFormat,
+      )
+        ? (rawFormat as DocumentFormat)
+        : undefined;
+    const content =
+      typeof item.content === 'string' ? item.content : undefined;
+    const wordCount =
+      typeof item.wordCount === 'number' && Number.isFinite(item.wordCount)
+        ? Math.max(0, Math.floor(item.wordCount))
+        : undefined;
+    const sourceRefs = parseBackupSourceRefs(ctx, item.sourceRefs, `${context}.sourceRefs`);
     books.push({
       id,
+      ...(format ? { format } : {}),
       title: titleRaw.trim() || 'Untitled',
       author: authorRaw,
       pageCount,
@@ -738,6 +877,9 @@ export function parseBackupJson(raw: string): BackupParseResult {
             : undefined,
       sample: item.sample === true,
       hasLocalPdf: item.hasLocalPdf !== false,
+      ...(content !== undefined ? { content } : {}),
+      ...(wordCount !== undefined ? { wordCount } : {}),
+      ...(sourceRefs !== undefined ? { sourceRefs } : {}),
     });
   }
 
@@ -1054,7 +1196,7 @@ export function parseBackupJson(raw: string): BackupParseResult {
     return value as StudyReviewCard['language'];
   };
 
-  const reviewCards: StudyReviewCard[] = [];
+  const reviewCards: BackupReviewCard[] = [];
   for (const item of parseList(ctx, data.reviewCards, 'reviewCards')) {
     const index = reviewCards.length;
     const context = `data.reviewCards[${index}]`;
@@ -1224,7 +1366,7 @@ export function parseBackupJson(raw: string): BackupParseResult {
     });
   }
 
-  const reviewEvents: StudyReviewEvent[] = [];
+  const reviewEvents: BackupReviewEvent[] = [];
   for (const item of parseList(ctx, data.reviewEvents, 'reviewEvents')) {
     const index = reviewEvents.length;
     const context = `data.reviewEvents[${index}]`;
@@ -1471,86 +1613,97 @@ export async function restoreBackup(
   const db = await openGooshDb();
   const tx = db.transaction(
     [
-      'books',
+      'documents',
       'positions',
       'highlights',
       'bookmarks',
       'collections',
-      'collectionBooks',
+      'collectionDocuments',
       'readingQueue',
       'studyReviewCards',
       'studyReviewEvents',
     ],
     'readwrite',
   );
-  const booksStore = tx.objectStore('books');
+  const booksStore = tx.objectStore('documents');
   const positionsStore = tx.objectStore('positions');
   const highlightsStore = tx.objectStore('highlights');
   const bookmarksStore = tx.objectStore('bookmarks');
   const collectionsStore = tx.objectStore('collections');
-  const collectionBooksStore = tx.objectStore('collectionBooks');
+  const collectionBooksStore = tx.objectStore('collectionDocuments');
   const queueStore = tx.objectStore('readingQueue');
   const reviewCardsStore = tx.objectStore('studyReviewCards');
   const reviewEventsStore = tx.objectStore('studyReviewEvents');
 
-  const existingBooks = await booksStore.getAll();
-  const existingById = new Map(existingBooks.map((book) => [book.id, book]));
+  const existingDocuments = await booksStore.getAll();
+  const existingById = new Map(existingDocuments.map((book) => [book.id, book]));
   const existingByHash = new Map(
-    existingBooks.map((book) => [book.contentHash, book]),
+    existingDocuments.map((book) => [book.contentHash, book]),
   );
   const now = Date.now();
   const localIdByBackupId = new Map<string, string>();
   let booksAdded = 0;
   let booksUpdated = 0;
 
-  for (const backupBook of data.books) {
+  for (const backupDocument of data.books) {
     const existing =
-      existingById.get(backupBook.id) ??
-      (backupBook.contentHash
-        ? existingByHash.get(backupBook.contentHash)
+      existingById.get(backupDocument.id) ??
+      (backupDocument.contentHash
+        ? existingByHash.get(backupDocument.contentHash)
         : undefined);
     if (existing) {
-      const updated: Book = {
+      const updated: Document = {
         ...existing,
-        title: backupBook.title,
-        author: backupBook.author,
-        fileName: backupBook.sourceFileName || existing.fileName,
-        pageCount: backupBook.pageCount,
-        lastOpenedAt: backupBook.lastOpenedAt ?? existing.lastOpenedAt,
+        ...(backupDocument.format ? { format: backupDocument.format } : {}),
+        title: backupDocument.title,
+        author: backupDocument.author,
+        fileName: backupDocument.sourceFileName || existing.fileName,
+        pageCount: backupDocument.pageCount,
+        lastOpenedAt: backupDocument.lastOpenedAt ?? existing.lastOpenedAt,
         updatedAt: now,
         deletedAt: null,
         dirty: true,
-        ...(backupBook.description !== undefined
-          ? { description: backupBook.description }
+        ...(backupDocument.description !== undefined
+          ? { description: backupDocument.description }
           : {}),
-        ...(backupBook.tags !== undefined ? { tags: backupBook.tags } : {}),
-        ...(backupBook.collection !== undefined
-          ? { collection: backupBook.collection }
+        ...(backupDocument.tags !== undefined ? { tags: backupDocument.tags } : {}),
+        ...(backupDocument.collection !== undefined
+          ? { collection: backupDocument.collection }
+          : {}),
+        ...(backupDocument.content !== undefined
+          ? { content: backupDocument.content }
+          : {}),
+        ...(backupDocument.wordCount !== undefined
+          ? { wordCount: backupDocument.wordCount }
+          : {}),
+        ...(backupDocument.sourceRefs !== undefined
+          ? { sourceRefs: backupDocument.sourceRefs }
           : {}),
       };
       await booksStore.put(updated);
       existingById.set(updated.id, updated);
       existingByHash.set(updated.contentHash, updated);
-      localIdByBackupId.set(backupBook.id, updated.id);
+      localIdByBackupId.set(backupDocument.id, updated.id);
       booksUpdated++;
     } else {
-      const contentHash = backupBook.contentHash ?? backupBook.id;
-      let id = backupBook.id;
+      const contentHash = backupDocument.contentHash ?? backupDocument.id;
+      let id = backupDocument.id;
       if (existingById.has(id)) id = `bk_${contentHash.slice(0, 20)}`;
-      const created: Book = {
+      const created: Document = {
         id,
-        title: backupBook.title,
-        author: backupBook.author,
-        fileName: backupBook.sourceFileName,
+        format: backupDocument.format ?? 'pdf',
+        title: backupDocument.title,
+        author: backupDocument.author,
+        fileName: backupDocument.sourceFileName,
         contentHash,
-        pageCount: backupBook.pageCount,
+        pageCount: backupDocument.pageCount,
         coverDataUrl: null,
-        description: backupBook.description ?? '',
-        tags: backupBook.tags ?? [],
-        collection: backupBook.collection ?? null,
-        createdAt: backupBook.addedAt,
+        description: backupDocument.description ?? '',
+        tags: backupDocument.tags ?? [],
+        collection: backupDocument.collection ?? null,
+        createdAt: backupDocument.addedAt,
         updatedAt: now,
-        lastOpenedAt: backupBook.lastOpenedAt,
+        lastOpenedAt: backupDocument.lastOpenedAt,
         listenedAt: null,
         sizeBytes: 0,
         pdfBytes: new ArrayBuffer(0),
@@ -1558,20 +1711,29 @@ export async function restoreBackup(
         progressPercent: 0,
         progressChapterTitle: null,
         finished: false,
-        sample: backupBook.sample === true,
+        sample: backupDocument.sample === true,
         hasLocalPdf: false,
         dirty: true,
         deletedAt: null,
+        ...(backupDocument.content !== undefined
+          ? { content: backupDocument.content }
+          : {}),
+        ...(backupDocument.wordCount !== undefined
+          ? { wordCount: backupDocument.wordCount }
+          : {}),
+        ...(backupDocument.sourceRefs !== undefined
+          ? { sourceRefs: backupDocument.sourceRefs }
+          : {}),
       };
       await booksStore.put(created);
       existingById.set(created.id, created);
       existingByHash.set(created.contentHash, created);
-      localIdByBackupId.set(backupBook.id, created.id);
+      localIdByBackupId.set(backupDocument.id, created.id);
       booksAdded++;
     }
   }
 
-  const localBook = (backupBookId: string): Book | undefined => {
+  const localBook = (backupBookId: string): Document | undefined => {
     const id = localIdByBackupId.get(backupBookId) ?? backupBookId;
     const book = existingById.get(id);
     return book && (book.deletedAt ?? null) === null ? book : undefined;
@@ -1587,7 +1749,7 @@ export async function restoreBackup(
       if (!book) continue;
       const row = {
         id: `${book.id}:${kind}`,
-        bookId: book.id,
+        documentId: book.id,
         kind,
         chapterId: item.chapterId,
         paragraphId: item.paragraphId,
@@ -1622,7 +1784,7 @@ export async function restoreBackup(
     const note = notesByHighlight.get(item.id);
     const highlight: Highlight = {
       id: item.id,
-      bookId: book.id,
+      documentId: book.id,
       chapterId: item.chapterId,
       paragraphId: item.paragraphId,
       start: item.startOffset,
@@ -1643,7 +1805,7 @@ export async function restoreBackup(
   for (const note of [...notesByHighlight.values(), ...unmatchedNotes]) {
     const book = localBook(note.bookId);
     if (!book) continue;
-    const existingHighlights = await highlightsStore.index('byBook').getAll(book.id);
+    const existingHighlights = await highlightsStore.index('byDocument').getAll(book.id);
     const matching = existingHighlights.find(
       (highlight) =>
         highlight.id === note.highlightId ||
@@ -1662,7 +1824,7 @@ export async function restoreBackup(
     } else {
       await highlightsStore.put({
         id: note.id,
-        bookId: book.id,
+        documentId: book.id,
         chapterId: note.chapterId,
         paragraphId: note.paragraphId,
         start: note.startOffset,
@@ -1685,7 +1847,7 @@ export async function restoreBackup(
     if (!book) continue;
     await bookmarksStore.put({
       id: item.id,
-      bookId: book.id,
+      documentId: book.id,
       chapterId: item.chapterId,
       paragraphId: item.paragraphId,
       label: item.label?.trim() || 'Bookmark',
@@ -1732,7 +1894,7 @@ export async function restoreBackup(
       await collectionBooksStore.put({
         id,
         collectionId: collection.id,
-        bookId: book.id,
+        documentId: book.id,
         addedAt: item.addedAt,
       });
       membershipCount++;
@@ -1745,26 +1907,26 @@ export async function restoreBackup(
   const backupOrdered = [...data.readingQueue]
     .sort((a, b) => a.position - b.position)
     .map((item) => localBook(item.bookId))
-    .filter((book): book is Book => Boolean(book));
+    .filter((book): book is Document => Boolean(book));
   const seen = new Set<string>();
-  const newQueue: Array<{ bookId: string; position: number; addedAt: number }> = [];
+  const newQueue: Array<{ documentId: string; position: number; addedAt: number }> = [];
   for (const book of backupOrdered) {
     if (seen.has(book.id)) continue;
     seen.add(book.id);
     const backupItem = data.readingQueue.find((item) => item.bookId === book.id);
     newQueue.push({
-      bookId: book.id,
+      documentId: book.id,
       position: newQueue.length,
       addedAt: backupItem?.addedAt ?? now,
     });
   }
   for (const item of existingQueue) {
-    if (seen.has(item.bookId)) continue;
-    const book = existingById.get(item.bookId);
+    if (seen.has(item.documentId)) continue;
+    const book = existingById.get(item.documentId);
     if (!book || (book.deletedAt ?? null) !== null) continue;
-    seen.add(item.bookId);
+    seen.add(item.documentId);
     newQueue.push({
-      bookId: item.bookId,
+      documentId: item.documentId,
       position: newQueue.length,
       addedAt: item.addedAt,
     });
@@ -1776,14 +1938,16 @@ export async function restoreBackup(
   for (const card of data.reviewCards ?? []) {
     const book = localBook(card.bookId);
     if (!book) continue;
-    await reviewCardsStore.put({ ...card, bookId: book.id });
+    const { bookId: _bookId, ...rest } = card;
+    await reviewCardsStore.put({ ...rest, documentId: book.id });
     reviewCardCount++;
   }
   let reviewEventCount = 0;
   for (const event of data.reviewEvents ?? []) {
     const book = localBook(event.bookId);
     if (!book) continue;
-    await reviewEventsStore.put({ ...event, bookId: book.id });
+    const { bookId: _bookId, ...rest } = event;
+    await reviewEventsStore.put({ ...rest, documentId: book.id });
     reviewEventCount++;
   }
 

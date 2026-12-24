@@ -1,12 +1,13 @@
 # Goosh web (`apps/web`)
 
-The TypeScript + React web lead for Goosh: a Spotify-style desktop shell around
-Goosh's Rosé Pine ("Margin") reading room. Local-first storage, reflowed PDF
-chapters, highlights, bookmarks/notes, Text Filter, collections and reading
+The supported browser (web/PWA) client for Goosh: a quiet shelved shell around
+Goosh's Rosé Pine ("Margin") reading room and knowledge workspace. Local-first
+storage (IndexedDB `goosh-web` v5), reflowed PDF chapters, Markdown notes with
+rendered preview, highlights, bookmarks, Text Filter, collections and reading
 queue, in-book search, on-device OCR, and text-synced narration run in the
-browser. The Flutter app at the repository root remains the Android client and
-the existing Flutter web preview; shared behavior is pinned by the Rust core
-parity fixtures.
+browser; the Tauri desktop app embeds the same build. Flutter Android/web
+sources at the repository root are frozen and out of current scope; shared
+behavior is pinned by the Rust core parity fixtures.
 
 ## Requirements
 
@@ -103,14 +104,15 @@ provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
   `lib/ui/theme.dart`: official Rosé Pine palette for Rosé Pine, Rosé Pine Moon,
   and Rosé Pine Dawn reading surfaces and app chrome, spacing, radii, motion
   (reduced-motion aware), 44 px targets.
-- `src/lib/` — IndexedDB v2 persistence (`storage.ts`, migrating v1 stores),
+- `src/lib/` — IndexedDB v5 persistence (`storage.ts`, migrating v4 libraries),
   pdf.js extraction and structural analysis, code detection, Text Filter,
   narration units, device/browser speech and cloud TTS (`tts/`), Supabase sync
   (`sync/`), Goosh Ask client/chunking/citations/gateway (`rag/`), versioned
   backup/restore (`backup.ts`), annotation export
   (`annotations.ts`), in-book search (`bookSearch.ts`), OCR (`ocr.ts`,
-  `ocrExtract.ts`), command palette (`commandPalette.ts`), library/queue
-  helpers (`library.ts`), and contrast audit.
+  `ocrExtract.ts`), Markdown parsing and safe preview (`markdown.ts`),
+  note derivation/excerpt helpers (`notes.ts`), command palette
+  (`commandPalette.ts`), library/queue helpers (`library.ts`), and contrast audit.
 - `src/lib/tts/` — OpenRouter and ElevenLabs clients matching the Flutter
   request shapes and error copy, 1200-char segment chunking with Text Filter
   offsets, pronunciation dictionary mapping, 180-char browser speech chunking,

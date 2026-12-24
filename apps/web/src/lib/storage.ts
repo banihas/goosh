@@ -1,12 +1,18 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import {
+  openDB,
+  type DBSchema,
+  type IDBPDatabase,
+  type IDBPTransaction,
+  type StoreNames,
+} from 'idb';
 import { isTauriRuntime } from './platform';
 import * as tauriDb from './storageTauri';
 import type {
-  Book,
+  Document,
   Bookmark,
   CachedTtsAudio,
   Collection,
-  CollectionBook,
+  CollectionDocument,
   Figure,
   Highlight,
   ReadingPosition,
@@ -24,73 +30,287 @@ import {
 } from './study/srs';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 interface GooshDbSchema extends DBSchema {
-  books: { key: string; value: Book };
+  documents: { key: string; value: Document };
   chapters: {
     key: string;
     value: StoredChapter;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   figures: {
     key: string;
     value: Figure;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   positions: {
     key: string;
     value: ReadingPosition;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   bookmarks: {
     key: string;
     value: Bookmark;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   highlights: {
     key: string;
     value: Highlight;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   settings: { key: string; value: { key: string; value: unknown } };
   audioCache: {
     key: string;
     value: CachedTtsAudio;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   collections: { key: string; value: Collection };
-  collectionBooks: {
+  collectionDocuments: {
     key: string;
-    value: CollectionBook;
-    indexes: { byBook: string; byCollection: string };
+    value: CollectionDocument;
+    indexes: { byDocument: string; byCollection: string };
   };
   readingQueue: { key: string; value: ReadingQueueItem };
   assessments: {
     key: string;
     value: StudyAssessment;
-    indexes: { byBook: string };
+    indexes: { byDocument: string };
   };
   assessmentAttempts: {
     key: string;
     value: StudyAttempt;
-    indexes: { byBook: string; byAssessment: string };
+    indexes: { byDocument: string; byAssessment: string };
   };
   studyReviewCards: {
     key: string;
     value: StudyReviewCard;
-    indexes: { byBook: string; byAssessment: string; byDue: number };
+    indexes: { byDocument: string; byAssessment: string; byDue: number };
   };
   studyReviewEvents: {
     key: string;
     value: StudyReviewEvent;
-    indexes: { byBook: string; byCard: string };
+    indexes: { byDocument: string; byCard: string };
   };
 }
 
 export type GooshDb = IDBPDatabase<GooshDbSchema>;
 
 let dbPromise: Promise<GooshDb> | null = null;
+
+function createV5Stores(db: IDBPDatabase<GooshDbSchema>): void {
+  if (!db.objectStoreNames.contains('documents')) {
+    db.createObjectStore('documents', { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains('chapters')) {
+    const store = db.createObjectStore('chapters', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('figures')) {
+    const store = db.createObjectStore('figures', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('positions')) {
+    const store = db.createObjectStore('positions', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('bookmarks')) {
+    const store = db.createObjectStore('bookmarks', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('highlights')) {
+    const store = db.createObjectStore('highlights', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('settings')) {
+    db.createObjectStore('settings', { keyPath: 'key' });
+  }
+  if (!db.objectStoreNames.contains('audioCache')) {
+    const store = db.createObjectStore('audioCache', { keyPath: 'cacheKey' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('collections')) {
+    db.createObjectStore('collections', { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains('collectionDocuments')) {
+    const store = db.createObjectStore('collectionDocuments', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+    store.createIndex('byCollection', 'collectionId');
+  }
+  if (!db.objectStoreNames.contains('readingQueue')) {
+    db.createObjectStore('readingQueue', { keyPath: 'documentId' });
+  }
+  if (!db.objectStoreNames.contains('assessments')) {
+    const store = db.createObjectStore('assessments', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('assessmentAttempts')) {
+    const store = db.createObjectStore('assessmentAttempts', {
+      keyPath: 'id',
+    });
+    store.createIndex('byDocument', 'documentId');
+    store.createIndex('byAssessment', 'assessmentId');
+  }
+  if (!db.objectStoreNames.contains('studyReviewCards')) {
+    const store = db.createObjectStore('studyReviewCards', {
+      keyPath: 'id',
+    });
+    store.createIndex('byDocument', 'documentId');
+    store.createIndex('byAssessment', 'assessmentId');
+    store.createIndex('byDue', 'dueAt');
+  }
+  if (!db.objectStoreNames.contains('studyReviewEvents')) {
+    const store = db.createObjectStore('studyReviewEvents', {
+      keyPath: 'id',
+    });
+    store.createIndex('byDocument', 'documentId');
+    store.createIndex('byCard', 'cardId');
+  }
+}
+
+type LegacyRow = Record<string, unknown>;
+
+function migrateDocumentId(row: LegacyRow): LegacyRow {
+  if (!('bookId' in row)) return row;
+  const { bookId, ...rest } = row;
+  return { ...rest, documentId: bookId };
+}
+
+function migrateSettingsRow(row: LegacyRow): LegacyRow {
+  if (row.key !== 'appSettings') return row;
+  const value = row.value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return row;
+  const record = value as LegacyRow;
+  if (!('activeBookId' in record)) return row;
+  const { activeBookId, ...rest } = record;
+  return { ...row, value: { ...rest, activeDocumentId: activeBookId } };
+}
+
+/**
+ * v4 → v5: books become documents (format: 'pdf'), every document-scoped row
+ * maps `bookId` → `documentId`, and stores/indexes are recreated with the
+ * unified model. Old stores are dropped in the same atomic upgrade
+ * transaction only after all legacy rows have been read.
+ */
+async function migrateToV5(
+  db: IDBPDatabase<GooshDbSchema>,
+  tx: IDBPTransaction<GooshDbSchema, StoreNames<GooshDbSchema>[], 'versionchange'>,
+): Promise<void> {
+  const legacyDb = db as unknown as IDBPDatabase<unknown>;
+  const legacyTx = tx as unknown as IDBPTransaction<
+    unknown,
+    string[],
+    'versionchange'
+  >;
+  const has = (name: string): boolean =>
+    legacyDb.objectStoreNames.contains(name);
+  const read = async (name: string): Promise<LegacyRow[]> =>
+    has(name)
+      ? ((await legacyTx.objectStore(name).getAll()) as LegacyRow[])
+      : [];
+
+  const [
+    books,
+    chapters,
+    figures,
+    positions,
+    bookmarks,
+    highlights,
+    audioRows,
+    collectionLinks,
+    queue,
+    assessments,
+    attempts,
+    reviewCards,
+    reviewEvents,
+    settingsRows,
+  ] = await Promise.all([
+    read('books'),
+    read('chapters'),
+    read('figures'),
+    read('positions'),
+    read('bookmarks'),
+    read('highlights'),
+    read('audioCache'),
+    read('collectionBooks'),
+    read('readingQueue'),
+    read('assessments'),
+    read('assessmentAttempts'),
+    read('studyReviewCards'),
+    read('studyReviewEvents'),
+    read('settings'),
+  ]);
+
+  const legacyStores = [
+    'books',
+    'chapters',
+    'figures',
+    'positions',
+    'bookmarks',
+    'highlights',
+    'audioCache',
+    'collectionBooks',
+    'readingQueue',
+    'assessments',
+    'assessmentAttempts',
+    'studyReviewCards',
+    'studyReviewEvents',
+  ];
+  for (const name of legacyStores) {
+    if (has(name)) legacyDb.deleteObjectStore(name);
+  }
+  createV5Stores(db);
+
+  const documentsStore = legacyTx.objectStore('documents');
+  const chaptersStore = legacyTx.objectStore('chapters');
+  const figuresStore = legacyTx.objectStore('figures');
+  const positionsStore = legacyTx.objectStore('positions');
+  const bookmarksStore = legacyTx.objectStore('bookmarks');
+  const highlightsStore = legacyTx.objectStore('highlights');
+  const audioStore = legacyTx.objectStore('audioCache');
+  const collectionLinksStore = legacyTx.objectStore('collectionDocuments');
+  const queueStore = legacyTx.objectStore('readingQueue');
+  const assessmentsStore = legacyTx.objectStore('assessments');
+  const attemptsStore = legacyTx.objectStore('assessmentAttempts');
+  const reviewCardsStore = legacyTx.objectStore('studyReviewCards');
+  const reviewEventsStore = legacyTx.objectStore('studyReviewEvents');
+  const settingsStore = legacyTx.objectStore('settings');
+
+  const writes: Array<Promise<unknown>> = [];
+  for (const row of books) {
+    writes.push(
+      documentsStore.put({
+        ...row,
+        format: typeof row.format === 'string' ? row.format : 'pdf',
+      }),
+    );
+  }
+  for (const row of chapters) {
+    const paragraphs = Array.isArray(row.paragraphs)
+      ? row.paragraphs.map((paragraph) =>
+          migrateDocumentId(paragraph as LegacyRow),
+        )
+      : [];
+    writes.push(
+      chaptersStore.put({ ...migrateDocumentId(row), paragraphs }),
+    );
+  }
+  for (const row of figures) writes.push(figuresStore.put(migrateDocumentId(row)));
+  for (const row of positions) writes.push(positionsStore.put(migrateDocumentId(row)));
+  for (const row of bookmarks) writes.push(bookmarksStore.put(migrateDocumentId(row)));
+  for (const row of highlights) writes.push(highlightsStore.put(migrateDocumentId(row)));
+  for (const row of audioRows) writes.push(audioStore.put(migrateDocumentId(row)));
+  for (const row of collectionLinks) {
+    writes.push(collectionLinksStore.put(migrateDocumentId(row)));
+  }
+  for (const row of queue) writes.push(queueStore.put(migrateDocumentId(row)));
+  for (const row of assessments) writes.push(assessmentsStore.put(migrateDocumentId(row)));
+  for (const row of attempts) writes.push(attemptsStore.put(migrateDocumentId(row)));
+  for (const row of reviewCards) writes.push(reviewCardsStore.put(migrateDocumentId(row)));
+  for (const row of reviewEvents) writes.push(reviewEventsStore.put(migrateDocumentId(row)));
+  for (const row of settingsRows) writes.push(settingsStore.put(migrateSettingsRow(row)));
+  await Promise.all(writes);
+}
 
 export function openGooshDb(): Promise<GooshDb> {
   if (isTauriRuntime()) {
@@ -100,74 +320,12 @@ export function openGooshDb(): Promise<GooshDb> {
   }
   if (!dbPromise) {
     dbPromise = openDB<GooshDbSchema>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains('books')) {
-          db.createObjectStore('books', { keyPath: 'id' });
+      async upgrade(db, oldVersion, _newVersion, tx) {
+        if (oldVersion > 0 && oldVersion < 5) {
+          await migrateToV5(db, tx);
+          return;
         }
-        if (!db.objectStoreNames.contains('chapters')) {
-          const store = db.createObjectStore('chapters', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('figures')) {
-          const store = db.createObjectStore('figures', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('positions')) {
-          const store = db.createObjectStore('positions', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('bookmarks')) {
-          const store = db.createObjectStore('bookmarks', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('highlights')) {
-          const store = db.createObjectStore('highlights', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('settings')) {
-          db.createObjectStore('settings', { keyPath: 'key' });
-        }
-        if (!db.objectStoreNames.contains('audioCache')) {
-          const store = db.createObjectStore('audioCache', { keyPath: 'cacheKey' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('collections')) {
-          db.createObjectStore('collections', { keyPath: 'id' });
-        }
-        if (!db.objectStoreNames.contains('collectionBooks')) {
-          const store = db.createObjectStore('collectionBooks', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-          store.createIndex('byCollection', 'collectionId');
-        }
-        if (!db.objectStoreNames.contains('readingQueue')) {
-          db.createObjectStore('readingQueue', { keyPath: 'bookId' });
-        }
-        if (!db.objectStoreNames.contains('assessments')) {
-          const store = db.createObjectStore('assessments', { keyPath: 'id' });
-          store.createIndex('byBook', 'bookId');
-        }
-        if (!db.objectStoreNames.contains('assessmentAttempts')) {
-          const store = db.createObjectStore('assessmentAttempts', {
-            keyPath: 'id',
-          });
-          store.createIndex('byBook', 'bookId');
-          store.createIndex('byAssessment', 'assessmentId');
-        }
-        if (!db.objectStoreNames.contains('studyReviewCards')) {
-          const store = db.createObjectStore('studyReviewCards', {
-            keyPath: 'id',
-          });
-          store.createIndex('byBook', 'bookId');
-          store.createIndex('byAssessment', 'assessmentId');
-          store.createIndex('byDue', 'dueAt');
-        }
-        if (!db.objectStoreNames.contains('studyReviewEvents')) {
-          const store = db.createObjectStore('studyReviewEvents', {
-            keyPath: 'id',
-          });
-          store.createIndex('byBook', 'bookId');
-          store.createIndex('byCard', 'cardId');
-        }
+        createV5Stores(db);
       },
     });
   }
@@ -190,80 +348,89 @@ export async function resetGooshDb(): Promise<void> {
   await promise;
 }
 
-export async function listBooks(): Promise<Book[]> {
-  if (isTauriRuntime()) { return tauriDb.listBooks(); }
+export async function listDocuments(): Promise<Document[]> {
+  if (isTauriRuntime()) { return tauriDb.listDocuments(); }
   const db = await openGooshDb();
-  const books = await db.getAll('books');
-  return books
+  const documents = await db.getAll('documents');
+  return documents
     .filter((book) => (book.deletedAt ?? null) === null)
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /** Includes tombstone rows waiting to be pushed to sync. */
-export async function listBooksIncludingDeleted(): Promise<Book[]> {
-  if (isTauriRuntime()) { return tauriDb.listBooksIncludingDeleted(); }
+export async function listDocumentsIncludingDeleted(): Promise<Document[]> {
+  if (isTauriRuntime()) { return tauriDb.listDocumentsIncludingDeleted(); }
   const db = await openGooshDb();
-  const books = await db.getAll('books');
-  return books.sort((a, b) => b.createdAt - a.createdAt);
+  const documents = await db.getAll('documents');
+  return documents.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function getBook(id: string): Promise<Book | undefined> {
-  if (isTauriRuntime()) { return tauriDb.getBook(id); }
+export async function getDocument(id: string): Promise<Document | undefined> {
+  if (isTauriRuntime()) { return tauriDb.getDocument(id); }
   const db = await openGooshDb();
-  return db.get('books', id);
+  return db.get('documents', id);
 }
 
-export async function putBook(book: Book): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.putBook(book); return; }
+export async function putDocument(book: Document): Promise<void> {
+  if (isTauriRuntime()) { await tauriDb.putDocument(book); return; }
   const db = await openGooshDb();
-  await db.put('books', book);
+  await db.put('documents', book);
 }
 
-export async function putBookDetails(
-  book: Book,
+export async function putDocumentDetails(
+  book: Document,
   chapters: StoredChapter[],
   figures: Figure[],
 ): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.putBookDetails(book, chapters, figures); return; }
+  if (isTauriRuntime()) { await tauriDb.putDocumentDetails(book, chapters, figures); return; }
   const db = await openGooshDb();
-  const tx = db.transaction(['books', 'chapters', 'figures'], 'readwrite');
-  const bookStore = tx.objectStore('books');
+  const tx = db.transaction(['documents', 'chapters', 'figures'], 'readwrite');
+  const bookStore = tx.objectStore('documents');
   const chapterStore = tx.objectStore('chapters');
   const figureStore = tx.objectStore('figures');
+  const existingChapters = await chapterStore
+    .index('byDocument')
+    .getAll(book.id);
+  const existingFigures = await figureStore
+    .index('byDocument')
+    .getAll(book.id);
   // Queue every write before awaiting so IndexedDB handles them in one
   // pipelined transaction instead of one microtask round-trip per row.
+  // Old derived rows are deleted first so note edits do not leave stale chapters.
   const writes: Array<Promise<unknown>> = [bookStore.put(book)];
+  for (const row of existingChapters) writes.push(chapterStore.delete(row.id));
+  for (const row of existingFigures) writes.push(figureStore.delete(row.id));
   for (const chapter of chapters) writes.push(chapterStore.put(chapter));
   for (const figure of figures) writes.push(figureStore.put(figure));
   await Promise.all(writes);
   await tx.done;
 }
 
-export async function getChapters(bookId: string): Promise<StoredChapter[]> {
-  if (isTauriRuntime()) { return tauriDb.getChapters(bookId); }
+export async function getChapters(documentId: string): Promise<StoredChapter[]> {
+  if (isTauriRuntime()) { return tauriDb.getChapters(documentId); }
   const db = await openGooshDb();
-  const chapters = await db.getAllFromIndex('chapters', 'byBook', bookId);
+  const chapters = await db.getAllFromIndex('chapters', 'byDocument', documentId);
   return chapters.sort((a, b) => a.orderIndex - b.orderIndex);
 }
 
-export async function getFigures(bookId: string): Promise<Figure[]> {
-  if (isTauriRuntime()) { return tauriDb.getFigures(bookId); }
+export async function getFigures(documentId: string): Promise<Figure[]> {
+  if (isTauriRuntime()) { return tauriDb.getFigures(documentId); }
   const db = await openGooshDb();
-  const figures = await db.getAllFromIndex('figures', 'byBook', bookId);
+  const figures = await db.getAllFromIndex('figures', 'byDocument', documentId);
   return figures.sort((a, b) => a.orderIndex - b.orderIndex);
 }
 
-export function positionId(bookId: string, kind: 'reading' | 'listening'): string {
-  return `${bookId}:${kind}`;
+export function positionId(documentId: string, kind: 'reading' | 'listening'): string {
+  return `${documentId}:${kind}`;
 }
 
 export async function getPosition(
-  bookId: string,
+  documentId: string,
   kind: 'reading' | 'listening',
 ): Promise<ReadingPosition | null> {
-  if (isTauriRuntime()) { return tauriDb.getPosition(bookId, kind); }
+  if (isTauriRuntime()) { return tauriDb.getPosition(documentId, kind); }
   const db = await openGooshDb();
-  return (await db.get('positions', positionId(bookId, kind))) ?? null;
+  return (await db.get('positions', positionId(documentId, kind))) ?? null;
 }
 
 export async function putPosition(position: ReadingPosition): Promise<void> {
@@ -272,10 +439,10 @@ export async function putPosition(position: ReadingPosition): Promise<void> {
   await db.put('positions', position);
 }
 
-export async function listBookmarks(bookId: string): Promise<Bookmark[]> {
-  if (isTauriRuntime()) { return tauriDb.listBookmarks(bookId); }
+export async function listBookmarks(documentId: string): Promise<Bookmark[]> {
+  if (isTauriRuntime()) { return tauriDb.listBookmarks(documentId); }
   const db = await openGooshDb();
-  const rows = await db.getAllFromIndex('bookmarks', 'byBook', bookId);
+  const rows = await db.getAllFromIndex('bookmarks', 'byDocument', documentId);
   return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
 
@@ -291,10 +458,10 @@ export async function deleteBookmark(id: string): Promise<void> {
   await db.delete('bookmarks', id);
 }
 
-export async function listHighlights(bookId: string): Promise<Highlight[]> {
-  if (isTauriRuntime()) { return tauriDb.listHighlights(bookId); }
+export async function listHighlights(documentId: string): Promise<Highlight[]> {
+  if (isTauriRuntime()) { return tauriDb.listHighlights(documentId); }
   const db = await openGooshDb();
-  const rows = await db.getAllFromIndex('highlights', 'byBook', bookId);
+  const rows = await db.getAllFromIndex('highlights', 'byDocument', documentId);
   return rows
     .filter((row) => (row.deletedAt ?? null) === null)
     .sort((a, b) => a.createdAt - b.createdAt);
@@ -349,8 +516,8 @@ export async function setSetting<T>(key: string, value: T): Promise<void> {
   await db.put('settings', { key, value });
 }
 
-export interface DeletedBookSnapshot {
-  book: Book;
+export interface DeletedDocumentSnapshot {
+  document: Document;
   chapters: StoredChapter[];
   figures: Figure[];
   positions: ReadingPosition[];
@@ -364,16 +531,16 @@ export interface DeletedBookSnapshot {
 
 /** Deletes a book and all of its device-local data, returning a snapshot so
  * the caller can offer an undo action. */
-export async function deleteBookCascade(
-  bookId: string,
-): Promise<DeletedBookSnapshot | null> {
-  if (isTauriRuntime()) { return tauriDb.deleteBookCascade(bookId); }
+export async function deleteDocumentCascade(
+  documentId: string,
+): Promise<DeletedDocumentSnapshot | null> {
+  if (isTauriRuntime()) { return tauriDb.deleteDocumentCascade(documentId); }
   const db = await openGooshDb();
-  const book = await db.get('books', bookId);
+  const book = await db.get('documents', documentId);
   if (!book) return null;
   const tx = db.transaction(
     [
-      'books',
+      'documents',
       'chapters',
       'figures',
       'positions',
@@ -386,25 +553,25 @@ export async function deleteBookCascade(
     ],
     'readwrite',
   );
-  const chapters = await tx.objectStore('chapters').index('byBook').getAll(bookId);
-  const figures = await tx.objectStore('figures').index('byBook').getAll(bookId);
-  const positions = await tx.objectStore('positions').index('byBook').getAll(bookId);
-  const bookmarks = await tx.objectStore('bookmarks').index('byBook').getAll(bookId);
-  const highlights = await tx.objectStore('highlights').index('byBook').getAll(bookId);
-  const assessments = await tx.objectStore('assessments').index('byBook').getAll(bookId);
+  const chapters = await tx.objectStore('chapters').index('byDocument').getAll(documentId);
+  const figures = await tx.objectStore('figures').index('byDocument').getAll(documentId);
+  const positions = await tx.objectStore('positions').index('byDocument').getAll(documentId);
+  const bookmarks = await tx.objectStore('bookmarks').index('byDocument').getAll(documentId);
+  const highlights = await tx.objectStore('highlights').index('byDocument').getAll(documentId);
+  const assessments = await tx.objectStore('assessments').index('byDocument').getAll(documentId);
   const assessmentAttempts = await tx
     .objectStore('assessmentAttempts')
-    .index('byBook')
-    .getAll(bookId);
+    .index('byDocument')
+    .getAll(documentId);
   const reviewCards = await tx
     .objectStore('studyReviewCards')
-    .index('byBook')
-    .getAll(bookId);
+    .index('byDocument')
+    .getAll(documentId);
   const reviewEvents = await tx
     .objectStore('studyReviewEvents')
-    .index('byBook')
-    .getAll(bookId);
-  await tx.objectStore('books').delete(bookId);
+    .index('byDocument')
+    .getAll(documentId);
+  await tx.objectStore('documents').delete(documentId);
   for (const row of chapters) await tx.objectStore('chapters').delete(row.id);
   for (const row of figures) await tx.objectStore('figures').delete(row.id);
   for (const row of positions) await tx.objectStore('positions').delete(row.id);
@@ -422,7 +589,7 @@ export async function deleteBookCascade(
   }
   await tx.done;
   return {
-    book,
+    document: book,
     chapters,
     figures,
     positions,
@@ -435,14 +602,14 @@ export async function deleteBookCascade(
   };
 }
 
-export async function restoreBookSnapshot(
-  snapshot: DeletedBookSnapshot,
+export async function restoreDocumentSnapshot(
+  snapshot: DeletedDocumentSnapshot,
 ): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.restoreBookSnapshot(snapshot); return; }
+  if (isTauriRuntime()) { await tauriDb.restoreDocumentSnapshot(snapshot); return; }
   const db = await openGooshDb();
   const tx = db.transaction(
     [
-      'books',
+      'documents',
       'chapters',
       'figures',
       'positions',
@@ -455,8 +622,8 @@ export async function restoreBookSnapshot(
     ],
     'readwrite',
   );
-  await tx.objectStore('books').put({
-    ...snapshot.book,
+  await tx.objectStore('documents').put({
+    ...snapshot.document,
     deletedAt: null,
     dirty: true,
   });
@@ -510,12 +677,12 @@ export async function deleteCachedAudio(cacheKey: string): Promise<void> {
   await db.delete('audioCache', cacheKey);
 }
 
-export async function listCachedAudioForBook(
-  bookId: string,
+export async function listCachedAudioForDocument(
+  documentId: string,
 ): Promise<CachedTtsAudio[]> {
-  if (isTauriRuntime()) { return tauriDb.listCachedAudioForBook(bookId); }
+  if (isTauriRuntime()) { return tauriDb.listCachedAudioForDocument(documentId); }
   const db = await openGooshDb();
-  return db.getAllFromIndex('audioCache', 'byBook', bookId);
+  return db.getAllFromIndex('audioCache', 'byDocument', documentId);
 }
 
 export async function clearAudioCache(): Promise<void> {
@@ -524,48 +691,48 @@ export async function clearAudioCache(): Promise<void> {
   await db.clear('audioCache');
 }
 
-export async function deleteAudioCacheForBook(bookId: string): Promise<number> {
-  if (isTauriRuntime()) { return tauriDb.deleteAudioCacheForBook(bookId); }
+export async function deleteAudioCacheForDocument(documentId: string): Promise<number> {
+  if (isTauriRuntime()) { return tauriDb.deleteAudioCacheForDocument(documentId); }
   const db = await openGooshDb();
   const tx = db.transaction('audioCache', 'readwrite');
-  const rows = await tx.store.index('byBook').getAll(bookId);
+  const rows = await tx.store.index('byDocument').getAll(documentId);
   for (const row of rows) await tx.store.delete(row.cacheKey);
   await tx.done;
   return rows.length;
 }
 
 export async function audioCacheUsageRaw(): Promise<
-  Array<{ bookId: string; clipCount: number; bytes: number }>
+  Array<{ documentId: string; clipCount: number; bytes: number }>
 > {
   if (isTauriRuntime()) { return tauriDb.audioCacheUsageRaw(); }
   const db = await openGooshDb();
   const tx = db.transaction('audioCache', 'readonly');
-  const usage = new Map<string, { bookId: string; clipCount: number; bytes: number }>();
+  const usage = new Map<string, { documentId: string; clipCount: number; bytes: number }>();
   let cursor = await tx.store.openCursor();
   while (cursor) {
     const row = cursor.value;
-    const current = usage.get(row.bookId) ?? {
-      bookId: row.bookId,
+    const current = usage.get(row.documentId) ?? {
+      documentId: row.documentId,
       clipCount: 0,
       bytes: 0,
     };
     current.clipCount += 1;
     current.bytes += row.bytes ?? row.audioBytes.byteLength;
-    usage.set(row.bookId, current);
+    usage.set(row.documentId, current);
     cursor = await cursor.continue();
   }
   await tx.done;
   return [...usage.values()];
 }
 
-export async function pruneAudioCache(validBookIds: Set<string>): Promise<number> {
-  if (isTauriRuntime()) { return tauriDb.pruneAudioCache(validBookIds); }
+export async function pruneAudioCache(validDocumentIds: Set<string>): Promise<number> {
+  if (isTauriRuntime()) { return tauriDb.pruneAudioCache(validDocumentIds); }
   const db = await openGooshDb();
   const tx = db.transaction('audioCache', 'readwrite');
   let removed = 0;
   let cursor = await tx.store.openCursor();
   while (cursor) {
-    if (!validBookIds.has(cursor.value.bookId)) {
+    if (!validDocumentIds.has(cursor.value.documentId)) {
       await cursor.delete();
       removed++;
     }
@@ -601,90 +768,90 @@ export async function putCollection(collection: Collection): Promise<void> {
 export async function deleteCollection(id: string): Promise<void> {
   if (isTauriRuntime()) { await tauriDb.deleteCollection(id); return; }
   const db = await openGooshDb();
-  const tx = db.transaction(['collections', 'collectionBooks'], 'readwrite');
+  const tx = db.transaction(['collections', 'collectionDocuments'], 'readwrite');
   const members = await tx
-    .objectStore('collectionBooks')
+    .objectStore('collectionDocuments')
     .index('byCollection')
     .getAll(id);
   for (const member of members) {
-    await tx.objectStore('collectionBooks').delete(member.id);
+    await tx.objectStore('collectionDocuments').delete(member.id);
   }
   await tx.objectStore('collections').delete(id);
   await tx.done;
 }
 
-export function collectionBookId(collectionId: string, bookId: string): string {
-  return `${collectionId}:${bookId}`;
+export function collectionDocumentId(collectionId: string, documentId: string): string {
+  return `${collectionId}:${documentId}`;
 }
 
-export async function listCollectionBooks(
+export async function listCollectionDocuments(
   collectionId?: string,
-): Promise<CollectionBook[]> {
-  if (isTauriRuntime()) { return tauriDb.listCollectionBooks(collectionId); }
+): Promise<CollectionDocument[]> {
+  if (isTauriRuntime()) { return tauriDb.listCollectionDocuments(collectionId); }
   const db = await openGooshDb();
   const rows =
     collectionId === undefined
-      ? await db.getAll('collectionBooks')
-      : await db.getAllFromIndex('collectionBooks', 'byCollection', collectionId);
+      ? await db.getAll('collectionDocuments')
+      : await db.getAllFromIndex('collectionDocuments', 'byCollection', collectionId);
   return rows.sort((a, b) => a.addedAt - b.addedAt);
 }
 
-export async function addBookToCollection(
+export async function addDocumentToCollection(
   collectionId: string,
-  bookId: string,
+  documentId: string,
 ): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.addBookToCollection(collectionId, bookId); return; }
+  if (isTauriRuntime()) { await tauriDb.addDocumentToCollection(collectionId, documentId); return; }
   const db = await openGooshDb();
   if (!(await db.get('collections', collectionId))) return;
-  const book = await db.get('books', bookId);
+  const book = await db.get('documents', documentId);
   if (!book || (book.deletedAt ?? null) !== null) return;
-  const row: CollectionBook = {
-    id: collectionBookId(collectionId, bookId),
+  const row: CollectionDocument = {
+    id: collectionDocumentId(collectionId, documentId),
     collectionId,
-    bookId,
+    documentId,
     addedAt: Date.now(),
   };
-  const tx = db.transaction('collectionBooks', 'readwrite');
+  const tx = db.transaction('collectionDocuments', 'readwrite');
   const existing = await tx.store.get(row.id);
   if (!existing) await tx.store.put(row);
   await tx.done;
 }
 
-export async function removeBookFromCollection(
+export async function removeDocumentFromCollection(
   collectionId: string,
-  bookId: string,
+  documentId: string,
 ): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.removeBookFromCollection(collectionId, bookId); return; }
+  if (isTauriRuntime()) { await tauriDb.removeDocumentFromCollection(collectionId, documentId); return; }
   const db = await openGooshDb();
-  await db.delete('collectionBooks', collectionBookId(collectionId, bookId));
+  await db.delete('collectionDocuments', collectionDocumentId(collectionId, documentId));
 }
 
-export async function replaceBookCollections(
-  bookId: string,
+export async function replaceDocumentCollections(
+  documentId: string,
   collectionIds: string[],
 ): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.replaceBookCollections(bookId, collectionIds); return; }
+  if (isTauriRuntime()) { await tauriDb.replaceDocumentCollections(documentId, collectionIds); return; }
   const db = await openGooshDb();
-  const tx = db.transaction(['collectionBooks', 'collections'], 'readwrite');
+  const tx = db.transaction(['collectionDocuments', 'collections'], 'readwrite');
   const existing = await tx
-    .objectStore('collectionBooks')
-    .index('byBook')
-    .getAll(bookId);
+    .objectStore('collectionDocuments')
+    .index('byDocument')
+    .getAll(documentId);
   const desired = new Set(collectionIds);
   for (const row of existing) {
     if (!desired.has(row.collectionId)) {
-      await tx.objectStore('collectionBooks').delete(row.id);
+      await tx.objectStore('collectionDocuments').delete(row.id);
     }
   }
   for (const cid of desired) {
     const collection = await tx.objectStore('collections').get(cid);
     if (!collection) continue;
-    const id = collectionBookId(cid, bookId);
-    if (!(await tx.objectStore('collectionBooks').get(id))) {
-      await tx.objectStore('collectionBooks').put({
+    const id = collectionDocumentId(cid, documentId);
+    if (!(await tx.objectStore('collectionDocuments').get(id))) {
+      await tx.objectStore('collectionDocuments').put({
         id,
         collectionId: cid,
-        bookId,
+        documentId,
         addedAt: Date.now(),
       });
     }
@@ -714,35 +881,35 @@ export async function saveReadingQueue(
   await tx.done;
 }
 
-export async function addToReadingQueue(bookId: string): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.addToReadingQueue(bookId); return; }
+export async function addToReadingQueue(documentId: string): Promise<void> {
+  if (isTauriRuntime()) { await tauriDb.addToReadingQueue(documentId); return; }
   const db = await openGooshDb();
-  const book = await db.get('books', bookId);
+  const book = await db.get('documents', documentId);
   if (!book || (book.deletedAt ?? null) !== null) return;
   const existing = await listReadingQueue();
-  if (existing.some((item) => item.bookId === bookId)) return;
+  if (existing.some((item) => item.documentId === documentId)) return;
   await db.put('readingQueue', {
-    bookId,
+    documentId,
     position: existing.length,
     addedAt: Date.now(),
   });
 }
 
-export async function removeFromReadingQueue(bookId: string): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.removeFromReadingQueue(bookId); return; }
+export async function removeFromReadingQueue(documentId: string): Promise<void> {
+  if (isTauriRuntime()) { await tauriDb.removeFromReadingQueue(documentId); return; }
   const db = await openGooshDb();
-  await db.delete('readingQueue', bookId);
-  const remaining = (await listReadingQueue()).filter((i) => i.bookId !== bookId);
+  await db.delete('readingQueue', documentId);
+  const remaining = (await listReadingQueue()).filter((i) => i.documentId !== documentId);
   await saveReadingQueue(remaining);
 }
 
 export async function moveReadingQueueItem(
-  bookId: string,
+  documentId: string,
   delta: number,
 ): Promise<void> {
-  if (isTauriRuntime()) { await tauriDb.moveReadingQueueItem(bookId, delta); return; }
+  if (isTauriRuntime()) { await tauriDb.moveReadingQueueItem(documentId, delta); return; }
   const items = await listReadingQueue();
-  const index = items.findIndex((item) => item.bookId === bookId);
+  const index = items.findIndex((item) => item.documentId === documentId);
   if (index < 0 || delta === 0) return;
   const target = Math.min(items.length - 1, Math.max(0, index + delta));
   if (target === index) return;
@@ -769,14 +936,14 @@ export async function getAssessment(
 }
 
 export async function listAssessments(
-  bookId?: string,
+  documentId?: string,
 ): Promise<StudyAssessment[]> {
-  if (isTauriRuntime()) { return tauriDb.listAssessments(bookId); }
+  if (isTauriRuntime()) { return tauriDb.listAssessments(documentId); }
   const db = await openGooshDb();
   const rows =
-    bookId === undefined
+    documentId === undefined
       ? await db.getAll('assessments')
-      : await db.getAllFromIndex('assessments', 'byBook', bookId);
+      : await db.getAllFromIndex('assessments', 'byDocument', documentId);
   return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
 
@@ -812,11 +979,11 @@ export async function getAssessmentAttempt(
 }
 
 export async function listAssessmentAttempts(
-  bookId: string,
+  documentId: string,
 ): Promise<StudyAttempt[]> {
-  if (isTauriRuntime()) { return tauriDb.listAssessmentAttempts(bookId); }
+  if (isTauriRuntime()) { return tauriDb.listAssessmentAttempts(documentId); }
   const db = await openGooshDb();
-  const rows = await db.getAllFromIndex('assessmentAttempts', 'byBook', bookId);
+  const rows = await db.getAllFromIndex('assessmentAttempts', 'byDocument', documentId);
   return rows.sort(
     (a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt,
   );
@@ -839,7 +1006,7 @@ export async function listAttemptsForAssessment(
   );
 }
 
-/** Every stored attempt across books, for library-wide progress selectors. */
+/** Every stored attempt across documents, for library-wide progress selectors. */
 export async function listAllAssessmentAttempts(): Promise<StudyAttempt[]> {
   if (isTauriRuntime()) { return tauriDb.listAllAssessmentAttempts(); }
   const db = await openGooshDb();
@@ -852,12 +1019,12 @@ export async function listAllAssessmentAttempts(): Promise<StudyAttempt[]> {
 /* ---------- Spaced review ---------- */
 
 export interface ReviewCardFilter {
-  bookId?: string;
+  documentId?: string;
   assessmentId?: string;
 }
 
 export interface ReviewEventFilter {
-  bookId?: string;
+  documentId?: string;
   cardId?: string;
 }
 
@@ -873,13 +1040,13 @@ export async function listReviewCards(
       'byAssessment',
       filter.assessmentId,
     );
-  } else if (filter.bookId !== undefined) {
-    rows = await db.getAllFromIndex('studyReviewCards', 'byBook', filter.bookId);
+  } else if (filter.documentId !== undefined) {
+    rows = await db.getAllFromIndex('studyReviewCards', 'byDocument', filter.documentId);
   } else {
     rows = await db.getAll('studyReviewCards');
   }
-  if (filter.assessmentId !== undefined && filter.bookId !== undefined) {
-    rows = rows.filter((card) => card.bookId === filter.bookId);
+  if (filter.assessmentId !== undefined && filter.documentId !== undefined) {
+    rows = rows.filter((card) => card.documentId === filter.documentId);
   }
   return sortReviewCardsByDue(rows);
 }
@@ -929,13 +1096,13 @@ export async function listReviewEvents(
       'byCard',
       filter.cardId,
     );
-  } else if (filter.bookId !== undefined) {
-    rows = await db.getAllFromIndex('studyReviewEvents', 'byBook', filter.bookId);
+  } else if (filter.documentId !== undefined) {
+    rows = await db.getAllFromIndex('studyReviewEvents', 'byDocument', filter.documentId);
   } else {
     rows = await db.getAll('studyReviewEvents');
   }
-  if (filter.cardId !== undefined && filter.bookId !== undefined) {
-    rows = rows.filter((event) => event.bookId === filter.bookId);
+  if (filter.cardId !== undefined && filter.documentId !== undefined) {
+    rows = rows.filter((event) => event.documentId === filter.documentId);
   }
   return sortReviewEvents(rows);
 }
@@ -967,7 +1134,7 @@ export async function removeAllLocalData(): Promise<void> {
   const db = await openGooshDb();
   const tx = db.transaction(
     [
-      'books',
+      'documents',
       'chapters',
       'figures',
       'positions',
@@ -976,7 +1143,7 @@ export async function removeAllLocalData(): Promise<void> {
       'settings',
       'audioCache',
       'collections',
-      'collectionBooks',
+      'collectionDocuments',
       'readingQueue',
       'assessments',
       'assessmentAttempts',
@@ -986,7 +1153,7 @@ export async function removeAllLocalData(): Promise<void> {
     'readwrite',
   );
   for (const name of [
-    'books',
+    'documents',
     'chapters',
     'figures',
     'positions',
@@ -995,7 +1162,7 @@ export async function removeAllLocalData(): Promise<void> {
     'settings',
     'audioCache',
     'collections',
-    'collectionBooks',
+    'collectionDocuments',
     'readingQueue',
     'assessments',
     'assessmentAttempts',

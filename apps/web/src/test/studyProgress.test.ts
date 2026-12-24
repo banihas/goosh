@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type Book,
+  type Document,
   type StudyAnswerDraft,
   type StudyAssessment,
   type StudyAttempt,
@@ -38,10 +38,11 @@ import {
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-function book(id: string, title: string): Book {
+function book(id: string, title: string): Document {
   const now = Date.UTC(2026, 0, 1);
   return {
     id,
+    format: 'pdf',
     title,
     author: 'Ada Reader',
     fileName: `${id}.pdf`,
@@ -135,7 +136,7 @@ function coding(
 
 function assessment(input: {
   id: string;
-  bookId: string;
+  documentId: string;
   questions: StudyQuestion[];
   targetChapterId?: string;
   targetChapterTitle?: string;
@@ -145,8 +146,8 @@ function assessment(input: {
   const targetChapterTitle = input.targetChapterTitle ?? 'Graphs';
   return {
     id: input.id,
-    bookId: input.bookId,
-    contentHash: `hash-${input.bookId}`,
+    documentId: input.documentId,
+    contentHash: `hash-${input.documentId}`,
     scope: 'chapter',
     targetChapterId,
     targetChapterTitle,
@@ -270,7 +271,7 @@ function makeCard(overrides: Partial<StudyReviewCard> = {}): StudyReviewCard {
   const question = overrides.question ?? mc('q-card');
   return {
     id: `review:${overrides.assessmentId ?? 'a1'}:${overrides.questionId ?? question.id}`,
-    bookId: 'b1',
+    documentId: 'b1',
     assessmentId: 'a1',
     questionId: question.id,
     chapterId: 'c1',
@@ -300,7 +301,7 @@ function reviewEvent(
   return {
     id,
     cardId: 'review:a1:q1',
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId: 'c1',
     questionType: 'multiple-choice',
     rating: 'good',
@@ -401,7 +402,7 @@ describe('buildStudyProgress empty state', () => {
       mastery: 0,
       percent: 0,
     });
-    expect(progress.books).toEqual([]);
+    expect(progress.documents).toEqual([]);
     expect(progress.skills).toEqual([]);
     expect(progress.level).toMatchObject({
       xp: 0,
@@ -489,7 +490,7 @@ describe('streak computation', () => {
   it('counts submitted checks and coding exercise results as active days', () => {
     const q1 = mc('q1');
     const q2 = coding('q2', 'python');
-    const test = assessment({ id: 'a1', bookId: 'b1', questions: [q1, q2] });
+    const test = assessment({ id: 'a1', documentId: 'b1', questions: [q1, q2] });
     const checkDay = Date.UTC(2026, 2, 20, 12, 0, 0);
     const codingDay = Date.UTC(2026, 2, 22, 12, 0, 0);
     const submitted = submittedAttempt(test, {
@@ -509,7 +510,7 @@ describe('streak computation', () => {
     const progress = buildStudyProgress({
       now: codingDay + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [test],
       attempts: [submitted, inProgress],
     });
@@ -669,7 +670,7 @@ describe('activity heatmap binning', () => {
 describe('level, XP, and milestones', () => {
   it('derives level and next-rank progress from real activity', () => {
     const questions = Array.from({ length: 10 }, (_, index) => mc(`q${index}`));
-    const test = assessment({ id: 'a1', bookId: 'b1', questions });
+    const test = assessment({ id: 'a1', documentId: 'b1', questions });
     const submittedAt = Date.UTC(2026, 2, 1, 12, 0, 0);
     const attempt = submittedAttempt(test, {
       submittedAt,
@@ -683,7 +684,7 @@ describe('level, XP, and milestones', () => {
     const progress = buildStudyProgress({
       now: submittedAt + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [test],
       attempts: [attempt],
     });
@@ -761,7 +762,7 @@ describe('level, XP, and milestones', () => {
       const questions = Array.from({ length: spec.count }, (_, index) =>
         mc(`${spec.id}-q${index}`),
       );
-      const test = assessment({ id: spec.id, bookId: 'b1', questions });
+      const test = assessment({ id: spec.id, documentId: 'b1', questions });
       assessments.push(test);
       attempts.push(
         submittedAttempt(test, {
@@ -778,7 +779,7 @@ describe('level, XP, and milestones', () => {
     const progress = buildStudyProgress({
       now: t3 + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments,
       attempts,
     });
@@ -825,7 +826,7 @@ describe('level, XP, and milestones', () => {
     const start = Date.UTC(2026, 0, 1, 12, 0, 0);
     const events = Array.from({ length: 30 }, (_, index) =>
       reviewEvent(`ev-${index}`, start + index * DAY, {
-        bookId: 'b1',
+        documentId: 'b1',
       }),
     );
     const streakProgress = buildStudyProgress({
@@ -862,7 +863,7 @@ describe('level, XP, and milestones', () => {
     const codingQuestion = coding('code-1', 'python');
     const test = assessment({
       id: 'a-code',
-      bookId: 'b1',
+      documentId: 'b1',
       questions: [codingQuestion],
     });
     const solvedAt = start + 2 * DAY;
@@ -875,7 +876,7 @@ describe('level, XP, and milestones', () => {
     const codingProgress = buildStudyProgress({
       now: solvedAt + 2 * HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [test],
       attempts: [codingAttempt],
       reviewEvents: [reviewEvent('rev-1', solvedAt - HOUR)],
@@ -926,7 +927,7 @@ describe('level, XP, and milestones', () => {
     );
     const test = assessment({
       id: 'a-coding',
-      bookId: 'b1',
+      documentId: 'b1',
       questions,
     });
     const results = Object.fromEntries(
@@ -942,7 +943,7 @@ describe('level, XP, and milestones', () => {
     const progress = buildStudyProgress({
       now: start + 10 * DAY + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [test],
       attempts: [attempt],
     });
@@ -1021,13 +1022,13 @@ describe('mastery, skills, and language breakdown', () => {
     const q6 = mc('q6', { sourceAnchor: anchor('c2', 'Memory') });
     const a1 = assessment({
       id: 'a1',
-      bookId: 'b1',
+      documentId: 'b1',
       questions: [q1, q2, q3, q4, q5],
       targetTitle: 'BFS Section',
     });
     const a2 = assessment({
       id: 'a2',
-      bookId: 'b2',
+      documentId: 'b2',
       questions: [q6],
       targetChapterId: 'c2',
       targetChapterTitle: 'Memory',
@@ -1071,14 +1072,14 @@ describe('mastery, skills, and language breakdown', () => {
     const progress = buildStudyProgress({
       now: reviewEventAt + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Algorithms'), book('b2', 'Systems')],
+      documents: [book('b1', 'Algorithms'), book('b2', 'Systems')],
       assessments: [a1, a2],
       attempts: [attempt],
       reviewCards: cards,
       reviewEvents: [
         reviewEvent('ev-1', reviewEventAt, {
           cardId: cards[0].id,
-          bookId: 'b1',
+          documentId: 'b1',
         }),
       ],
     });
@@ -1097,8 +1098,8 @@ describe('mastery, skills, and language breakdown', () => {
     expect(progress.mastery.mastery).toBeCloseTo(3.25 / 6, 5);
     expect(progress.mastery.percent).toBe(54);
 
-    expect(progress.books).toHaveLength(2);
-    const algorithms = progress.books.find((item) => item.bookId === 'b1')!;
+    expect(progress.documents).toHaveLength(2);
+    const algorithms = progress.documents.find((item) => item.documentId === 'b1')!;
     expect(algorithms).toMatchObject({
       title: 'Algorithms',
       mastered: 2,
@@ -1115,7 +1116,7 @@ describe('mastery, skills, and language breakdown', () => {
       percent: 65,
     });
     expect(algorithms.chapters[0].mastery).toBeCloseTo(0.65, 5);
-    const systems = progress.books.find((item) => item.bookId === 'b2')!;
+    const systems = progress.documents.find((item) => item.documentId === 'b2')!;
     expect(systems).toMatchObject({
       title: 'Systems',
       mastered: 0,
@@ -1188,7 +1189,7 @@ describe('mastery, skills, and language breakdown', () => {
     const python = coding('py-1', 'python');
     const test = assessment({
       id: 'a1',
-      bookId: 'b1',
+      documentId: 'b1',
       questions: [js, sql, python],
     });
     const submittedAt = Date.UTC(2026, 1, 5, 12, 0, 0);
@@ -1202,7 +1203,7 @@ describe('mastery, skills, and language breakdown', () => {
     const progress = buildStudyProgress({
       now: submittedAt + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [test],
       attempts: [attempt],
     });
@@ -1243,12 +1244,12 @@ describe('mastery, skills, and language breakdown', () => {
 
   it('does not fabricate coding output when only objective answers exist', () => {
     const q1 = mc('q1');
-    const test = assessment({ id: 'a1', bookId: 'b1', questions: [q1] });
+    const test = assessment({ id: 'a1', documentId: 'b1', questions: [q1] });
     const submittedAt = Date.UTC(2026, 1, 5, 12, 0, 0);
     const progress = buildStudyProgress({
       now: submittedAt + HOUR,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [test],
       attempts: [
         submittedAttempt(test, {
@@ -1272,12 +1273,12 @@ describe('recent activity', () => {
     });
     const a1 = assessment({
       id: 'a1',
-      bookId: 'b1',
+      documentId: 'b1',
       questions: [q1, q2],
     });
     const a2 = assessment({
       id: 'a2',
-      bookId: 'b1',
+      documentId: 'b1',
       questions: [q3],
       targetChapterId: 'c2',
       targetChapterTitle: 'Memory',
@@ -1307,13 +1308,13 @@ describe('recent activity', () => {
     const events = [
       reviewEvent('ev-review', t1 + 3 * HOUR, {
         cardId: card.id,
-        bookId: 'b1',
+        documentId: 'b1',
       }),
     ];
     const input = {
       now: t1 + 3 * HOUR + 30 * 60_000,
       timeZone: 'UTC',
-      books: [book('b1', 'Book One')],
+      documents: [book('b1', 'Document One')],
       assessments: [a1, a2],
       attempts: [submitted, inProgress],
       reviewCards: [card],
@@ -1329,7 +1330,7 @@ describe('recent activity', () => {
     expect(limited.recentActivity[0]).toMatchObject({
       title: 'Reviewed a question',
       detail: 'Good · Graphs · Multiple choice',
-      bookTitle: 'Book One',
+      bookTitle: 'Document One',
       chapterTitle: 'Graphs',
       href: '/review',
       rating: 'good',
@@ -1347,7 +1348,7 @@ describe('recent activity', () => {
       detail: '1/1 objective · 1/1 coding',
       href: '/study/a1',
       chapterTitle: 'Graphs',
-      bookTitle: 'Book One',
+      bookTitle: 'Document One',
     });
     expect(limited.activity).toEqual({
       checks: 1,

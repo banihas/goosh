@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type {
-  Book,
+  Document,
   Figure,
   ImportErrorCode,
   ImportErrorInfo,
@@ -78,7 +78,7 @@ export interface ExtractOptions {
 }
 
 export interface ExtractedBook {
-  book: Book;
+  book: Document;
   chapters: StoredChapter[];
   figures: Figure[];
 }
@@ -569,7 +569,7 @@ export async function extractPdfDocument(
     );
   }
   const contentHash = await sha256Hex(buffer);
-  const bookId = `bk_${contentHash.slice(0, 20)}`;
+  const documentId = `bk_${contentHash.slice(0, 20)}`;
 
   checkAborted(options.signal);
   onProgress?.({ stage: 'Opening PDF', current: 0, total: 1 });
@@ -697,7 +697,7 @@ export async function extractPdfDocument(
 
     // Extract figures only after the scanned-PDF check succeeds: rejected
     // image-only imports no longer pay for operator-list/image work on every
-    // page, and the cover is rendered only for books that are kept.
+    // page, and the cover is rendered only for documents that are kept.
     const perPageImageBudget = 4;
     let totalImages = 0;
     let cover: string | null = null;
@@ -779,7 +779,7 @@ export async function extractPdfDocument(
       }
     });
 
-    const structure = buildStructure(blocks, outline, bookId);
+    const structure = buildStructure(blocks, outline, documentId);
     title = title || file.name.replace(/\.pdf$/i, '') || 'Untitled';
     author = author || 'Unknown author';
 
@@ -801,8 +801,8 @@ export async function extractPdfDocument(
       for (const image of page.images) {
         const before = caption?.id ?? pageParagraphs[0]?.id ?? null;
         figures.push({
-          id: `${bookId}-f${figureOrder}`,
-          bookId,
+          id: `${documentId}-f${figureOrder}`,
+          documentId,
           chapterId: chapter.id,
           orderIndex: figureOrder,
           beforeParagraphId: before,
@@ -817,8 +817,9 @@ export async function extractPdfDocument(
     }
 
     const now = Date.now();
-    const book: Book = {
-      id: bookId,
+    const book: Document = {
+      id: documentId,
+      format: 'pdf',
       title,
       author,
       fileName: file.name,

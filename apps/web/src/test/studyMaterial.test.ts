@@ -14,7 +14,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind,
@@ -31,7 +31,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -43,8 +43,8 @@ describe('study material eligibility', () => {
   it('excludes front matter, back matter, and non-instructional placeholders', () => {
     const excluded: Array<[string, Paragraph[]]> = [
       ['Front matter', [para('c', 'p1', 'Title and publication details.')]],
-      ['Cover', [para('c', 'p1', 'The Book Title by Ada Reader.')]],
-      ['Title Page', [para('c', 'p1', 'The Book Title.')]],
+      ['Cover', [para('c', 'p1', 'The Document Title by Ada Reader.')]],
+      ['Title Page', [para('c', 'p1', 'The Document Title.')]],
       ['Copyright', [para('c', 'p1', 'ISBN 978-1-23456-789-0. All rights reserved.')]],
       ['Copyright © 2026 Example Press', [para('c', 'p1', 'All rights reserved.')]],
       ['Table of Contents', [para('c', 'p1', 'Chapter 1 ..... 1\nChapter 2 ..... 15')]],
@@ -56,8 +56,8 @@ describe('study material eligibility', () => {
       ['Foreword', [para('c', 'p1', 'A note introducing the book.')]],
       ['About the Author', [para('c', 'p1', 'Ada Reader writes about systems.')]],
       ['Index', [para('c', 'p1', 'Recursion, 12; Trees, 44')]],
-      ['Bibliography', [para('c', 'p1', 'Smith, J. (2020). A Book. Press.')]],
-      ['References', [para('c', 'p1', 'Smith, J. (2020). A Book. Press.')]],
+      ['Bibliography', [para('c', 'p1', 'Smith, J. (2020). A Document. Press.')]],
+      ['References', [para('c', 'p1', 'Smith, J. (2020). A Document. Press.')]],
       ['Colophon', [para('c', 'p1', 'Set in Literata and printed in Canada.')]],
       ['Blank Page', [para('c', 'p1', '')]],
       ['1.1 Preface', [para('c', 'p1', 'This preface explains the book.')]],

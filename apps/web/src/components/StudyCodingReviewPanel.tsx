@@ -13,14 +13,14 @@ export interface StudyCodingReviewError {
 
 export function StudyCodingReviewPanel({
   question,
-  bookId,
+  documentId,
   review,
   loading,
   error,
   onRequestReview,
 }: {
   question: StudyCodingQuestion;
-  bookId: string;
+  documentId: string;
   review: StudyCodingReview | null;
   loading: boolean;
   error: StudyCodingReviewError | undefined;
@@ -63,7 +63,7 @@ export function StudyCodingReviewPanel({
             <strong>Common mistake:</strong> {question.commonMistake}
           </p>
         ) : null}
-        <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
+        <StudySourceLink documentId={documentId} anchor={question.sourceAnchor} />
       </section>
       {loading ? (
         <p className="small study-feedback-status" role="status" aria-live="polite">

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
-  type Book,
+  type Document,
   type StudyAssessment,
   type StudyAttempt,
   type StudyQuestion,
@@ -23,18 +23,18 @@ import {
   type StudyReviewCard,
 } from '../lib/study/srs';
 import {
-  deleteBookCascade,
+  deleteDocumentCascade,
   deleteReviewCard,
   dueReviewCards,
   getReviewCard,
   listReviewCards,
   listReviewEvents,
-  putBook,
+  putDocument,
   putReviewCard,
   putReviewEvent,
   removeAllLocalData,
   resetGooshDb,
-  restoreBookSnapshot,
+  restoreDocumentSnapshot,
 } from '../lib/storage';
 import {
   exportBackupJson,
@@ -85,7 +85,7 @@ function assessment(
 ): StudyAssessment {
   return {
     id: 'assessment-1',
-    bookId: 'book-1',
+    documentId: 'book-1',
     contentHash: 'hash-book-1',
     scope: 'chapter',
     targetChapterId: 'c1',
@@ -122,7 +122,7 @@ function submittedAttempt(
 function makeCard(overrides: Partial<StudyReviewCard> = {}): StudyReviewCard {
   return {
     id: 'review:a:q1',
-    bookId: 'book-1',
+    documentId: 'book-1',
     assessmentId: 'a',
     questionId: 'q1',
     chapterId: 'c1',
@@ -143,11 +143,12 @@ function makeCard(overrides: Partial<StudyReviewCard> = {}): StudyReviewCard {
   };
 }
 
-function makeBook(id: string, overrides: Partial<Book> = {}): Book {
+function makeBook(id: string, overrides: Partial<Document> = {}): Document {
   const now = Date.now();
   return {
     id,
-    title: `Book ${id}`,
+    format: 'pdf',
+    title: `Document ${id}`,
     author: 'Ada Reader',
     fileName: `${id}.pdf`,
     contentHash: `hash-${id}`,
@@ -290,28 +291,28 @@ describe('review storage roundtrip and due queries', () => {
     const cards = [
       makeCard({
         id: 'card-1',
-        bookId: 'book-1',
+        documentId: 'book-1',
         assessmentId: 'a1',
         dueAt: NOW + 3 * DAY,
         createdAt: NOW,
       }),
       makeCard({
         id: 'card-2',
-        bookId: 'book-1',
+        documentId: 'book-1',
         assessmentId: 'a2',
         dueAt: NOW - 1,
         createdAt: NOW + 1,
       }),
       makeCard({
         id: 'card-3',
-        bookId: 'book-2',
+        documentId: 'book-2',
         assessmentId: 'a1',
         dueAt: NOW,
         createdAt: NOW + 2,
       }),
       makeCard({
         id: 'card-4',
-        bookId: 'book-2',
+        documentId: 'book-2',
         assessmentId: 'a3',
         dueAt: NOW + 5 * DAY,
         createdAt: NOW + 3,
@@ -327,7 +328,7 @@ describe('review storage roundtrip and due queries', () => {
       'card-1',
       'card-4',
     ]);
-    expect((await listReviewCards({ bookId: 'book-1' })).map((c) => c.id)).toEqual([
+    expect((await listReviewCards({ documentId: 'book-1' })).map((c) => c.id)).toEqual([
       'card-2',
       'card-1',
     ]);
@@ -335,7 +336,7 @@ describe('review storage roundtrip and due queries', () => {
       (await listReviewCards({ assessmentId: 'a1' })).map((c) => c.id),
     ).toEqual(['card-3', 'card-1']);
     expect(
-      (await listReviewCards({ bookId: 'book-1', assessmentId: 'a1' })).map(
+      (await listReviewCards({ documentId: 'book-1', assessmentId: 'a1' })).map(
         (c) => c.id,
       ),
     ).toEqual(['card-1']);
@@ -349,7 +350,7 @@ describe('review storage roundtrip and due queries', () => {
       {
         id: 'ev-1',
         cardId: 'card-1',
-        bookId: 'book-1',
+        documentId: 'book-1',
         chapterId: 'c1',
         questionType: 'multiple-choice' as const,
         rating: 'good' as const,
@@ -362,7 +363,7 @@ describe('review storage roundtrip and due queries', () => {
       {
         id: 'ev-2',
         cardId: 'card-1',
-        bookId: 'book-1',
+        documentId: 'book-1',
         chapterId: 'c1',
         questionType: 'multiple-choice' as const,
         rating: 'hard' as const,
@@ -376,7 +377,7 @@ describe('review storage roundtrip and due queries', () => {
       {
         id: 'ev-3',
         cardId: 'card-3',
-        bookId: 'book-2',
+        documentId: 'book-2',
         chapterId: 'c2',
         questionType: 'true-false' as const,
         rating: 'again' as const,
@@ -394,13 +395,13 @@ describe('review storage roundtrip and due queries', () => {
       'ev-1',
     ]);
     expect(
-      (await listReviewEvents({ bookId: 'book-1' })).map((event) => event.id),
+      (await listReviewEvents({ documentId: 'book-1' })).map((event) => event.id),
     ).toEqual(['ev-2', 'ev-1']);
     expect(
       (await listReviewEvents({ cardId: 'card-1' })).map((event) => event.id),
     ).toEqual(['ev-2', 'ev-1']);
     expect(
-      (await listReviewEvents({ bookId: 'book-2', cardId: 'card-1' })).length,
+      (await listReviewEvents({ documentId: 'book-2', cardId: 'card-1' })).length,
     ).toBe(0);
 
     await deleteReviewCard('card-2');
@@ -438,7 +439,7 @@ describe('review storage roundtrip and due queries', () => {
     expect(result.event).toEqual({
       id: 'event-good',
       cardId: card.id,
-      bookId: 'book-1',
+      documentId: 'book-1',
       chapterId: 'c1',
       questionType: 'multiple-choice',
       rating: 'good',
@@ -511,14 +512,14 @@ describe('review cascade, wipe, and backup', () => {
   it('deletes and restores cards and events with their book', async () => {
     const book = makeBook('book-1');
     const other = makeBook('book-2');
-    await putBook(book);
-    await putBook(other);
-    await putReviewCard(makeCard({ id: 'card-1', bookId: 'book-1' }));
-    await putReviewCard(makeCard({ id: 'card-2', bookId: 'book-2' }));
+    await putDocument(book);
+    await putDocument(other);
+    await putReviewCard(makeCard({ id: 'card-1', documentId: 'book-1' }));
+    await putReviewCard(makeCard({ id: 'card-2', documentId: 'book-2' }));
     await putReviewEvent({
       id: 'ev-1',
       cardId: 'card-1',
-      bookId: 'book-1',
+      documentId: 'book-1',
       chapterId: 'c1',
       questionType: 'multiple-choice',
       rating: 'good',
@@ -531,7 +532,7 @@ describe('review cascade, wipe, and backup', () => {
     await putReviewEvent({
       id: 'ev-2',
       cardId: 'card-2',
-      bookId: 'book-2',
+      documentId: 'book-2',
       chapterId: 'c1',
       questionType: 'multiple-choice',
       rating: 'good',
@@ -542,17 +543,17 @@ describe('review cascade, wipe, and backup', () => {
       createdAt: NOW,
     });
 
-    const snapshot = await deleteBookCascade('book-1');
+    const snapshot = await deleteDocumentCascade('book-1');
     expect(snapshot?.reviewCards).toHaveLength(1);
     expect(snapshot?.reviewEvents).toHaveLength(1);
     expect(await getReviewCard('card-1')).toBeUndefined();
-    expect(await listReviewEvents({ bookId: 'book-1' })).toEqual([]);
+    expect(await listReviewEvents({ documentId: 'book-1' })).toEqual([]);
     expect(await getReviewCard('card-2')).toBeDefined();
-    expect(await listReviewEvents({ bookId: 'book-2' })).toHaveLength(1);
+    expect(await listReviewEvents({ documentId: 'book-2' })).toHaveLength(1);
 
-    await restoreBookSnapshot(snapshot!);
+    await restoreDocumentSnapshot(snapshot!);
     expect(await getReviewCard('card-1')).toBeDefined();
-    expect(await listReviewEvents({ bookId: 'book-1' })).toHaveLength(1);
+    expect(await listReviewEvents({ documentId: 'book-1' })).toHaveLength(1);
 
     await removeAllLocalData();
     expect(await listReviewCards()).toEqual([]);
@@ -560,7 +561,7 @@ describe('review cascade, wipe, and backup', () => {
   });
 
   it('exports and restores review cards and events in backup version 2', async () => {
-    await putBook(makeBook('book-1'));
+    await putDocument(makeBook('book-1'));
     const test = assessment();
     const attempt = submittedAttempt(test, {
       q1: {
@@ -594,7 +595,7 @@ describe('review cascade, wipe, and backup', () => {
       version: number;
       data: { reviewCards: unknown[]; reviewEvents: unknown[] };
     };
-    expect(raw.version).toBe(2);
+    expect(raw.version).toBe(3);
     expect(raw.data.reviewCards).toHaveLength(2);
     expect(raw.data.reviewEvents).toHaveLength(1);
     expect(JSON.stringify(raw)).not.toContain('pdfBytes');
@@ -632,7 +633,7 @@ describe('review cascade, wipe, and backup', () => {
       JSON.stringify({
         format: 'goosh.backup',
         version: 1,
-        data: { books: [] },
+        data: { documents: [] },
       }),
     );
     expect(parsed.ok).toBe(true);

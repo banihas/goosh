@@ -4,19 +4,26 @@ Thanks for helping improve Goosh. Goosh is licensed under
 [AGPL-3.0-only](LICENSE); by contributing you agree your contributions are
 licensed under the same terms.
 
+Goosh is a local-first knowledge and reading app for **browser (web/PWA)**
+and **desktop (Tauri 2, macOS + Windows)**. The Flutter Android app and Flutter
+web preview are frozen and out of current scope: their sources and tests stay
+in the repository until a separate archive decision, but they are not built,
+tested, or documented as supported surfaces.
+
 ## Ground rules
 
 - Be respectful; see [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 - Never commit secrets, `.env` files, provider API keys, service-role keys, or
   local user data. Run `scripts/secret-scan.sh` before opening a PR.
 - Preserve local user data compatibility. Do not rename IndexedDB/SQLite
-  database names, storage keys, backup format identifiers, sync table/column
-  names, or existing Supabase migration files. See
+  database names, backup format identifiers, sync table/column names, or
+  existing Supabase migration files. Schema changes go through migration
+  transactions that preserve existing libraries and annotations. See
   [Technical identity](README.md#technical-identity) for internal names that
   intentionally remain `pagevoice`.
-- Keep the local-first contract: PDFs, notes, bookmarks, collections, queue,
-  listening positions, caches, and API keys stay on device unless the user opts
-  into a cloud feature. No telemetry.
+- Keep the local-first contract: PDFs, Markdown notes, bookmarks, collections,
+  queue, listening positions, caches, and API keys stay on device unless the
+  user opts into a cloud feature. No telemetry.
 - Follow the Margin design system in [`DESIGN.md`](DESIGN.md) and keep web tokens
   in sync with `apps/web/src/styles/tokens.css` and `lib/ui/theme.dart`.
 - Product and engineering notes live in [`PRODUCT.md`](PRODUCT.md) and
@@ -40,7 +47,7 @@ short:
 | Web (`apps/web`) | Node 22+, pnpm 12+ | `pnpm install --frozen-lockfile` |
 | Desktop (`apps/desktop`) | Node/pnpm, Rust 1.92+, macOS CLT or Windows MSVC + WebView2 | `pnpm install --frozen-lockfile` |
 | Rust core (`crates/goosh-core`) | Rust stable | workspace Cargo |
-| Android Flutter (repo root) | Flutter 3.50+ stable, Android SDK/Java 17 | `flutter pub get` |
+| Frozen Flutter/Android sources (repo root) | Not in current scope | Not built or tested in CI; kept in the repository pending a separate archive decision |
 | Docs site (`site/`) | none | open `site/index.html` or serve the directory |
 
 Optional local sync uses Supabase CLI + Docker:
@@ -99,20 +106,15 @@ Windows. If you change Tauri code or config, also run
 in [`apps/desktop/README.md`](apps/desktop/README.md)). Do not run release
 bundles just to validate docs or web-only changes.
 
-### Android / Flutter (repository root)
+### Frozen Flutter / Android sources (not in current scope)
 
-```sh
-flutter pub get
-flutter analyze
-flutter test
-flutter build web        # compile check that needs no emulator
-flutter build apk        # optional local APK check
-```
-
-Widget/unit tests run without an emulator. If you add or change UI behavior,
-verify against the accessibility and 200% text-scale expectations in
-[`DESIGN.md`](DESIGN.md).
-
+The Flutter Android client and Flutter web preview under `lib/`, `android/`,
+`test/`, `web/`, and `pubspec.yaml` are frozen and are not a supported surface.
+They stay in the repository until a separate archive decision; CI does not run
+Flutter or Android jobs. Do not add Android/Flutter work to product docs, the
+site, or CI. If you do make an explicitly approved Flutter change, verify it
+against the accessibility and text-scale expectations in [`DESIGN.md`](DESIGN.md)
+on a machine with Flutter installed.
 ### Docs site (`site/`)
 
 ```sh

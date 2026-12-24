@@ -8,16 +8,16 @@
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191724">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Goosh — A private reading room for PDFs</title>
-  <meta name="description" content="Goosh is an open-source, local-first PDF reading and listening app for web, desktop, and Android, with reflowed reading, text-synced narration, on-device OCR, and optional self-hosted sync that never uploads PDFs.">
+  <title>Goosh — A local-first knowledge workspace</title>
+  <meta name="description" content="Goosh is an open-source, local-first knowledge and reading app for browser and desktop (macOS and Windows): store PDFs and Markdown notes on your device, read, annotate, and listen, with optional self-hosted sync that never uploads your files.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Goosh">
-  <meta property="og:title" content="Goosh — A private reading room for PDFs">
-  <meta property="og:description" content="Goosh is an open-source, local-first PDF reading and listening app for web, desktop, and Android, with reflowed reading, text-synced narration, on-device OCR, and optional self-hosted sync that never uploads PDFs.">
+  <meta property="og:title" content="Goosh — A local-first knowledge workspace">
+  <meta property="og:description" content="Goosh is an open-source, local-first knowledge and reading app for browser and desktop (macOS and Windows): store PDFs and Markdown notes on your device, read, annotate, and listen, with optional self-hosted sync that never uploads your files.">
   <meta property="og:image" content="assets/goosh-mark.png">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Goosh — A private reading room for PDFs">
-  <meta name="twitter:description" content="Goosh is an open-source, local-first PDF reading and listening app for web, desktop, and Android, with reflowed reading, text-synced narration, on-device OCR, and optional self-hosted sync that never uploads PDFs.">
+  <meta name="twitter:title" content="Goosh — A local-first knowledge workspace">
+  <meta name="twitter:description" content="Goosh is an open-source, local-first knowledge and reading app for browser and desktop (macOS and Windows): store PDFs and Markdown notes on your device, read, annotate, and listen, with optional self-hosted sync that never uploads your files.">
   <link rel="icon" href="assets/goosh-mark.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="assets/goosh-mark.png">
   <link rel="preload" href="fonts/Literata-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
@@ -55,17 +55,18 @@
     <section class="hero" id="overview">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <h1 id="hero-title">A private reading room for PDFs</h1>
-          <p class="lead">Goosh turns text-based PDFs into reflowed chapters you can read, highlight, annotate, and hear read aloud, with your library kept on your own device. Scanned PDFs can join the same pipeline through on-device OCR.</p>
+          <h1 id="hero-title">A private knowledge workspace for what you read and write</h1>
+          <p class="lead">Goosh turns text-based PDFs into reflowed chapters you can read, highlight, annotate, and hear read aloud, and keeps first-class Markdown notes beside your books — stored locally on your own device. Send a highlight into a note with a source link and jump back to the passage. Scanned PDFs can join the same pipeline through on-device OCR.</p>
+          <p class="lead">Goosh is becoming a local-first knowledge workspace: store documents and notes locally, then search and retrieve across them. Today that means a unified local library, Markdown notes, in-book search, and highlighted passages linked to notes; library-wide lexical search, more import formats, links/backlinks, and graph retrieval are later phases, not shipped yet.</p>
           <div class="actions">
             <a class="button-primary" href="#download">Download Goosh</a>
             <a class="text-link" href="#features">See what it does</a>
           </div>
           <ul class="hero-points" role="list">
-            <li>Web, desktop, and Android</li>
+            <li>Browser (web/PWA) and desktop (macOS + Windows)</li>
+            <li>PDFs and Markdown notes stored locally</li>
             <li>Device speech works offline</li>
-            <li>Open source · AGPL-3.0-only</li>
-            <li>No account required</li>
+            <li>Open source · AGPL-3.0-only · no account required</li>
           </ul>
         </div>
 
@@ -88,7 +89,7 @@
     <section class="section downloads" id="download">
       <div class="wrap">
         <h2 id="download-title">Download Goosh</h2>
-        <p class="section-intro">Install the desktop and Android apps from the latest GitHub Release, or use Goosh in your browser and install it as a PWA. Every build is open source under AGPL-3.0-only. Test builds are lean and local-first: hosted sync/billing and the Goosh Ask (RAG) tier are deferred and shipped disabled, with no hosted backend configuration baked in.</p>
+        <p class="section-intro">Install the desktop app for macOS or Windows from the latest GitHub Release, or use Goosh in your browser and install it as a PWA. Every build is open source under AGPL-3.0-only. Test builds are lean and local-first: hosted sync/billing and the Goosh Ask (RAG) tier are deferred and shipped disabled, with no hosted backend configuration baked in. Browser and desktop are the supported surfaces; Android/Flutter is frozen and out of current scope.</p>
 
         <ul class="download-grid" role="list">
           <li class="download-card">
@@ -110,15 +111,7 @@
             <p class="download-note">Updates: use Settings → About → Updates inside the app, or re-run the Windows install script below. If SmartScreen warns about an unsigned build, choose More info → Run anyway.</p>
           </li>
           <li class="download-card">
-            <h3>Android</h3>
-            <p class="download-meta">Android 7.0 or later · .apk</p>
-            <p class="download-actions">
-              <a class="button-primary" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk">Download Goosh-Android.apk</a>
-            </p>
-            <p class="download-note">Allow installs from your browser or files app when prompted. Updates: open Settings → Updates inside the app or tap the launch update banner; Goosh downloads the APK and opens the Android installer (grant “Install unknown apps” if asked). Testers who installed v0.1.0 (debug-signed in CI) must install one current APK manually once; releases from now on use a stable preview/release test key (not Play App Signing) and update in place.</p>
-          </li>
-          <li class="download-card">
-            <h3>Web app &amp; self-host</h3>
+            <h3>Browser &amp; self-host</h3>
             <p class="download-meta">PWA · static bundle · Goosh-web.zip</p>
             <p class="download-actions">
               <a class="button-primary" href="https://github.com/banihas/goosh/releases/latest/download/Goosh-web.zip">Download Goosh-web.zip</a>
@@ -135,11 +128,7 @@
 curl -fsSL https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-macos.sh | bash
 
 # Windows PowerShell — silent setup.exe /S (review scripts/install-windows.ps1 first)
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-windows.ps1 | iex"
-
-# Android over USB with adb (or download Goosh-Android.apk and open it on the phone)
-curl -LO https://github.com/banihas/goosh/releases/latest/download/Goosh-Android.apk
-adb install -r Goosh-Android.apk</code></pre>
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/banihas/goosh/main/scripts/install-windows.ps1 | iex"</code></pre>
         </div>
 
         <p class="download-foot">
@@ -155,7 +144,7 @@ adb install -r Goosh-Android.apk</code></pre>
       <div class="wrap margin-grid">
         <div class="section-copy">
           <h2 id="margin-title">The Margin identity</h2>
-          <p>Goosh is laid out as a reading room, not a dashboard. Brand surfaces use the official Rosé Pine palette: base, surface, and overlay grounds with rose, love, gold, pine, foam, and iris accents. The reader offers three themes: Rosé Pine and Rosé Pine Moon are dark; Rosé Pine Dawn is light.</p>
+          <p>Goosh is laid out as a reading and writing room, not a dashboard. Brand surfaces use the official Rosé Pine palette: base, surface, and overlay grounds with rose, love, gold, pine, foam, and iris accents. The reader and Markdown preview share three themes: Rosé Pine and Rosé Pine Moon are dark; Rosé Pine Dawn is light.</p>
           <p>Three marks carry that identity across the app, its covers, and this page.</p>
           <dl class="identity-list">
             <div class="identity-item">
@@ -214,10 +203,21 @@ adb install -r Goosh-Android.apk</code></pre>
 
     <section class="section features" id="features">
       <div class="wrap">
-        <h2 id="features-title">What the reading room does</h2>
-        <p class="section-intro">A reader first: a generous text column, an original-page view, and annotation tools that stay close to the passage. Everything else is optional and quiet.</p>
+        <h2 id="features-title">What the knowledge room does</h2>
+        <p class="section-intro">A reader and writer first: a generous text column, an original-page view, Markdown notes, and annotation tools that stay close to the passage. Everything else is optional and quiet.</p>
 
         <ul class="feature-grid" role="list">
+          <li class="feature">
+            <h3>Markdown notes alongside books</h3>
+            <p>Create notes from the sidebar, Library, or command palette. Edit in a CodeMirror editor with debounced autosave, toggle a rendered preview for headings, emphasis, lists, task lists, blockquotes, code fences, links, images, and tables, add tags, and open, edit, or delete notes from the same Library as your books.</p>
+            <p>Notes live in the same local document store as books (IndexedDB on web, SQLite on desktop) and are included in local backups. Existing libraries, annotations, and reading positions migrate without loss.</p>
+            <p class="feature-meta">Local-first · CommonMark/GFM essentials · not narrated or chapter-checked</p>
+          </li>
+          <li class="feature">
+            <h3>Send to note and Open source</h3>
+            <p>Send a highlighted passage from the reader into a new Markdown note or append it to an existing one as a blockquote with a stable source reference. From the note, Open source jumps back to the exact passage when the source document is in your library.</p>
+            <p class="feature-meta">Forward-compatible anchors ready for later link/backlink phases</p>
+          </li>
           <li class="feature">
             <h3>Reflowed reading, original page</h3>
             <p>Chapters reflow into a comfortable measure for your screen in paginated or continuous scroll. Keep the original PDF page one action away, and tune width, spacing, and an optional reading ruler.</p>
@@ -251,7 +251,7 @@ adb install -r Goosh-Android.apk</code></pre>
           </li>
           <li class="feature">
             <h3>On-device OCR for scanned PDFs</h3>
-            <p>When a PDF has no usable extracted text, import offers OCR that runs offline: Tesseract.js in the browser or ML Kit on Android. Progress is visible and cancellable, and recognized pages rejoin the normal reader, search, and narration pipeline.</p>
+            <p>When a PDF has no usable extracted text, import offers OCR that runs offline with Tesseract.js in the browser and desktop webview. Progress is visible and cancellable, and recognized pages rejoin the normal reader, search, and narration pipeline.</p>
             <p class="feature-meta">Runs on device · English/Latin text · layout limits apply</p>
           </li>
           <li class="feature">
@@ -276,14 +276,14 @@ adb install -r Goosh-Android.apk</code></pre>
     <section class="section privacy" id="privacy">
       <div class="wrap">
         <h2 id="privacy-title">Local first, by default</h2>
-        <p class="section-intro">Goosh works without an account. PDFs, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage. Optional self-hosted sync and Ask are off in downloadable test builds; if you build with a self-hosted backend, only text of books you explicitly index is sent to the configured AI provider, and removing a book deletes its index chunks.</p>
+        <p class="section-intro">Goosh works without an account. PDFs, Markdown notes, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage. Optional self-hosted sync and Ask are off in downloadable test builds; if you build with a self-hosted backend, only text of books you explicitly index is sent to the configured AI provider, and removing a book deletes its index chunks.</p>
 
         <div class="privacy-grid">
           <div class="privacy-col">
             <h3>Stays on this device</h3>
             <ul>
-              <li>PDF files, plus extracted chapters, figures, and covers</li>
-              <li>Notes, bookmarks, and image highlights</li>
+              <li>PDF files, Markdown notes, plus extracted chapters, figures, and covers</li>
+              <li>Highlight notes, bookmarks, and image highlights</li>
               <li>Collections, tags, and the reading queue</li>
               <li>Page thumbnails and the narration cache</li>
               <li>OCR text extraction</li>
@@ -310,7 +310,7 @@ adb install -r Goosh-Android.apk</code></pre>
       <div class="wrap">
         <h2 id="open-source-title">Open source under AGPL-3.0</h2>
         <p class="section-intro">Goosh is free software licensed under the GNU Affero General Public License v3.0 only. You can use, study, modify, and self-host it for free, including running an unmodified copy. If you modify Goosh and make it available to users over a network, you must offer them the corresponding modified source under the AGPL.</p>
-        <p class="section-intro">The web, desktop, Android, Rust core, and self-hosting schema in this repository stay open source. Local use and self-hosted Supabase sync are free. The separate paid hosted Goosh Cloud service funds development: Goosh Sync ($3.99/month or $39/year) adds hosted sync of metadata, annotations, positions, and settings with email one-time-code sign-in; Goosh Ask ($9.99/month or $99/year) adds library-wide search and grounded, cited answers over books you opt in to indexing, with a monthly question quota. Paddle is merchant of record. The operator setup, pgvector RAG schema, edge functions, and entitlement code live in this repository; production accounts and AI provider keys are supplied by the operator. Continuous integration checks every surface on pull requests without secrets: web typecheck/tests/build, Rust fmt/clippy/tests, Android Flutter analyze/tests/build, and Tauri bundles for macOS and Windows.</p>
+        <p class="section-intro">The browser app, desktop app, Rust core, and self-hosting schema in this repository stay open source. Local use and self-hosted Supabase sync are free. The separate paid hosted Goosh Cloud service funds development: Goosh Sync ($3.99/month or $39/year) adds hosted sync of metadata, annotations, positions, and settings with email one-time-code sign-in; Goosh Ask ($9.99/month or $99/year) adds library-wide search and grounded, cited answers over books you opt in to indexing, with a monthly question quota. Paddle is merchant of record. The operator setup, pgvector RAG schema, edge functions, and entitlement code live in this repository; production accounts and AI provider keys are supplied by the operator. Continuous integration checks every surface on pull requests without secrets: browser/desktop typecheck/tests/build, Rust fmt/clippy/tests, and Tauri bundles for macOS and Windows.</p>
       </div>
     </section>
 
@@ -346,7 +346,7 @@ adb install -r Goosh-Android.apk</code></pre>
           <li>
             <a href="../docs/releasing.md">
               <span class="doc-name">docs/releasing.md</span>
-              <span class="doc-desc">Operator release guide: version bumps, changelog, tagging, the release workflow, checksum verification, and optional Apple, Windows, and Android signing secrets.</span>
+              <span class="doc-desc">Operator release guide: version bumps, changelog, tagging, the release workflow, checksum verification, and optional Apple and Windows signing secrets.</span>
             </a>
           </li>
           <li>
@@ -376,7 +376,7 @@ adb install -r Goosh-Android.apk</code></pre>
           <li>
             <a href="../CONTRIBUTING.md">
               <span class="doc-name">CONTRIBUTING.md</span>
-              <span class="doc-desc">Development setup, branch/commit/PR flow, and required checks for web, Rust, Android, and docs changes.</span>
+              <span class="doc-desc">Development setup, branch/commit/PR flow, and required checks for browser/desktop, Rust, and docs changes.</span>
             </a>
           </li>
           <li>
@@ -400,7 +400,7 @@ adb install -r Goosh-Android.apk</code></pre>
           <li>
             <a href="../.github/workflows/ci.yml">
               <span class="doc-name">.github/workflows/</span>
-              <span class="doc-desc">CI and release definitions for web, Rust, Android Flutter, and Tauri desktop builds, including tag-driven publishing.</span>
+              <span class="doc-desc">CI and release definitions for browser/desktop, Rust, and Tauri desktop builds, including tag-driven publishing.</span>
             </a>
           </li>
         </ul>
@@ -419,7 +419,7 @@ adb install -r Goosh-Android.apk</code></pre>
           </svg>
           <span>Goosh</span>
         </a>
-        <p class="footer-tagline">An open-source, local-first PDF reading and listening app for web, desktop, and Android.</p>
+        <p class="footer-tagline">An open-source, local-first knowledge and reading app for browser and desktop (macOS and Windows).</p>
       </div>
       <nav aria-label="Footer">
         <ul class="footer-nav" role="list">

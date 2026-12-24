@@ -203,7 +203,7 @@ function makeCard(
   const language = question.type === 'coding' ? question.language : undefined;
   return {
     id: `review:assessment-1:${question.id}`,
-    bookId: 'book-1',
+    documentId: 'book-1',
     assessmentId: 'assessment-1',
     questionId: question.id,
     chapterId: question.sourceAnchor.chapterId,
@@ -740,7 +740,7 @@ describe('Home review entry and chapter-check integration', () => {
     const question = trueFalse();
     const assessment: StudyAssessment = {
       id: 'assessment-submit',
-      bookId: 'book-1',
+      documentId: 'book-1',
       contentHash: 'hash-book-1',
       scope: 'chapter',
       targetChapterId: 'c1',

@@ -11,7 +11,7 @@ import { pronounceText } from './pronunciation';
 import { ttsProviderLabel } from './settings';
 
 export interface OfflineDownloadJob {
-  bookId: string;
+  documentId: string;
   bookTitle: string;
   scopeLabel: string;
   providerId: TtsProviderId;
@@ -26,12 +26,12 @@ export interface OfflineDownloadJob {
 }
 
 export function narrationSegmentsForBook(
-  bookId: string,
+  documentId: string,
   chapters: StoredChapter[],
   textFilter: TextFilterSettings,
   chapterId?: string | null,
 ): TtsSegment[] {
-  const all = buildTtsSegments(bookId, chapters, textFilter);
+  const all = buildTtsSegments(documentId, chapters, textFilter);
   if (!chapterId) return all;
   return all.filter((segment) => segment.chapterId === chapterId);
 }

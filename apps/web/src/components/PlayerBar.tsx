@@ -24,13 +24,13 @@ import { ActionMenu, Modal, type MenuAction } from './ui';
 import { QueueDialog } from './CollectionsDialogs';
 
 export function PlayerBar() {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const narration = useAppStore((s) => s.narration);
   const settings = useAppStore((s) => s.settings);
   const details = useAppStore((s) => s.details);
   const queue = useAppStore((s) => s.queue);
-  const activeBookId = useAppStore((s) => s.settings.activeBookId);
-  const selectedBookId = useAppStore((s) => s.selectedBookId);
+  const activeDocumentId = useAppStore((s) => s.settings.activeDocumentId);
+  const selectedDocumentId = useAppStore((s) => s.selectedDocumentId);
   const togglePlay = useAppStore((s) => s.togglePlay);
   const nextSentence = useAppStore((s) => s.nextSentence);
   const prevSentence = useAppStore((s) => s.prevSentence);
@@ -55,10 +55,10 @@ export function PlayerBar() {
   }, []);
 
   const book =
-    books.find((b) => b.id === narration.bookId) ??
-    books.find((b) => b.id === activeBookId) ??
-    books.find((b) => b.id === selectedBookId) ??
-    books[0] ??
+    documents.find((b) => b.id === narration.documentId) ??
+    documents.find((b) => b.id === activeDocumentId) ??
+    documents.find((b) => b.id === selectedDocumentId) ??
+    documents[0] ??
     null;
 
   const providerId = narration.providerId ?? settings.tts.providerId;
@@ -169,7 +169,7 @@ export function PlayerBar() {
       icon: 'maximize',
       onSelect: () => void toggleFullscreen(),
     },
-    ...(narration.status !== 'idle' && narration.bookId
+    ...(narration.status !== 'idle' && narration.documentId
       ? [
           {
             key: 'stop',
@@ -184,7 +184,7 @@ export function PlayerBar() {
   const cover =
     book !== null ? (
       <BookCover
-        bookId={book.id}
+        documentId={book.id}
         title={book.title}
         author={book.author}
         coverDataUrl={book.coverDataUrl}

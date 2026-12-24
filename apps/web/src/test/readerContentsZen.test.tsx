@@ -12,8 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_READER_SETTINGS,
-  type Book,
-  type BookDetails,
+  type Document,
+  type DocumentDetails,
   type Paragraph,
   type ReaderLayout,
   type StoredChapter,
@@ -50,7 +50,7 @@ function paragraph(
 ): Paragraph {
   return {
     id,
-    bookId: 'b1',
+    documentId: 'b1',
     chapterId,
     orderIndex: 0,
     kind: 'body',
@@ -67,7 +67,7 @@ function buildFixture(layout: ReaderLayout = 'single') {
   const chapters: StoredChapter[] = [
     {
       id: 'c1',
-      bookId: 'b1',
+      documentId: 'b1',
       title: 'First Chapter',
       orderIndex: 0,
       startPage: 1,
@@ -75,7 +75,7 @@ function buildFixture(layout: ReaderLayout = 'single') {
     },
     {
       id: 'c2',
-      bookId: 'b1',
+      documentId: 'b1',
       title: 'Second Chapter',
       orderIndex: 1,
       startPage: 2,
@@ -102,9 +102,10 @@ function buildFixture(layout: ReaderLayout = 'single') {
       targetParagraphId: 'c2p1',
     },
   ];
-  const book: Book = {
+  const book: Document = {
     id: 'b1',
-    title: 'Geometry Book',
+    format: 'pdf',
+    title: 'Geometry Document',
     author: 'Ada Reader',
     fileName: 'geometry.pdf',
     contentHash: 'hash-b1',
@@ -124,8 +125,8 @@ function buildFixture(layout: ReaderLayout = 'single') {
     progressChapterTitle: null,
     sample: false,
   };
-  const details: BookDetails = {
-    bookId: 'b1',
+  const details: DocumentDetails = {
+    documentId: 'b1',
     chapters,
     figures: [],
     readingPosition: null,
@@ -160,19 +161,19 @@ function setReaderState(layout: ReaderLayout, fixedContents = false) {
   useAppStore.setState({
     ...initial,
     ready: true,
-    books: [book],
+    documents: [book],
     details,
     detailsLoading: false,
     settings: {
       ...DEFAULT_APP_SETTINGS,
-      activeBookId: 'b1',
+      activeDocumentId: 'b1',
       reader: {
         ...DEFAULT_READER_SETTINGS,
         layout,
         fixedContents,
       },
     },
-    selectedBookId: 'b1',
+    selectedDocumentId: 'b1',
     zenMode: false,
     saveReadingPosition: async () => undefined,
     setZenMode: (enabled: boolean) => {
@@ -223,7 +224,7 @@ describe('Reader Contents and Zen mode', () => {
         Routes,
         null,
         createElement(Route, {
-          path: '/reader/:bookId',
+          path: '/reader/:documentId',
           element: createElement(ReaderPage),
         }),
       ),

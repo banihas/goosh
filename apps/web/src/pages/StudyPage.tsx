@@ -55,7 +55,7 @@ import {
 } from '../lib/study/coding/review';
 import {
   getAssessment,
-  getBook,
+  getDocument,
   getChapters,
   listAttemptsForAssessment,
   putAssessmentAttempt,
@@ -84,7 +84,7 @@ function statusLabel(status: string): string {
 function ShortAnswerReview({
   question,
   attempt,
-  bookId,
+  documentId,
   feedback,
   loading,
   error,
@@ -92,7 +92,7 @@ function ShortAnswerReview({
 }: {
   question: StudyWrittenResponseQuestion;
   attempt: StudyAttempt;
-  bookId: string;
+  documentId: string;
   feedback: StudyShortAnswerFeedback | null;
   loading: boolean;
   error: FeedbackErrorState | undefined;
@@ -186,7 +186,7 @@ function ShortAnswerReview({
         <p>
           <strong>Explanation:</strong> {question.explanation}
         </p>
-        <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
+        <StudySourceLink documentId={documentId} anchor={question.sourceAnchor} />
       </section>
     </div>
   );
@@ -342,8 +342,8 @@ export function StudyPage() {
         }
         const [attempts, chapters, book] = await Promise.all([
           listAttemptsForAssessment(assessmentId),
-          getChapters(found.bookId).catch(() => []),
-          getBook(found.bookId).catch(() => undefined),
+          getChapters(found.documentId).catch(() => []),
+          getDocument(found.documentId).catch(() => undefined),
         ]);
         if (cancelled) return;
         let current = latestStudyAttempt(attempts);
@@ -415,7 +415,7 @@ export function StudyPage() {
     (question) => question.type === 'coding',
   ).length;
   const readerChapterPath = `/reader/${encodeURIComponent(
-    assessment.bookId,
+    assessment.documentId,
   )}?chapter=${encodeURIComponent(assessment.targetChapterId)}`;
   const newQuestionsPath = chapterEndParagraphId
     ? `${readerChapterPath}&paragraph=${encodeURIComponent(chapterEndParagraphId)}`
@@ -964,7 +964,7 @@ export function StudyPage() {
             <StudyCodingWorkspace
               key={question.id}
               question={question}
-              bookId={assessment.bookId}
+              documentId={assessment.documentId}
               codeText={codingCodeForQuestion(question, draft)}
               onChangeCode={(code) => updateCurrentAnswer({ codeText: code })}
               preview={codingPreviewForQuestion(attempt, question.id)}
@@ -1263,7 +1263,7 @@ export function StudyPage() {
                         })()}
                         <StudyCodingReviewPanel
                           question={item}
-                          bookId={assessment.bookId}
+                          documentId={assessment.documentId}
                           review={codingReviewForQuestion(attempt, item.id)}
                           loading={reviewLoading === item.id}
                           error={reviewErrors[item.id]}
@@ -1296,7 +1296,7 @@ export function StudyPage() {
                               </p>
                             ) : null}
                             <StudySourceLink
-                              bookId={assessment.bookId}
+                              documentId={assessment.documentId}
                               anchor={item.sourceAnchor}
                             />
                           </section>
@@ -1304,7 +1304,7 @@ export function StudyPage() {
                           <ShortAnswerReview
                             question={item}
                             attempt={attempt}
-                            bookId={assessment.bookId}
+                            documentId={assessment.documentId}
                             feedback={feedback}
                             loading={feedbackLoading === item.id}
                             error={feedbackErrors[item.id]}

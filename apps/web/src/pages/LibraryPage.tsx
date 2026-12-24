@@ -5,6 +5,7 @@ import { BookCard, BookRow } from '../components/BookItems';
 import { Icon } from '../components/Icons';
 import { BookMetadataDialog } from '../components/BookMetadataDialog';
 import { BrandMark } from '../components/BookCover';
+import { Modal } from '../components/ui';
 import {
   CollectionsManagerDialog,
   QueueDialog,
@@ -25,12 +26,14 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
 ];
 
 export function LibraryPage() {
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const importSample = useAppStore((s) => s.importSample);
+  const createNote = useAppStore((s) => s.createNote);
+  const deleteDocument = useAppStore((s) => s.deleteDocument);
   const libraryPrefs = useAppStore((s) => s.libraryPrefs);
   const setLibraryPrefs = useAppStore((s) => s.setLibraryPrefs);
   const collections = useAppStore((s) => s.collections);
-  const collectionBooks = useAppStore((s) => s.collectionBooks);
+  const collectionDocuments = useAppStore((s) => s.collectionDocuments);
   const location = useLocation();
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
@@ -39,7 +42,10 @@ export function LibraryPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [activeTag, setActiveTag] = useState<string | null>(null);
-  const [editingBook, setEditingBook] = useState<(typeof books)[number] | null>(null);
+  const [editingBook, setEditingBook] = useState<(typeof documents)[number] | null>(null);
+  const [deletingDocument, setDeletingDocument] = useState<
+    (typeof documents)[number] | null
+  >(null);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
 
@@ -51,12 +57,12 @@ export function LibraryPage() {
 
   const allTags = useMemo(() => {
     const tags = new Set<string>();
-    for (const book of books) {
+    for (const book of documents) {
       if (book.collection) tags.add(book.collection);
       for (const tag of book.tags) tags.add(tag);
     }
     return [...tags].sort((a, b) => a.localeCompare(b));
-  }, [books]);
+  }, [documents]);
 
   const activeCollection = collections.find(
     (collection) => collection.id === libraryPrefs.collectionId,
@@ -64,11 +70,11 @@ export function LibraryPage() {
   const activeCollectionIds = useMemo(() => {
     if (!activeCollection) return null;
     return new Set(
-      collectionBooks
+      collectionDocuments
         .filter((entry) => entry.collectionId === activeCollection.id)
-        .map((entry) => entry.bookId),
+        .map((entry) => entry.documentId),
     );
-  }, [activeCollection, collectionBooks]);
+  }, [activeCollection, collectionDocuments]);
 
   const visibleBooks = useMemo(() => {
     const basePrefs = {
@@ -80,21 +86,21 @@ export function LibraryPage() {
             ? ('finished' as const)
             : ('all' as const),
     };
-    let list = filterAndSortLibrary(books, {
+    let list = filterAndSortLibrary(documents, {
       prefs: basePrefs,
       query: urlQuery,
-      collectionBookIds: activeCollectionIds,
+      collectionDocumentIds: activeCollectionIds,
       tag: activeTag,
     });
     if (filter === 'listening') {
       list = list.filter(
         (book) =>
           book.listenedAt !== null ||
-          useAppStore.getState().narration.bookId === book.id,
+          useAppStore.getState().narration.documentId === book.id,
       );
     }
     return list;
-  }, [books, libraryPrefs, filter, urlQuery, activeCollectionIds, activeTag]);
+  }, [documents, libraryPrefs, filter, urlQuery, activeCollectionIds, activeTag]);
 
   const hasActiveFilters =
     urlQuery.trim().length > 0 ||
@@ -102,6 +108,11 @@ export function LibraryPage() {
     libraryPrefs.sort !== 'lastRead' ||
     libraryPrefs.collectionId !== null ||
     activeTag !== null;
+
+  const handleNewNote = async () => {
+    const id = await createNote({});
+    navigate(`/note/${id}`);
+  };
 
   const clearFilters = () => {
     setFilter('all');
@@ -116,11 +127,19 @@ export function LibraryPage() {
         <div>
           <h1 className="page-title">Your Library</h1>
           <p className="page-subtitle">
-            {books.length} book{books.length === 1 ? '' : 's'} · stored on this
-            device
+            {documents.length} document{documents.length === 1 ? '' : 's'} · stored on
+            this device
           </p>
         </div>
         <div className="empty-actions">
+          <button
+            type="button"
+            className="btn btn-tonal btn-sm"
+            onClick={() => void handleNewNote()}
+          >
+            <Icon name="note" size={16} />
+            New note
+          </button>
           <Link to="/import" className="btn btn-primary btn-sm">
             <Icon name="plus" size={16} />
             Import PDF
@@ -128,15 +147,23 @@ export function LibraryPage() {
         </div>
       </div>
 
-      {books.length === 0 ? (
+      {documents.length === 0 ? (
         <div className="empty-state">
           <BrandMark />
-          <h2>No books yet</h2>
+          <h2>No documents yet</h2>
           <p>
-            Import a text-based or scanned PDF or open the bundled sample to
-            build your local reading room.
+            Import a text-based or scanned PDF, create a Markdown note, or open
+            the bundled sample to build your local knowledge library.
           </p>
           <div className="empty-actions">
+            <button
+              type="button"
+              className="btn btn-tonal"
+              onClick={() => void handleNewNote()}
+            >
+              <Icon name="note" size={16} />
+              New note
+            </button>
             <Link to="/import" className="btn btn-primary">
               Import a PDF
             </Link>
@@ -268,8 +295,8 @@ export function LibraryPage() {
           <div className="library-meta-line">
             <span>
               {hasActiveFilters
-                ? `${visibleBooks.length} of ${books.length} books`
-                : `Showing ${visibleBooks.length} of ${books.length} book${books.length === 1 ? '' : 's'}`}
+                ? `${visibleBooks.length} of ${documents.length} documents`
+                : `Showing ${visibleBooks.length} of ${documents.length} document${documents.length === 1 ? '' : 's'}`}
             </span>
             <div className="library-meta-actions">
               {hasActiveFilters ? (
@@ -284,14 +311,14 @@ export function LibraryPage() {
             <div className="empty-state">
               <h2>
                 {urlQuery.trim()
-                  ? `No books match “${urlQuery.trim()}”`
+                  ? `No documents match “${urlQuery.trim()}”`
                   : activeCollection
-                    ? 'No books match the selected collection and filter'
-                    : `No books match the ${filter} filter`}
+                    ? 'No documents match the selected collection and filter'
+                    : `No documents match the ${filter} filter`}
               </h2>
               <p>
                 Try a different title or author, or clear the search and filter
-                to see every book.
+                to see every document.
               </p>
               <div className="empty-actions">
                 <button type="button" className="btn btn-primary" onClick={clearFilters}>
@@ -302,7 +329,12 @@ export function LibraryPage() {
           ) : view === 'grid' ? (
             <div className="book-grid">
               {visibleBooks.map((book) => (
-                <BookCard key={book.id} book={book} onEdit={setEditingBook} />
+                <BookCard
+                  key={book.id}
+                  book={book}
+                  onEdit={setEditingBook}
+                  onDelete={setDeletingDocument}
+                />
               ))}
             </div>
           ) : (
@@ -314,6 +346,7 @@ export function LibraryPage() {
                   index={index}
                   mode="library"
                   onEdit={setEditingBook}
+                  onDelete={setDeletingDocument}
                 />
               ))}
             </div>
@@ -326,6 +359,44 @@ export function LibraryPage() {
         open={editingBook !== null}
         onClose={() => setEditingBook(null)}
       />
+      <Modal
+        open={deletingDocument !== null}
+        onClose={() => setDeletingDocument(null)}
+        title={
+          deletingDocument?.format === 'markdown' ? 'Delete note' : 'Delete document'
+        }
+      >
+        <div className="modal-form">
+          <p>
+            Delete “{deletingDocument?.title ?? 'Untitled'}” from this device?
+            Annotations and reading progress for it will be removed too.
+          </p>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setDeletingDocument(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              data-autofocus
+              onClick={() => {
+                const target = deletingDocument;
+                if (!target) return;
+                setDeletingDocument(null);
+                void deleteDocument(target.id);
+              }}
+            >
+              {deletingDocument?.format === 'markdown'
+                ? 'Delete note'
+                : 'Delete document'}
+            </button>
+          </div>
+        </div>
+      </Modal>
       <CollectionsManagerDialog
         open={collectionsOpen}
         onClose={() => {

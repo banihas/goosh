@@ -239,7 +239,7 @@ write('text_filter.json', {
 // ---------------- narration ----------------
 const paragraph = (id: string, text: string, layout?: any, kind: any = 'body') => ({
   id,
-  bookId: 'book1',
+  documentId: 'book1',
   chapterId: 'c1',
   orderIndex: 0,
   kind,
@@ -251,7 +251,7 @@ const paragraph = (id: string, text: string, layout?: any, kind: any = 'body') =
 const narrationChapters = [
   {
     id: 'c1',
-    bookId: 'book1',
+    documentId: 'book1',
     title: 'One',
     orderIndex: 0,
     startPage: 1,
@@ -269,7 +269,7 @@ const narrationChapters = [
   },
   {
     id: 'c2',
-    bookId: 'book1',
+    documentId: 'book1',
     title: 'Two',
     orderIndex: 1,
     startPage: 2,
@@ -786,35 +786,35 @@ const outline = [
 const structureCases = [
   {
     name: 'outline',
-    bookId: 'book1',
+    documentId: 'book1',
     blocks: structureBlocks,
     outline,
     expected: buildStructure(structureBlocks, outline, 'book1'),
   },
   {
     name: 'headings',
-    bookId: 'book1',
+    documentId: 'book1',
     blocks: structureBlocks,
     outline: [],
     expected: buildStructure(structureBlocks, [], 'book1'),
   },
   {
     name: 'plain',
-    bookId: 'book1',
+    documentId: 'book1',
     blocks: structureBlocks.map((b) => ({ ...b, kind: 'body' as const })),
     outline: [],
     expected: buildStructure(structureBlocks.map((b) => ({ ...b, kind: 'body' as const })), [], 'book1'),
   },
   {
     name: 'empty',
-    bookId: 'book1',
+    documentId: 'book1',
     blocks: [],
     outline: [],
     expected: buildStructure([], [], 'book1'),
   },
   {
     name: 'outline-promote',
-    bookId: 'book2',
+    documentId: 'book2',
     blocks: structureBlocks,
     outline: [
       { title: 'Part', depth: 0, page: 1 },
@@ -934,7 +934,7 @@ const paginationCases = [
           type: 'paragraph',
           paragraph: {
             id: e.id,
-            bookId: 'b1',
+            documentId: 'b1',
             chapterId: 'c1',
             orderIndex: 0,
             kind: e.kind,
@@ -950,7 +950,7 @@ const paginationCases = [
     estimate: paginationEntries.map((e) => estimateEntryLines(
       e.isFigure
         ? ({ type: 'figure', figure: { id: e.id, chapterId: 'c1', orderIndex: 0, beforeParagraphId: null, sourcePage: 1, caption: '', dataUrl: '', width: 1, height: 1 } } as any)
-        : ({ type: 'paragraph', paragraph: { id: e.id, bookId: 'b1', chapterId: 'c1', orderIndex: 0, kind: e.kind, text: e.text, sourcePage: 1 } } as any),
+        : ({ type: 'paragraph', paragraph: { id: e.id, documentId: 'b1', chapterId: 'c1', orderIndex: 0, kind: e.kind, text: e.text, sourcePage: 1 } } as any),
       s,
     )),
     entries: paginationEntries,
@@ -964,7 +964,7 @@ const chunkingData = {
   paginationCases,
 };
 function sentenceSpansTs(text: string) {
-  return buildNarrationUnits('b', [{ id: 'c', bookId: 'b', title: 't', orderIndex: 0, startPage: 1, paragraphs: [paragraph('p', text)] }] as any, settings()).map((u) => u.speakText);
+  return buildNarrationUnits('b', [{ id: 'c', documentId: 'b', title: 't', orderIndex: 0, startPage: 1, paragraphs: [paragraph('p', text)] }] as any, settings()).map((u) => u.speakText);
 }
 write('chunking.json', chunkingData);
 

@@ -1,4 +1,4 @@
-import type { BookDetails, StoredChapter } from '../types';
+import type { DocumentDetails, StoredChapter } from '../types';
 
 /** Average silent-reading pace used for shape-of-the-book time estimates. */
 export const WORDS_PER_MINUTE = 220;
@@ -30,10 +30,10 @@ export function chapterReadingMinutes(chapter: StoredChapter): number {
 }
 
 export function bookReadingMinutes(
-  details: BookDetails | null,
-  bookId: string,
+  details: DocumentDetails | null,
+  documentId: string,
 ): number | null {
-  if (!details || details.bookId !== bookId || details.chapters.length === 0) {
+  if (!details || details.documentId !== documentId || details.chapters.length === 0) {
     return null;
   }
   const words = details.chapters.reduce(
@@ -65,10 +65,10 @@ export function chapterSnippet(
 /** Reading progress within one chapter, when the saved position sits inside it. */
 export function chapterProgressPercent(
   chapter: StoredChapter,
-  details: BookDetails | null,
-  bookId: string,
+  details: DocumentDetails | null,
+  documentId: string,
 ): number {
-  if (!details || details.bookId !== bookId) return 0;
+  if (!details || details.documentId !== documentId) return 0;
   const position = details.readingPosition;
   if (!position || position.chapterId !== chapter.id) return 0;
   const index = chapter.paragraphs.findIndex(
@@ -82,10 +82,10 @@ export function chapterProgressPercent(
 /** Remaining reading time for the active chapter, or null when not inside it. */
 export function chapterRemainingMinutes(
   chapter: StoredChapter,
-  details: BookDetails | null,
-  bookId: string,
+  details: DocumentDetails | null,
+  documentId: string,
 ): number | null {
-  if (!details || details.bookId !== bookId) return null;
+  if (!details || details.documentId !== documentId) return null;
   const position = details.readingPosition;
   if (!position || position.chapterId !== chapter.id) return null;
   const index = chapter.paragraphs.findIndex(

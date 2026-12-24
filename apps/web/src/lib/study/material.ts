@@ -24,7 +24,7 @@ const NON_MATERIAL_TITLE_PATTERNS: RegExp[] = [
   /^(?:index|indexes|indices|subject\s+index|author\s+index|name\s+index|title\s+index)(?:\s+.*)?$/,
   /^(?:bibliography|bibliographies|references|works\s+cited|selected\s+references|further\s+reading|suggested\s+reading|sources)(?:\s+.*)?$/,
   /^(?:blank(?:\s+page)?|this\s+page\s+intentionally\s+left\s+blank)$/,
-  /^(?:praise\s+for.*|also\s+by.*|other\s+books\s+by.*|permissions?|credits|illustration\s+credits|image\s+credits)$/,
+  /^(?:praise\s+for.*|also\s+by.*|other\s+documents\s+by.*|permissions?|credits|illustration\s+credits|image\s+credits)$/,
 ];
 
 const TOC_LINE_RE = /(?:\.{3,}|…{2,}|·{3,})\s*\d+\b|\t+\s*\d+\s*$/;

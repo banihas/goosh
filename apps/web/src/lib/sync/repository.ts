@@ -4,7 +4,7 @@ import {
   DEFAULT_TEXT_FILTER,
   DEFAULT_TTS_SETTINGS,
   type AppSettings,
-  type Book,
+  type Document,
   type Highlight,
   type HighlightColor,
   type ReaderSettings,
@@ -12,16 +12,16 @@ import {
   type SyncState,
 } from '../../types';
 import {
-  deleteBookCascade,
+  deleteDocumentCascade,
   getChapters,
   getHighlight,
   getPosition,
   getSetting,
   getSyncState,
   listAllHighlights,
-  listBooksIncludingDeleted,
+  listDocumentsIncludingDeleted,
   listPositions,
-  putBook,
+  putDocument,
   putHighlight,
   putPosition,
   setSetting,
@@ -46,16 +46,16 @@ export interface SyncRepository {
   resetSyncBinding(): Promise<void>;
   markAllSyncableDirty(): Promise<void>;
   setLastSyncedAt(timestamp: number): Promise<void>;
-  getDirtyBooks(): Promise<Book[]>;
+  getDirtyBooks(): Promise<Document[]>;
   clearBooksDirty(ids: string[]): Promise<void>;
   applyRemoteBook(remote: RemoteBook): Promise<ApplyRemoteBookStatus>;
   isMetadataOnlyBook(bookHash: string): Promise<boolean>;
   applyRemoteCover(bookHash: string, coverDataUrl: string): Promise<void>;
-  getDirtyReadingPositions(): Promise<Array<{ position: ReadingPosition; book: Book }>>;
+  getDirtyReadingPositions(): Promise<Array<{ position: ReadingPosition; book: Document }>>;
   clearReadingPositionsDirty(ids: string[]): Promise<void>;
   applyRemoteReadingPosition(remote: RemoteReadingPosition): Promise<boolean>;
   isReadingPositionDirty(bookHash: string): Promise<boolean>;
-  getDirtyHighlights(): Promise<Array<{ highlight: Highlight; book: Book }>>;
+  getDirtyHighlights(): Promise<Array<{ highlight: Highlight; book: Document }>>;
   clearHighlightsDirty(ids: string[]): Promise<void>;
   applyRemoteHighlight(remote: RemoteHighlight): Promise<boolean>;
   isHighlightDirty(id: string): Promise<boolean>;
@@ -65,7 +65,7 @@ export interface SyncRepository {
   applyRemoteSettings(remote: RemoteSettings): Promise<boolean>;
 }
 
-export function remoteBookHash(book: Pick<Book, 'id' | 'contentHash'>): string {
+export function remoteBookHash(book: Pick<Document, 'id' | 'contentHash'>): string {
   return book.contentHash || book.id;
 }
 
@@ -162,10 +162,10 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async markAllSyncableDirty(): Promise<void> {
-    const books = await listBooksIncludingDeleted();
-    for (const book of books) {
+    const documents = await listDocumentsIncludingDeleted();
+    for (const book of documents) {
       if ((book.deletedAt ?? null) === null && book.dirty !== true) {
-        await putBook({ ...book, dirty: true });
+        await putDocument({ ...book, dirty: true });
       }
     }
     const positions = await listPositions();
@@ -197,9 +197,9 @@ export class IndexedDbSyncRepository implements SyncRepository {
 
   async findBookByHash(
     bookHash: string,
-  ): Promise<Book | undefined> {
-    const books = await listBooksIncludingDeleted();
-    return books.find(
+  ): Promise<Document | undefined> {
+    const documents = await listDocumentsIncludingDeleted();
+    return documents.find(
       (book) =>
         (book.contentHash && book.contentHash === bookHash) ||
         book.id === bookHash ||
@@ -207,17 +207,17 @@ export class IndexedDbSyncRepository implements SyncRepository {
     );
   }
 
-  async getDirtyBooks(): Promise<Book[]> {
-    const books = await listBooksIncludingDeleted();
-    return books.filter((book) => book.dirty === true);
+  async getDirtyBooks(): Promise<Document[]> {
+    const documents = await listDocumentsIncludingDeleted();
+    return documents.filter((book) => book.dirty === true);
   }
 
   async clearBooksDirty(ids: string[]): Promise<void> {
-    const books = await listBooksIncludingDeleted();
-    const byId = new Map(books.map((book) => [book.id, book]));
+    const documents = await listDocumentsIncludingDeleted();
+    const byId = new Map(documents.map((book) => [book.id, book]));
     for (const id of ids) {
       const book = byId.get(id);
-      if (book) await putBook({ ...book, dirty: false });
+      if (book) await putDocument({ ...book, dirty: false });
     }
   }
 
@@ -226,10 +226,10 @@ export class IndexedDbSyncRepository implements SyncRepository {
     if (local) {
       if (local.dirty === true) return 'skippedDirty';
       if (remote.deletedAt !== null) {
-        await deleteBookCascade(local.id);
+        await deleteDocumentCascade(local.id);
         return 'tombstoned';
       }
-      const updated: Book = {
+      const updated: Document = {
         ...local,
         title: remote.title || 'Untitled',
         author: remote.author,
@@ -240,17 +240,17 @@ export class IndexedDbSyncRepository implements SyncRepository {
         deletedAt: null,
         dirty: false,
       };
-      await putBook(updated);
+      await putDocument(updated);
       return 'applied';
     }
     if (remote.deletedAt !== null) return 'tombstoned';
     const id = localBookIdForHash(remote.bookHash);
-    local = await listBooksIncludingDeleted().then((books) =>
-      books.find((book) => book.id === id),
+    local = await listDocumentsIncludingDeleted().then((documents) =>
+      documents.find((book) => book.id === id),
     );
     if (local) {
       if (local.dirty === true) return 'skippedDirty';
-      const updated: Book = {
+      const updated: Document = {
         ...local,
         title: remote.title || 'Untitled',
         author: remote.author,
@@ -261,11 +261,12 @@ export class IndexedDbSyncRepository implements SyncRepository {
         deletedAt: null,
         dirty: false,
       };
-      await putBook(updated);
+      await putDocument(updated);
       return 'applied';
     }
-    const created: Book = {
+    const created: Document = {
       id,
+      format: 'pdf',
       title: remote.title || 'Untitled',
       author: remote.author,
       fileName: remote.sourceFileName,
@@ -290,7 +291,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
       dirty: false,
       deletedAt: null,
     };
-    await putBook(created);
+    await putDocument(created);
     return 'applied';
   }
 
@@ -302,22 +303,22 @@ export class IndexedDbSyncRepository implements SyncRepository {
   async applyRemoteCover(bookHash: string, coverDataUrl: string): Promise<void> {
     const book = await this.findBookByHash(bookHash);
     if (!book) return;
-    await putBook({ ...book, coverDataUrl });
+    await putDocument({ ...book, coverDataUrl });
   }
 
   async getDirtyReadingPositions(): Promise<
-    Array<{ position: ReadingPosition; book: Book }>
+    Array<{ position: ReadingPosition; book: Document }>
   > {
     const rows = await listPositions();
-    const books = await listBooksIncludingDeleted();
-    const byId = new Map(books.map((book) => [book.id, book]));
-    const out: Array<{ position: ReadingPosition; book: Book }> = [];
+    const documents = await listDocumentsIncludingDeleted();
+    const byId = new Map(documents.map((book) => [book.id, book]));
+    const out: Array<{ position: ReadingPosition; book: Document }> = [];
     for (const position of rows) {
       if (position.dirty !== true) continue;
       if (position.kind !== 'reading' && position.kind !== 'listening') continue;
       // Flutter syncs the reading position only; listening stays device-local.
       if (position.kind === 'listening') continue;
-      const book = byId.get(position.bookId);
+      const book = byId.get(position.documentId);
       if (book) out.push({ position, book });
     }
     return out;
@@ -339,7 +340,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
     if (existing?.dirty === true) return false;
     const position: ReadingPosition = {
       id: `${book.id}:reading`,
-      bookId: book.id,
+      documentId: book.id,
       kind: 'reading',
       chapterId: remote.chapterId,
       paragraphId: remote.paragraphId,
@@ -354,7 +355,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
     const chapters = await getChapters(book.id);
     const chapterTitle =
       chapters.find((chapter) => chapter.id === remote.chapterId)?.title ?? null;
-    await putBook({
+    await putDocument({
       ...book,
       progressPercent: position.percent,
       progressChapterTitle: chapterTitle,
@@ -371,15 +372,15 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async getDirtyHighlights(): Promise<
-    Array<{ highlight: Highlight; book: Book }>
+    Array<{ highlight: Highlight; book: Document }>
   > {
     const rows = await listAllHighlights();
-    const books = await listBooksIncludingDeleted();
-    const byId = new Map(books.map((book) => [book.id, book]));
-    const out: Array<{ highlight: Highlight; book: Book }> = [];
+    const documents = await listDocumentsIncludingDeleted();
+    const byId = new Map(documents.map((book) => [book.id, book]));
+    const out: Array<{ highlight: Highlight; book: Document }> = [];
     for (const highlight of rows) {
       if (highlight.dirty !== true) continue;
-      const book = byId.get(highlight.bookId);
+      const book = byId.get(highlight.documentId);
       if (book) out.push({ highlight, book });
     }
     return out;
@@ -403,7 +404,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
     const end = Math.max(remote.startOffset + 1, remote.endOffset);
     const highlight: Highlight = {
       id: remote.id,
-      bookId: book.id,
+      documentId: book.id,
       chapterId: remote.chapterId,
       paragraphId: remote.paragraphId,
       start,

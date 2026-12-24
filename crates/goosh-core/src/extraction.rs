@@ -1619,13 +1619,13 @@ fn make_chapter(
     items: &[&WithId<'_>],
     chapter_id: &str,
     order_index: usize,
-    book_id: &str,
+    document_id: &str,
 ) -> StoredChapter {
     let paragraphs: Vec<Paragraph> = items
         .iter()
         .map(|entry| Paragraph {
             id: entry.id.clone(),
-            book_id: book_id.to_string(),
+            document_id: document_id.to_string(),
             chapter_id: chapter_id.to_string(),
             order_index: entry.order_index as i64,
             kind: entry.block.kind,
@@ -1636,7 +1636,7 @@ fn make_chapter(
         .collect();
     StoredChapter {
         id: chapter_id.to_string(),
-        book_id: book_id.to_string(),
+        document_id: document_id.to_string(),
         title: title.to_string(),
         order_index: order_index as i64,
         start_page,
@@ -1655,14 +1655,14 @@ fn normalize_title(value: &str) -> String {
 pub fn build_structure(
     blocks: &[ExtractedBlock],
     outline: &[OutlineItem],
-    book_id: &str,
+    document_id: &str,
 ) -> StructureResult {
     let with_ids: Vec<WithId> = blocks
         .iter()
         .enumerate()
         .map(|(index, block)| WithId {
             block,
-            id: format!("{book_id}-p{index}"),
+            id: format!("{document_id}-p{index}"),
             order_index: index,
         })
         .collect();
@@ -1671,20 +1671,20 @@ pub fn build_structure(
 
     if with_ids.is_empty() {
         chapters.push(StoredChapter {
-            id: format!("{book_id}-c0"),
-            book_id: book_id.to_string(),
+            id: format!("{document_id}-c0"),
+            document_id: document_id.to_string(),
             title: "Document".to_string(),
             order_index: 0,
             start_page: 1,
             paragraphs: Vec::new(),
         });
         toc.push(TocEntry {
-            id: format!("{book_id}-t0"),
+            id: format!("{document_id}-t0"),
             parent_id: None,
             title: "Document".to_string(),
             depth: 0,
             order_index: 0,
-            target_chapter_id: format!("{book_id}-c0"),
+            target_chapter_id: format!("{document_id}-c0"),
             target_paragraph_id: String::new(),
         });
         return StructureResult { chapters, toc };
@@ -1759,16 +1759,16 @@ pub fn build_structure(
                     "Front matter",
                     first_page,
                     &front_items,
-                    &format!("{book_id}-c-front"),
+                    &format!("{document_id}-c-front"),
                     0,
-                    book_id,
+                    document_id,
                 );
                 chapters.insert(0, chapter);
             }
         }
         for (i, chapter) in chapters.iter_mut().enumerate() {
             chapter.order_index = i as i64;
-            chapter.id = format!("{book_id}-c{i}");
+            chapter.id = format!("{document_id}-c{i}");
             for paragraph in &mut chapter.paragraphs {
                 paragraph.chapter_id = chapter.id.clone();
             }
@@ -1818,7 +1818,7 @@ pub fn build_structure(
                 }
             }
             let parent_id = parent_stack.last().map(|(_, id)| id.clone());
-            let id = format!("{book_id}-t{index}");
+            let id = format!("{document_id}-t{index}");
             toc.push(TocEntry {
                 id: id.clone(),
                 parent_id,
@@ -1872,7 +1872,7 @@ pub fn build_structure(
             });
         }
         for (i, spec) in specs.iter().enumerate() {
-            let chapter_id = format!("{book_id}-c{i}");
+            let chapter_id = format!("{document_id}-c{i}");
             let items: Vec<&WithId> = with_ids[spec.start..spec.end].iter().collect();
             chapters.push(make_chapter(
                 &spec.title,
@@ -1880,12 +1880,12 @@ pub fn build_structure(
                 &items,
                 &chapter_id,
                 i,
-                book_id,
+                document_id,
             ));
             let toc_index = toc.len();
             if let Some(heading_index) = spec.heading {
                 toc.push(TocEntry {
-                    id: format!("{book_id}-t{toc_index}"),
+                    id: format!("{document_id}-t{toc_index}"),
                     parent_id: None,
                     title: spec.title.clone(),
                     depth: 0,
@@ -1895,13 +1895,13 @@ pub fn build_structure(
                 });
             } else {
                 toc.push(TocEntry {
-                    id: format!("{book_id}-t{toc_index}"),
+                    id: format!("{document_id}-t{toc_index}"),
                     parent_id: None,
                     title: "Front matter".to_string(),
                     depth: 0,
                     order_index: toc_index,
                     target_chapter_id: chapter_id,
-                    target_paragraph_id: format!("{book_id}-p0"),
+                    target_paragraph_id: format!("{document_id}-p0"),
                 });
             }
         }
@@ -1909,7 +1909,7 @@ pub fn build_structure(
     }
 
     // No outline and no headings: one Document chapter, one TOC entry per page.
-    let chapter_id = format!("{book_id}-c0");
+    let chapter_id = format!("{document_id}-c0");
     let all_items: Vec<&WithId> = with_ids.iter().collect();
     chapters.push(make_chapter(
         "Document",
@@ -1917,7 +1917,7 @@ pub fn build_structure(
         &all_items,
         &chapter_id,
         0,
-        book_id,
+        document_id,
     ));
     let mut pages: Vec<i32> = with_ids
         .iter()
@@ -1932,7 +1932,7 @@ pub fn build_structure(
         };
         let toc_index = toc.len();
         toc.push(TocEntry {
-            id: format!("{book_id}-t{toc_index}"),
+            id: format!("{document_id}-t{toc_index}"),
             parent_id: None,
             title: format!("Page {page_number}"),
             depth: 0,

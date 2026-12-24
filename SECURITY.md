@@ -17,9 +17,9 @@ Report it privately through GitHub's Private Vulnerability Reporting:
 
 1. Open the repository's **Security** tab.
 2. Choose **Report a vulnerability**.
-3. Describe the impact, affected surface (web, desktop/Tauri, Android/Flutter,
+3. Describe the impact, affected surface (browser/web, desktop/Tauri,
    Rust core, Supabase schema, docs site), reproduction steps, and the affected
-   version/commit.
+   version/commit. Flutter/Android sources are frozen and out of current scope.
 
 If private vulnerability reporting is unavailable to you, contact the
 maintainer privately through GitHub (`banihas`) and ask for a secure channel
@@ -32,10 +32,10 @@ with you, and credit reporters in the fix/advisory unless you prefer otherwise.
 
 In scope includes, for example:
 
-- Authentication/sync issues in `apps/web/src/lib/sync/`, the Flutter sync
-  client, or the Supabase RLS policies/migrations in `supabase/`.
-- Local data exposure or key leakage in web storage, desktop SQLite/OS keychain,
-  Android secure storage, backups, exports, or logs.
+- Authentication/sync issues in `apps/web/src/lib/sync/` or the Supabase
+  RLS policies/migrations in `supabase/`.
+- Local data exposure or key leakage in browser storage, desktop SQLite/OS
+  keychain, backups, exports, or logs.
 - Path traversal or command injection in Tauri commands (`apps/desktop/src-tauri`).
 - XSS/HTML injection, CSP/service-worker issues, or unsafe import handling in the
   web app.
@@ -49,7 +49,7 @@ In scope includes, for example:
 - Client builds use only the Supabase URL and anon/publishable key. The
   `service_role` key must never ship to a client.
 - TTS provider keys are user-supplied at runtime and stored in the OS keychain
-  (desktop/Android secure storage) or AES-GCM local storage (browser). They are
+  (desktop) or AES-GCM local storage (browser). They are
   never written to SQLite/IndexedDB settings, sync payloads, backups, or logs.
 - Run `scripts/secret-scan.sh` before opening a PR.
 

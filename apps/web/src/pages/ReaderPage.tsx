@@ -37,6 +37,7 @@ import { ReaderParagraph } from '../components/ReaderParagraph';
 import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { AnnotationExportDialog } from '../components/AnnotationExportDialog';
+import { SendToNoteDialog } from '../components/SendToNoteDialog';
 import { StudyLauncher } from '../components/StudyLauncher';
 import { ContentsToc } from '../components/ContentsToc';
 import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
@@ -117,18 +118,18 @@ function closestParagraphElement(node: Node): HTMLElement | null {
 }
 
 export function ReaderPage() {
-  const { bookId } = useParams<{ bookId: string }>();
+  const { documentId } = useParams<{ documentId: string }>();
   const [searchParams] = useSearchParams();
   const searchString = searchParams.toString();
   const navigate = useNavigate();
 
-  const books = useAppStore((s) => s.books);
+  const documents = useAppStore((s) => s.documents);
   const details = useAppStore((s) => s.details);
   const settings = useAppStore((s) => s.settings);
   const narration = useAppStore((s) => s.narration);
   const zenMode = useAppStore((s) => s.zenMode);
   const setZenMode = useAppStore((s) => s.setZenMode);
-  const setActiveBook = useAppStore((s) => s.setActiveBook);
+  const setActiveDocument = useAppStore((s) => s.setActiveDocument);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const saveReadingPosition = useAppStore((s) => s.saveReadingPosition);
   const addBookmark = useAppStore((s) => s.addBookmark);
@@ -143,8 +144,8 @@ export function ReaderPage() {
   const isNarrow = useMediaQuery('(max-width: 899px)');
   const prefersReduced = useMediaQuery('(prefers-reduced-motion: reduce)');
 
-  const book = books.find((b) => b.id === bookId) ?? null;
-  const bookDetails = details && details.bookId === bookId ? details : null;
+  const book = documents.find((b) => b.id === documentId) ?? null;
+  const bookDetails = details && details.documentId === documentId ? details : null;
   const chapters = bookDetails?.chapters ?? EMPTY_CHAPTERS;
   const figures = bookDetails?.figures ?? EMPTY_FIGURES;
   const reader = settings.reader;
@@ -164,7 +165,11 @@ export function ReaderPage() {
   const [highlightColor, setHighlightColor] = useState<HighlightColor>('amber');
   const [selectionNote, setSelectionNote] = useState('');
   const [highlightNote, setHighlightNote] = useState('');
+  const [sendToNoteHighlight, setSendToNoteHighlight] = useState<Highlight | null>(
+    null,
+  );
   const [searchQuery, setSearchQuery] = useState('');
+  const previousSearchQueryRef = useRef('');
   const [searchActive, setSearchActive] = useState(-1);
   const [searchHighlight, setSearchHighlight] = useState<{
     paragraphId: string;
@@ -333,13 +338,13 @@ export function ReaderPage() {
 
   // Load details and activate the book.
   useEffect(() => {
-    if (!bookId || !book) return;
-    if (details?.bookId !== bookId || settings.activeBookId !== bookId) {
-      void setActiveBook(bookId);
+    if (!documentId || !book) return;
+    if (details?.documentId !== documentId || settings.activeDocumentId !== documentId) {
+      void setActiveDocument(documentId);
     }
-  }, [bookId, book, details?.bookId, settings.activeBookId, setActiveBook]);
+  }, [documentId, book, details?.documentId, settings.activeDocumentId, setActiveDocument]);
 
-  // Reset local reader state when switching books.
+  // Reset local reader state when switching documents.
   useEffect(() => {
     restoredRef.current = null;
     setChapterId(null);
@@ -353,14 +358,14 @@ export function ReaderPage() {
     setHighlightMenu(null);
     setRulerY(null);
     lastQueryRef.current = null;
-  }, [bookId]);
+  }, [documentId]);
 
-  // Leave Zen mode whenever the reader closes or switches books.
+  // Leave Zen mode whenever the reader closes or switches documents.
   useEffect(
     () => () => {
       setZenMode(false);
     },
-    [bookId, setZenMode],
+    [documentId, setZenMode],
   );
 
   // Track the reader container's width so Contents can dock only when the
@@ -380,7 +385,7 @@ export function ReaderPage() {
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [bookId, chapterReady]);
+  }, [documentId, chapterReady]);
 
   // Keep the on-demand Contents state in sync with the pinned preference.
   useEffect(() => {
@@ -400,10 +405,10 @@ export function ReaderPage() {
 
   // Restore saved position (or deep-link query) once details are available.
   useEffect(() => {
-    if (!bookId || !bookDetails || bookDetails.bookId !== bookId) return;
-    if (restoredRef.current === bookId) return;
+    if (!documentId || !bookDetails || bookDetails.documentId !== documentId) return;
+    if (restoredRef.current === documentId) return;
     if (bookDetails.chapters.length === 0) return;
-    restoredRef.current = bookId;
+    restoredRef.current = documentId;
     const qChapter = searchParams.get('chapter');
     const qParagraph = searchParams.get('paragraph');
     const position = bookDetails.readingPosition;
@@ -435,20 +440,35 @@ export function ReaderPage() {
     setCurrentParagraphId(chosenParagraph);
     setOriginalPage(chosenChapter.startPage);
     setChapterReady(true);
-  }, [bookId, bookDetails, searchParams]);
+    const qStart = searchParams.get('start');
+    const qEnd = searchParams.get('end');
+    if (qParagraph && qStart !== null && qEnd !== null) {
+      const start = Number(qStart);
+      const end = Number(qEnd);
+      if (
+        chosenParagraph === qParagraph &&
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        start >= 0 &&
+        end > start
+      ) {
+        setSearchHighlight({ paragraphId: qParagraph, start, end });
+      }
+    }
+  }, [documentId, bookDetails, searchParams]);
 
   const syncUrl = useCallback(
     (targetChapterId: string, paragraphId: string | null) => {
-      if (!bookId) return;
+      if (!documentId) return;
       const params = new URLSearchParams();
       params.set('chapter', targetChapterId);
       if (paragraphId) params.set('paragraph', paragraphId);
       navigate(
-        { pathname: `/reader/${bookId}`, search: `?${params.toString()}` },
+        { pathname: `/reader/${documentId}`, search: `?${params.toString()}` },
         { replace: true },
       );
     },
-    [bookId, navigate],
+    [documentId, navigate],
   );
 
   const applyJump = useCallback(
@@ -508,6 +528,21 @@ export function ReaderPage() {
       return;
     }
     applyJump(qChapter, qParagraph);
+    const qStartRaw = searchParams.get('start');
+    const qEndRaw = searchParams.get('end');
+    const qStart = qStartRaw === null ? NaN : Number(qStartRaw);
+    const qEnd = qEndRaw === null ? NaN : Number(qEndRaw);
+    if (
+      qParagraph &&
+      Number.isFinite(qStart) &&
+      Number.isFinite(qEnd) &&
+      qStart >= 0 &&
+      qEnd > qStart
+    ) {
+      setSearchHighlight({ paragraphId: qParagraph, start: qStart, end: qEnd });
+    } else {
+      setSearchHighlight(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchString, chapterReady, bookDetails]);
 
@@ -615,7 +650,7 @@ export function ReaderPage() {
   // Persist reading position (debounced).
   useEffect(() => {
     if (!book || !chapterReady || !activeChapter) return;
-    if (restoredRef.current !== bookId) return;
+    if (restoredRef.current !== documentId) return;
     const paraId = currentParagraphId ?? activeChapter.paragraphs[0]?.id ?? '';
     if (!paraId) return;
     const lastChapter = chapters[chapters.length - 1];
@@ -631,7 +666,7 @@ export function ReaderPage() {
     const timer = setTimeout(() => {
       void saveReadingPosition({
         id: positionId(book.id, 'reading'),
-        bookId: book.id,
+        documentId: book.id,
         kind: 'reading',
         chapterId: activeChapter.id,
         paragraphId: paraId,
@@ -643,7 +678,7 @@ export function ReaderPage() {
     }, 200);
     return () => clearTimeout(timer);
   }, [
-    bookId,
+    documentId,
     book,
     bookDetails?.readingPosition?.finished,
     chapterReady,
@@ -661,7 +696,7 @@ export function ReaderPage() {
     if (
       !narration.playing ||
       !narration.started ||
-      narration.bookId !== bookId ||
+      narration.documentId !== documentId ||
       !narration.chapterId ||
       !narration.paragraphId
     ) {
@@ -688,13 +723,16 @@ export function ReaderPage() {
   }, [
     narration.playing,
     narration.started,
-    narration.bookId,
+    narration.documentId,
     narration.chapterId,
     narration.paragraphId,
   ]);
 
   useEffect(() => {
-    if (!searchQuery.trim()) setSearchHighlight(null);
+    if (!searchQuery.trim() && previousSearchQueryRef.current.trim()) {
+      setSearchHighlight(null);
+    }
+    previousSearchQueryRef.current = searchQuery;
   }, [searchQuery]);
 
   // Continuous scroll position tracking.
@@ -1058,7 +1096,7 @@ export function ReaderPage() {
   const saveSelectionHighlight = async () => {
     if (!book || !selectionMenu) return;
     await addHighlight({
-      bookId: book.id,
+      documentId: book.id,
       chapterId: selectionMenu.chapterId,
       paragraphId: selectionMenu.paraId,
       start: selectionMenu.start,
@@ -1111,7 +1149,7 @@ export function ReaderPage() {
         : paragraph.text.trim()
       : activeChapter.title;
     await addBookmark({
-      bookId: book.id,
+      documentId: book.id,
       chapterId: activeChapter.id,
       paragraphId: paraId,
       label: label || activeChapter.title,
@@ -1122,7 +1160,7 @@ export function ReaderPage() {
   const listenToChapter = () => {
     if (!book || !activeChapter) return;
     if (
-      narration.bookId === book.id &&
+      narration.documentId === book.id &&
       narration.playing &&
       narration.chapterId === activeChapter.id
     ) {
@@ -1394,7 +1432,7 @@ export function ReaderPage() {
     return (
       <div className="page">
         <div className="empty-state">
-          <h2>Book not found</h2>
+          <h2>Document not found</h2>
           <p>This book isn't in your local library anymore.</p>
           <div className="empty-actions">
             <Link to="/library" className="btn btn-primary">
@@ -1453,7 +1491,7 @@ export function ReaderPage() {
         : EMPTY_HIGHLIGHTS;
     const narrationActive =
       narration.started &&
-      narration.bookId === bookId &&
+      narration.documentId === documentId &&
       narration.chapterId === activeChapter.id;
     const activeRanges = narrationActive
       ? narration.activeRanges.filter((range) => range.paragraphId === paragraph.id)
@@ -1500,7 +1538,7 @@ export function ReaderPage() {
     <>
       <ContentsStudyHeader
         countLabel={`${tocItems.length} entries`}
-        bookId={book?.id ?? ''}
+        documentId={book?.id ?? ''}
         contentHash={book?.contentHash ?? ''}
         chapters={chapters}
         figures={figures}
@@ -1716,7 +1754,7 @@ export function ReaderPage() {
           <button
             type="button"
             className="reader-tool has-tooltip"
-            aria-pressed={narration.playing && narration.bookId === book.id}
+            aria-pressed={narration.playing && narration.documentId === book.id}
             aria-label="Listen to chapter"
             data-tooltip="Listen to chapter"
             onClick={listenToChapter}
@@ -1725,7 +1763,7 @@ export function ReaderPage() {
           >
             <Icon
               name={
-                narration.playing && narration.bookId === book.id
+                narration.playing && narration.documentId === book.id
                   ? 'pause'
                   : 'headphones'
               }
@@ -1856,7 +1894,7 @@ export function ReaderPage() {
                 {entries.map((entry, index) => renderEntry(entry, `c${index}`))}
                 {book && activeChapter ? (
                   <StudyLauncher
-                    bookId={book.id}
+                    documentId={book.id}
                     contentHash={book.contentHash}
                     chapters={chapters}
                     figures={figures}
@@ -1895,7 +1933,7 @@ export function ReaderPage() {
                 </div>
                 {safePageIndex === pageCount - 1 && book && activeChapter ? (
                   <StudyLauncher
-                    bookId={book.id}
+                    documentId={book.id}
                     contentHash={book.contentHash}
                     chapters={chapters}
                     figures={figures}
@@ -1917,7 +1955,7 @@ export function ReaderPage() {
                 ) : null}
                 {safePageIndex === pageCount - 1 && book && activeChapter ? (
                   <StudyLauncher
-                    bookId={book.id}
+                    documentId={book.id}
                     contentHash={book.contentHash}
                     chapters={chapters}
                     figures={figures}
@@ -2320,6 +2358,19 @@ export function ReaderPage() {
             <button
               type="button"
               className="btn btn-ghost btn-sm"
+              onClick={() => {
+                if (!currentHighlight) return;
+                const target = currentHighlight;
+                setHighlightMenu(null);
+                setSendToNoteHighlight(target);
+              }}
+            >
+              <Icon name="note" size={16} />
+              Send to note
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
               onClick={() => void deleteCurrentHighlight()}
             >
               <Icon name="trash" size={16} />
@@ -2340,6 +2391,20 @@ export function ReaderPage() {
         onClose={() => setExportOpen(false)}
         initialBookId={book?.id ?? null}
       />
+      {book ? (
+        <SendToNoteDialog
+          open={sendToNoteHighlight !== null}
+          sourceTitle={book.title}
+          documentId={book.id}
+          highlight={sendToNoteHighlight}
+          onClose={() => setSendToNoteHighlight(null)}
+          onSent={(noteId) => {
+            setSendToNoteHighlight(null);
+            toast('Sent to note', { tone: 'success' });
+            navigate(`/note/${noteId}`);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

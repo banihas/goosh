@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
 
 const initial = useAppStore.getState();
 
-describe('App shell without the right-hand Book drawer', () => {
+describe('App shell without the right-hand Document drawer', () => {
   let container: HTMLDivElement;
   let root: Root | null = null;
 
@@ -24,7 +24,7 @@ describe('App shell without the right-hand Book drawer', () => {
       ready,
       zenMode,
       init: async () => undefined,
-      books: [],
+      documents: [],
       details: null,
       settings: { ...DEFAULT_APP_SETTINGS },
     });
@@ -59,7 +59,7 @@ describe('App shell without the right-hand Book drawer', () => {
     useAppStore.setState(initial, true);
   });
 
-  it('removes the Book drawer from the loading skeleton', () => {
+  it('removes the Document drawer from the loading skeleton', () => {
     const view = mount(false);
     expect(view.querySelector('.skeleton-right-panel')).toBeNull();
     expect(view.querySelectorAll('.skeleton-workspace .skeleton-panel')).toHaveLength(2);

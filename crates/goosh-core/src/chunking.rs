@@ -59,7 +59,7 @@ fn sentence_matches_units(units: &[u16]) -> Vec<(usize, usize)> {
 /// Splits filtered paragraph text into sentence units that keep their mapping
 /// back to the original paragraph offsets. Mirrors `buildNarrationUnits`.
 pub fn build_narration_units(
-    book_id: &str,
+    document_id: &str,
     chapters: &[StoredChapter],
     settings: &TextFilterSettings,
 ) -> Vec<NarrationUnit> {
@@ -109,7 +109,7 @@ pub fn build_narration_units(
                 let clamped_end = original_end.max(original_start + 1).min(original_len);
                 units.push(NarrationUnit {
                     index: units.len(),
-                    book_id: book_id.to_string(),
+                    document_id: document_id.to_string(),
                     chapter_id: chapter.id.clone(),
                     chapter_title: chapter.title.clone(),
                     paragraph_id: paragraph.id.clone(),

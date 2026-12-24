@@ -155,7 +155,7 @@ function assessment(
 ): StudyAssessment {
   return {
     id: 'assessment-1',
-    bookId: 'book-1',
+    documentId: 'book-1',
     contentHash: 'hash-book-1',
     scope: 'chapter',
     targetChapterId: 'c1',
@@ -189,7 +189,7 @@ function draft(questionId: string, patch: Record<string, unknown>) {
 function card(overrides: Partial<StudyReviewCard> = {}): StudyReviewCard {
   return {
     id: 'review:assessment-1:q-mc',
-    bookId: 'book-1',
+    documentId: 'book-1',
     assessmentId: 'assessment-1',
     questionId: 'q-mc',
     chapterId: 'c1',
@@ -435,7 +435,7 @@ describe('review card seeding', () => {
     const byQuestion = new Map(cards.map((item) => [item.questionId, item]));
     expect(byQuestion.get('q-mc')).toMatchObject({
       id: reviewCardId('assessment-1', 'q-mc'),
-      bookId: 'book-1',
+      documentId: 'book-1',
       assessmentId: 'assessment-1',
       questionId: 'q-mc',
       chapterId: 'c1',
@@ -563,7 +563,7 @@ describe('review events, summaries, and labels', () => {
     expect(event).toEqual({
       id: 'event-1',
       cardId: 'review:a1:q1',
-      bookId: 'book-1',
+      documentId: 'book-1',
       chapterId: 'c1',
       questionType: 'multiple-choice',
       rating: 'good',

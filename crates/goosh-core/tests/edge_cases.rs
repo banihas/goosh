@@ -287,13 +287,13 @@ fn narration_and_tts_segments_with_filters() {
     };
     let chapter = StoredChapter {
         id: "c1".into(),
-        book_id: "b1".into(),
+        document_id: "b1".into(),
         title: "One".into(),
         order_index: 0,
         start_page: 1,
         paragraphs: vec![Paragraph {
             id: "p1".into(),
-            book_id: "b1".into(),
+            document_id: "b1".into(),
             chapter_id: "c1".into(),
             order_index: 0,
             kind: ParagraphKind::Body,
@@ -561,7 +561,7 @@ fn search_and_position_edges() {
         std::cmp::Ordering::Less
     );
     let a = ReadingPosition {
-        book_id: "b".into(),
+        document_id: "b".into(),
         kind: Some(PositionKind::Reading),
         percent: 0.2,
         page_index: 1,
@@ -1051,10 +1051,10 @@ fn backup_validation_edges() {
         parse_backup_json(r#"{"format":"goosh.backup"}"#).errors,
         vec!["The backup version is missing or invalid."]
     );
-    let bad_version = parse_backup_json(r#"{"format":"goosh.backup","version":2,"data":{}}"#);
+    let bad_version = parse_backup_json(r#"{"format":"goosh.backup","version":4,"data":{}}"#);
     assert_eq!(
         bad_version.errors[0],
-        "This backup uses version 2. This version of Goosh supports backup version 1."
+        "This backup uses version 4. This version of Goosh supports backup versions 1, 2, 3."
     );
     let missing_data = parse_backup_json(r#"{"format":"goosh.backup","version":1}"#);
     assert_eq!(
@@ -1170,12 +1170,16 @@ fn backup_validation_edges() {
         exported_at: Some("2024-05-01T12:00:00.000Z".into()),
         books: vec![goosh_core::export::BackupBook {
             id: "b1".into(),
+            format: "pdf".into(),
             title: "T".into(),
             author: "A".into(),
             page_count: 3,
             source_file_name: "a.pdf".into(),
             added_at: "2024-01-01T00:00:00.000Z".into(),
             last_opened_at: None,
+            content: None,
+            word_count: None,
+            source_refs: vec![],
         }],
         bookmarks: vec![goosh_core::export::BackupBookmark {
             id: "bm".into(),

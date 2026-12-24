@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Book } from '../types';
+import type { Document } from '../types';
 import { useAppStore } from '../state/store';
 import { Modal } from './ui';
 
@@ -8,13 +8,13 @@ export function BookMetadataDialog({
   open,
   onClose,
 }: {
-  book: Book | null;
+  book: Document | null;
   open: boolean;
   onClose: () => void;
 }) {
-  const updateBookMetadata = useAppStore((s) => s.updateBookMetadata);
+  const updateDocumentMetadata = useAppStore((s) => s.updateDocumentMetadata);
   const collections = useAppStore((s) => s.collections);
-  const collectionBooks = useAppStore((s) => s.collectionBooks);
+  const collectionDocuments = useAppStore((s) => s.collectionDocuments);
   const setBookCollections = useAppStore((s) => s.setBookCollections);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -32,20 +32,20 @@ export function BookMetadataDialog({
     setTags(book.tags.join(', '));
     setCollection(book.collection ?? '');
     setCollectionIds(
-      collectionBooks
-        .filter((entry) => entry.bookId === book.id)
+      collectionDocuments
+        .filter((entry) => entry.documentId === book.id)
         .map((entry) => entry.collectionId),
     );
-  }, [book, open, collectionBooks]);
+  }, [book, open, collectionDocuments]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!book || saving) return;
     setSaving(true);
     try {
-      await updateBookMetadata(book.id, {
+      await updateDocumentMetadata(book.id, {
         title: title.trim() || book.title,
-        author: author.trim() || 'Unknown author',
+        author: author.trim() || (book.format === 'markdown' ? '' : 'Unknown author'),
         description: description.trim(),
         tags: tags
           .split(',')
@@ -61,7 +61,7 @@ export function BookMetadataDialog({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Edit book details">
+    <Modal open={open} onClose={onClose} title={book?.format === 'markdown' ? 'Edit note details' : 'Edit book details'}>
       <form className="modal-form" onSubmit={submit}>
         <label className="field-label">
           Title

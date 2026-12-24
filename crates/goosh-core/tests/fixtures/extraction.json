@@ -3247,7 +3247,7 @@
   "structureCases": [
     {
       "name": "outline",
-      "bookId": "book1",
+      "documentId": "book1",
       "blocks": [
         {
           "kind": "body",
@@ -3550,14 +3550,14 @@
         "chapters": [
           {
             "id": "book1-c0",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Front matter",
             "orderIndex": 0,
             "startPage": 1,
             "paragraphs": [
               {
                 "id": "book1-p0",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 0,
                 "kind": "body",
@@ -3588,7 +3588,7 @@
               },
               {
                 "id": "book1-p1",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 1,
                 "kind": "heading",
@@ -3621,7 +3621,7 @@
               },
               {
                 "id": "book1-p2",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 2,
                 "kind": "body",
@@ -3654,14 +3654,14 @@
           },
           {
             "id": "book1-c1",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "First Chapter",
             "orderIndex": 1,
             "startPage": 2,
             "paragraphs": [
               {
                 "id": "book1-p3",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c1",
                 "orderIndex": 3,
                 "kind": "heading",
@@ -3694,7 +3694,7 @@
               },
               {
                 "id": "book1-p4",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c1",
                 "orderIndex": 4,
                 "kind": "body",
@@ -3727,14 +3727,14 @@
           },
           {
             "id": "book1-c2",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Second Chapter",
             "orderIndex": 2,
             "startPage": 4,
             "paragraphs": [
               {
                 "id": "book1-p5",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c2",
                 "orderIndex": 5,
                 "kind": "heading",
@@ -3767,7 +3767,7 @@
               },
               {
                 "id": "book1-p6",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c2",
                 "orderIndex": 6,
                 "kind": "body",
@@ -3832,7 +3832,7 @@
     },
     {
       "name": "headings",
-      "bookId": "book1",
+      "documentId": "book1",
       "blocks": [
         {
           "kind": "body",
@@ -4119,14 +4119,14 @@
         "chapters": [
           {
             "id": "book1-c0",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Front matter",
             "orderIndex": 0,
             "startPage": 1,
             "paragraphs": [
               {
                 "id": "book1-p0",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 0,
                 "kind": "body",
@@ -4159,14 +4159,14 @@
           },
           {
             "id": "book1-c1",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "First Chapter",
             "orderIndex": 1,
             "startPage": 1,
             "paragraphs": [
               {
                 "id": "book1-p1",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c1",
                 "orderIndex": 1,
                 "kind": "heading",
@@ -4199,7 +4199,7 @@
               },
               {
                 "id": "book1-p2",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c1",
                 "orderIndex": 2,
                 "kind": "body",
@@ -4232,14 +4232,14 @@
           },
           {
             "id": "book1-c2",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Section A",
             "orderIndex": 2,
             "startPage": 2,
             "paragraphs": [
               {
                 "id": "book1-p3",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c2",
                 "orderIndex": 3,
                 "kind": "heading",
@@ -4272,7 +4272,7 @@
               },
               {
                 "id": "book1-p4",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c2",
                 "orderIndex": 4,
                 "kind": "body",
@@ -4305,14 +4305,14 @@
           },
           {
             "id": "book1-c3",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Second Chapter",
             "orderIndex": 3,
             "startPage": 4,
             "paragraphs": [
               {
                 "id": "book1-p5",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c3",
                 "orderIndex": 5,
                 "kind": "heading",
@@ -4345,7 +4345,7 @@
               },
               {
                 "id": "book1-p6",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c3",
                 "orderIndex": 6,
                 "kind": "body",
@@ -4419,7 +4419,7 @@
     },
     {
       "name": "plain",
-      "bookId": "book1",
+      "documentId": "book1",
       "blocks": [
         {
           "kind": "body",
@@ -4706,14 +4706,14 @@
         "chapters": [
           {
             "id": "book1-c0",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Document",
             "orderIndex": 0,
             "startPage": 1,
             "paragraphs": [
               {
                 "id": "book1-p0",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 0,
                 "kind": "body",
@@ -4744,7 +4744,7 @@
               },
               {
                 "id": "book1-p1",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 1,
                 "kind": "body",
@@ -4777,7 +4777,7 @@
               },
               {
                 "id": "book1-p2",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 2,
                 "kind": "body",
@@ -4808,7 +4808,7 @@
               },
               {
                 "id": "book1-p3",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 3,
                 "kind": "body",
@@ -4841,7 +4841,7 @@
               },
               {
                 "id": "book1-p4",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 4,
                 "kind": "body",
@@ -4872,7 +4872,7 @@
               },
               {
                 "id": "book1-p5",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 5,
                 "kind": "body",
@@ -4905,7 +4905,7 @@
               },
               {
                 "id": "book1-p6",
-                "bookId": "book1",
+                "documentId": "book1",
                 "chapterId": "book1-c0",
                 "orderIndex": 6,
                 "kind": "body",
@@ -4970,14 +4970,14 @@
     },
     {
       "name": "empty",
-      "bookId": "book1",
+      "documentId": "book1",
       "blocks": [],
       "outline": [],
       "expected": {
         "chapters": [
           {
             "id": "book1-c0",
-            "bookId": "book1",
+            "documentId": "book1",
             "title": "Document",
             "orderIndex": 0,
             "startPage": 1,
@@ -4999,7 +4999,7 @@
     },
     {
       "name": "outline-promote",
-      "bookId": "book2",
+      "documentId": "book2",
       "blocks": [
         {
           "kind": "body",
@@ -5302,14 +5302,14 @@
         "chapters": [
           {
             "id": "book2-c0",
-            "bookId": "book2",
+            "documentId": "book2",
             "title": "Front matter",
             "orderIndex": 0,
             "startPage": 1,
             "paragraphs": [
               {
                 "id": "book2-p0",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c0",
                 "orderIndex": 0,
                 "kind": "body",
@@ -5340,7 +5340,7 @@
               },
               {
                 "id": "book2-p1",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c0",
                 "orderIndex": 1,
                 "kind": "heading",
@@ -5373,7 +5373,7 @@
               },
               {
                 "id": "book2-p2",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c0",
                 "orderIndex": 2,
                 "kind": "body",
@@ -5406,14 +5406,14 @@
           },
           {
             "id": "book2-c1",
-            "bookId": "book2",
+            "documentId": "book2",
             "title": "Chapter A",
             "orderIndex": 1,
             "startPage": 2,
             "paragraphs": [
               {
                 "id": "book2-p3",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c1",
                 "orderIndex": 3,
                 "kind": "heading",
@@ -5446,7 +5446,7 @@
               },
               {
                 "id": "book2-p4",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c1",
                 "orderIndex": 4,
                 "kind": "body",
@@ -5479,14 +5479,14 @@
           },
           {
             "id": "book2-c2",
-            "bookId": "book2",
+            "documentId": "book2",
             "title": "Chapter B",
             "orderIndex": 2,
             "startPage": 4,
             "paragraphs": [
               {
                 "id": "book2-p5",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c2",
                 "orderIndex": 5,
                 "kind": "heading",
@@ -5519,7 +5519,7 @@
               },
               {
                 "id": "book2-p6",
-                "bookId": "book2",
+                "documentId": "book2",
                 "chapterId": "book2-c2",
                 "orderIndex": 6,
                 "kind": "body",

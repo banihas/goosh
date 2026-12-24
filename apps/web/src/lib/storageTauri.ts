@@ -6,11 +6,11 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Book,
+  Document,
   Bookmark,
   CachedTtsAudio,
   Collection,
-  CollectionBook,
+  CollectionDocument,
   Figure,
   Highlight,
   ReadingPosition,
@@ -20,7 +20,7 @@ import type {
   StudyAttempt,
   SyncState,
 } from '../types';
-import type { DeletedBookSnapshot } from './storage';
+import type { DeletedDocumentSnapshot } from './storage';
 import {
   sortReviewCardsByDue,
   sortReviewEvents,
@@ -50,57 +50,57 @@ export async function resetGooshDb(): Promise<void> {
 }
 
 /**
- * PDF bytes live in the app-data file store on desktop, so books loaded from
+ * PDF bytes live in the app-data file store on desktop, so documents loaded from
  * SQLite carry an empty placeholder; ReaderPage fetches bytes via `pdf_load`
  * when it needs to render original pages.
  */
-function normalizeBook(book: Book): Book {
+function normalizeDocument(book: Document): Document {
   return { ...book, pdfBytes: new ArrayBuffer(0) };
 }
 
-function bookPayload(book: Book): Omit<Book, 'pdfBytes'> {
+function documentPayload(book: Document): Omit<Document, 'pdfBytes'> {
   const { pdfBytes: pdfBytes, ...rest } = book;
   void pdfBytes;
   return rest;
 }
 
-export async function listBooks(): Promise<Book[]> {
-  const books = await invoke<Book[]>('db_list_books', { includeDeleted: false });
-  return books.map(normalizeBook);
+export async function listDocuments(): Promise<Document[]> {
+  const documents = await invoke<Document[]>('db_list_documents', { includeDeleted: false });
+  return documents.map(normalizeDocument);
 }
 
-export async function listBooksIncludingDeleted(): Promise<Book[]> {
-  const books = await invoke<Book[]>('db_list_books', { includeDeleted: true });
-  return books.map(normalizeBook);
+export async function listDocumentsIncludingDeleted(): Promise<Document[]> {
+  const documents = await invoke<Document[]>('db_list_documents', { includeDeleted: true });
+  return documents.map(normalizeDocument);
 }
 
-export async function getBook(id: string): Promise<Book | undefined> {
-  const book = await invoke<Book | null>('db_get_book', { id });
-  return book ? normalizeBook(book) : undefined;
+export async function getDocument(id: string): Promise<Document | undefined> {
+  const book = await invoke<Document | null>('db_get_document', { id });
+  return book ? normalizeDocument(book) : undefined;
 }
 
-export async function putBook(book: Book): Promise<void> {
-  await invoke('db_put_book', { book: bookPayload(book) });
+export async function putDocument(book: Document): Promise<void> {
+  await invoke('db_put_document', { document: documentPayload(book) });
 }
 
-export async function putBookDetails(
-  book: Book,
+export async function putDocumentDetails(
+  book: Document,
   chapters: StoredChapter[],
   figures: Figure[],
 ): Promise<void> {
-  await invoke('db_put_book_details', {
-    book: bookPayload(book),
+  await invoke('db_put_document_details', {
+    document: documentPayload(book),
     chapters,
     figures,
   });
 }
 
-export async function getChapters(bookId: string): Promise<StoredChapter[]> {
-  return invoke<StoredChapter[]>('db_get_chapters', { bookId });
+export async function getChapters(documentId: string): Promise<StoredChapter[]> {
+  return invoke<StoredChapter[]>('db_get_chapters', { documentId });
 }
 
-export async function getFigures(bookId: string): Promise<Figure[]> {
-  return invoke<Figure[]>('db_get_figures', { bookId });
+export async function getFigures(documentId: string): Promise<Figure[]> {
+  return invoke<Figure[]>('db_get_figures', { documentId });
 }
 
 export async function listPositions(): Promise<ReadingPosition[]> {
@@ -108,11 +108,11 @@ export async function listPositions(): Promise<ReadingPosition[]> {
 }
 
 export async function getPosition(
-  bookId: string,
+  documentId: string,
   kind: 'reading' | 'listening',
 ): Promise<ReadingPosition | null> {
   const position = await invoke<ReadingPosition | null>('db_get_position', {
-    id: `${bookId}:${kind}`,
+    id: `${documentId}:${kind}`,
   });
   return position ?? null;
 }
@@ -121,8 +121,8 @@ export async function putPosition(position: ReadingPosition): Promise<void> {
   await invoke('db_put_position', { position });
 }
 
-export async function listBookmarks(bookId: string): Promise<Bookmark[]> {
-  return invoke<Bookmark[]>('db_list_bookmarks', { bookId });
+export async function listBookmarks(documentId: string): Promise<Bookmark[]> {
+  return invoke<Bookmark[]>('db_list_bookmarks', { documentId });
 }
 
 export async function putBookmark(bookmark: Bookmark): Promise<void> {
@@ -133,8 +133,8 @@ export async function deleteBookmark(id: string): Promise<void> {
   await invoke('db_delete_bookmark', { id });
 }
 
-export async function listHighlights(bookId: string): Promise<Highlight[]> {
-  return invoke<Highlight[]>('db_list_highlights', { bookId });
+export async function listHighlights(documentId: string): Promise<Highlight[]> {
+  return invoke<Highlight[]>('db_list_highlights', { documentId });
 }
 
 export async function listAllHighlights(): Promise<Highlight[]> {
@@ -163,27 +163,27 @@ export async function setSetting<T>(key: string, value: T): Promise<void> {
   await invoke('db_set_setting', { key, value });
 }
 
-export async function deleteBookCascade(
-  bookId: string,
-): Promise<DeletedBookSnapshot | null> {
-  const snapshot = await invoke<DeletedBookSnapshot | null>(
-    'db_delete_book_cascade',
-    { bookId },
+export async function deleteDocumentCascade(
+  documentId: string,
+): Promise<DeletedDocumentSnapshot | null> {
+  const snapshot = await invoke<DeletedDocumentSnapshot | null>(
+    'db_delete_document_cascade',
+    { documentId },
   );
-  return snapshot ? { ...snapshot, book: normalizeBook(snapshot.book) } : null;
+  return snapshot ? { ...snapshot, document: normalizeDocument(snapshot.document) } : null;
 }
 
-export async function restoreBookSnapshot(
-  snapshot: DeletedBookSnapshot,
+export async function restoreDocumentSnapshot(
+  snapshot: DeletedDocumentSnapshot,
 ): Promise<void> {
-  await invoke('db_restore_book_snapshot', { snapshot });
+  await invoke('db_restore_document_snapshot', { snapshot });
 }
 
 /* ---------- Narration audio cache ---------- */
 
 function audioRowToTauri(row: CachedTtsAudio): {
   cacheKey: string;
-  bookId: string;
+  documentId: string;
   bytes: number;
   data: Record<string, unknown>;
   audioBase64: string;
@@ -191,7 +191,7 @@ function audioRowToTauri(row: CachedTtsAudio): {
   const { audioBytes, ...data } = row;
   return {
     cacheKey: row.cacheKey,
-    bookId: row.bookId,
+    documentId: row.documentId,
     bytes: row.bytes,
     data,
     audioBase64: arrayBufferToBase64(audioBytes),
@@ -232,10 +232,10 @@ export async function deleteCachedAudio(cacheKey: string): Promise<void> {
   await invoke('db_delete_audio', { cacheKey });
 }
 
-export async function listCachedAudioForBook(
-  bookId: string,
+export async function listCachedAudioForDocument(
+  documentId: string,
 ): Promise<CachedTtsAudio[]> {
-  const rows = await invoke<AudioRowWire[]>('db_list_audio_for_book', { bookId });
+  const rows = await invoke<AudioRowWire[]>('db_list_audio_for_document', { documentId });
   return rows.map(tauriToAudioRow);
 }
 
@@ -243,21 +243,21 @@ export async function clearAudioCache(): Promise<void> {
   await invoke('db_clear_audio_cache');
 }
 
-export async function deleteAudioCacheForBook(bookId: string): Promise<number> {
-  return invoke<number>('db_delete_audio_for_book', { bookId });
+export async function deleteAudioCacheForDocument(documentId: string): Promise<number> {
+  return invoke<number>('db_delete_audio_for_document', { documentId });
 }
 
 export async function audioCacheUsageRaw(): Promise<
-  Array<{ bookId: string; clipCount: number; bytes: number }>
+  Array<{ documentId: string; clipCount: number; bytes: number }>
 > {
-  return invoke<Array<{ bookId: string; clipCount: number; bytes: number }>>(
+  return invoke<Array<{ documentId: string; clipCount: number; bytes: number }>>(
     'db_audio_cache_usage',
   );
 }
 
-export async function pruneAudioCache(validBookIds: Set<string>): Promise<number> {
+export async function pruneAudioCache(validDocumentIds: Set<string>): Promise<number> {
   return invoke<number>('db_prune_audio_cache', {
-    validBookIds: [...validBookIds],
+    documentIds: [...validDocumentIds],
   });
 }
 
@@ -283,37 +283,37 @@ export async function deleteCollection(id: string): Promise<void> {
   await invoke('db_delete_collection', { id });
 }
 
-export function collectionBookId(collectionId: string, bookId: string): string {
-  return `${collectionId}:${bookId}`;
+export function collectionDocumentId(collectionId: string, documentId: string): string {
+  return `${collectionId}:${documentId}`;
 }
 
-export async function listCollectionBooks(
+export async function listCollectionDocuments(
   collectionId?: string,
-): Promise<CollectionBook[]> {
-  return invoke<CollectionBook[]>('db_list_collection_books', {
+): Promise<CollectionDocument[]> {
+  return invoke<CollectionDocument[]>('db_list_collection_documents', {
     collectionId: collectionId ?? null,
   });
 }
 
-export async function addBookToCollection(
+export async function addDocumentToCollection(
   collectionId: string,
-  bookId: string,
+  documentId: string,
 ): Promise<void> {
-  await invoke('db_add_book_to_collection', { collectionId, bookId });
+  await invoke('db_add_document_to_collection', { collectionId, documentId });
 }
 
-export async function removeBookFromCollection(
+export async function removeDocumentFromCollection(
   collectionId: string,
-  bookId: string,
+  documentId: string,
 ): Promise<void> {
-  await invoke('db_remove_book_from_collection', { collectionId, bookId });
+  await invoke('db_remove_document_from_collection', { collectionId, documentId });
 }
 
-export async function replaceBookCollections(
-  bookId: string,
+export async function replaceDocumentCollections(
+  documentId: string,
   collectionIds: string[],
 ): Promise<void> {
-  await invoke('db_replace_book_collections', { bookId, collectionIds });
+  await invoke('db_replace_document_collections', { documentId, collectionIds });
 }
 
 /* ---------- Reading queue ---------- */
@@ -328,27 +328,27 @@ export async function saveReadingQueue(items: ReadingQueueItem[]): Promise<void>
   });
 }
 
-export async function addToReadingQueue(bookId: string): Promise<void> {
-  const book = await getBook(bookId);
+export async function addToReadingQueue(documentId: string): Promise<void> {
+  const book = await getDocument(documentId);
   if (!book || (book.deletedAt ?? null) !== null) return;
   const existing = await listReadingQueue();
-  if (existing.some((item) => item.bookId === bookId)) return;
+  if (existing.some((item) => item.documentId === documentId)) return;
   await saveReadingQueue([
     ...existing,
-    { bookId, position: existing.length, addedAt: Date.now() },
+    { documentId, position: existing.length, addedAt: Date.now() },
   ]);
 }
 
-export async function removeFromReadingQueue(bookId: string): Promise<void> {
-  await invoke('db_delete_reading_queue', { bookId });
+export async function removeFromReadingQueue(documentId: string): Promise<void> {
+  await invoke('db_delete_reading_queue', { documentId });
 }
 
 export async function moveReadingQueueItem(
-  bookId: string,
+  documentId: string,
   delta: number,
 ): Promise<void> {
   const items = await listReadingQueue();
-  const index = items.findIndex((item) => item.bookId === bookId);
+  const index = items.findIndex((item) => item.documentId === documentId);
   if (index < 0 || delta === 0) return;
   const target = Math.min(items.length - 1, Math.max(0, index + delta));
   if (target === index) return;
@@ -372,10 +372,10 @@ export async function getAssessment(
 }
 
 export async function listAssessments(
-  bookId?: string,
+  documentId?: string,
 ): Promise<StudyAssessment[]> {
   return invoke<StudyAssessment[]>('db_list_assessments', {
-    bookId: bookId ?? null,
+    documentId: documentId ?? null,
   });
 }
 
@@ -399,9 +399,9 @@ export async function getAssessmentAttempt(
 }
 
 export async function listAssessmentAttempts(
-  bookId: string,
+  documentId: string,
 ): Promise<StudyAttempt[]> {
-  return invoke<StudyAttempt[]>('db_list_assessment_attempts', { bookId });
+  return invoke<StudyAttempt[]>('db_list_assessment_attempts', { documentId });
 }
 
 export async function listAttemptsForAssessment(
@@ -419,10 +419,10 @@ export async function listAllAssessmentAttempts(): Promise<StudyAttempt[]> {
 /* ---------- Spaced review ---------- */
 
 export async function listReviewCards(
-  filter: { bookId?: string; assessmentId?: string } = {},
+  filter: { documentId?: string; assessmentId?: string } = {},
 ): Promise<StudyReviewCard[]> {
   const rows = await invoke<StudyReviewCard[]>('db_list_review_cards', {
-    bookId: filter.bookId ?? null,
+    documentId: filter.documentId ?? null,
     assessmentId: filter.assessmentId ?? null,
   });
   return sortReviewCardsByDue(rows);
@@ -453,10 +453,10 @@ export async function dueReviewCards(
 }
 
 export async function listReviewEvents(
-  filter: { bookId?: string; cardId?: string } = {},
+  filter: { documentId?: string; cardId?: string } = {},
 ): Promise<StudyReviewEvent[]> {
   const rows = await invoke<StudyReviewEvent[]>('db_list_review_events', {
-    bookId: filter.bookId ?? null,
+    documentId: filter.documentId ?? null,
     cardId: filter.cardId ?? null,
   });
   return sortReviewEvents(rows);
@@ -487,14 +487,14 @@ export async function removeAllLocalData(): Promise<void> {
 /* ---------- Transactional shim used by backup restore ---------- */
 
 type StoreName =
-  | 'books'
+  | 'documents'
   | 'chapters'
   | 'figures'
   | 'positions'
   | 'bookmarks'
   | 'highlights'
   | 'collections'
-  | 'collectionBooks'
+  | 'collectionDocuments'
   | 'readingQueue'
   | 'assessments'
   | 'assessmentAttempts'
@@ -511,7 +511,7 @@ interface StorageOp {
 }
 
 function keyField(store: StoreName): string {
-  return store === 'readingQueue' ? 'bookId' : 'id';
+  return store === 'readingQueue' ? 'documentId' : 'id';
 }
 
 function rowKey(store: StoreName, row: Row): string {
@@ -588,10 +588,10 @@ export async function openTauriDbShim(): Promise<unknown> {
         });
       },
       index(name: string) {
-        if (name !== 'byBook' && name !== 'byAssessment') {
+        if (name !== 'byDocument' && name !== 'byAssessment') {
           throw new Error(`Unsupported index: ${name}`);
         }
-        const indexField = name === 'byBook' ? 'bookId' : 'assessmentId';
+        const indexField = name === 'byDocument' ? 'documentId' : 'assessmentId';
         return {
           getAll(key: string) {
             return track(async () => {

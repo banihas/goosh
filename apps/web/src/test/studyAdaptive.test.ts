@@ -38,7 +38,7 @@ function para(
 ): Paragraph {
   return {
     id,
-    bookId: 'b-adaptive',
+    documentId: 'b-adaptive',
     chapterId,
     orderIndex: 0,
     kind,
@@ -55,7 +55,7 @@ function chapter(
 ): StoredChapter {
   return {
     id,
-    bookId: 'b-adaptive',
+    documentId: 'b-adaptive',
     title,
     orderIndex,
     startPage: orderIndex + 1,
@@ -323,7 +323,7 @@ describe('long-answer questions', () => {
     if (longAnswer.type !== 'long-answer') throw new Error('expected long-answer');
     const assessment = {
       id: 'study-long',
-      bookId: 'b-adaptive',
+      documentId: 'b-adaptive',
       contentHash: 'hash',
       scope: 'chapter' as const,
       targetChapterId: 'c1',
@@ -442,7 +442,7 @@ describe('adaptive objective fallback', () => {
     });
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b-adaptive',
+      documentId: 'b-adaptive',
       contentHash: 'hash-b-adaptive',
       chapters: codeChapters(),
       targetChapterId: 'c1',
@@ -516,7 +516,7 @@ describe('adaptive objective fallback', () => {
     }) as unknown as typeof fetch;
 
     const assessment = await generateStudyAssessment({
-      bookId: 'b-adaptive',
+      documentId: 'b-adaptive',
       contentHash: 'hash-b-adaptive',
       chapters: codeChapters(),
       targetChapterId: 'c1',

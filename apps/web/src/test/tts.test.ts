@@ -34,14 +34,14 @@ import { synthesizeAndStore } from '../lib/tts/audioCache';
 function chapter(text: string): StoredChapter {
   return {
     id: 'c1',
-    bookId: 'b1',
+    documentId: 'b1',
     title: 'Chapter One',
     orderIndex: 0,
     startPage: 1,
     paragraphs: [
       {
         id: 'p1',
-        bookId: 'b1',
+        documentId: 'b1',
         chapterId: 'c1',
         orderIndex: 0,
         kind: 'body',
@@ -363,7 +363,7 @@ describe('cloud provider HTTP contracts', () => {
     ) as unknown as typeof fetch;
     const segments = buildTtsSegments('b1', [chapter('Hello there.')], DEFAULT_TEXT_FILTER);
     const request = {
-      bookId: 'b1',
+      documentId: 'b1',
       providerId: 'openrouter' as const,
       apiKey: 'or-key',
       model: {

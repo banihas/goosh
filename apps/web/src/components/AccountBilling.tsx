@@ -70,7 +70,7 @@ export function AccountBilling() {
         {hosted ? (
           <p className="muted small">
             Goosh Ask (library-wide search with cited answers) is available on
-            the Ask plan and includes Goosh Sync. You choose which books to
+            the Ask plan and includes Goosh Sync. You choose which documents to
             index from Ask; only opted-in book text is sent to the AI provider.
           </p>
         ) : null}
@@ -247,7 +247,7 @@ export function AccountBilling() {
               <ul className="about-list">
                 <li>Includes everything in Goosh Sync</li>
                 <li>Library-wide search and cited answers</li>
-                <li>Opt-in indexing across books you choose</li>
+                <li>Opt-in indexing across documents you choose</li>
                 <li>Includes a monthly question quota</li>
               </ul>
               <div className="settings-inline plan-actions">
@@ -332,7 +332,7 @@ export function AccountBilling() {
               data (metadata, progress, highlights, covers, preferences, Ask
               index chunks, quota usage, and billing link). An active
               subscription is cancelled immediately.
-              Local books and data on this device are not deleted.
+              Local documents and data on this device are not deleted.
             </p>
             <button
               type="button"
@@ -361,7 +361,7 @@ export function AccountBilling() {
             Any active subscription is cancelled immediately.
           </p>
           <p>
-            Books, PDFs, annotations, and settings stored on this device stay
+            Documents, PDFs, annotations, and settings stored on this device stay
             here. Remove them separately under{' '}
             <Link to="/settings?section=data">Settings → Data</Link> if you want
             them gone too. This cannot be undone.

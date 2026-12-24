@@ -162,7 +162,7 @@ pub struct Paragraph {
     #[serde(default)]
     pub id: String,
     #[serde(default)]
-    pub book_id: String,
+    pub document_id: String,
     #[serde(default)]
     pub chapter_id: String,
     #[serde(default)]
@@ -183,7 +183,7 @@ pub struct StoredChapter {
     #[serde(default)]
     pub id: String,
     #[serde(default)]
-    pub book_id: String,
+    pub document_id: String,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -256,7 +256,7 @@ pub struct TextFilterSummary {
 #[serde(rename_all = "camelCase")]
 pub struct NarrationUnit {
     pub index: usize,
-    pub book_id: String,
+    pub document_id: String,
     pub chapter_id: String,
     pub chapter_title: String,
     pub paragraph_id: String,

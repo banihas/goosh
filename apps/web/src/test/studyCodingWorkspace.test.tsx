@@ -140,7 +140,7 @@ function assessmentFixture(): StudyAssessment {
   };
   return {
     id: 'study-workspace',
-    bookId: 'b-coding',
+    documentId: 'b-coding',
     contentHash: 'hash-b-coding',
     scope: 'chapter',
     targetChapterId: 'c1',
@@ -759,7 +759,7 @@ describe('Study coding workspace redesign', () => {
   ): StudyCodingWorkspaceProps {
     return {
       question,
-      bookId: 'b-coding',
+      documentId: 'b-coding',
       codeText: question.starterCode,
       onChangeCode: vi.fn(),
       preview: null,

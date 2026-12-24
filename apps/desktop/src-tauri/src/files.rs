@@ -15,7 +15,7 @@ pub const MAX_PDF_BYTES: u64 = 1024 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredPdfInfo {
-    pub book_id: String,
+    pub document_id: String,
     pub file_name: String,
     pub size_bytes: u64,
     pub sha256: String,
@@ -77,19 +77,19 @@ pub fn ensure_extension(path: &Path, extension: &str) -> PathBuf {
     PathBuf::from(with_ext)
 }
 
-pub fn sanitize_book_id(book_id: &str) -> Result<String, String> {
-    if book_id.is_empty() || book_id.len() > 128 {
+pub fn sanitize_document_id(document_id: &str) -> Result<String, String> {
+    if document_id.is_empty() || document_id.len() > 128 {
         return Err("Invalid book identifier.".to_string());
     }
-    if !book_id
+    if !document_id
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
-        || book_id == "."
-        || book_id == ".."
+        || document_id == "."
+        || document_id == ".."
     {
         return Err("Invalid book identifier.".to_string());
     }
-    Ok(book_id.to_string())
+    Ok(document_id.to_string())
 }
 
 pub async fn pick_pdf_path(app: tauri::AppHandle) -> Result<Option<String>, String> {
@@ -203,17 +203,17 @@ pub fn write_text_file(path: &str, content: &str) -> Result<(), String> {
 /// name, size and SHA-256 (computed with `goosh-core`).
 pub fn store_pdf_bytes(
     state: &AppState,
-    book_id: &str,
+    document_id: &str,
     file_name: &str,
     bytes: &[u8],
 ) -> Result<StoredPdfInfo, String> {
-    let book_id = sanitize_book_id(book_id)?;
+    let document_id = sanitize_document_id(document_id)?;
     if bytes.len() as u64 > MAX_PDF_BYTES {
         return Err("PDF is too large to store.".to_string());
     }
     std::fs::create_dir_all(&state.paths.pdfs_dir)
         .map_err(|e| format!("Could not create PDF store: {e}"))?;
-    let target = state.paths.pdfs_dir.join(format!("{book_id}.pdf"));
+    let target = state.paths.pdfs_dir.join(format!("{document_id}.pdf"));
     std::fs::write(&target, bytes).map_err(|e| format!("Could not store PDF: {e}"))?;
     let sha256 = core_bridge::content_sha256(bytes);
     let file_name = file_name_from_path(file_name);
@@ -222,9 +222,9 @@ pub fn store_pdf_bytes(
         .db
         .lock()
         .map_err(|_| "Database lock poisoned.".to_string())?;
-    db.put_pdf_meta(&book_id, &file_name, size_bytes as i64, &sha256)?;
+    db.put_pdf_meta(&document_id, &file_name, size_bytes as i64, &sha256)?;
     Ok(StoredPdfInfo {
-        book_id,
+        document_id,
         file_name,
         size_bytes,
         sha256,
@@ -235,7 +235,7 @@ pub fn store_pdf_bytes(
 /// size and SHA-256 (computed with `goosh-core`).
 pub fn store_pdf_from_path(
     state: &AppState,
-    book_id: &str,
+    document_id: &str,
     source_path: &str,
 ) -> Result<StoredPdfInfo, String> {
     let source = Path::new(source_path);
@@ -247,18 +247,18 @@ pub fn store_pdf_from_path(
         return Err("PDF is too large to store.".to_string());
     }
     let bytes = std::fs::read(source).map_err(|e| format!("Could not copy PDF: {e}"))?;
-    store_pdf_bytes(state, book_id, source_path, &bytes)
+    store_pdf_bytes(state, document_id, source_path, &bytes)
 }
 
-pub fn load_stored_pdf(state: &AppState, book_id: &str) -> Result<Vec<u8>, String> {
-    let book_id = sanitize_book_id(book_id)?;
-    let path = state.paths.pdfs_dir.join(format!("{book_id}.pdf"));
+pub fn load_stored_pdf(state: &AppState, document_id: &str) -> Result<Vec<u8>, String> {
+    let document_id = sanitize_document_id(document_id)?;
+    let path = state.paths.pdfs_dir.join(format!("{document_id}.pdf"));
     std::fs::read(&path).map_err(|e| format!("Could not read stored PDF: {e}"))
 }
 
-pub fn delete_stored_pdf(state: &AppState, book_id: &str) -> Result<(), String> {
-    let book_id = sanitize_book_id(book_id)?;
-    let path = state.paths.pdfs_dir.join(format!("{book_id}.pdf"));
+pub fn delete_stored_pdf(state: &AppState, document_id: &str) -> Result<(), String> {
+    let document_id = sanitize_document_id(document_id)?;
+    let path = state.paths.pdfs_dir.join(format!("{document_id}.pdf"));
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -268,7 +268,7 @@ pub fn delete_stored_pdf(state: &AppState, book_id: &str) -> Result<(), String> 
         .db
         .lock()
         .map_err(|_| "Database lock poisoned.".to_string())?;
-    db.delete_pdf_meta(&book_id)
+    db.delete_pdf_meta(&document_id)
 }
 
 #[cfg(test)]
@@ -316,11 +316,11 @@ mod tests {
 
     #[test]
     fn validates_book_ids_for_pdf_store() {
-        assert_eq!(sanitize_book_id("bk_abc-123").unwrap(), "bk_abc-123");
-        assert!(sanitize_book_id("../evil").is_err());
-        assert!(sanitize_book_id("").is_err());
-        assert!(sanitize_book_id("a/b").is_err());
-        assert!(sanitize_book_id("..").is_err());
+        assert_eq!(sanitize_document_id("bk_abc-123").unwrap(), "bk_abc-123");
+        assert!(sanitize_document_id("../evil").is_err());
+        assert!(sanitize_document_id("").is_err());
+        assert!(sanitize_document_id("a/b").is_err());
+        assert!(sanitize_document_id("..").is_err());
     }
 
     #[test]
