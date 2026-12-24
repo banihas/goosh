@@ -123,6 +123,16 @@ signing status of each build, and signing setup is documented in
 - **Send to note / Open source:** send a highlighted passage from the reader
   into a new note or append it to an existing note as a blockquote with a
   stable source reference, then jump back to the passage from the note.
+- **Library-wide local search** at `/search` (also in the sidebar and command
+  palette): searches every stored PDF passage and Markdown note offline with
+  case- and diacritic-insensitive matching, prefix terms, quoted phrases, AND
+  semantics, and safe handling of query punctuation/operators. Filter by
+  format, tag, or collection (including `format:`, `tag:`, and `collection:`
+  query tokens), scan grouped Notes/Documents/Passages results with match
+  highlighting and keyboard navigation, and jump to the exact reader passage or
+  note. The browser persists a versioned MiniSearch index in IndexedDB
+  (`searchIndex`); desktop uses SQLite FTS5 with BM25 ranking. In-book search
+  remains available in the reader.
 - **In-browser reading** with reflowed chapters, figures, paginated or
   continuous scroll, original-page view, page thumbnails, and the three Rosé
   Pine themes: Rosé Pine Moon (default), Rosé Pine, and Rosé Pine Dawn.
@@ -137,8 +147,9 @@ signing status of each build, and signing setup is documented in
   narrated to your chosen provider using your API key. Includes word-level
   progress where timings exist, pronunciation dictionary, voice cast, pitch,
   pauses, playback speed, sleep timer, and confirmed offline audio downloads.
-- **Local-first storage** — browser IndexedDB (`goosh-web`, schema v5 with a
-  v4→v5 migration) and desktop SQLite (`goosh.sqlite3`, versioned migrations).
+- **Local-first storage** — browser IndexedDB (`goosh-web`, schema v6 with
+  v4→v5 and v5→v6 migrations) and desktop SQLite (`goosh.sqlite3`, versioned
+  migrations).
   Library data, Markdown notes, extraction artifacts, covers, annotations, and
   narration caches stay on your device.
 - **Collections, reading queue, highlights, notes, bookmarks, and exports**
@@ -240,8 +251,9 @@ python3 -m http.server -d site 8000
 - **Local by default:** no account is required and there is no telemetry. Fonts,
   icons, PDF.js workers, OCR assets, and the PWA shell are served locally.
 - **Local storage and compatibility:** the browser uses IndexedDB database
-  `goosh-web` (v5, migrating v4 libraries in place to the unified `documents`
-  store with `documentId` anchors); the desktop app uses SQLite
+  `goosh-web` (v6, migrating v4 libraries in place to the unified `documents`
+  store with `documentId` anchors and v5 libraries to add the persisted local
+  search index); the desktop app uses SQLite
   `goosh.sqlite3` under the app data directory with versioned migrations. Storage
   keys and database names are kept stable so existing saved libraries,
   annotations, and notes keep working.
@@ -373,7 +385,7 @@ libraries, some internal identifiers deliberately remain unchanged:
 | --- | --- | --- |
 | Frozen Flutter/Android identifiers | `com.pagevoice.pagevoice`, `pagevoice` | Kept with the frozen Flutter sources (not in current scope) so a future archive/restore does not break their internal identity. |
 | Frozen Flutter widget/token class names | `PageVoiceApp`, `PageVoiceTokens`, `PageVoiceMark`, etc. | Kept with the frozen sources; no user-visible impact. |
-| Browser IndexedDB name | `goosh-web` (already Goosh) | Stable storage key; v4→v5 migration preserves existing libraries and annotations. |
+| Browser IndexedDB name | `goosh-web` (already Goosh) | Stable storage key; v4→v5 and v5→v6 migrations preserve existing libraries, notes, and annotations. |
 | Supabase local `project_id` | `pagevoice` | Local CLI identifier only; keeps local dev volumes stable. Deployed project name is your choice. |
 | Migration filename | `20261219000001_pagevoice_sync.sql` | Applied migration history; never rename an existing migration. |
 

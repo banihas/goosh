@@ -72,6 +72,13 @@ import {
   sourceRefKey,
 } from '../lib/notes';
 import { storeImportedPdf } from '../lib/platform';
+import {
+  clearSearchIndex,
+  ensureSearchIndex,
+  indexDocument,
+  rebuildIndex,
+  removeDocument as removeDocumentFromSearch,
+} from '../lib/search/api';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { normalizeTextFilter } from '../lib/textFilter';
@@ -907,6 +914,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (documents.length === 0 && !settings.sampleSeeded && !settings.sampleBypassed) {
         await get().importSample();
       }
+      void ensureSearchIndex();
       void get().initSync();
     } catch (error) {
       console.error('Failed to initialise Goosh', error);
@@ -1640,22 +1648,30 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!existing) return 'Could not rename the collection.';
     const check = validateCollectionName(get().collections, name, id);
     if (check.error) return check.error;
+    const memberIds = get()
+      .collectionDocuments.filter((item) => item.collectionId === id)
+      .map((item) => item.documentId);
     await putCollection({
       ...existing,
       name: check.name,
       updatedAt: Date.now(),
     });
     await refreshLibraryData();
+    await Promise.all(memberIds.map((documentId) => indexDocument(documentId)));
     get().toast('Renamed collection.', { tone: 'success' });
     return null;
   },
 
   async deleteCollection(id) {
+    const memberIds = get()
+      .collectionDocuments.filter((item) => item.collectionId === id)
+      .map((item) => item.documentId);
     await storageDeleteCollection(id);
     if (get().libraryPrefs.collectionId === id) {
       await get().setLibraryPrefs({ collectionId: null });
     }
     await refreshLibraryData();
+    await Promise.all(memberIds.map((documentId) => indexDocument(documentId)));
     get().toast('Collection deleted.', { tone: 'success' });
   },
 
@@ -1666,11 +1682,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (exists) await removeDocumentFromCollection(collectionId, documentId);
     else await addDocumentToCollection(collectionId, documentId);
     await refreshLibraryData();
+    await indexDocument(documentId);
   },
 
   async setBookCollections(documentId, collectionIds) {
     await replaceDocumentCollections(documentId, collectionIds);
     await refreshLibraryData();
+    await indexDocument(documentId);
   },
 
   async addQueueItem(documentId) {
@@ -1831,6 +1849,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         console.warn('Could not store the imported PDF file', error);
       }
       await get().refreshDocuments();
+      void indexDocument(importedBookId);
       await get().setActiveDocument(importedBookId);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
@@ -1980,6 +1999,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         console.warn('Could not store the OCR-imported PDF file', error);
       }
       await get().refreshDocuments();
+      void indexDocument(remapped.book.id);
       await get().setActiveDocument(remapped.book.id);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
@@ -2036,6 +2056,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async deleteDocument(documentId) {
     const snapshot = await deleteDocumentCascade(documentId);
     if (!snapshot) return;
+    await removeDocumentFromSearch(documentId);
     if (get().ragUi.documents[documentId]) {
       void get().removeDocumentFromAsk(documentId, { silent: true });
     }
@@ -2094,6 +2115,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     lastDeletedSnapshot = null;
     await restoreDocumentSnapshot(snapshot);
     await get().refreshDocuments();
+    await indexDocument(snapshot.document.id);
     await get().setActiveDocument(snapshot.document.id);
     get().noteLocalMutation();
     get().toast(`Restored “${snapshot.document.title}”`, { tone: 'success' });
@@ -2117,6 +2139,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     await putDocument(updated);
     await get().refreshDocuments();
+    await indexDocument(documentId);
     get().noteLocalMutation();
     get().toast('Details saved', { tone: 'success' });
   },
@@ -2128,6 +2151,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       deriveNoteChapters(document.id, document.content ?? '', document.title),
       [],
     );
+    await indexDocument(document.id);
     set({
       documents: [
         document,
@@ -2167,6 +2191,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       deriveNoteChapters(updated.id, content, title),
       [],
     );
+    await indexDocument(updated.id);
     set({
       documents: get().documents.map((item) =>
         item.id === updated.id ? updated : item,
@@ -2544,6 +2569,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const documents = await get().refreshDocuments();
     await refreshLibraryData();
+    void rebuildIndex();
     const activeId = nextSettings.activeDocumentId;
     if (activeId && documents.some((b) => b.id === activeId)) {
       await get().loadDocumentDetails(activeId);
@@ -2564,6 +2590,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await clearAllApiKeys();
     refusedUserId = null;
     await removeAllLocalData();
+    await clearSearchIndex();
     const fresh: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       sampleSeeded: true,

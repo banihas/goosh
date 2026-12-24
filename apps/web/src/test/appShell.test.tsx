@@ -87,4 +87,13 @@ describe('App shell without the right-hand Document drawer', () => {
     expect(link?.textContent).toContain('Progress');
     expect(link?.getAttribute('aria-label')).toBe('Progress');
   });
+
+  it('adds a Search entry to the sidebar navigation', () => {
+    const view = mount(true, false, '/library');
+    const link = view.querySelector<HTMLAnchorElement>(
+      'nav[aria-label="Primary"] a[href="/search"]',
+    );
+    expect(link?.textContent).toContain('Search');
+    expect(link?.getAttribute('aria-label')).toBe('Search');
+  });
 });

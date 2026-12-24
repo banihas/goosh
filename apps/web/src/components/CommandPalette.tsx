@@ -414,10 +414,19 @@ export function CommandPalette({
         onRun: () => navigate('/import'),
       },
       {
-        id: 'library-search',
+        id: 'search-library',
         group: 'Library',
         label: 'Search library',
-        keywords: ['find book', 'filter', 'query'],
+        subtitle: 'Search every note and PDF passage offline',
+        keywords: ['find', 'notes', 'pdf', 'passages', 'index', 'query'],
+        icon: 'search',
+        onRun: () => navigate('/search'),
+      },
+      {
+        id: 'library-search',
+        group: 'Library',
+        label: 'Filter library list',
+        keywords: ['find book', 'filter', 'query', 'search'],
         onRun: () => navigate('/library?focus=1'),
       },
       {

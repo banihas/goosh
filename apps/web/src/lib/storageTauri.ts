@@ -27,6 +27,11 @@ import {
   type StudyReviewCard,
   type StudyReviewEvent,
 } from './study/srs';
+import type {
+  SearchFilters,
+  SearchIndexStatus,
+  SearchResponse,
+} from './search/types';
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -482,6 +487,36 @@ export async function setSyncState(state: SyncState): Promise<void> {
 
 export async function removeAllLocalData(): Promise<void> {
   await invoke('db_remove_all_local_data');
+}
+
+/* ---------- Library search (SQLite FTS5) ---------- */
+
+export async function searchLibrary(
+  query: string,
+  filters?: SearchFilters,
+  limit?: number,
+): Promise<SearchResponse> {
+  return invoke<SearchResponse>('search_library', {
+    query,
+    filters: filters ?? null,
+    limit: limit ?? null,
+  });
+}
+
+export async function searchIndexStatus(): Promise<SearchIndexStatus> {
+  return invoke<SearchIndexStatus>('search_index_status');
+}
+
+export async function searchIndexDocument(documentId: string): Promise<void> {
+  await invoke('search_index_document', { documentId });
+}
+
+export async function searchRemoveDocument(documentId: string): Promise<void> {
+  await invoke('search_remove_document', { documentId });
+}
+
+export async function searchRebuildIndex(): Promise<void> {
+  await invoke('search_rebuild_index');
 }
 
 /* ---------- Transactional shim used by backup restore ---------- */

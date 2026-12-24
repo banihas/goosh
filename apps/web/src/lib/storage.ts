@@ -30,7 +30,7 @@ import {
 } from './study/srs';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 interface GooshDbSchema extends DBSchema {
   documents: { key: string; value: Document };
@@ -92,6 +92,7 @@ interface GooshDbSchema extends DBSchema {
     value: StudyReviewEvent;
     indexes: { byDocument: string; byCard: string };
   };
+  searchIndex: { key: string; value: unknown };
 }
 
 export type GooshDb = IDBPDatabase<GooshDbSchema>;
@@ -165,6 +166,9 @@ function createV5Stores(db: IDBPDatabase<GooshDbSchema>): void {
     });
     store.createIndex('byDocument', 'documentId');
     store.createIndex('byCard', 'cardId');
+  }
+  if (!db.objectStoreNames.contains('searchIndex')) {
+    db.createObjectStore('searchIndex', { keyPath: 'key' });
   }
 }
 

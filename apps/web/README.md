@@ -2,10 +2,11 @@
 
 The supported browser (web/PWA) client for Goosh: a quiet shelved shell around
 Goosh's Rosé Pine ("Margin") reading room and knowledge workspace. Local-first
-storage (IndexedDB `goosh-web` v5), reflowed PDF chapters, Markdown notes with
-rendered preview, highlights, bookmarks, Text Filter, collections and reading
-queue, in-book search, on-device OCR, and text-synced narration run in the
-browser; the Tauri desktop app embeds the same build. Flutter Android/web
+storage (IndexedDB `goosh-web` v6, including the persisted local search
+index), reflowed PDF chapters, Markdown notes with rendered preview,
+highlights, bookmarks, Text Filter, collections and reading queue, in-book
+search, library-wide `/search`, on-device OCR, and text-synced narration run
+in the browser; the Tauri desktop app embeds the same build. Flutter Android/web
 sources at the repository root are frozen and out of current scope; shared
 behavior is pinned by the Rust core parity fixtures.
 

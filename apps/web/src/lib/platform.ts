@@ -8,6 +8,49 @@
  */
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type { TtsVoice } from '../types';
+import type {
+  SearchFilters,
+  SearchIndexStatus,
+  SearchResponse,
+} from './search/types';
+import {
+  searchIndexDocument as tauriSearchIndexDocument,
+  searchIndexStatus as tauriSearchIndexStatus,
+  searchLibrary as tauriSearchLibrary,
+  searchRebuildIndex as tauriSearchRebuildIndex,
+  searchRemoveDocument as tauriSearchRemoveDocument,
+} from './storageTauri';
+
+export async function searchLibraryNative(
+  query: string,
+  filters?: SearchFilters,
+  limit?: number,
+): Promise<SearchResponse> {
+  if (!isTauriRuntime()) {
+    throw new Error('Native search is only available in the desktop app.');
+  }
+  return tauriSearchLibrary(query, filters, limit);
+}
+
+export async function searchIndexStatusNative(): Promise<SearchIndexStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return tauriSearchIndexStatus();
+}
+
+export async function searchIndexDocumentNative(documentId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriSearchIndexDocument(documentId);
+}
+
+export async function searchRemoveDocumentNative(documentId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriSearchRemoveDocument(documentId);
+}
+
+export async function searchRebuildIndexNative(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriSearchRebuildIndex();
+}
 
 export type SaveTextOutcome = 'saved' | 'cancelled' | 'unsupported';
 

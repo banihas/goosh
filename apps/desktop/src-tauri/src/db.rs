@@ -185,6 +185,41 @@ ALTER TABLE study_review_cards RENAME COLUMN book_id TO document_id;
 ALTER TABLE study_review_events RENAME COLUMN book_id TO document_id;
 "#,
     ),
+    (
+        5,
+        r#"
+CREATE TABLE search_documents (
+  document_id TEXT PRIMARY KEY,
+  format TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  tags_filter TEXT NOT NULL DEFAULT '',
+  tags_raw TEXT NOT NULL DEFAULT '[]',
+  collection_filter TEXT NOT NULL DEFAULT '',
+  collection_raw TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE VIRTUAL TABLE search_index USING fts5(
+  document_id UNINDEXED,
+  chapter_id UNINDEXED,
+  paragraph_id UNINDEXED,
+  kind UNINDEXED,
+  format UNINDEXED,
+  title,
+  chapter_title,
+  tags,
+  collection,
+  text,
+  tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE search_index_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+"#,
+    ),
 ];
 
 pub struct Db {
@@ -247,6 +282,19 @@ fn jint(value: &Value, key: &str) -> Option<i64> {
 
 fn jbool(value: &Value, key: &str) -> bool {
     value.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn search_relevant_fields(value: &Value) -> String {
+    json!({
+        "title": value.get("title"),
+        "format": value.get("format"),
+        "description": value.get("description"),
+        "tags": value.get("tags"),
+        "collection": value.get("collection"),
+        "content": value.get("content"),
+        "deletedAt": value.get("deletedAt"),
+    })
+    .to_string()
 }
 
 fn decode(data: String) -> Result<Value, String> {
@@ -674,6 +722,7 @@ impl Db {
             let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
         }
         migrate(&mut conn)?;
+        crate::library_search::ensure_index_version(&conn)?;
         Ok(Self { conn })
     }
 
@@ -710,7 +759,33 @@ impl Db {
     }
 
     pub fn put_document(&self, book: &Value) -> Result<(), String> {
-        put_document_conn(&self.conn, book)
+        let id = required_str(book, "id", "documents")?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        let previous: Option<String> = tx
+            .query_row(
+                "SELECT data FROM documents WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let should_reindex = match previous {
+            None => true,
+            Some(raw) => match serde_json::from_str::<Value>(&raw) {
+                Ok(previous_value) => {
+                    search_relevant_fields(&previous_value) != search_relevant_fields(book)
+                }
+                Err(_) => true,
+            },
+        };
+        put_document_conn(&tx, book)?;
+        if should_reindex {
+            crate::library_search::reindex_document(&tx, &id)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn put_document_details(
@@ -742,6 +817,7 @@ impl Db {
         for figure in figures {
             put_figure_conn(&tx, figure)?;
         }
+        crate::library_search::reindex_document(&tx, &document_id)?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -836,6 +912,7 @@ impl Db {
             params![document_id],
         )
         .map_err(|e| e.to_string())?;
+        crate::library_search::remove_document(&tx, document_id)?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(Some(json!({
             "document": book,
@@ -860,6 +937,7 @@ impl Db {
             obj.insert("deletedAt".to_string(), Value::Null);
             obj.insert("dirty".to_string(), Value::Bool(true));
         }
+        let document_id = required_str(&restored, "id", "documents")?;
         let tx = self
             .conn
             .unchecked_transaction()
@@ -885,6 +963,7 @@ impl Db {
                 }
             }
         }
+        crate::library_search::reindex_document(&tx, &document_id)?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1157,7 +1236,16 @@ impl Db {
     }
 
     pub fn put_collection(&self, collection: &Value) -> Result<(), String> {
-        put_collection_conn(&self.conn, collection)
+        let id = required_str(collection, "id", "collections")?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        put_collection_conn(&tx, collection)?;
+        for document_id in crate::library_search::collection_document_ids(&tx, &id) {
+            crate::library_search::reindex_document(&tx, &document_id)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn delete_collection(&self, id: &str) -> Result<(), String> {
@@ -1165,6 +1253,7 @@ impl Db {
             .conn
             .unchecked_transaction()
             .map_err(|e| e.to_string())?;
+        let document_ids = crate::library_search::collection_document_ids(&tx, id);
         tx.execute(
             "DELETE FROM collection_documents WHERE collection_id = ?1",
             params![id],
@@ -1172,6 +1261,9 @@ impl Db {
         .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM collections WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
+        for document_id in document_ids {
+            crate::library_search::reindex_document(&tx, &document_id)?;
+        }
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1226,6 +1318,7 @@ impl Db {
                 ],
             )
             .map_err(|e| e.to_string())?;
+        crate::library_search::reindex_document(&self.conn, document_id)?;
         Ok(())
     }
 
@@ -1241,6 +1334,7 @@ impl Db {
                 params![id],
             )
             .map_err(|e| e.to_string())?;
+        crate::library_search::reindex_document(&self.conn, document_id)?;
         Ok(())
     }
 
@@ -1300,6 +1394,7 @@ impl Db {
                 put_collection_document_conn(&tx, &row)?;
             }
         }
+        crate::library_search::reindex_document(&tx, document_id)?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1604,6 +1699,7 @@ impl Db {
             tx.execute(&format!("DELETE FROM {table}"), [])
                 .map_err(|e| e.to_string())?;
         }
+        crate::library_search::clear_index(&tx)?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1612,11 +1708,102 @@ impl Db {
             .conn
             .unchecked_transaction()
             .map_err(|e| e.to_string())?;
+        let mut affected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut rebuild_all = false;
         for op in ops {
             match op {
-                StorageOp::Put { store, value } => put_store_row(&tx, store, value)?,
-                StorageOp::Delete { store, key } => delete_store_row(&tx, store, key)?,
-                StorageOp::Clear { store } => clear_store(&tx, store)?,
+                StorageOp::Put { store, value } => {
+                    match store.as_str() {
+                        "documents" => {
+                            if let Some(id) = jstr(value, "id") {
+                                affected.insert(id);
+                            }
+                        }
+                        "chapters" => {
+                            if let Some(id) = jstr(value, "documentId") {
+                                affected.insert(id);
+                            }
+                        }
+                        "collectionDocuments" => {
+                            if let Some(id) = jstr(value, "id") {
+                                if let Some(previous) =
+                                    crate::library_search::collection_document_row_document_id(
+                                        &tx, &id,
+                                    )
+                                {
+                                    affected.insert(previous);
+                                }
+                            }
+                            if let Some(id) = jstr(value, "documentId") {
+                                affected.insert(id);
+                            }
+                        }
+                        "collections" => {
+                            if let Some(id) = jstr(value, "id") {
+                                for document_id in
+                                    crate::library_search::collection_document_ids(&tx, &id)
+                                {
+                                    affected.insert(document_id);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    put_store_row(&tx, store, value)?;
+                }
+                StorageOp::Delete { store, key } => {
+                    match store.as_str() {
+                        "documents" => {
+                            affected.insert(key.clone());
+                        }
+                        "chapters" => {
+                            if let Some(document_id) =
+                                crate::library_search::chapter_document_id(&tx, key)
+                            {
+                                affected.insert(document_id);
+                            }
+                        }
+                        "collectionDocuments" => {
+                            if let Some(document_id) =
+                                crate::library_search::collection_document_row_document_id(&tx, key)
+                            {
+                                affected.insert(document_id);
+                            }
+                        }
+                        "collections" => {
+                            for document_id in
+                                crate::library_search::collection_document_ids(&tx, key)
+                            {
+                                affected.insert(document_id);
+                            }
+                        }
+                        _ => {}
+                    }
+                    delete_store_row(&tx, store, key)?;
+                }
+                StorageOp::Clear { store } => {
+                    match store.as_str() {
+                        "documents" | "chapters" => {
+                            rebuild_all = true;
+                        }
+                        "collectionDocuments" | "collections" => {
+                            for document_id in
+                                crate::library_search::all_collection_document_ids(&tx)
+                            {
+                                affected.insert(document_id);
+                            }
+                        }
+                        _ => {}
+                    }
+                    clear_store(&tx, store)?;
+                }
+            }
+        }
+        if rebuild_all {
+            crate::library_search::rebuild_index(&tx)?;
+        } else {
+            for document_id in affected {
+                crate::library_search::reindex_document(&tx, &document_id)?;
             }
         }
         tx.commit().map_err(|e| e.to_string())
@@ -1624,6 +1811,48 @@ impl Db {
 
     pub fn load_store_rows(&self, store: &str) -> Result<Vec<Value>, String> {
         load_store(&self.conn, store)
+    }
+
+    /* ---------- Library search (SQLite FTS5) ---------- */
+
+    pub fn search_library(
+        &self,
+        query: &str,
+        filters: Option<&goosh_core::search::LibrarySearchFilters>,
+        limit: Option<usize>,
+    ) -> Result<crate::library_search::SearchResponse, String> {
+        crate::library_search::search_library(&self.conn, query, filters, limit)
+    }
+
+    pub fn search_index_status(&self) -> Result<crate::library_search::SearchIndexStatus, String> {
+        crate::library_search::index_status(&self.conn)
+    }
+
+    pub fn search_index_document(&self, document_id: &str) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        crate::library_search::reindex_document(&tx, document_id)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn search_remove_document(&self, document_id: &str) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        crate::library_search::remove_document(&tx, document_id)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn search_rebuild_index(&self) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        crate::library_search::rebuild_index(&tx)?;
+        tx.commit().map_err(|e| e.to_string())
     }
 }
 
@@ -1656,6 +1885,9 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
         tx.execute_batch(sql).map_err(|e| e.to_string())?;
         if *version == 4 {
             migrate_v4_rows(&tx)?;
+        }
+        if *version == 5 {
+            crate::library_search::populate_after_migration(&tx)?;
         }
         tx.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
@@ -1778,9 +2010,9 @@ mod tests {
     #[test]
     fn migration_sets_version_and_is_idempotent() {
         let mut db = Db::open_in_memory().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         migrate(&mut db.conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         let tables: Vec<String> = {
             let mut stmt = db
                 .conn
@@ -1806,6 +2038,9 @@ mod tests {
             "assessment_attempts",
             "study_review_cards",
             "study_review_events",
+            "search_documents",
+            "search_index",
+            "search_index_meta",
             "schema_migrations",
         ] {
             assert!(tables.iter().any(|t| t == expected), "missing {expected}");
@@ -1951,7 +2186,7 @@ mod tests {
         migrate(&mut conn).unwrap();
         let db = Db { conn };
 
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         let table_exists = |name: &str| -> bool {
             db.conn
                 .query_row(
@@ -2608,5 +2843,649 @@ mod tests {
         assert!(db.list_assessment_attempts("b1").unwrap().is_empty());
         assert!(db.list_review_cards(None, None).unwrap().is_empty());
         assert!(db.list_review_events(None, None).unwrap().is_empty());
+    }
+
+    fn search_doc(
+        id: &str,
+        title: &str,
+        format: &str,
+        tags: &[&str],
+        collection: Option<&str>,
+        content: Option<&str>,
+    ) -> Value {
+        json!({
+            "id": id,
+            "format": format,
+            "title": title,
+            "author": "Ada",
+            "fileName": format!("{id}.{format}"),
+            "contentHash": format!("hash-{id}"),
+            "pageCount": 1,
+            "coverDataUrl": null,
+            "description": "",
+            "tags": tags,
+            "collection": collection,
+            "createdAt": 10,
+            "updatedAt": 20,
+            "lastOpenedAt": null,
+            "listenedAt": null,
+            "sizeBytes": 10,
+            "toc": [],
+            "progressPercent": 0,
+            "progressChapterTitle": null,
+            "sample": false,
+            "content": content,
+            "dirty": true
+        })
+    }
+
+    fn search_paragraph(
+        document_id: &str,
+        chapter_id: &str,
+        id: &str,
+        order_index: i64,
+        text: &str,
+    ) -> Value {
+        json!({
+            "id": id,
+            "documentId": document_id,
+            "chapterId": chapter_id,
+            "orderIndex": order_index,
+            "kind": "body",
+            "text": text,
+            "sourcePage": 1
+        })
+    }
+
+    fn search_chapter(
+        document_id: &str,
+        id: &str,
+        title: &str,
+        order_index: i64,
+        paragraphs: Vec<Value>,
+    ) -> Value {
+        json!({
+            "id": id,
+            "documentId": document_id,
+            "title": title,
+            "orderIndex": order_index,
+            "startPage": 1,
+            "paragraphs": paragraphs
+        })
+    }
+
+    fn seed_search_library(db: &Db) {
+        db.put_document_details(
+            &search_doc(
+                "pdf-1",
+                "Café Field Guide",
+                "pdf",
+                &["research", "ideas"],
+                Some("Reading Room"),
+                None,
+            ),
+            &[search_chapter(
+                "pdf-1",
+                "c1",
+                "First Chapter",
+                0,
+                vec![
+                    search_paragraph(
+                        "pdf-1",
+                        "c1",
+                        "p1",
+                        0,
+                        "A quiet reading room with a café menu and café notes.",
+                    ),
+                    search_paragraph(
+                        "pdf-1",
+                        "c1",
+                        "p2",
+                        1,
+                        "Cafeteria words and naive résumé examples.",
+                    ),
+                    json!({
+                        "id": "p-placeholder",
+                        "documentId": "pdf-1",
+                        "chapterId": "c1",
+                        "orderIndex": 2,
+                        "kind": "pagePlaceholder",
+                        "text": "Page placeholder café",
+                        "sourcePage": 2
+                    }),
+                ],
+            )],
+            &[],
+        )
+        .unwrap();
+        db.put_document_details(
+            &search_doc(
+                "note-1",
+                "Research notes",
+                "markdown",
+                &["ideas"],
+                Some("Reading Room"),
+                Some("# Research notes\n\nA café note with reading room plans.\n\n## Details\n\nCafeteria and resume notes."),
+            ),
+            &[],
+            &[],
+        )
+        .unwrap();
+        db.put_document_details(
+            &search_doc("pdf-2", "Other Book", "pdf", &["history"], None, None),
+            &[search_chapter(
+                "pdf-2",
+                "c2",
+                "Unrelated",
+                0,
+                vec![search_paragraph(
+                    "pdf-2",
+                    "c2",
+                    "p9",
+                    0,
+                    "Nothing matches here at all.",
+                )],
+            )],
+            &[],
+        )
+        .unwrap();
+    }
+
+    fn search(db: &Db, query: &str) -> crate::library_search::SearchResponse {
+        db.search_library(query, None, None).unwrap()
+    }
+
+    #[test]
+    fn search_indexes_pdf_and_markdown_with_semantics_filters_snippets_and_links() {
+        let db = Db::open_in_memory().unwrap();
+        seed_search_library(&db);
+
+        let status = db.search_index_status().unwrap();
+        assert_eq!(status.state, "ready");
+        assert_eq!(status.total_documents, 3);
+        assert_eq!(status.indexed_documents, 3);
+
+        let cafe = search(&db, "CAFE");
+        assert!(!cafe.idle);
+        assert_eq!(cafe.groups.notes.len(), 1);
+        assert_eq!(cafe.groups.notes[0].document_id, "note-1");
+        assert_eq!(cafe.groups.notes[0].href, "/note/note-1");
+        assert!(cafe.groups.notes[0].snippet.to_lowercase().contains("caf"));
+        assert!(!cafe.groups.notes[0].snippet.contains('<'));
+        assert!(cafe.groups.passages.len() >= 2);
+        let first_passage = &cafe.groups.passages[0];
+        assert_eq!(first_passage.document_id, "pdf-1");
+        assert!(first_passage
+            .href
+            .starts_with("/reader/pdf-1?chapter=c1&paragraph="));
+        let passage = cafe
+            .groups
+            .passages
+            .iter()
+            .find(|item| item.paragraph_id.as_deref() == Some("p1"))
+            .unwrap();
+        assert!(passage.snippet.contains("café"));
+        assert!(!passage.matches.is_empty());
+        let units: Vec<u16> = passage.snippet.encode_utf16().collect();
+        let marked: String = passage
+            .matches
+            .iter()
+            .map(|range| String::from_utf16_lossy(&units[range.start..range.end]))
+            .collect::<Vec<_>>()
+            .join("|");
+        assert!(marked.to_lowercase().contains("café") || marked.to_lowercase().contains("cafe"));
+        assert!(passage.href.contains("start=") && passage.href.contains("end="));
+        // Ranking favors the passage with more matching occurrences.
+        let p1_index = cafe
+            .groups
+            .passages
+            .iter()
+            .position(|item| item.paragraph_id.as_deref() == Some("p1"))
+            .unwrap();
+        let p2_index = cafe
+            .groups
+            .passages
+            .iter()
+            .position(|item| item.paragraph_id.as_deref() == Some("p2"))
+            .unwrap();
+        assert!(p1_index < p2_index);
+        assert!(cafe.groups.passages[p1_index].score > cafe.groups.passages[p2_index].score);
+        // Placeholders are never indexed.
+        assert!(cafe
+            .items
+            .iter()
+            .all(|item| item.paragraph_id.as_deref() != Some("p-placeholder")));
+
+        // Diacritics and prefix matching.
+        let resume = search(&db, "resume");
+        assert!(resume.items.iter().any(|item| item.document_id == "pdf-1"));
+        let prefix = search(&db, "caf");
+        assert!(prefix.items.iter().any(|item| item.document_id == "pdf-1"));
+        assert!(prefix.items.iter().any(|item| item.document_id == "note-1"));
+
+        // Phrase matching.
+        let phrase = search(&db, "\"reading room\"");
+        assert!(phrase.items.iter().any(|item| item.document_id == "note-1"));
+        assert!(phrase.items.iter().any(|item| item.document_id == "pdf-1"));
+        let non_phrase = search(&db, "\"room reading\"");
+        assert!(non_phrase.items.is_empty());
+
+        // AND semantics.
+        let both = search(&db, "cafe reading");
+        assert!(both
+            .groups
+            .notes
+            .iter()
+            .any(|item| item.document_id == "note-1"));
+        assert!(both
+            .groups
+            .passages
+            .iter()
+            .any(|item| item.document_id == "pdf-1" && item.paragraph_id.as_deref() == Some("p1")));
+        let missing = search(&db, "cafe quantum");
+        assert!(missing.items.is_empty());
+
+        // Special characters and operators never error or act as operators.
+        for query in [
+            "AND",
+            "OR",
+            "NOT",
+            "NEAR",
+            "*",
+            "-",
+            "(",
+            "\"",
+            "cafe*",
+            "-cafe",
+            "(cafe)",
+            "AND OR NOT NEAR * - \"",
+            "cafe AND quantum",
+        ] {
+            let result = db.search_library(query, None, None).unwrap();
+            assert!(!result.idle);
+        }
+        assert!(search(&db, "cafe AND quantum").items.is_empty());
+        assert!(search(&db, "-cafe")
+            .items
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+        assert!(search(&db, "\"cafe")
+            .items
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+        assert!(search(&db, "***").items.is_empty());
+
+        // Filters: token syntax and explicit values.
+        let notes_only = search(&db, "format:markdown");
+        assert!(notes_only.groups.notes.len() == 1);
+        assert!(notes_only.groups.passages.is_empty());
+        let pdf_only = search(&db, "cafe format:pdf");
+        assert_eq!(pdf_only.groups.notes.len(), 0);
+        assert!(pdf_only
+            .groups
+            .passages
+            .iter()
+            .all(|item| item.format == "pdf"));
+        let tag_only = search(&db, "tag:history");
+        assert_eq!(tag_only.groups.documents.len(), 1);
+        assert_eq!(tag_only.groups.documents[0].document_id, "pdf-2");
+        let collection_only = search(&db, "collection:\"Reading Room\"");
+        assert_eq!(collection_only.items.len(), 2);
+        let explicit = db
+            .search_library(
+                "cafe",
+                Some(&goosh_core::search::LibrarySearchFilters {
+                    format: vec!["markdown".into()],
+                    tag: vec!["ideas".into()],
+                    collection: vec![],
+                }),
+                None,
+            )
+            .unwrap();
+        assert_eq!(explicit.groups.notes.len(), 1);
+        assert!(explicit.groups.passages.is_empty());
+
+        // Empty query is idle; limit truncates; large limits are safe.
+        assert!(search(&db, "   ").idle);
+        let limited = db.search_library("cafe", None, Some(1)).unwrap();
+        assert_eq!(limited.total, 1);
+        assert!(limited.truncated);
+        assert!(!db
+            .search_library("cafe", None, Some(100_000))
+            .unwrap()
+            .items
+            .is_empty());
+        assert!(search(&db, "zzz-no-such-term").items.is_empty());
+    }
+
+    #[test]
+    fn search_index_stays_in_sync_on_edits_deletes_restores_collections_and_ops() {
+        let db = Db::open_in_memory().unwrap();
+        seed_search_library(&db);
+
+        // Edit a PDF chapter: old text disappears, new text appears, no duplicates.
+        db.put_document_details(
+            &search_doc("pdf-2", "Other Book", "pdf", &["history"], None, None),
+            &[search_chapter(
+                "pdf-2",
+                "c2",
+                "Unrelated",
+                0,
+                vec![search_paragraph(
+                    "pdf-2",
+                    "c2",
+                    "p9",
+                    0,
+                    "A fresh café chapter text.",
+                )],
+            )],
+            &[],
+        )
+        .unwrap();
+        let updated = search(&db, "fresh cafe");
+        assert_eq!(updated.groups.passages.len(), 1);
+        assert_eq!(updated.groups.passages[0].document_id, "pdf-2");
+        let old = search(&db, "nothing matches");
+        assert!(old.items.is_empty());
+
+        // Note content edit replaces indexed content.
+        db.put_document(&search_doc(
+            "note-1",
+            "Research notes",
+            "markdown",
+            &["ideas"],
+            Some("Reading Room"),
+            Some("# Research notes\n\nOnly brand new words here."),
+        ))
+        .unwrap();
+        assert!(search(&db, "cafeteria")
+            .items
+            .iter()
+            .all(|item| item.document_id != "note-1"));
+        assert!(search(&db, "brand new words")
+            .items
+            .iter()
+            .any(|item| item.document_id == "note-1"));
+
+        // Metadata title/tag edit reindexes.
+        db.put_document(&search_doc(
+            "pdf-1",
+            "Renamed Café Atlas",
+            "pdf",
+            &["renamed"],
+            None,
+            None,
+        ))
+        .unwrap();
+        assert!(search(&db, "atlas")
+            .groups
+            .documents
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+        assert!(search(&db, "tag:renamed")
+            .items
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+        assert!(search(&db, "tag:research")
+            .items
+            .iter()
+            .all(|item| item.document_id != "pdf-1"));
+
+        // Collection membership changes affect collection filters.
+        db.put_collection(&json!({"id": "col-2", "name": "Research Shelf", "createdAt": 1}))
+            .unwrap();
+        db.add_document_to_collection("col-2", "pdf-2").unwrap();
+        assert!(search(&db, "collection:\"Research Shelf\"")
+            .items
+            .iter()
+            .any(|item| item.document_id == "pdf-2"));
+        db.remove_document_from_collection("col-2", "pdf-2")
+            .unwrap();
+        assert!(search(&db, "collection:\"Research Shelf\"")
+            .items
+            .iter()
+            .all(|item| item.document_id != "pdf-2"));
+        db.replace_document_collections("pdf-1", &["col-2".to_string()])
+            .unwrap();
+        assert!(search(&db, "collection:\"Reading Room\"")
+            .items
+            .iter()
+            .all(|item| item.document_id != "pdf-1"));
+        db.put_collection(&json!({"id": "col-2", "name": "Renamed Shelf", "createdAt": 1}))
+            .unwrap();
+        assert!(search(&db, "collection:\"Renamed Shelf\"")
+            .items
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+        assert!(search(&db, "collection:\"Research Shelf\"")
+            .items
+            .iter()
+            .all(|item| item.document_id != "pdf-1"));
+
+        // Delete cascade removes searchable rows; restore re-indexes.
+        let snapshot = db.delete_document_cascade("pdf-1").unwrap().unwrap();
+        assert!(search(&db, "quiet reading room")
+            .items
+            .iter()
+            .all(|item| item.document_id != "pdf-1"));
+        assert!(search(&db, "atlas").items.is_empty());
+        db.restore_document_snapshot(&snapshot).unwrap();
+        assert!(search(&db, "atlas")
+            .groups
+            .documents
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+        assert!(search(&db, "quiet reading room")
+            .groups
+            .passages
+            .iter()
+            .any(|item| item.document_id == "pdf-1"));
+
+        // apply_ops (backup/migration path) updates affected documents.
+        let backup_note = search_doc(
+            "note-3",
+            "Backup Note",
+            "markdown",
+            &["backup"],
+            None,
+            Some("# Backup Note\n\nRestored synchronised phrase: quokka."),
+        );
+        db.apply_ops(&[
+            StorageOp::Put {
+                store: "documents".into(),
+                value: backup_note,
+            },
+            StorageOp::Put {
+                store: "documents".into(),
+                value: search_doc(
+                    "note-1",
+                    "Research notes",
+                    "markdown",
+                    &["ideas"],
+                    Some("Reading Room"),
+                    Some("# Research notes\n\nReplaced by backup words: wombat."),
+                ),
+            },
+        ])
+        .unwrap();
+        assert!(search(&db, "quokka")
+            .groups
+            .notes
+            .iter()
+            .any(|item| item.document_id == "note-3"));
+        assert!(search(&db, "wombat")
+            .groups
+            .notes
+            .iter()
+            .any(|item| item.document_id == "note-1"));
+        db.apply_ops(&[StorageOp::Delete {
+            store: "documents".into(),
+            key: "note-3".into(),
+        }])
+        .unwrap();
+        assert!(search(&db, "quokka").items.is_empty());
+
+        // Explicit command paths remain idempotent.
+        db.search_index_document("pdf-2").unwrap();
+        let count_before = search(&db, "fresh cafe").total;
+        db.search_index_document("pdf-2").unwrap();
+        assert_eq!(search(&db, "fresh cafe").total, count_before);
+        db.search_remove_document("pdf-2").unwrap();
+        assert!(search(&db, "fresh cafe").items.is_empty());
+        db.search_rebuild_index().unwrap();
+        assert_eq!(search(&db, "fresh cafe").total, count_before);
+    }
+
+    #[test]
+    fn search_version_mismatch_rebuilds_index() {
+        let db = Db::open_in_memory().unwrap();
+        seed_search_library(&db);
+        db.conn
+            .execute(
+                "UPDATE search_index_meta SET value = '999' WHERE key = 'version'",
+                [],
+            )
+            .unwrap();
+        db.conn.execute("DELETE FROM search_documents", []).unwrap();
+        db.conn.execute("DELETE FROM search_index", []).unwrap();
+        let indexed_count: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM search_index", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(indexed_count, 0);
+        // The status/search path detects the stale version and rebuilds.
+        let status = db.search_index_status().unwrap();
+        assert_eq!(status.version, crate::library_search::SEARCH_INDEX_VERSION);
+        assert_eq!(status.indexed_documents, 3);
+        assert!(!search(&db, "cafe").items.is_empty());
+    }
+
+    #[test]
+    fn search_migration_populates_existing_v4_rows() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+        )
+        .unwrap();
+        for (version, sql) in SCHEMA_MIGRATIONS.iter().take(4) {
+            conn.execute_batch(sql).unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 1)",
+                params![version],
+            )
+            .unwrap();
+        }
+        let document = search_doc(
+            "legacy-1",
+            "Legacy Volume",
+            "pdf",
+            &["old"],
+            Some("Shelf"),
+            None,
+        );
+        conn.execute(
+            "INSERT INTO documents (id, created_at, updated_at, deleted_at, content_hash, dirty, data)
+             VALUES ('legacy-1', 10, 20, NULL, 'hash', 1, ?1)",
+            params![encode(&document).unwrap()],
+        )
+        .unwrap();
+        let chapter = search_chapter(
+            "legacy-1",
+            "legacy-c1",
+            "Legacy Chapter",
+            0,
+            vec![search_paragraph(
+                "legacy-1",
+                "legacy-c1",
+                "legacy-p1",
+                0,
+                "Legacy café text migrated into FTS.",
+            )],
+        );
+        conn.execute(
+            "INSERT INTO chapters (id, document_id, order_index, data) VALUES ('legacy-c1', 'legacy-1', 0, ?1)",
+            params![encode(&chapter).unwrap()],
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let db = Db { conn };
+        assert_eq!(db.schema_version().unwrap(), 5);
+        let result = search(&db, "cafe migrated");
+        assert_eq!(result.groups.passages.len(), 1);
+        assert_eq!(result.groups.passages[0].document_id, "legacy-1");
+        assert_eq!(search(&db, "collection:Shelf").total, 1);
+    }
+
+    #[test]
+    fn search_benchmark_1000_documents_warm_queries_under_100ms() {
+        let db = Db::open_in_memory().unwrap();
+        let filler = "The reading room stays quiet while research notes accumulate across chapters and pages.";
+        for index in 0..1000 {
+            let doc_id = format!("doc-{index}");
+            let title = format!("Knowledge Volume {index}");
+            let chapters: Vec<Value> = (0..2)
+                .map(|chapter_index| {
+                    let chapter_id = format!("{doc_id}-c{chapter_index}");
+                    let paragraphs: Vec<Value> = (0..4)
+                        .map(|paragraph_index| {
+                            let text = if index % 50 == 0 && paragraph_index == 0 {
+                                format!(
+                                    "Unique benchmark term {index} café résumé reading room note {filler}"
+                                )
+                            } else {
+                                format!(
+                                    "Paragraph {paragraph_index} of volume {index}: {filler} extra token{index}p{paragraph_index}"
+                                )
+                            };
+                            search_paragraph(
+                                &doc_id,
+                                &chapter_id,
+                                &format!("{doc_id}-p{chapter_index}-{paragraph_index}"),
+                                paragraph_index as i64,
+                                &text,
+                            )
+                        })
+                        .collect();
+                    search_chapter(
+                        &doc_id,
+                        &chapter_id,
+                        &format!("Chapter {chapter_index}"),
+                        chapter_index as i64,
+                        paragraphs,
+                    )
+                })
+                .collect();
+            db.put_document_details(
+                &search_doc(&doc_id, &title, "pdf", &["benchmark"], None, None),
+                &chapters,
+                &[],
+            )
+            .unwrap();
+        }
+        // Warm the connection/cache.
+        let warm = search(&db, "reading room");
+        assert!(!warm.items.is_empty());
+        let queries = [
+            "reading room",
+            "\"reading room\"",
+            "cafe resume",
+            "unique benchmark term 500",
+            "knowledge volume 42",
+            "reading AND room",
+            "caf*",
+        ];
+        let started = std::time::Instant::now();
+        let runs = 20usize;
+        for index in 0..runs {
+            let query = queries[index % queries.len()];
+            let result = db.search_library(query, None, Some(50)).unwrap();
+            assert!(!result.items.is_empty(), "no results for {query}");
+        }
+        let average_ms = started.elapsed().as_secs_f64() * 1000.0 / runs as f64;
+        eprintln!("desktop FTS5 warm search average: {average_ms:.2} ms");
+        assert!(
+            average_ms < 100.0,
+            "warm search exceeded 100 ms target: {average_ms:.2} ms"
+        );
     }
 }

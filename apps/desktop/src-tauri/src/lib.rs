@@ -10,6 +10,7 @@ mod core_bridge;
 mod db;
 mod files;
 mod keychain;
+mod library_search;
 mod state;
 mod tts;
 
@@ -449,6 +450,43 @@ fn db_apply_ops(state: State<'_, AppState>, ops: Vec<StorageOp>) -> Result<(), S
     with_db(&state, |db| db.apply_ops(&ops))
 }
 
+/* ---------- Library search (SQLite FTS5) ---------- */
+
+#[tauri::command]
+fn search_library(
+    state: State<'_, AppState>,
+    query: String,
+    filters: Option<Value>,
+    limit: Option<usize>,
+) -> Result<library_search::SearchResponse, String> {
+    let parsed_filters = library_search::filters_from_value(filters.as_ref());
+    with_db(&state, |db| {
+        db.search_library(&query, parsed_filters.as_ref(), limit)
+    })
+}
+
+#[tauri::command]
+fn search_index_status(
+    state: State<'_, AppState>,
+) -> Result<library_search::SearchIndexStatus, String> {
+    with_db(&state, |db| db.search_index_status())
+}
+
+#[tauri::command]
+fn search_index_document(state: State<'_, AppState>, document_id: String) -> Result<(), String> {
+    with_db(&state, |db| db.search_index_document(&document_id))
+}
+
+#[tauri::command]
+fn search_remove_document(state: State<'_, AppState>, document_id: String) -> Result<(), String> {
+    with_db(&state, |db| db.search_remove_document(&document_id))
+}
+
+#[tauri::command]
+fn search_rebuild_index(state: State<'_, AppState>) -> Result<(), String> {
+    with_db(&state, |db| db.search_rebuild_index())
+}
+
 /* ---------- PDF file store ---------- */
 
 #[tauri::command]
@@ -741,6 +779,11 @@ pub fn run() {
             app_data_paths,
             db_get_store_rows,
             db_apply_ops,
+            search_library,
+            search_index_status,
+            search_index_document,
+            search_remove_document,
+            search_rebuild_index,
             pdf_store_from_path,
             pdf_store_bytes,
             pdf_load,

@@ -372,14 +372,15 @@ describe('IndexedDB v4 -> v5 migration', () => {
     });
     v4.close();
 
-    expect(DB_VERSION).toBe(5);
+    expect(DB_VERSION).toBe(6);
     const db = await openGooshDb();
-    expect(db.version).toBe(5);
+    expect(db.version).toBe(6);
     const storeNames = db.objectStoreNames as unknown as DOMStringList;
     expect(storeNames.contains('documents')).toBe(true);
     expect(storeNames.contains('books')).toBe(false);
     expect(storeNames.contains('collectionDocuments')).toBe(true);
     expect(storeNames.contains('collectionBooks')).toBe(false);
+    expect(storeNames.contains('searchIndex')).toBe(true);
 
     const documents = await listDocuments();
     expect(documents).toHaveLength(1);
