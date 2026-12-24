@@ -155,6 +155,7 @@ function NarrowDrawerHarness({
   figures,
   tocItems,
   currentChapter,
+  activeTocId = null,
 }: {
   bookId: string;
   contentHash: string;
@@ -162,6 +163,7 @@ function NarrowDrawerHarness({
   figures: Figure[];
   tocItems: TocEntry[];
   currentChapter: StoredChapter | null;
+  activeTocId?: string | null;
 }) {
   const [navigations, setNavigations] = useState<string[]>([]);
   return createElement(
@@ -177,7 +179,7 @@ function NarrowDrawerHarness({
     }),
     createElement(ContentsToc, {
       tocItems,
-      activeTocId: null,
+      activeTocId,
       onNavigate: (entry: TocEntry) =>
         setNavigations((items) => [...items, entry.title]),
     }),
@@ -214,6 +216,27 @@ async function click(button: HTMLButtonElement | null) {
   await act(async () => {
     button?.click();
     await Promise.resolve();
+  });
+}
+
+async function typeSearch(input: HTMLInputElement | null, value: string) {
+  expect(input).toBeTruthy();
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function pressEscape(input: HTMLInputElement | null) {
+  expect(input).toBeTruthy();
+  await act(async () => {
+    input?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
   });
 }
 
@@ -457,6 +480,167 @@ describe('Contents study entry points', () => {
     expect(study?.disabled).toBe(true);
     expect(drawer.textContent).toContain('Front matter isn’t studyable.');
     expect(drawer.querySelector('dialog[open]')).toBeNull();
+  });
+
+  it('filters contents entries case- and diacritic-insensitively while keeping depth and active state', async () => {
+    const { chapters, book, toc } = fixture();
+    const tocItems: TocEntry[] = [
+      { ...toc[0], id: 'tree', title: 'B-Tree Basics', depth: 0 },
+      { ...toc[0], id: 'tree-child', title: 'B+ Tree Variants', depth: 1 },
+      { ...toc[1], id: 'cafe', title: 'Café Notes', depth: 1 },
+      { ...toc[1], id: 'resume', title: 'Résumé Patterns', depth: 0 },
+    ];
+    const drawer = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/reader/b1'] },
+        createElement(NarrowDrawerHarness, {
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters,
+          figures: [],
+          tocItems,
+          currentChapter: chapters[1],
+          activeTocId: 'tree-child',
+        }),
+      ),
+    );
+    const search = () =>
+      drawer.querySelector<HTMLInputElement>('input[type="search"]');
+
+    expect(search()).toBeTruthy();
+    expect(drawer.textContent).toContain('4 entries');
+    await typeSearch(search(), 'TREE');
+    expect(
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['B-Tree Basics', 'B+ Tree Variants']);
+    expect(
+      drawer.querySelector('.toc-link[data-depth="1"]')?.textContent,
+    ).toBe('B+ Tree Variants');
+    expect(drawer.querySelector('.toc-link.active')?.textContent).toBe(
+      'B+ Tree Variants',
+    );
+    expect(drawer.textContent).toContain('2 of 4 entries');
+
+    await typeSearch(search(), 'cafe');
+    expect(
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Café Notes']);
+    expect(drawer.textContent).toContain('1 of 4 entries');
+
+    await typeSearch(search(), 'resume');
+    expect(
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Résumé Patterns']);
+  });
+
+  it('clears contents search with the clear button and Escape, restoring focus and rows', async () => {
+    const { chapters, book, toc } = fixture();
+    const drawer = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/reader/b1'] },
+        createElement(NarrowDrawerHarness, {
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters,
+          figures: [],
+          tocItems: toc,
+          currentChapter: chapters[1],
+        }),
+      ),
+    );
+    const search = () =>
+      drawer.querySelector<HTMLInputElement>('input[type="search"]');
+
+    await typeSearch(search(), 'Second');
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(1);
+    expect(drawer.textContent).toContain('1 of 2 entries');
+
+    const clear = buttonByAriaLabel(drawer, 'Clear contents search');
+    await click(clear);
+    expect(search()?.value).toBe('');
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(2);
+    expect(drawer.textContent).toContain('2 entries');
+    expect(document.activeElement).toBe(search());
+
+    await typeSearch(search(), 'Opening');
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(1);
+    await pressEscape(search());
+    expect(search()?.value).toBe('');
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(2);
+    expect(document.activeElement).toBe(search());
+  });
+
+  it('shows a friendly empty state when contents search matches nothing', async () => {
+    const { chapters, book, toc } = fixture();
+    const drawer = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/reader/b1'] },
+        createElement(NarrowDrawerHarness, {
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters,
+          figures: [],
+          tocItems: toc,
+          currentChapter: chapters[1],
+        }),
+      ),
+    );
+    const search = () =>
+      drawer.querySelector<HTMLInputElement>('input[type="search"]');
+
+    await typeSearch(search(), 'zzz');
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(0);
+    expect(drawer.querySelector('.contents-search-empty')?.textContent).toContain(
+      'No entries match “zzz”.',
+    );
+    expect(drawer.textContent).toContain('0 of 2 entries');
+
+    await click(buttonByAriaLabel(drawer, 'Clear contents search'));
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(2);
+    expect(drawer.querySelector('.contents-search-empty')).toBeNull();
+  });
+
+  it('navigates from filtered contents rows and keeps the header Study action working', async () => {
+    const { chapters, book, toc } = fixture();
+    const drawer = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/reader/b1'] },
+        createElement(NarrowDrawerHarness, {
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters,
+          figures: [],
+          tocItems: toc,
+          currentChapter: chapters[1],
+        }),
+      ),
+    );
+    const search = () =>
+      drawer.querySelector<HTMLInputElement>('input[type="search"]');
+
+    await typeSearch(search(), 'second');
+    const filtered = Array.from(
+      drawer.querySelectorAll<HTMLButtonElement>('.toc-link'),
+    ).find((button) => button.textContent === 'Second Chapter');
+    await click(filtered ?? null);
+    expect(
+      drawer.querySelector('[data-testid="navigations"]')?.textContent,
+    ).toBe('Second Chapter');
+
+    const study = buttonByAriaLabel(drawer, 'Study Second Chapter');
+    expect(study).toBeTruthy();
+    await click(study);
+    expect(drawer.textContent).toContain('Questions on “Second Chapter” only.');
   });
 
   it('keeps a 405-entry contents list to navigation rows plus one header action', () => {

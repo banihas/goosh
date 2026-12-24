@@ -197,9 +197,10 @@ web
   persisted listening anchor and opens a compact transport; Zen mode hides the
   app shell and reader chrome around the page, and exits with Esc, F, the exit
   control, or the command palette.
-- **Voice source:** the active narration engine, shown as a chip:
-  `Device voice · offline`, `Chrome · online`, `ElevenLabs · online`, or
-  `OpenRouter · online`.
+- **Voice source:** the active narration engine (`Device voice · offline`,
+  `Chrome · online`, `ElevenLabs · online`, or `OpenRouter · online`), shown
+  inside the transport’s More menu and voice-source info dialog instead of a
+  chip in the player bar.
 - **Paragraph / chapter:** narration progress uses human chapter/paragraph
   wording instead of the internal "segment" term.
 - **Import:** picking or dropping a PDF. Text-based PDFs extract directly;

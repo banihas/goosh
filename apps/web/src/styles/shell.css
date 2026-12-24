@@ -870,6 +870,90 @@
   font-weight: 600;
 }
 
+.contents-toc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.contents-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.contents-search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 2px 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--panel-low);
+  border: 1px solid var(--hairline);
+  transition: background var(--motion-fast) var(--ease-settle),
+    border-color var(--motion-fast) var(--ease-settle),
+    box-shadow var(--motion-fast) var(--ease-settle);
+}
+
+.contents-search-field:focus-within {
+  background: var(--panel-high);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.contents-search-field .icon {
+  color: var(--muted);
+  flex: none;
+}
+
+.contents-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--target);
+  min-height: var(--target);
+  border: 0;
+  background: transparent;
+  outline: none;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.contents-search-input::placeholder {
+  color: var(--muted);
+}
+
+.contents-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.contents-search-clear {
+  flex: none;
+  color: var(--muted);
+}
+
+.contents-search-clear:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.contents-search-count {
+  padding-inline: 4px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.contents-search-empty {
+  margin: 4px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .context-toc {
   display: flex;
   flex-direction: column;
@@ -1249,18 +1333,6 @@
   background: var(--panel-high);
 }
 
-.player-right .voice-chip {
-  max-width: 160px;
-  min-width: 0;
-}
-
-.voice-chip-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .player-speed-btn {
   flex: none;
   display: inline-flex;
@@ -1324,14 +1396,6 @@
   background: var(--danger);
 }
 
-.voice-chip-btn {
-  cursor: pointer;
-}
-
-.voice-chip-btn:hover {
-  background: var(--panel-hover);
-}
-
 /* ---------- Import banner / progress ---------- */
 .import-banner {
   position: fixed;
@@ -1391,12 +1455,6 @@
 /* ---------- Mobile drawer dialog ---------- */
 .drawer-dialog {
   display: none;
-}
-
-@media (max-width: 1180px) {
-  .player-right .voice-chip {
-    display: none;
-  }
 }
 
 @media (max-width: 899px) {

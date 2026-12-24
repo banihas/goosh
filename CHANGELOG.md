@@ -8,6 +8,15 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Changed
+
+- **Player progress percentage:** the narration transport subtitle now shows chapter plus whole-book content percentage instead of a `Sentence N of M` counter, updating as sentences and chapters advance.
+- **Voice source moved to More:** the provider chip is gone from the player bar; the same configured provider, voice/model, explanation, and not-configured status remain available from the More menu’s Voice source entry and dialog.
+
+### Added
+
+- **Contents search:** the docked and narrow Contents views now have a labelled search field with clear button and result count, case- and diacritic-insensitive filtering that preserves nesting and navigation, Escape-to-clear focus handling, and an empty state.
+
 ## [0.63.0] - 2026-12-24
 
 ### Added

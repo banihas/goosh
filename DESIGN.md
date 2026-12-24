@@ -20,8 +20,9 @@ reading sheet. Surfaces are flat and hairline-separated
 — no nested cards, no one-sided accent stripes, no radial hero glows. Home
 leads with one featured book, its resume/read action, and a compact chapter
 list; repeated "continue listening"/shelf blocks and competing header buttons
-stay out. The bottom narration transport is 76 px high with speed, voice
-source, and one overflow menu for narration settings, fullscreen, and stop.
+stay out. The bottom narration transport is 76 px high with speed and one
+overflow menu for voice source, narration settings, fullscreen, and stop; its
+subtitle reads chapter plus whole-book content percentage.
 Reader uses a single-row top bar (Contents, Appearance, Search, Bookmark,
 Listen, More tools) with labels shown only when the pane is wide enough.
 
@@ -151,8 +152,9 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
   `BackdropFilter`; it collapses to a 72 px icon rail whose toggle is
   keyboard-focusable, 44 pt, subtle at rest, emphasized on hover/focus, and
   labelled (`Collapse sidebar` / `Expand sidebar`).
-- Reader Contents is a flat in-flow column with a header Study action,
-  active-section TOC, bookmarks, highlights, and annotation export; the pinned
+- Reader Contents is a flat in-flow column with a header Study action, a
+  searchable active-section TOC with a labelled search field, clear control,
+  and result count, bookmarks, highlights, and annotation export; the pinned
   Contents preference keeps it docked beside the page on wide windows. On
   narrow windows it becomes a full-width contents view rather than an overlay.
 - Zen mode hides the app top bar, library rail, bottom player, reader toolbar,
@@ -252,11 +254,12 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
   rows with Remove confirmation and orphan clean-up). All use existing
   spacing/type/target tokens, wrap at 320 px / 200% text scale, and avoid
   fixed-height rows.
-- **Transport:** the narration transport shows a plain-language
-  `transport-voice-cast` line when a cast is alternating, while the existing
-  voice-source chip, speed, sleep/repeat, timeline, and Retry/Use device voice
-  error actions keep working. Offline uncached cloud text surfaces the
-  existing error actions with clear offline copy.
+- **Transport:** the narration transport shows chapter plus whole-book content
+  percentage and a plain-language `transport-voice-cast` line when a cast is
+  alternating, while speed, sleep/repeat, timeline, and Retry/Use device voice
+  error actions keep working. Voice-source provider, status, and voice/model
+  details open from the More menu’s Voice source entry. Offline uncached cloud
+  text surfaces the existing error actions with clear offline copy.
 - **Data/cache:** pronunciation dictionary lives in synced `ttsJson`; no
   database migration is required. Narration cache keys keep the existing
   `v1` payload and hash the spoken (pronunciation-applied) text plus the active

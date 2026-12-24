@@ -14,6 +14,10 @@ import {
   formatNarrationRemaining,
   formatNarrationTime,
 } from '../lib/tts/sentence';
+import {
+  formatNarrationContentProgress,
+  narrationContentProgress,
+} from '../lib/tts/progress';
 import { BookCover } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu, Modal, type MenuAction } from './ui';
@@ -23,6 +27,7 @@ export function PlayerBar() {
   const books = useAppStore((s) => s.books);
   const narration = useAppStore((s) => s.narration);
   const settings = useAppStore((s) => s.settings);
+  const details = useAppStore((s) => s.details);
   const queue = useAppStore((s) => s.queue);
   const activeBookId = useAppStore((s) => s.settings.activeBookId);
   const selectedBookId = useAppStore((s) => s.selectedBookId);
@@ -58,14 +63,6 @@ export function PlayerBar() {
 
   const providerId = narration.providerId ?? settings.tts.providerId;
   const sourceLabel = voiceSourceLabel(providerId);
-  const compactSourceLabel =
-    providerId === 'system'
-      ? 'Device voice'
-      : providerId === 'elevenlabs'
-        ? 'ElevenLabs'
-        : providerId === 'openrouter'
-          ? 'OpenRouter'
-          : 'Not configured';
   const configured = narration.configured;
   const canPlay = Boolean(book) && configured && book?.hasLocalPdf !== false;
   const canStep = configured && narration.sentenceCount > 0;
@@ -81,13 +78,22 @@ export function PlayerBar() {
   const progressPercent =
     totalMs > 0 ? Math.min(100, Math.max(0, (positionMs / totalMs) * 100)) : 0;
 
+  const contentProgress = narrationContentProgress(narration, {
+    book,
+    details,
+  });
+  const contentProgressLabel = contentProgress
+    ? formatNarrationContentProgress(contentProgress)
+    : null;
+  const chapterLabel =
+    narration.chapterTitle ?? book?.progressChapterTitle ?? null;
   const subtitle = !configured
     ? narration.statusMessage
     : narration.status === 'buffering'
       ? 'Preparing sentence…'
-      : narration.chapterTitle
-        ? `${narration.chapterTitle}${narration.sentenceCount > 0 ? ` · Sentence ${narration.sentenceIndex + 1} of ${narration.sentenceCount}` : ''}`
-        : book?.progressChapterTitle ?? (book ? 'Ready to listen' : 'No book selected');
+      : chapterLabel
+        ? `${chapterLabel}${contentProgressLabel ? ` · ${contentProgressLabel}` : ''}`
+        : contentProgressLabel ?? (book ? 'Ready to listen' : 'No book selected');
 
   const speedOptions = speedOptionsFor(providerId);
   const currentSpeed = narration.rate;
@@ -145,6 +151,12 @@ export function PlayerBar() {
   };
 
   const playerActions: MenuAction[] = [
+    {
+      key: 'voice-source',
+      label: `Voice source: ${configured ? sourceLabel : 'Not configured'}`,
+      icon: 'volume',
+      onSelect: () => setVoiceInfoOpen(true),
+    },
     {
       key: 'narration-settings',
       label: 'Narration settings',
@@ -326,19 +338,6 @@ export function PlayerBar() {
         >
           <span className="player-speed-label">{speedLabel(currentSpeed)}</span>
         </ActionMenu>
-        <button
-          type="button"
-          className="voice-chip voice-chip-btn"
-          data-state={configured ? 'ready' : 'not-configured'}
-          aria-label={`Voice source: ${configured ? sourceLabel : narration.statusMessage}. More info`}
-          title={narration.statusMessage}
-          onClick={() => setVoiceInfoOpen(true)}
-        >
-          <span className="voice-dot" aria-hidden="true" />
-          <span className="voice-chip-label">
-            {configured ? compactSourceLabel : 'Not configured'}
-          </span>
-        </button>
         <ActionMenu
           actions={playerActions}
           label="More player options"

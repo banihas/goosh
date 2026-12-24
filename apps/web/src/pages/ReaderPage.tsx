@@ -1213,6 +1213,7 @@ export function ReaderPage() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
         if (zenMode) {
           event.preventDefault();
