@@ -19,9 +19,18 @@ import {
   listCollections,
   listHighlights,
   listReadingQueue,
+  listReviewCards,
+  listReviewEvents,
   openGooshDb,
   getPosition,
 } from './storage';
+import {
+  MAX_REVIEW_EASE,
+  MIN_REVIEW_EASE,
+  type StudyReviewCard,
+  type StudyReviewEvent,
+} from './study/srs';
+import { STUDY_CODING_LANGUAGES } from '../types';
 import { decodeLibraryPrefs, encodeLibraryPrefs } from './library';
 import { normalizeReaderTheme, parseReaderTheme } from './theme';
 import { normalizeTextFilter } from './textFilter';
@@ -29,9 +38,11 @@ import { normalizeTtsSettings, ttsSettingsFromJson, ttsSettingsToJson } from './
 import { parseJsonOption } from './effect/schema';
 
 export const BACKUP_FORMAT = 'goosh.backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+/** Version 1 files are still accepted; they simply carry no review records. */
+export const SUPPORTED_BACKUP_VERSIONS = [1, 2] as const;
 export const BACKUP_NOTE =
-  'Local library metadata, annotations, collections, reading queue, and settings. PDF files, caches, and API keys are never included.';
+  'Local library metadata, annotations, collections, reading queue, chapter-check review progress, and settings. PDF files, caches, and API keys are never included.';
 
 const SENSITIVE_KEYS = new Set([
   'apikey',
@@ -161,6 +172,8 @@ export interface BackupData {
   collections: BackupCollection[];
   collectionBooks: BackupCollectionBook[];
   readingQueue: BackupQueueItem[];
+  reviewCards: StudyReviewCard[];
+  reviewEvents: StudyReviewEvent[];
   settings: BackupSettings;
 }
 
@@ -188,6 +201,8 @@ export interface BackupRestoreSummary {
   collections: number;
   collectionMemberships: number;
   queueEntries: number;
+  reviewCards: number;
+  reviewEvents: number;
   settingsUpdated: boolean;
 }
 
@@ -253,6 +268,17 @@ function serializeBackupData(data: BackupData): Record<string, unknown> {
       ...item,
       addedAt: iso(item.addedAt),
     })),
+    reviewCards: data.reviewCards.map((card) => ({
+      ...card,
+      dueAt: iso(card.dueAt),
+      lastReviewedAt: isoNullable(card.lastReviewedAt),
+      createdAt: iso(card.createdAt),
+      updatedAt: iso(card.updatedAt),
+    })),
+    reviewEvents: data.reviewEvents.map((event) => ({
+      ...event,
+      createdAt: iso(event.createdAt),
+    })),
     settings: data.settings,
   };
 }
@@ -302,11 +328,20 @@ export async function buildBackupData(
   settings: AppSettings,
   prefs: LibraryPrefs = DEFAULT_LIBRARY_PREFS,
 ): Promise<BackupData> {
-  const [allBooks, collections, collectionBooks, queue] = await Promise.all([
+  const [
+    allBooks,
+    collections,
+    collectionBooks,
+    queue,
+    reviewCards,
+    reviewEvents,
+  ] = await Promise.all([
     listBooks(),
     listCollections(),
     listCollectionBooks(),
     listReadingQueue(),
+    listReviewCards(),
+    listReviewEvents(),
   ]);
   const activeBooks = allBooks.filter((book) => (book.deletedAt ?? null) === null);
   const activeIds = new Set(activeBooks.map((book) => book.id));
@@ -436,6 +471,8 @@ export async function buildBackupData(
         position: item.position,
         addedAt: item.addedAt,
       })),
+    reviewCards: reviewCards.filter((card) => activeIds.has(card.bookId)),
+    reviewEvents: reviewEvents.filter((event) => activeIds.has(event.bookId)),
     settings: {
       readerJson: readerSettingsForBackup(settings.reader),
       ttsJson: ttsSettingsToJson(settings.tts),
@@ -632,11 +669,15 @@ export function parseBackupJson(raw: string): BackupParseResult {
   if (typeof top.version !== 'number' || !Number.isInteger(top.version)) {
     return { ok: false, errors: ['The backup version is missing or invalid.'] };
   }
-  if (top.version !== BACKUP_VERSION) {
+  if (
+    !SUPPORTED_BACKUP_VERSIONS.includes(
+      top.version as (typeof SUPPORTED_BACKUP_VERSIONS)[number],
+    )
+  ) {
     return {
       ok: false,
       errors: [
-        `This backup uses version ${top.version}. This version of Goosh supports backup version ${BACKUP_VERSION}.`,
+        `This backup uses version ${top.version}. This version of Goosh supports backup versions 1 and ${BACKUP_VERSION}.`,
       ],
     };
   }
@@ -978,6 +1019,291 @@ export function parseBackupJson(raw: string): BackupParseResult {
     readingQueue.push({ bookId, position, addedAt });
   }
 
+  const isReviewState = (value: unknown): value is StudyReviewCard['state'] =>
+    value === 'new' ||
+    value === 'learning' ||
+    value === 'review' ||
+    value === 'relearning';
+  const isReviewRating = (
+    value: unknown,
+  ): value is StudyReviewEvent['rating'] =>
+    value === 'again' ||
+    value === 'hard' ||
+    value === 'good' ||
+    value === 'easy';
+  const isQuestionType = (
+    value: unknown,
+  ): value is StudyReviewCard['questionType'] =>
+    value === 'multiple-choice' ||
+    value === 'true-false' ||
+    value === 'short-answer' ||
+    value === 'long-answer' ||
+    value === 'coding';
+  const parseReviewLanguage = (
+    context: string,
+    value: unknown,
+  ): StudyReviewCard['language'] | undefined => {
+    if (value === undefined || value === null) return undefined;
+    if (
+      typeof value !== 'string' ||
+      !(STUDY_CODING_LANGUAGES as string[]).includes(value)
+    ) {
+      ctx.add(`${context}.language is invalid.`);
+      return undefined;
+    }
+    return value as StudyReviewCard['language'];
+  };
+
+  const reviewCards: StudyReviewCard[] = [];
+  for (const item of parseList(ctx, data.reviewCards, 'reviewCards')) {
+    const index = reviewCards.length;
+    const context = `data.reviewCards[${index}]`;
+    const id = parseString(ctx, item.id, `${context}.id`);
+    const bookId = parseString(ctx, item.bookId, `${context}.bookId`);
+    const assessmentId = parseString(
+      ctx,
+      item.assessmentId,
+      `${context}.assessmentId`,
+    );
+    const questionId = parseString(ctx, item.questionId, `${context}.questionId`);
+    const chapterId = parseString(ctx, item.chapterId, `${context}.chapterId`, true);
+    const chapterTitle = parseString(
+      ctx,
+      item.chapterTitle,
+      `${context}.chapterTitle`,
+    );
+    const topicLabel = parseString(ctx, item.topicLabel, `${context}.topicLabel`);
+    const questionType = item.questionType;
+    if (!isQuestionType(questionType)) {
+      ctx.add(`${context}.questionType is invalid.`);
+      continue;
+    }
+    const language = parseReviewLanguage(context, item.language);
+    if (item.language !== undefined && item.language !== null && !language) {
+      continue;
+    }
+    const questionRaw = item.question;
+    if (
+      !questionRaw ||
+      typeof questionRaw !== 'object' ||
+      Array.isArray(questionRaw)
+    ) {
+      ctx.add(`${context}.question is invalid.`);
+      continue;
+    }
+    const rawQuestion = questionRaw as Record<string, unknown>;
+    const rawQuestionId = parseString(
+      ctx,
+      rawQuestion.id,
+      `${context}.question.id`,
+    );
+    const rawQuestionPrompt = parseString(
+      ctx,
+      rawQuestion.prompt,
+      `${context}.question.prompt`,
+      true,
+    );
+    const rawQuestionType = rawQuestion.type;
+    if (!isQuestionType(rawQuestionType)) {
+      ctx.add(`${context}.question.type is invalid.`);
+      continue;
+    }
+    const anchorRaw = rawQuestion.sourceAnchor;
+    if (!anchorRaw || typeof anchorRaw !== 'object' || Array.isArray(anchorRaw)) {
+      ctx.add(`${context}.question.sourceAnchor is invalid.`);
+      continue;
+    }
+    const rawAnchor = anchorRaw as Record<string, unknown>;
+    const anchorChapterId = parseString(
+      ctx,
+      rawAnchor.chapterId,
+      `${context}.question.sourceAnchor.chapterId`,
+      true,
+    );
+    const anchorChapterTitle = parseString(
+      ctx,
+      rawAnchor.chapterTitle,
+      `${context}.question.sourceAnchor.chapterTitle`,
+      true,
+    );
+    const anchorParagraphId = parseString(
+      ctx,
+      rawAnchor.paragraphId,
+      `${context}.question.sourceAnchor.paragraphId`,
+      true,
+    );
+    const anchorExcerpt = parseString(
+      ctx,
+      rawAnchor.excerpt,
+      `${context}.question.sourceAnchor.excerpt`,
+      true,
+    );
+    const state = item.state;
+    if (!isReviewState(state)) {
+      ctx.add(`${context}.state is invalid.`);
+      continue;
+    }
+    const dueAt = parseDate(ctx, item.dueAt, `${context}.dueAt`);
+    const intervalDays = parseNumber(
+      ctx,
+      item.intervalDays,
+      `${context}.intervalDays`,
+      { min: 0 },
+    );
+    const ease = parseNumber(ctx, item.ease, `${context}.ease`, {
+      min: MIN_REVIEW_EASE,
+      max: MAX_REVIEW_EASE,
+    });
+    const repetitions = parseInteger(
+      ctx,
+      item.repetitions,
+      `${context}.repetitions`,
+      { min: 0 },
+    );
+    const lapses = parseInteger(ctx, item.lapses, `${context}.lapses`, {
+      min: 0,
+    });
+    const lastReviewedAt = parseDate(
+      ctx,
+      item.lastReviewedAt,
+      `${context}.lastReviewedAt`,
+      { nullable: true },
+    );
+    const createdAt = parseDate(ctx, item.createdAt, `${context}.createdAt`);
+    const updatedAt = parseDate(ctx, item.updatedAt, `${context}.updatedAt`);
+    if (
+      !id ||
+      !bookId ||
+      !assessmentId ||
+      !questionId ||
+      chapterId === undefined ||
+      !chapterTitle ||
+      !topicLabel ||
+      !rawQuestionId ||
+      rawQuestionPrompt === undefined ||
+      anchorChapterId === undefined ||
+      anchorChapterTitle === undefined ||
+      anchorParagraphId === undefined ||
+      anchorExcerpt === undefined ||
+      dueAt === undefined ||
+      intervalDays === undefined ||
+      ease === undefined ||
+      repetitions === undefined ||
+      lapses === undefined ||
+      lastReviewedAt === undefined ||
+      createdAt === undefined ||
+      updatedAt === undefined
+    ) {
+      continue;
+    }
+    const sectionLabel =
+      typeof item.sectionLabel === 'string' && item.sectionLabel.trim()
+        ? item.sectionLabel
+        : undefined;
+    reviewCards.push({
+      id,
+      bookId,
+      assessmentId,
+      questionId,
+      chapterId,
+      chapterTitle,
+      ...(sectionLabel ? { sectionLabel } : {}),
+      topicLabel,
+      questionType,
+      ...(language ? { language } : {}),
+      question: questionRaw as unknown as StudyReviewCard['question'],
+      state,
+      dueAt,
+      intervalDays,
+      ease,
+      repetitions,
+      lapses,
+      lastReviewedAt,
+      createdAt,
+      updatedAt,
+    });
+  }
+
+  const reviewEvents: StudyReviewEvent[] = [];
+  for (const item of parseList(ctx, data.reviewEvents, 'reviewEvents')) {
+    const index = reviewEvents.length;
+    const context = `data.reviewEvents[${index}]`;
+    const id = parseString(ctx, item.id, `${context}.id`);
+    const cardId = parseString(ctx, item.cardId, `${context}.cardId`);
+    const bookId = parseString(ctx, item.bookId, `${context}.bookId`);
+    const chapterId = parseString(ctx, item.chapterId, `${context}.chapterId`, true);
+    const questionType = item.questionType;
+    if (!isQuestionType(questionType)) {
+      ctx.add(`${context}.questionType is invalid.`);
+      continue;
+    }
+    const language = parseReviewLanguage(context, item.language);
+    if (item.language !== undefined && item.language !== null && !language) {
+      continue;
+    }
+    const rating = item.rating;
+    if (!isReviewRating(rating)) {
+      ctx.add(`${context}.rating is invalid.`);
+      continue;
+    }
+    const previousState = item.previousState;
+    const nextState = item.nextState;
+    if (!isReviewState(previousState) || !isReviewState(nextState)) {
+      ctx.add(`${context}.state is invalid.`);
+      continue;
+    }
+    const previousIntervalDays = parseNumber(
+      ctx,
+      item.previousIntervalDays,
+      `${context}.previousIntervalDays`,
+      { min: 0 },
+    );
+    const nextIntervalDays = parseNumber(
+      ctx,
+      item.nextIntervalDays,
+      `${context}.nextIntervalDays`,
+      { min: 0 },
+    );
+    let reviewDurationMs: number | undefined;
+    if (item.reviewDurationMs !== undefined && item.reviewDurationMs !== null) {
+      const parsed = parseNumber(
+        ctx,
+        item.reviewDurationMs,
+        `${context}.reviewDurationMs`,
+        { min: 0 },
+      );
+      if (parsed === undefined) continue;
+      reviewDurationMs = parsed;
+    }
+    const createdAt = parseDate(ctx, item.createdAt, `${context}.createdAt`);
+    if (
+      !id ||
+      !cardId ||
+      !bookId ||
+      chapterId === undefined ||
+      previousIntervalDays === undefined ||
+      nextIntervalDays === undefined ||
+      createdAt === undefined
+    ) {
+      continue;
+    }
+    reviewEvents.push({
+      id,
+      cardId,
+      bookId,
+      chapterId,
+      questionType,
+      ...(language ? { language } : {}),
+      rating,
+      previousState,
+      nextState,
+      previousIntervalDays,
+      nextIntervalDays,
+      ...(reviewDurationMs !== undefined ? { reviewDurationMs } : {}),
+      createdAt,
+    });
+  }
+
   const settings: BackupSettings = {
     readerJson: null,
     ttsJson: null,
@@ -1048,6 +1374,8 @@ export function parseBackupJson(raw: string): BackupParseResult {
         collections,
         collectionBooks,
         readingQueue,
+        reviewCards,
+        reviewEvents,
         settings,
       },
     },
@@ -1150,6 +1478,8 @@ export async function restoreBackup(
       'collections',
       'collectionBooks',
       'readingQueue',
+      'studyReviewCards',
+      'studyReviewEvents',
     ],
     'readwrite',
   );
@@ -1160,6 +1490,8 @@ export async function restoreBackup(
   const collectionsStore = tx.objectStore('collections');
   const collectionBooksStore = tx.objectStore('collectionBooks');
   const queueStore = tx.objectStore('readingQueue');
+  const reviewCardsStore = tx.objectStore('studyReviewCards');
+  const reviewEventsStore = tx.objectStore('studyReviewEvents');
 
   const existingBooks = await booksStore.getAll();
   const existingById = new Map(existingBooks.map((book) => [book.id, book]));
@@ -1440,6 +1772,21 @@ export async function restoreBackup(
   await queueStore.clear();
   for (const item of newQueue) await queueStore.put(item);
 
+  let reviewCardCount = 0;
+  for (const card of data.reviewCards ?? []) {
+    const book = localBook(card.bookId);
+    if (!book) continue;
+    await reviewCardsStore.put({ ...card, bookId: book.id });
+    reviewCardCount++;
+  }
+  let reviewEventCount = 0;
+  for (const event of data.reviewEvents ?? []) {
+    const book = localBook(event.bookId);
+    if (!book) continue;
+    await reviewEventsStore.put({ ...event, bookId: book.id });
+    reviewEventCount++;
+  }
+
   await tx.done;
 
   const reader = parseReaderSettingsString(data.settings.readerJson);
@@ -1465,6 +1812,8 @@ export async function restoreBackup(
       collections: collectionCount,
       collectionMemberships: membershipCount,
       queueEntries: newQueue.length,
+      reviewCards: reviewCardCount,
+      reviewEvents: reviewEventCount,
       settingsUpdated,
     },
     settings: settingsUpdated ? settingsPatch : null,

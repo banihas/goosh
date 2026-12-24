@@ -21,6 +21,12 @@ import type {
   SyncState,
 } from '../types';
 import type { DeletedBookSnapshot } from './storage';
+import {
+  sortReviewCardsByDue,
+  sortReviewEvents,
+  type StudyReviewCard,
+  type StudyReviewEvent,
+} from './study/srs';
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -406,6 +412,56 @@ export async function listAttemptsForAssessment(
   });
 }
 
+/* ---------- Spaced review ---------- */
+
+export async function listReviewCards(
+  filter: { bookId?: string; assessmentId?: string } = {},
+): Promise<StudyReviewCard[]> {
+  const rows = await invoke<StudyReviewCard[]>('db_list_review_cards', {
+    bookId: filter.bookId ?? null,
+    assessmentId: filter.assessmentId ?? null,
+  });
+  return sortReviewCardsByDue(rows);
+}
+
+export async function getReviewCard(
+  id: string,
+): Promise<StudyReviewCard | undefined> {
+  const row = await invoke<StudyReviewCard | null>('db_get_review_card', {
+    id,
+  });
+  return row ?? undefined;
+}
+
+export async function putReviewCard(card: StudyReviewCard): Promise<void> {
+  await invoke('db_put_review_card', { card });
+}
+
+export async function deleteReviewCard(id: string): Promise<void> {
+  await invoke('db_delete_review_card', { id });
+}
+
+export async function dueReviewCards(
+  now: number = Date.now(),
+): Promise<StudyReviewCard[]> {
+  const rows = await invoke<StudyReviewCard[]>('db_due_review_cards', { now });
+  return sortReviewCardsByDue(rows);
+}
+
+export async function listReviewEvents(
+  filter: { bookId?: string; cardId?: string } = {},
+): Promise<StudyReviewEvent[]> {
+  const rows = await invoke<StudyReviewEvent[]>('db_list_review_events', {
+    bookId: filter.bookId ?? null,
+    cardId: filter.cardId ?? null,
+  });
+  return sortReviewEvents(rows);
+}
+
+export async function putReviewEvent(event: StudyReviewEvent): Promise<void> {
+  await invoke('db_put_review_event', { event });
+}
+
 /* ---------- Sync state & full wipe ---------- */
 
 export async function getSyncState(): Promise<SyncState> {
@@ -437,7 +493,9 @@ type StoreName =
   | 'collectionBooks'
   | 'readingQueue'
   | 'assessments'
-  | 'assessmentAttempts';
+  | 'assessmentAttempts'
+  | 'studyReviewCards'
+  | 'studyReviewEvents';
 
 type Row = Record<string, unknown>;
 

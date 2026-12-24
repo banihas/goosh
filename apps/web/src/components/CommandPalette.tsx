@@ -112,6 +112,14 @@ export function CommandPalette({
         onRun: () => navigate('/library'),
       },
       {
+        id: 'go-review',
+        group: 'Go to',
+        label: 'Review due questions',
+        keywords: ['spaced repetition', 'srs', 'review', 'study', 'flashcards'],
+        icon: 'repeat',
+        onRun: () => navigate('/review'),
+      },
+      {
         id: 'go-settings',
         group: 'Go to',
         label: 'Go to Settings',

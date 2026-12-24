@@ -8,6 +8,7 @@ import { Icon } from '../components/Icons';
 import { ActionMenu, type MenuAction } from '../components/ui';
 import { BookMetadataDialog } from '../components/BookMetadataDialog';
 import { CollectionsManagerDialog, QueueDialog } from '../components/CollectionsDialogs';
+import { ReviewDueCard } from '../components/ReviewDueCard';
 import {
   bookReadingMinutes,
   chapterReadingMinutes,
@@ -367,6 +368,8 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      <ReviewDueCard />
 
       {chapters.length > 0 ? (
         <section className="section" aria-labelledby="chapters-title">

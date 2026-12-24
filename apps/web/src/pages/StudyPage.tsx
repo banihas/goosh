@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import type {
   StudyAnswerDraft,
   StudyAssessment,
@@ -40,6 +40,7 @@ import {
   studyVerdictLabel,
 } from '../lib/study/labels';
 import { studySetupIssue } from '../lib/study/settings';
+import { createReviewCardsForAttempt } from '../lib/study/review';
 import { StudyError, studyErrorMessage } from '../lib/study/provider';
 import { createStudyCodeRunner } from '../lib/study/coding/runner';
 import {
@@ -203,6 +204,7 @@ type DraftPatch = Partial<
 
 export function StudyPage() {
   const { assessmentId } = useParams<{ assessmentId: string }>();
+  const navigate = useNavigate();
   const [assessment, setAssessment] = useState<StudyAssessment | null>(null);
   const [attempt, setAttemptState] = useState<StudyAttempt | null>(null);
   const [bookTitle, setBookTitle] = useState('');
@@ -220,6 +222,8 @@ export function StudyPage() {
   const [reviewErrors, setReviewErrors] = useState<Record<string, StudyCodingReviewError>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [reviewAdded, setReviewAdded] = useState<number | null>(null);
+  const [reviewSyncError, setReviewSyncError] = useState<string | null>(null);
 
   const attemptRef = useRef<StudyAttempt | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -318,6 +322,8 @@ export function StudyPage() {
     setReviewErrors({});
     setSubmitting(false);
     setSubmitError(null);
+    setReviewAdded(null);
+    setReviewSyncError(null);
 
     if (!assessmentId) {
       setLoadError('This chapter check is not available.');
@@ -681,6 +687,32 @@ export function StudyPage() {
           setSubmitError('Your answers were graded but could not be saved. Try again.');
         }
       }
+      try {
+        const review = await createReviewCardsForAttempt(
+          assessment,
+          submittedAttempt,
+          { now: Date.now() },
+        );
+        if (mountedRef.current) {
+          setReviewAdded(review.added);
+          setReviewSyncError(null);
+          if (review.added > 0) {
+            const label = `${review.added} question${review.added === 1 ? '' : 's'}`;
+            useAppStore.getState().toast(
+              `Added ${label} to your review queue`,
+              {
+                tone: 'success',
+                actionLabel: 'Review',
+                onAction: () => navigate('/review'),
+              },
+            );
+          }
+        }
+      } catch (caught) {
+        if (mountedRef.current) {
+          setReviewSyncError(studyErrorMessage(caught));
+        }
+      }
       if (mountedRef.current) {
         setQuestionIndex(0);
       }
@@ -872,6 +904,8 @@ export function StudyPage() {
     setReviewLoading(null);
     setReviewErrors({});
     setSubmitError(null);
+    setReviewAdded(null);
+    setReviewSyncError(null);
     await putAssessmentAttempt(fresh);
   };
 
@@ -1151,6 +1185,28 @@ export function StudyPage() {
                 Hands-on exercises are checked by their public and hidden tests.
               </p>
             ) : null}
+            {reviewAdded !== null && reviewAdded > 0 ? (
+              <p className="study-review-notice" role="status">
+                Added {reviewAdded} question
+                {reviewAdded === 1 ? '' : 's'} to your review queue.{' '}
+                <Link to="/review" className="study-review-link">
+                  Open review
+                </Link>
+              </p>
+            ) : null}
+            {reviewAdded === 0 ? (
+              <p className="study-review-notice muted small" role="status">
+                Your review queue already has these questions.{' '}
+                <Link to="/review" className="study-review-link">
+                  Open review
+                </Link>
+              </p>
+            ) : null}
+            {reviewSyncError ? (
+              <p className="study-message" data-tone="error" role="alert">
+                {reviewSyncError}
+              </p>
+            ) : null}
           </div>
 
           <ol className="study-result-list">
@@ -1264,6 +1320,10 @@ export function StudyPage() {
           </ol>
 
           <div className="study-results-actions">
+            <Link to="/review" className="btn btn-tonal btn-sm">
+              <Icon name="repeat" size={16} />
+              Review queue
+            </Link>
             <button
               type="button"
               className="btn btn-primary btn-sm"

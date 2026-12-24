@@ -204,14 +204,24 @@ describe('backup export and validation', () => {
     });
     expect(
       parseBackupJson(
-        JSON.stringify({ format: BACKUP_FORMAT, version: 2, data: {} }),
+        JSON.stringify({ format: BACKUP_FORMAT, version: 3, data: {} }),
       ),
     ).toEqual({
       ok: false,
       errors: [
-        'This backup uses version 2. This version of Goosh supports backup version 1.',
+        'This backup uses version 3. This version of Goosh supports backup versions 1 and 2.',
       ],
     });
+    expect(
+      parseBackupJson(
+        JSON.stringify({ format: BACKUP_FORMAT, version: 1, data: {} }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      parseBackupJson(
+        JSON.stringify({ format: BACKUP_FORMAT, version: 2, data: {} }),
+      ),
+    ).toMatchObject({ ok: true, backup: { data: { reviewCards: [], reviewEvents: [] } } });
     expect(
       parseBackupJson(JSON.stringify({ format: BACKUP_FORMAT, version: 1 })),
     ).toEqual({

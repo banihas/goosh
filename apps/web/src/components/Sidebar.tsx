@@ -43,6 +43,7 @@ export function Sidebar({
   const homeActive = location.pathname === '/' && location.hash !== '#queue';
   const queueActive = location.pathname === '/' && location.hash === '#queue';
   const libraryActive = location.pathname === '/library' && !collectionsRoute;
+  const reviewActive = location.pathname === '/review';
   const askActive = location.pathname === '/ask';
   const showAsk = askNavigationVisible({
     configured: syncUi.configured,
@@ -69,6 +70,12 @@ export function Sidebar({
       label: 'Collections',
       icon: 'collections',
       active: collectionsRoute,
+    },
+    {
+      to: '/review',
+      label: 'Review',
+      icon: 'repeat',
+      active: reviewActive,
     },
     ...(showAsk
       ? [

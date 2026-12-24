@@ -15,6 +15,7 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ### Added
 
+- **Spaced review foundation (web and desktop):** submitting a Chapter Check now adds its questions to a local spaced-repetition queue with an SM-2-style scheduler, a `/review` session (multiple choice, true/false, written answers, and coding workspace with test suggestions), rating Again/Hard/Good/Easy, session summary, and empty/caught-up states. Home, the sidebar, and the command palette link to the queue. Review cards and events live in IndexedDB/SQLite, cascade with book deletion, and are included in backup version 2 (version 1 backups still restore).
 - **Contents search:** the docked and narrow Contents views now have a labelled search field with clear button and result count, case- and diacritic-insensitive filtering that preserves nesting and navigation, Escape-to-clear focus handling, and an empty state.
 
 ## [0.63.0] - 2026-12-24

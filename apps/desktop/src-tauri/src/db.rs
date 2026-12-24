@@ -140,6 +140,31 @@ CREATE INDEX idx_assessment_attempts_book ON assessment_attempts(book_id, create
 CREATE INDEX idx_assessment_attempts_assessment ON assessment_attempts(assessment_id, created_at);
 "#,
     ),
+    (
+        3,
+        r#"
+CREATE TABLE study_review_cards (
+  id TEXT PRIMARY KEY,
+  book_id TEXT NOT NULL,
+  assessment_id TEXT NOT NULL,
+  due_at INTEGER NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_study_review_cards_book ON study_review_cards(book_id);
+CREATE INDEX idx_study_review_cards_assessment ON study_review_cards(assessment_id);
+CREATE INDEX idx_study_review_cards_due ON study_review_cards(due_at);
+
+CREATE TABLE study_review_events (
+  id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_study_review_events_book ON study_review_events(book_id);
+CREATE INDEX idx_study_review_events_card ON study_review_events(card_id, created_at);
+"#,
+    ),
 ];
 
 pub struct Db {
@@ -421,6 +446,44 @@ fn put_assessment_attempt_conn(conn: &Connection, value: &Value) -> Result<(), S
     Ok(())
 }
 
+fn put_study_review_card_conn(conn: &Connection, value: &Value) -> Result<(), String> {
+    let id = required_str(value, "id", "studyReviewCards")?;
+    let book_id = required_str(value, "bookId", "studyReviewCards")?;
+    let assessment_id = required_str(value, "assessmentId", "studyReviewCards")?;
+    let due_at = jint(value, "dueAt").unwrap_or(0);
+    conn.execute(
+        "INSERT INTO study_review_cards (id, book_id, assessment_id, due_at, data)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+           book_id = excluded.book_id,
+           assessment_id = excluded.assessment_id,
+           due_at = excluded.due_at,
+           data = excluded.data",
+        params![id, book_id, assessment_id, due_at, encode(value)?],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn put_study_review_event_conn(conn: &Connection, value: &Value) -> Result<(), String> {
+    let id = required_str(value, "id", "studyReviewEvents")?;
+    let card_id = required_str(value, "cardId", "studyReviewEvents")?;
+    let book_id = required_str(value, "bookId", "studyReviewEvents")?;
+    let created_at = jint(value, "createdAt").unwrap_or(0);
+    conn.execute(
+        "INSERT INTO study_review_events (id, card_id, book_id, created_at, data)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+           card_id = excluded.card_id,
+           book_id = excluded.book_id,
+           created_at = excluded.created_at,
+           data = excluded.data",
+        params![id, card_id, book_id, created_at, encode(value)?],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn put_reading_queue_conn(conn: &Connection, value: &Value) -> Result<(), String> {
     let book_id = required_str(value, "bookId", "readingQueue")?;
     let position = jint(value, "position").unwrap_or(0);
@@ -450,6 +513,8 @@ fn load_store(conn: &Connection, store: &str) -> Result<Vec<Value>, String> {
         "readingQueue" => "SELECT data FROM reading_queue",
         "assessments" => "SELECT data FROM assessments",
         "assessmentAttempts" => "SELECT data FROM assessment_attempts",
+        "studyReviewCards" => "SELECT data FROM study_review_cards",
+        "studyReviewEvents" => "SELECT data FROM study_review_events",
         other => return Err(format!("unknown object store `{other}`")),
     };
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -476,6 +541,8 @@ fn put_store_row(conn: &Connection, store: &str, value: &Value) -> Result<(), St
         "readingQueue" => put_reading_queue_conn(conn, value),
         "assessments" => put_assessment_conn(conn, value),
         "assessmentAttempts" => put_assessment_attempt_conn(conn, value),
+        "studyReviewCards" => put_study_review_card_conn(conn, value),
+        "studyReviewEvents" => put_study_review_event_conn(conn, value),
         other => Err(format!("unknown object store `{other}`")),
     }
 }
@@ -493,6 +560,8 @@ fn delete_store_row(conn: &Connection, store: &str, key: &str) -> Result<(), Str
         "readingQueue" => "DELETE FROM reading_queue WHERE book_id = ?1",
         "assessments" => "DELETE FROM assessments WHERE id = ?1",
         "assessmentAttempts" => "DELETE FROM assessment_attempts WHERE id = ?1",
+        "studyReviewCards" => "DELETE FROM study_review_cards WHERE id = ?1",
+        "studyReviewEvents" => "DELETE FROM study_review_events WHERE id = ?1",
         other => return Err(format!("unknown object store `{other}`")),
     };
     conn.execute(sql, params![key]).map_err(|e| e.to_string())?;
@@ -512,6 +581,8 @@ fn clear_store(conn: &Connection, store: &str) -> Result<(), String> {
         "readingQueue" => "DELETE FROM reading_queue",
         "assessments" => "DELETE FROM assessments",
         "assessmentAttempts" => "DELETE FROM assessment_attempts",
+        "studyReviewCards" => "DELETE FROM study_review_cards",
+        "studyReviewEvents" => "DELETE FROM study_review_events",
         other => return Err(format!("unknown object store `{other}`")),
     };
     conn.execute(sql, []).map_err(|e| e.to_string())?;
@@ -686,6 +757,16 @@ impl Db {
             "SELECT data FROM assessment_attempts WHERE book_id = ?1",
             book_id,
         )?;
+        let review_cards = query_values(
+            &tx,
+            "SELECT data FROM study_review_cards WHERE book_id = ?1",
+            book_id,
+        )?;
+        let review_events = query_values(
+            &tx,
+            "SELECT data FROM study_review_events WHERE book_id = ?1",
+            book_id,
+        )?;
         for table in [
             "chapters",
             "figures",
@@ -694,6 +775,8 @@ impl Db {
             "highlights",
             "assessments",
             "assessment_attempts",
+            "study_review_cards",
+            "study_review_events",
             "books",
         ] {
             tx.execute(
@@ -721,6 +804,8 @@ impl Db {
             "highlights": highlights,
             "assessments": assessments,
             "assessmentAttempts": assessment_attempts,
+            "reviewCards": review_cards,
+            "reviewEvents": review_events,
         })))
     }
 
@@ -749,6 +834,8 @@ impl Db {
             ("highlights", put_highlight_conn),
             ("assessments", put_assessment_conn),
             ("assessmentAttempts", put_assessment_attempt_conn),
+            ("reviewCards", put_study_review_card_conn),
+            ("reviewEvents", put_study_review_event_conn),
         ] {
             if let Some(rows) = snapshot.get(field).and_then(Value::as_array) {
                 for row in rows {
@@ -1326,6 +1413,8 @@ impl Db {
             "pdfs",
             "assessments",
             "assessment_attempts",
+            "study_review_cards",
+            "study_review_events",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])
                 .map_err(|e| e.to_string())?;
@@ -1410,9 +1499,9 @@ mod tests {
     #[test]
     fn migration_sets_version_and_is_idempotent() {
         let mut db = Db::open_in_memory().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 2);
+        assert_eq!(db.schema_version().unwrap(), 3);
         migrate(&mut db.conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 2);
+        assert_eq!(db.schema_version().unwrap(), 3);
         let tables: Vec<String> = {
             let mut stmt = db
                 .conn
@@ -1436,6 +1525,8 @@ mod tests {
             "pdfs",
             "assessments",
             "assessment_attempts",
+            "study_review_cards",
+            "study_review_events",
             "schema_migrations",
         ] {
             assert!(tables.iter().any(|t| t == expected), "missing {expected}");
@@ -1800,11 +1891,27 @@ mod tests {
             "updatedAt": 1
         }))
         .unwrap();
+        db.put_review_card(&json!({
+            "id": "rc-1",
+            "bookId": "b1",
+            "assessmentId": "study-1",
+            "dueAt": 1
+        }))
+        .unwrap();
+        db.put_review_event(&json!({
+            "id": "ev-1",
+            "cardId": "rc-1",
+            "bookId": "b1",
+            "createdAt": 1
+        }))
+        .unwrap();
         db.remove_all().unwrap();
         assert!(db.list_books(true).unwrap().is_empty());
         assert!(db.get_setting("k").unwrap().is_none());
         assert!(db.get_pdf_meta("b1").unwrap().is_none());
         assert!(db.list_assessments(None).unwrap().is_empty());
         assert!(db.list_assessment_attempts("b1").unwrap().is_empty());
+        assert!(db.list_review_cards(None, None).unwrap().is_empty());
+        assert!(db.list_review_events(None, None).unwrap().is_empty());
     }
 }

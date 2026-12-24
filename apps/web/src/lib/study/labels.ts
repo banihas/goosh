@@ -1,4 +1,5 @@
 import type {
+  StudyCodingLanguage,
   StudyFeedbackVerdict,
   StudyQuestionType,
   StudyScope,
@@ -12,6 +13,15 @@ export function studyScopeLabel(
     return scope === 'chapter' ? 'This section' : 'Everything up to here';
   }
   return scope === 'chapter' ? 'This chapter' : 'Everything up to here';
+}
+
+export function studyCodingLanguageLabel(language: StudyCodingLanguage): string {
+  if (language === 'javascript') return 'JavaScript';
+  if (language === 'typescript') return 'TypeScript';
+  if (language === 'python') return 'Python';
+  if (language === 'go') return 'Go';
+  if (language === 'rust') return 'Rust';
+  return 'SQL';
 }
 
 export function studyQuestionTypeLabel(type: StudyQuestionType): string {

@@ -343,6 +343,53 @@ fn db_list_attempts_for_assessment(
 }
 
 #[tauri::command]
+fn db_put_review_card(state: State<'_, AppState>, card: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_review_card(&card))
+}
+
+#[tauri::command]
+fn db_get_review_card(state: State<'_, AppState>, id: String) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.get_review_card(&id))
+}
+
+#[tauri::command]
+fn db_list_review_cards(
+    state: State<'_, AppState>,
+    book_id: Option<String>,
+    assessment_id: Option<String>,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| {
+        db.list_review_cards(book_id.as_deref(), assessment_id.as_deref())
+    })
+}
+
+#[tauri::command]
+fn db_delete_review_card(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    with_db(&state, |db| db.delete_review_card(&id))
+}
+
+#[tauri::command]
+fn db_due_review_cards(state: State<'_, AppState>, now: i64) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| db.due_review_cards(now))
+}
+
+#[tauri::command]
+fn db_put_review_event(state: State<'_, AppState>, event: Value) -> Result<(), String> {
+    with_db(&state, |db| db.put_review_event(&event))
+}
+
+#[tauri::command]
+fn db_list_review_events(
+    state: State<'_, AppState>,
+    book_id: Option<String>,
+    card_id: Option<String>,
+) -> Result<Vec<Value>, String> {
+    with_db(&state, |db| {
+        db.list_review_events(book_id.as_deref(), card_id.as_deref())
+    })
+}
+
+#[tauri::command]
 fn db_remove_all_local_data(state: State<'_, AppState>) -> Result<(), String> {
     with_db(&state, |db| db.remove_all())?;
     if let Ok(entries) = std::fs::read_dir(&state.paths.pdfs_dir) {
@@ -657,6 +704,13 @@ pub fn run() {
             db_get_assessment_attempt,
             db_list_assessment_attempts,
             db_list_attempts_for_assessment,
+            db_put_review_card,
+            db_get_review_card,
+            db_list_review_cards,
+            db_delete_review_card,
+            db_due_review_cards,
+            db_put_review_event,
+            db_list_review_events,
             db_remove_all_local_data,
             db_schema_version,
             app_data_paths,

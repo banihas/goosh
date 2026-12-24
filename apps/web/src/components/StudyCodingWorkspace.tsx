@@ -316,7 +316,7 @@ function OutputPreview({ label, text }: { label: string; text: string }) {
   );
 }
 
-function SolutionPanel({
+export function StudyCodingSolutionPanel({
   question,
   bookId,
 }: {
@@ -551,7 +551,7 @@ export function StudyCodingWorkspace({
 
         <section className="study-coding-workbench" aria-label="Hands-on workbench">
           {showSolution ? (
-            <SolutionPanel question={question} bookId={bookId} />
+            <StudyCodingSolutionPanel question={question} bookId={bookId} />
           ) : (
             <>
               <StudyCodeEditor
