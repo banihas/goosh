@@ -5,6 +5,12 @@ import type {
   StoredChapter,
   StudyScope,
 } from '../../types';
+import { textLooksLikeCode } from '../codeDetection';
+import {
+  isStudyableChapter,
+  studyableChapterParagraphs,
+} from './material';
+import { extractChapterObjectives, type StudyObjective } from './objectives';
 
 export const STUDY_DEFAULT_CHAR_BUDGET = 24_000;
 /** Upper bound for one paragraph or caption so a single item cannot dominate. */
@@ -43,6 +49,8 @@ export interface StudyContext {
   includedCharacters: number;
   /** In chronological reading order: oldest chapter first, target chapter last. */
   items: StudyContextItem[];
+  /** Author-stated objectives/key takeaways for the chapters in scope. */
+  objectives: StudyObjective[];
   /** All chapters in scope, oldest to newest, with inclusion status. */
   chapters: StudyContextChapter[];
   includedChapterIds: string[];
@@ -81,7 +89,10 @@ function itemsForChapter(
   chapter: StoredChapter,
   figures: Figure[],
 ): UnnumberedContextItem[] {
-  const paragraphIds = new Set(chapter.paragraphs.map((p) => p.id));
+  if (!isStudyableChapter(chapter)) return [];
+  const studyableIds = new Set(
+    studyableChapterParagraphs(chapter).map((paragraph) => paragraph.id),
+  );
   const captionsByParagraph = new Map<string, Figure[]>();
   const chapterFigures = figures
     .filter(
@@ -89,7 +100,7 @@ function itemsForChapter(
         figure.chapterId === chapter.id &&
         figure.caption.trim().length > 0 &&
         Boolean(figure.beforeParagraphId) &&
-        paragraphIds.has(figure.beforeParagraphId as string),
+        studyableIds.has(figure.beforeParagraphId as string),
     )
     .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
   for (const figure of chapterFigures) {
@@ -101,7 +112,7 @@ function itemsForChapter(
 
   const items: UnnumberedContextItem[] = [];
   chapter.paragraphs.forEach((paragraph, index) => {
-    if (isReadableParagraph(paragraph)) {
+    if (studyableIds.has(paragraph.id) && isReadableParagraph(paragraph)) {
       const clamped = clampItemText(paragraph.text);
       items.push({
         sourceId: paragraph.id,
@@ -183,7 +194,28 @@ function evenPriorityOrder(count: number): number[] {
   return order;
 }
 
-function selectItemsWithinBudget<T extends { text: string }>(
+function isCodeBearingItem(item: { text: string; kind?: string }): boolean {
+  return textLooksLikeCode(item.text, item.kind);
+}
+
+/**
+ * Prioritizes code-bearing paragraphs before the even spread so interactive
+ * checks keep hands-on material under sampling and compact retries.
+ */
+function priorityOrderForItems(
+  items: Array<{ text: string; kind?: string }>,
+): number[] {
+  const base = evenPriorityOrder(items.length);
+  const codeIndices: number[] = [];
+  items.forEach((item, index) => {
+    if (isCodeBearingItem(item)) codeIndices.push(index);
+  });
+  if (codeIndices.length === 0) return base;
+  const codeSet = new Set(codeIndices);
+  return [...codeIndices, ...base.filter((index) => !codeSet.has(index))];
+}
+
+function selectItemsWithinBudget<T extends { text: string; kind?: string }>(
   items: T[],
   budget: number,
   priorityOrder?: number[],
@@ -191,7 +223,7 @@ function selectItemsWithinBudget<T extends { text: string }>(
   if (items.length === 0) return [];
   if (budget <= 0) return [];
   if (sumCharacters(items) <= budget) return items.slice();
-  const order = priorityOrder ?? evenPriorityOrder(items.length);
+  const order = priorityOrder ?? priorityOrderForItems(items);
   const chosen = new Set<number>();
   let used = 0;
   for (const index of order) {
@@ -240,7 +272,7 @@ function selectBalancedByChapter(
   targetChapterId: string,
   budget: number,
 ): Map<string, UnnumberedContextItem[]> {
-  const selected = new Map<string, UnnumberedContextItem[]>();
+  let selected = new Map<string, UnnumberedContextItem[]>();
   const eligible = scopeChapters.filter(
     (chapter) => (itemsByChapter.get(chapter.id) ?? []).length > 0,
   );
@@ -299,7 +331,7 @@ function selectBalancedByChapter(
   for (const chapter of eligible) {
     priorityOrders.set(
       chapter.id,
-      evenPriorityOrder((itemsByChapter.get(chapter.id) ?? []).length),
+      priorityOrderForItems(itemsByChapter.get(chapter.id) ?? []),
     );
   }
 
@@ -316,44 +348,132 @@ function selectBalancedByChapter(
   }
 
   let remaining = budget - used;
-  if (remaining <= 0) return selected;
-
-  // Spend leftover budget (caused by discrete paragraph lengths) evenly across
-  // chapters, giving the current chapter a second turn each round.
-  const schedules: StoredChapter[][] = [eligible];
-  const targetChapter = eligible.find((chapter) => chapter.id === targetChapterId);
-  if (targetChapter) schedules.push([targetChapter]);
-  const cursors = new Map<string, number>();
-  for (const chapter of eligible) {
-    cursors.set(chapter.id, 0);
-  }
-  let progressed = true;
-  while (remaining > 0 && progressed) {
-    progressed = false;
-    for (const schedule of schedules) {
-      for (const chapter of schedule) {
-        const items = itemsByChapter.get(chapter.id) ?? [];
-        const picked = selected.get(chapter.id) ?? [];
-        const pickedIds = new Set(picked.map((item) => item.sourceId));
-        const order = priorityOrders.get(chapter.id) ?? [];
-        let cursor = cursors.get(chapter.id) ?? 0;
-        while (cursor < order.length) {
-          const item = items[order[cursor]];
-          cursor += 1;
-          if (pickedIds.has(item.sourceId)) continue;
-          if (item.text.length > remaining) continue;
-          picked.push(item);
-          pickedIds.add(item.sourceId);
-          picked.sort((a, b) => a.orderIndex - b.orderIndex);
-          selected.set(chapter.id, picked);
-          remaining -= item.text.length;
-          progressed = true;
-          break;
+  if (remaining > 0) {
+    // Spend leftover budget (caused by discrete paragraph lengths) evenly across
+    // chapters, giving the current chapter a second turn each round.
+    const schedules: StoredChapter[][] = [eligible];
+    const targetChapter = eligible.find((chapter) => chapter.id === targetChapterId);
+    if (targetChapter) schedules.push([targetChapter]);
+    const cursors = new Map<string, number>();
+    for (const chapter of eligible) {
+      cursors.set(chapter.id, 0);
+    }
+    let progressed = true;
+    while (remaining > 0 && progressed) {
+      progressed = false;
+      for (const schedule of schedules) {
+        for (const chapter of schedule) {
+          const items = itemsByChapter.get(chapter.id) ?? [];
+          const picked = selected.get(chapter.id) ?? [];
+          const pickedIds = new Set(picked.map((item) => item.sourceId));
+          const order = priorityOrders.get(chapter.id) ?? [];
+          let cursor = cursors.get(chapter.id) ?? 0;
+          while (cursor < order.length) {
+            const item = items[order[cursor]];
+            cursor += 1;
+            if (pickedIds.has(item.sourceId)) continue;
+            if (item.text.length > remaining) continue;
+            picked.push(item);
+            pickedIds.add(item.sourceId);
+            picked.sort((a, b) => a.orderIndex - b.orderIndex);
+            selected.set(chapter.id, picked);
+            remaining -= item.text.length;
+            progressed = true;
+            break;
+          }
+          cursors.set(chapter.id, cursor);
+          if (remaining <= 0) break;
         }
-        cursors.set(chapter.id, cursor);
         if (remaining <= 0) break;
       }
-      if (remaining <= 0) break;
+    }
+  }
+
+  // Guarantee code-bearing material survives balanced sampling when the
+  // budget can hold it, so a coding exercise remains possible.
+  const alreadyHasCode = eligible.some((chapter) =>
+    (selected.get(chapter.id) ?? []).some(isCodeBearingItem),
+  );
+  if (!alreadyHasCode) {
+    const chapterOrder = new Map(eligible.map((chapter, index) => [chapter.id, index]));
+    const candidates: Array<{
+      chapterId: string;
+      item: UnnumberedContextItem;
+    }> = [];
+    for (const chapter of eligible) {
+      for (const item of itemsByChapter.get(chapter.id) ?? []) {
+        if (isCodeBearingItem(item)) {
+          candidates.push({ chapterId: chapter.id, item });
+        }
+      }
+    }
+    candidates.sort((a, b) => {
+      const targetDiff =
+        Number(b.chapterId === targetChapterId) -
+        Number(a.chapterId === targetChapterId);
+      if (targetDiff !== 0) return targetDiff;
+      const kindDiff =
+        Number(b.item.kind === 'code') - Number(a.item.kind === 'code');
+      if (kindDiff !== 0) return kindDiff;
+      return (
+        a.item.text.length - b.item.text.length ||
+        (chapterOrder.get(a.chapterId) ?? 0) -
+          (chapterOrder.get(b.chapterId) ?? 0) ||
+        a.item.orderIndex - b.item.orderIndex
+      );
+    });
+    let used = 0;
+    for (const picked of selected.values()) used += sumCharacters(picked);
+    for (const candidate of candidates) {
+      const working = new Map(
+        [...selected.entries()].map(([chapterId, items]) => [
+          chapterId,
+          items.map((item) => ({ ...item })),
+        ]),
+      );
+      let workingUsed = used;
+      if (workingUsed + candidate.item.text.length > budget) {
+        const removable: Array<{
+          chapterId: string;
+          item: UnnumberedContextItem;
+          chapterRank: number;
+        }> = [];
+        eligible.forEach((chapter, chapterRank) => {
+          for (const item of working.get(chapter.id) ?? []) {
+            if (!isCodeBearingItem(item)) {
+              removable.push({ chapterId: chapter.id, item, chapterRank });
+            }
+          }
+        });
+        removable.sort((a, b) => {
+          const targetDiff =
+            Number(a.chapterId === targetChapterId) -
+            Number(b.chapterId === targetChapterId);
+          if (targetDiff !== 0) return targetDiff;
+          return (
+            b.item.text.length - a.item.text.length ||
+            a.chapterRank - b.chapterRank ||
+            a.item.orderIndex - b.item.orderIndex
+          );
+        });
+        for (const removal of removable) {
+          if (workingUsed + candidate.item.text.length <= budget) break;
+          const list = working.get(removal.chapterId) ?? [];
+          working.set(
+            removal.chapterId,
+            list.filter((item) => item.sourceId !== removal.item.sourceId),
+          );
+          workingUsed -= removal.item.text.length;
+        }
+      }
+      if (workingUsed + candidate.item.text.length <= budget) {
+        const list = working.get(candidate.chapterId) ?? [];
+        list.push(candidate.item);
+        list.sort((a, b) => a.orderIndex - b.orderIndex);
+        working.set(candidate.chapterId, list);
+        selected = working;
+        break;
+      }
     }
   }
 
@@ -380,6 +500,9 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
     throw new Error('That chapter is not available for a chapter check.');
   }
   const target = chapters[targetIndex];
+  if (!isStudyableChapter(target)) {
+    throw new Error('This section is not studyable. Open a chapter and try again.');
+  }
   const targetItems = itemsForChapter(target, figures);
 
   if (scope === 'chapter') {
@@ -392,6 +515,7 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
       charBudget: null,
       includedCharacters: characters,
       items,
+      objectives: extractChapterObjectives(target),
       chapters: [
         {
           id: target.id,
@@ -411,7 +535,10 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
   }
 
   const budget = Math.max(1, Math.floor(input.charBudget ?? STUDY_DEFAULT_CHAR_BUDGET));
-  const scopeChapters = chapters.slice(0, targetIndex + 1);
+  // Front/back matter never enters "Everything up to here" context.
+  const scopeChapters = chapters
+    .slice(0, targetIndex + 1)
+    .filter(isStudyableChapter);
   const itemsByChapter = new Map<string, UnnumberedContextItem[]>();
   for (const chapter of scopeChapters) {
     itemsByChapter.set(chapter.id, itemsForChapter(chapter, figures));
@@ -473,6 +600,7 @@ export function buildStudyContext(input: StudyContextInput): StudyContext {
     charBudget: budget,
     includedCharacters: sumCharacters(items),
     items,
+    objectives: scopeChapters.flatMap(extractChapterObjectives),
     chapters: chapterMeta,
     includedChapterIds,
     omittedChapterIds,
@@ -528,10 +656,15 @@ function contextFromItems(
     (chapter) =>
       chapter.id !== base.targetChapterId && chapter.truncated,
   );
+  const includedIds = new Set(chapters.map((chapter) => chapter.id));
+  const objectives = base.objectives.filter((objective) =>
+    includedIds.has(objective.chapterId),
+  );
   return {
     ...base,
     includedCharacters: sumCharacters(numbered),
     items: numbered,
+    objectives,
     chapters,
     includedChapterIds,
     omittedChapterIds: [],
@@ -579,6 +712,19 @@ export function formatStudyContextForPrompt(context: StudyContext): string {
   if (context.currentChapterTruncated) {
     lines.push(
       'Note: the current chapter is long, so only a bounded sample of its material is supplied below rather than every paragraph. Base every question only on the material supplied below.',
+    );
+  }
+  if (context.objectives.length > 0) {
+    lines.push('', 'Author-stated objectives and key takeaways:');
+    for (const objective of context.objectives) {
+      const marker =
+        objective.chapterId === context.targetChapterId
+          ? `${objective.chapterTitle}, current chapter`
+          : objective.chapterTitle;
+      lines.push(`- [${marker}] ${objective.text}`);
+    }
+    lines.push(
+      'Use these stated objectives and takeaways as the blueprint for the questions: cover each listed objective proportionally when enough questions are requested.',
     );
   }
 

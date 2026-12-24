@@ -89,9 +89,9 @@ export function StudyCodingWorkspace({
           </h2>
         </div>
         <StudyPromptMarkdown content={question.prompt} />
-        <p className="study-coding-editor-hint">
+        <div className="study-coding-editor-hint">
           <StudyPromptMarkdown content={meta.editorHint} />
-        </p>
+        </div>
         {question.language === 'sql' && question.sql ? (
           <section className="study-coding-examples" aria-label="Exercise database">
             <h3>Database</h3>

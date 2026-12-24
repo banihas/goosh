@@ -16,13 +16,12 @@ import {
   type Figure,
   type Paragraph,
   type StoredChapter,
-  type StudyScope,
   type TocEntry,
 } from '../types';
 import { useAppStore } from '../state/store';
 import { RightPanel } from '../components/RightPanel';
 import { ContentsToc } from '../components/ContentsToc';
-import { StudySetupDialog } from '../components/StudySetupDialog';
+import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
   configurable: true,
@@ -62,6 +61,24 @@ function chapter(
   };
 }
 
+function tocEntry(
+  id: string,
+  title: string,
+  orderIndex: number,
+  chapterId: string,
+  paragraphId: string,
+): TocEntry {
+  return {
+    id,
+    parentId: null,
+    title,
+    depth: 0,
+    orderIndex,
+    targetChapterId: chapterId,
+    targetParagraphId: paragraphId,
+  };
+}
+
 function fixture() {
   const chapters = [
     chapter('c1', 'Opening Chapter', 0, [
@@ -72,24 +89,8 @@ function fixture() {
     ]),
   ];
   const toc: TocEntry[] = [
-    {
-      id: 't1',
-      parentId: null,
-      title: 'Opening Chapter',
-      depth: 0,
-      orderIndex: 0,
-      targetChapterId: 'c1',
-      targetParagraphId: 'c1p1',
-    },
-    {
-      id: 't2',
-      parentId: null,
-      title: 'Second Chapter',
-      depth: 0,
-      orderIndex: 1,
-      targetChapterId: 'c2',
-      targetParagraphId: 'c2p1',
-    },
+    tocEntry('t1', 'Opening Chapter', 0, 'c1', 'c1p1'),
+    tocEntry('t2', 'Second Chapter', 1, 'c2', 'c2p1'),
   ];
   const now = 1;
   const book: Book = {
@@ -126,6 +127,19 @@ function fixture() {
   return { chapters, toc, book, details };
 }
 
+function readingPosition(chapterId: string, paragraphId: string) {
+  return {
+    id: 'p1',
+    bookId: 'b1',
+    kind: 'reading' as const,
+    chapterId,
+    paragraphId,
+    pageIndex: 0,
+    percent: 10,
+    updatedAt: 1,
+  };
+}
+
 function LocationProbe() {
   const location = useLocation();
   return createElement(
@@ -141,43 +155,38 @@ function NarrowDrawerHarness({
   chapters,
   figures,
   tocItems,
+  currentChapter,
 }: {
   bookId: string;
   contentHash: string;
   chapters: StoredChapter[];
   figures: Figure[];
   tocItems: TocEntry[];
+  currentChapter: StoredChapter | null;
 }) {
-  const [request, setRequest] = useState<{
-    chapter: StoredChapter;
-    scope: StudyScope;
-  } | null>(null);
   const [navigations, setNavigations] = useState<string[]>([]);
   return createElement(
     'div',
     { className: 'reader-panel', role: 'dialog', 'aria-label': 'Contents' },
+    createElement(ContentsStudyHeader, {
+      bookId,
+      contentHash,
+      chapters,
+      figures,
+      currentChapter,
+      countLabel: `${tocItems.length} entries`,
+    }),
     createElement(ContentsToc, {
       tocItems,
-      chapters,
       activeTocId: null,
-      onNavigate: (entry) =>
+      onNavigate: (entry: TocEntry) =>
         setNavigations((items) => [...items, entry.title]),
-      onStudy: (targetChapter, scope) =>
-        setRequest({ chapter: targetChapter, scope }),
     }),
-    createElement('span', { 'data-testid': 'navigations' }, navigations.join(',')),
-    request
-      ? createElement(StudySetupDialog, {
-          open: true,
-          onClose: () => setRequest(null),
-          bookId,
-          contentHash,
-          chapters,
-          figures,
-          chapter: request.chapter,
-          initialScope: request.scope,
-        })
-      : null,
+    createElement(
+      'span',
+      { 'data-testid': 'navigations' },
+      navigations.join(','),
+    ),
   );
 }
 
@@ -209,7 +218,7 @@ async function click(button: HTMLButtonElement | null) {
   });
 }
 
-describe('TOC study entry points', () => {
+describe('Contents study entry points', () => {
   const initial = useAppStore.getState();
   let container: HTMLDivElement;
   let root: Root | null = null;
@@ -225,16 +234,20 @@ describe('TOC study entry points', () => {
     return container;
   };
 
-  const setDesktopState = () => {
-    const { book, details } = fixture();
+  const setDesktopState = (chapterId = 'c2', paragraphId = 'c2p1') => {
+    const { book, details, chapters, toc } = fixture();
     const current = useAppStore.getState();
     useAppStore.setState({
       books: [book],
-      details,
+      details: {
+        ...details,
+        readingPosition: readingPosition(chapterId, paragraphId),
+      },
       detailsLoading: false,
       settings: { ...DEFAULT_APP_SETTINGS, ...current.settings, activeBookId: 'b1' },
       selectedBookId: 'b1',
     });
+    return { book, chapters, toc, details };
   };
 
   beforeEach(() => {
@@ -273,8 +286,8 @@ describe('TOC study entry points', () => {
     useAppStore.setState(initial, true);
   });
 
-  it('desktop context panel shows chapter study actions and pre-sets Everything up to here', async () => {
-    setDesktopState();
+  it('desktop panel has no per-row study buttons and one header Study action scoped to the current chapter', async () => {
+    setDesktopState('c2', 'c2p1');
     const panel = mount(
       createElement(
         MemoryRouter,
@@ -288,100 +301,80 @@ describe('TOC study entry points', () => {
       ),
     );
 
-    expect(buttonByAriaLabel(panel, 'Study Opening Chapter')).toBeTruthy();
+    expect(panel.querySelectorAll('.toc-study-btn')).toHaveLength(0);
+    expect(buttonByAriaLabel(panel, 'Study Opening Chapter')).toBeNull();
+    expect(buttonByAriaLabel(panel, 'Study Second Chapter')).toBeTruthy();
     expect(
-      buttonByAriaLabel(panel, 'Study everything up to Opening Chapter'),
+      buttonByAriaLabel(panel, 'Study everything up to Second Chapter'),
     ).toBeNull();
-    const studySecond = buttonByAriaLabel(panel, 'Study Second Chapter');
-    const upToSecond = buttonByAriaLabel(
-      panel,
-      'Study everything up to Second Chapter',
-    );
-    expect(studySecond).toBeTruthy();
-    expect(upToSecond).toBeTruthy();
-    expect(studySecond?.title).toContain('Second Chapter');
-    expect(upToSecond?.title).toContain('Second Chapter');
 
-    await click(upToSecond);
-    expect(panel.querySelector('[data-testid="location"]')?.textContent).toBe(
-      '/library',
-    );
-    expect(panel.textContent).toContain(
-      'Questions on every chapter up to and including “Second Chapter”.',
-    );
-    const upToChoice = buttonByText(panel, 'Everything up to here');
-    expect(upToChoice?.getAttribute('aria-pressed')).toBe('true');
-    expect(panel.textContent).toContain('“Second Chapter” and earlier chapters.');
-  });
+    const study = buttonByAriaLabel(panel, 'Study Second Chapter');
+    expect(study?.classList.contains('contents-study-btn')).toBe(true);
+    await click(study);
 
-  it('desktop context panel Study action targets that chapter without navigating', async () => {
-    setDesktopState();
-    const panel = mount(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ['/library'] },
-        createElement(
-          Fragment,
-          null,
-          createElement(LocationProbe),
-          createElement(RightPanel),
-        ),
-      ),
-    );
-
-    await click(buttonByAriaLabel(panel, 'Study Second Chapter'));
     expect(panel.querySelector('[data-testid="location"]')?.textContent).toBe(
       '/library',
     );
     expect(panel.textContent).toContain('Questions on “Second Chapter” only.');
-    const thisChapterChoice = buttonByText(panel, 'This chapter');
-    expect(thisChapterChoice?.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('narrow contents drawer opens targeted study setup and does not navigate rows', async () => {
-    const { chapters, toc, book } = fixture();
-    const drawer = mount(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ['/reader/b1'] },
-        createElement(NarrowDrawerHarness, {
-          bookId: book.id,
-          contentHash: book.contentHash,
-          chapters,
-          figures: [],
-          tocItems: toc,
-        }),
-      ),
-    );
-
-    expect(buttonByAriaLabel(drawer, 'Study Opening Chapter')).toBeTruthy();
     expect(
-      buttonByAriaLabel(drawer, 'Study everything up to Opening Chapter'),
-    ).toBeNull();
-    const upToSecond = buttonByAriaLabel(
-      drawer,
-      'Study everything up to Second Chapter',
-    );
-    expect(upToSecond).toBeTruthy();
+      buttonByText(panel, 'This chapter')?.getAttribute('aria-pressed'),
+    ).toBe('true');
 
-    await click(upToSecond);
-    expect(
-      drawer.querySelector('[data-testid="navigations"]')?.textContent,
-    ).toBe('');
-    expect(drawer.textContent).toContain(
+    await click(buttonByText(panel, 'Everything up to here'));
+    expect(panel.textContent).toContain(
       'Questions on every chapter up to and including “Second Chapter”.',
     );
     expect(
-      buttonByText(drawer, 'Everything up to here')?.getAttribute(
+      buttonByText(panel, 'Everything up to here')?.getAttribute(
         'aria-pressed',
       ),
     ).toBe('true');
-    expect(
-      buttonByAriaLabel(drawer, 'Study everything up to Second Chapter')?.title,
-    ).toContain('Second Chapter');
   });
 
-  it('narrow contents drawer Study action targets the chosen chapter', async () => {
+  it('desktop panel disables study for front matter with a short explanation', async () => {
+    const { book, chapters, toc } = fixture();
+    const frontChapter = chapter('c0', 'Preface', 0, [
+      para('c0', 'c0p1', 'This preface explains how to use the book.', 1),
+    ]);
+    const allChapters = [frontChapter, ...chapters];
+    const allToc = [
+      tocEntry('t0', 'Preface', 0, 'c0', 'c0p1'),
+      ...toc,
+    ];
+    const current = useAppStore.getState();
+    const details: BookDetails = {
+      bookId: 'b1',
+      chapters: allChapters,
+      figures: [],
+      readingPosition: readingPosition('c0', 'c0p1'),
+      listeningPosition: null,
+      bookmarks: [],
+      highlights: [],
+    };
+    useAppStore.setState({
+      books: [{ ...book, toc: allToc }],
+      details,
+      detailsLoading: false,
+      settings: { ...DEFAULT_APP_SETTINGS, ...current.settings, activeBookId: 'b1' },
+      selectedBookId: 'b1',
+    });
+    const panel = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/library'] },
+        createElement(RightPanel),
+      ),
+    );
+
+    const study = buttonByText(panel, 'Study');
+    expect(study).toBeTruthy();
+    expect(study?.disabled).toBe(true);
+    expect(panel.textContent).toContain('Front matter isn’t studyable.');
+    expect(panel.querySelector('dialog[open]')).toBeNull();
+    expect(panel.querySelectorAll('.toc-study-btn')).toHaveLength(0);
+  });
+
+  it('narrow contents drawer has a single header Study action and navigates rows without study controls', async () => {
     const { chapters, toc, book } = fixture();
     const drawer = mount(
       createElement(
@@ -393,50 +386,89 @@ describe('TOC study entry points', () => {
           chapters,
           figures: [],
           tocItems: toc,
+          currentChapter: chapters[1],
         }),
       ),
     );
 
-    await click(buttonByAriaLabel(drawer, 'Study Second Chapter'));
+    expect(drawer.querySelectorAll('.toc-study-btn')).toHaveLength(0);
+    expect(buttonByAriaLabel(drawer, 'Study Opening Chapter')).toBeNull();
+    const study = buttonByAriaLabel(drawer, 'Study Second Chapter');
+    expect(study?.classList.contains('contents-study-btn')).toBe(true);
+    expect(
+      buttonByAriaLabel(drawer, 'Study everything up to Second Chapter'),
+    ).toBeNull();
+
+    await click(
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).find(
+        (button) => button.textContent === 'Opening Chapter',
+      ) ?? null,
+    );
     expect(
       drawer.querySelector('[data-testid="navigations"]')?.textContent,
-    ).toBe('');
+    ).toBe('Opening Chapter');
+    expect(drawer.querySelector('dialog[open]')).toBeNull();
+
+    await click(study);
     expect(drawer.textContent).toContain('Questions on “Second Chapter” only.');
     expect(
       buttonByText(drawer, 'This chapter')?.getAttribute('aria-pressed'),
     ).toBe('true');
   });
 
-  it('handles contents entries without a mapped chapter target gracefully', async () => {
-    const { chapters } = fixture();
-    const unmappedToc: TocEntry[] = [
-      {
-        id: 't-fallback',
-        parentId: null,
-        title: 'Unmapped Entry',
-        depth: 0,
-        orderIndex: 0,
-        targetChapterId: 'missing-chapter',
-        targetParagraphId: 'c2p1',
-      },
-    ];
+  it('narrow contents drawer disables Study for a front-matter location', () => {
+    const { chapters, toc, book } = fixture();
+    const preface = chapter('c0', 'Copyright', 0, [
+      para('c0', 'c0p1', '© 2026 Example Press. All rights reserved.', 1),
+    ]);
     const drawer = mount(
       createElement(
         MemoryRouter,
         { initialEntries: ['/reader/b1'] },
         createElement(NarrowDrawerHarness, {
-          bookId: 'b1',
-          contentHash: 'hash-b1',
-          chapters,
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters: [preface, ...chapters],
           figures: [],
-          tocItems: unmappedToc,
+          tocItems: [tocEntry('t0', 'Copyright', 0, 'c0', 'c0p1'), ...toc],
+          currentChapter: preface,
         }),
       ),
     );
-    await click(buttonByAriaLabel(drawer, 'Study Second Chapter'));
-    expect(drawer.textContent).toContain('Questions on “Second Chapter” only.');
-    expect(
-      drawer.querySelector('[data-testid="navigations"]')?.textContent,
-    ).toBe('');
+    const study = buttonByText(drawer, 'Study');
+    expect(study?.disabled).toBe(true);
+    expect(drawer.textContent).toContain('Front matter isn’t studyable.');
+    expect(drawer.querySelector('dialog[open]')).toBeNull();
+  });
+
+  it('keeps a 405-entry contents list to navigation rows plus one header action', () => {
+    const { chapters, book } = fixture();
+    const tocItems: TocEntry[] = Array.from({ length: 405 }, (_, index) =>
+      tocEntry(
+        `t${index}`,
+        `Section ${index + 1}`,
+        index,
+        'c1',
+        'c1p1',
+      ),
+    );
+    const drawer = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/reader/b1'] },
+        createElement(NarrowDrawerHarness, {
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters,
+          figures: [],
+          tocItems,
+          currentChapter: chapters[0],
+        }),
+      ),
+    );
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(405);
+    expect(drawer.querySelectorAll('.toc-study-btn')).toHaveLength(0);
+    expect(drawer.querySelectorAll('.contents-study-btn')).toHaveLength(1);
+    expect(drawer.querySelectorAll('button')).toHaveLength(406);
   });
 });

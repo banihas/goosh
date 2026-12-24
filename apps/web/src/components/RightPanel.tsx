@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { StudyScope, TocEntry } from '../types';
+import type { TocEntry } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon } from './Icons';
 import { AnnotationExportDialog } from './AnnotationExportDialog';
-import { StudySetupDialog } from './StudySetupDialog';
 import { ContentsToc } from './ContentsToc';
+import { ContentsStudyHeader } from './ContentsStudyHeader';
 import {
   bookReadingMinutes,
   chapterProgressPercent,
@@ -44,10 +44,6 @@ export function RightPanel({
   const navigate = useNavigate();
   const [exportOpen, setExportOpen] = useState(false);
   const [showMore, setShowMore] = useState(false);
-  const [studyRequest, setStudyRequest] = useState<{
-    chapterId: string;
-    scope: StudyScope;
-  } | null>(null);
 
   const targetId = activeBookId ?? selectedBookId ?? books[0]?.id ?? null;
   const book = books.find((b) => b.id === targetId) ?? null;
@@ -61,7 +57,6 @@ export function RightPanel({
 
   useEffect(() => {
     setShowMore(false);
-    setStudyRequest(null);
   }, [book?.id]);
 
   const activeTocId = useMemo(() => {
@@ -179,9 +174,6 @@ export function RightPanel({
   const activeChapterProgress = activeChapter
     ? chapterProgressPercent(activeChapter, bookDetails, book.id)
     : 0;
-  const studyChapter = studyRequest
-    ? chapters.find((chapter) => chapter.id === studyRequest.chapterId) ?? null
-    : null;
 
   const tocItems: TocEntry[] =
     book.toc.length > 0
@@ -345,24 +337,22 @@ export function RightPanel({
       </section>
 
       <section className="context-section" aria-label="Contents">
-        <div className="context-section-head">
-          <h3>Contents</h3>
-          <span className="section-count">
-            {tocItems.length} entr{tocItems.length === 1 ? 'y' : 'ies'}
-          </span>
-        </div>
+        <ContentsStudyHeader
+          countLabel={`${tocItems.length} entr${tocItems.length === 1 ? 'y' : 'ies'}`}
+          bookId={book.id}
+          contentHash={book.contentHash}
+          chapters={chapters}
+          figures={bookDetails?.figures ?? []}
+          currentChapter={activeChapter}
+        />
         {tocItems.length === 0 ? (
           <p className="muted small">This book has no contents entries yet.</p>
         ) : (
           <ContentsToc
             tocItems={tocItems}
-            chapters={chapters}
             activeTocId={activeTocId}
             onNavigate={(entry) =>
               openAt(entry.targetChapterId, entry.targetParagraphId)
-            }
-            onStudy={(chapter, scope) =>
-              setStudyRequest({ chapterId: chapter.id, scope })
             }
           />
         )}
@@ -463,18 +453,6 @@ export function RightPanel({
         onClose={() => setExportOpen(false)}
         initialBookId={book.id}
       />
-      {studyChapter && bookDetails ? (
-        <StudySetupDialog
-          open
-          onClose={() => setStudyRequest(null)}
-          bookId={book.id}
-          contentHash={book.contentHash}
-          chapters={chapters}
-          figures={bookDetails.figures}
-          chapter={studyChapter}
-          initialScope={studyRequest?.scope ?? 'chapter'}
-        />
-      ) : null}
     </aside>
   );
 }

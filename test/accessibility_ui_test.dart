@@ -315,12 +315,12 @@ void main() {
 
       await tester.tap(find.byKey(const Key('appearance-toggle')));
       await tester.pumpAndSettle();
-      final rosePine = find.bySemanticsLabel('Rosé Pine theme');
+      final rosePine = find.bySemanticsLabel('Rosé Pine Moon theme');
       expect(rosePine, findsOneWidget);
       expect(
         tester.getSemantics(rosePine),
         matchesSemantics(
-          label: 'Rosé Pine theme',
+          label: 'Rosé Pine Moon theme',
           value: 'Selected',
           isButton: true,
           isSelected: true,

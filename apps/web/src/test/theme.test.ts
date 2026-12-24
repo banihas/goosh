@@ -10,13 +10,13 @@ import { mergeLocalReaderSettings } from '../lib/sync/repository';
 import { DEFAULT_READER_SETTINGS } from '../types';
 
 describe('Rosé Pine theme model', () => {
-  it('offers Rosé Pine (default), Moon and Dawn with paired chrome', () => {
+  it('offers Rosé Pine Moon (default), Rosé Pine, and Dawn with paired chrome', () => {
     expect(READER_THEMES.map((theme) => theme.key)).toEqual([
       'rose-pine',
       'rose-pine-moon',
       'rose-pine-dawn',
     ]);
-    expect(DEFAULT_READER_SETTINGS.theme).toBe('rose-pine');
+    expect(DEFAULT_READER_SETTINGS.theme).toBe('rose-pine-moon');
     expect(chromeThemeFor('rose-pine')).toBe('dark');
     expect(chromeThemeFor('rose-pine-moon')).toBe('dark');
     expect(chromeThemeFor('rose-pine-dawn')).toBe('light');
@@ -30,8 +30,8 @@ describe('Rosé Pine theme model', () => {
     expect(normalizeReaderTheme('paper')).toBe('rose-pine-dawn');
     expect(normalizeReaderTheme('sepia')).toBe('rose-pine-dawn');
     expect(normalizeReaderTheme('rose-pine-moon')).toBe('rose-pine-moon');
-    expect(normalizeReaderTheme('mystery')).toBe('rose-pine');
-    expect(normalizeReaderTheme(undefined)).toBe('rose-pine');
+    expect(normalizeReaderTheme('mystery')).toBe('rose-pine-moon');
+    expect(normalizeReaderTheme(undefined)).toBe('rose-pine-moon');
     expect(parseReaderTheme('night')).toBe('rose-pine');
     expect(parseReaderTheme('mystery')).toBeNull();
   });

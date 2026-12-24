@@ -54,7 +54,7 @@ class ReaderSettings {
     this.fontFamily = 'Literata',
     this.fontSize = 18,
     this.lineHeight = 1.55,
-    this.theme = ReaderThemeKind.rosePine,
+    this.theme = ReaderThemeKind.rosePineMoon,
     this.pageLayout = ReaderPageLayout.auto,
     this.orientation = ReaderOrientation.horizontal,
     this.fixedToc = false,

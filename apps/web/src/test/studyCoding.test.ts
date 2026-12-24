@@ -15,6 +15,7 @@ import {
   buildStudyContext,
   type StudyContext,
 } from '../lib/study/context';
+import { chunkStudyContext } from '../lib/study/chunks';
 import {
   buildCodingRepairMessages,
   buildStudyGenerationMessages,
@@ -449,7 +450,7 @@ describe('coding prompt planning and parsing', () => {
     expect(prompt).toContain('Never write coding exercises');
   });
 
-  it('validates coding shapes, hidden tests, allowed languages, and SQL details', () => {
+  it('validates coding shapes, accepts resilient test/starter shapes, and checks languages and SQL details', () => {
     const context = codeContext();
     const parsed = parseStudyQuestions(
       JSON.stringify({
@@ -460,6 +461,7 @@ describe('coding prompt planning and parsing', () => {
           { ...validCodingRecord, prompt: 'Unknown language', language: 'cobol' },
           { ...validCodingRecord, prompt: 'Disallowed language', language: 'go' },
           { ...validCodingRecord, prompt: 'Missing starter', starterCode: undefined },
+          { ...validCodingRecord, prompt: 'Aliased language and tests', language: 'py', tests: undefined, testCases: [{ name: 'Sample', stdin: '1 2\n', expected: '3\n' }] },
           {
             type: 'coding',
             language: 'sql',
@@ -485,8 +487,8 @@ describe('coding prompt planning and parsing', () => {
         maxCoding: 5,
       },
     );
-    expect(parsed.questions).toHaveLength(2);
-    expect(parsed.droppedCount).toBe(6);
+    expect(parsed.questions).toHaveLength(5);
+    expect(parsed.droppedCount).toBe(4);
     expect(parsed.questions[0]).toMatchObject({
       id: 'q-1',
       type: 'coding',
@@ -501,12 +503,26 @@ describe('coding prompt planning and parsing', () => {
     const coding = parsed.questions[0] as StudyCodingQuestion;
     expect(coding.tests.map((test) => test.hidden)).toEqual([false, true]);
     expect(coding.tests.map((test) => test.id)).toEqual(['q-1-t1', 'q-1-t2']);
-    const sql = parsed.questions[1] as StudyCodingQuestion;
+    const publicOnly = parsed.questions[1] as StudyCodingQuestion;
+    expect(publicOnly.prompt).toBe('No hidden test');
+    expect(publicOnly.tests.map((test) => test.hidden)).toEqual([false]);
+    const missingStarter = parsed.questions[2] as StudyCodingQuestion;
+    expect(missingStarter.prompt).toBe('Missing starter');
+    expect(missingStarter.starterCode).toBe('');
+    const aliased = parsed.questions[3] as StudyCodingQuestion;
+    expect(aliased.language).toBe('python');
+    expect(aliased.tests[0]).toMatchObject({
+      name: 'Sample',
+      hidden: false,
+      input: '1 2\n',
+      expectedOutput: '3\n',
+    });
+    const sql = parsed.questions[4] as StudyCodingQuestion;
     expect(sql.sql).toEqual({
       schemaSql: 'CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1), (2);',
       referenceQuery: 'SELECT COUNT(*) AS total FROM t;',
     });
-    expect(sql.tests).toEqual([{ id: 'q-2-t1', name: 'Sample', hidden: false }]);
+    expect(sql.tests).toEqual([{ id: 'q-5-t1', name: 'Sample', hidden: false }]);
     expect(sql.referenceSolution).toBe('SELECT COUNT(*) AS total FROM t;');
   });
 
@@ -645,16 +661,11 @@ describe('coding generation validation, repair, and fill', () => {
     expect(prompts.some((prompt) => prompt.includes('Never write coding exercises'))).toBe(true);
   });
 
-  it('drops an unrepaired exercise and fills the count with an objective question', async () => {
+  it('surfaces an unrecoverable coding failure after repair retries instead of dropping it silently', async () => {
     const { runner, run } = fakeRunner(() => false);
     const fixedButBroken = {
       ...validCodingRecord,
       referenceSolution: 'a, b = map(int, input().split())\nprint(a + b) # still broken',
-    };
-    const fillQuestion = {
-      ...validFillRecord,
-      prompt: 'Explain why a function is reusable.',
-      sourceParagraphId: 'c1p1',
     };
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const prompt = generationPrompt(init);
@@ -664,67 +675,77 @@ describe('coding generation validation, repair, and fill', () => {
         return completion(JSON.stringify({ question: fixedButBroken }));
       }
       if (prompt.includes('Use only the coding question type')) {
-        return completion(
-          JSON.stringify({ questions: [validCodingRecord] }),
-        );
+        return completion(JSON.stringify({ questions: [validCodingRecord] }));
       }
-      if (prompt.includes('Write 1 questions')) {
-        expect(prompt).toContain('Never write coding exercises');
-        return completion(JSON.stringify({ questions: [fillQuestion] }));
-      }
-      expect(prompt).toContain('Write 2 questions');
       return completion(
         JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
       );
     });
 
-    const assessment = await generateStudyAssessment(
-      generationInput(fetchMock as unknown as typeof fetch, runner),
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(run).toHaveBeenCalledTimes(2);
-    expect(assessment.questions).toHaveLength(3);
-    expect(assessment.questions.some((question) => question.type === 'coding')).toBe(
-      false,
-    );
-    expect(assessment.questions.map((question) => question.type)).toEqual([
-      'multiple-choice',
-      'true-false',
-      'short-answer',
-    ]);
-    expect(
-      assessment.questions.some(
-        (question) => question.prompt === 'Explain why a function is reusable.',
+    await expect(
+      generateStudyAssessment(
+        generationInput(fetchMock as unknown as typeof fetch, runner),
       ),
-    ).toBe(true);
+    ).rejects.toMatchObject({
+      code: 'coding-unavailable',
+      message: expect.stringContaining('could not produce a valid coding exercise'),
+    });
+    // One generation call plus two repair attempts for the broken reference.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(run).toHaveBeenCalledTimes(3);
   });
 
-  it('accepts an objective replacement returned by the repair call', async () => {
-    const { runner, run } = fakeRunner(() => false);
+  it('accepts an objective replacement from repair while keeping a valid coding exercise', async () => {
+    const brokenCoding = {
+      ...validCodingRecord,
+      title: 'Broken second exercise',
+      prompt: 'Second exercise with a broken reference.',
+    };
     const replacement = { ...validFillRecord, prompt: 'Replacement objective question' };
+    const { runner, run } = fakeRunner((code) => !code.includes('BROKEN'));
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const prompt = generationPrompt(init);
+      const ids = [...prompt.matchAll(/^\[(s\d+)\] /gm)].map((match) => match[1]);
       if (prompt.includes('failed its local reference-solution check')) {
         return completion(JSON.stringify({ question: replacement }));
       }
       if (prompt.includes('Use only the coding question type')) {
         return completion(
-          JSON.stringify({ questions: [validCodingRecord] }),
+          JSON.stringify({
+            questions: [
+              validCodingRecord,
+              {
+                ...brokenCoding,
+                referenceSolution:
+                  'a, b = map(int, input().split())\nprint(a + b) # BROKEN',
+              },
+            ],
+          }),
         );
       }
       return completion(
-        JSON.stringify({ questions: [validMcRecord, validTfRecord] }),
+        JSON.stringify({
+          questions: [
+            validMcRecord,
+            validTfRecord,
+            validFillRecord,
+            { ...validMcRecord, prompt: 'Objective question four' },
+            { ...validTfRecord, prompt: 'Objective question five' },
+            { ...validFillRecord, prompt: 'Objective question six' },
+          ].map((record) => ({
+            ...record,
+            sourceParagraphId: ids[0] ?? 's1',
+          })),
+        }),
       );
     });
     const assessment = await generateStudyAssessment(
-      generationInput(fetchMock as unknown as typeof fetch, runner),
+      generationInput(fetchMock as unknown as typeof fetch, runner, { count: 8 }),
     );
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(assessment.questions).toHaveLength(3);
-    expect(assessment.questions.some((question) => question.type === 'coding')).toBe(
-      false,
-    );
+    expect(assessment.questions).toHaveLength(8);
+    expect(
+      assessment.questions.filter((question) => question.type === 'coding'),
+    ).toHaveLength(1);
     expect(
       assessment.questions.some(
         (question) =>
@@ -732,6 +753,12 @@ describe('coding generation validation, repair, and fill', () => {
           question.prompt === 'Replacement objective question',
       ),
     ).toBe(true);
+    expect(
+      assessment.questions.some(
+        (question) => question.prompt === 'Broken second exercise',
+      ),
+    ).toBe(false);
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('does not run a code runner when coding is disabled', async () => {
@@ -1681,5 +1708,210 @@ describe('coding grading, drafts, and persistence', () => {
     expect(failedProbe.languages.go.available).toBe(false);
     expect(failedProbe.languages.rust.available).toBe(false);
     expect(failedProbe.languages.go.reason).toContain('Could not check');
+  });
+});
+
+describe('coding exercise reliability', () => {
+  function generationInput(
+    fetchImpl: typeof fetch,
+    codeRunner: StudyCodeRunner,
+    overrides: Record<string, unknown> = {},
+  ) {
+    return {
+      bookId: 'b-coding',
+      contentHash: 'hash-b-coding',
+      chapters: codeChapters(),
+      targetChapterId: 'c1',
+      scope: 'chapter' as const,
+      count: 3,
+      settings: plainSettings(),
+      apiKey: 'sk-reliability-secret',
+      availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
+      fetchImpl,
+      codeRunner,
+      idSeed: 'reliability-seed',
+      now: 500,
+      ...overrides,
+    };
+  }
+
+  function fakeRunner() {
+    const run = vi.fn(async (request: StudyCodeRunRequest) =>
+      outcomeFor(request, true),
+    );
+    const runner: StudyCodeRunner = {
+      run,
+      createSession: () => {
+        throw new Error('not used');
+      },
+      dispose: () => undefined,
+    };
+    return { runner, run };
+  }
+
+  function objectiveRecords(count: number, sourceId: string) {
+    return Array.from({ length: count }, (_, index) => ({
+      ...(index % 2 === 0 ? validMcRecord : validTfRecord),
+      prompt: `Objective question ${index + 1} about the material`,
+      sourceParagraphId: sourceId,
+    }));
+  }
+
+  it('prefers TypeScript for TypeScript material and accepts a public-only coding exercise', async () => {
+    const TS_CODE = `interface User {
+  id: number;
+  name: string;
+}
+
+function greet(user: User): string {
+  return 'Hello ' + user.name;
+}
+
+const current: User = { id: 1, name: 'Ada' };
+console.log(greet(current));
+`;
+    expect(detectCodingLanguages(TS_CODE)[0]).toBe('typescript');
+    const chapters = [
+      chapter('c1', 'Typed Functions', 0, [
+        para('c1', 'c1p1', 'Typed records make function contracts explicit.'),
+        para('c1', 'c1p2', TS_CODE, 'code'),
+        para('c1', 'c1p3', 'Call greet with a User and it returns a greeting.'),
+      ]),
+    ];
+    const context = buildStudyContext({
+      chapters,
+      targetChapterId: 'c1',
+      scope: 'chapter',
+    });
+    const analysis = analyzeStudyContextCode(context);
+    expect(analysis.hasCode).toBe(true);
+    expect(analysis.detectedLanguages[0]).toBe('typescript');
+    expect(
+      allowedCodingLanguagesForScope(BROWSER_STUDY_CODING_LANGUAGES, analysis)[0],
+    ).toBe('typescript');
+    const prompt = buildStudyGenerationMessages(context, 5, {
+      includeCoding: true,
+      availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
+    })[1].content;
+    expect(prompt).toContain('Prefer typescript');
+
+    const { runner } = fakeRunner();
+    const tsCodingRecord = {
+      ...validCodingRecord,
+      language: 'typescript',
+      title: 'Greet a typed user',
+      prompt: 'Read a name and print a greeting.',
+      starterCode: 'const name = "";',
+      referenceSolution: 'console.log("Hello " + name);',
+      tests: [
+        { name: 'Sample', input: 'Ada\n', expectedOutput: 'Hello Ada\n', hidden: false },
+      ],
+      sourceParagraphId: 'c1p2',
+    };
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const requestPrompt = generationPrompt(init);
+      const ids = [...requestPrompt.matchAll(/^\[(s\d+)\] /gm)].map(
+        (match) => match[1],
+      );
+      if (requestPrompt.includes('Use only the coding question type')) {
+        return completion(JSON.stringify({ questions: [tsCodingRecord] }));
+      }
+      return completion(
+        JSON.stringify({ questions: objectiveRecords(4, ids[0] ?? 's1') }),
+      );
+    });
+    const assessment = await generateStudyAssessment(
+      generationInput(fetchMock as unknown as typeof fetch, runner, { chapters, count: 5 }),
+    );
+    const coding = assessment.questions.find(
+      (question): question is StudyCodingQuestion => question.type === 'coding',
+    );
+    expect(coding).toBeDefined();
+    expect(coding?.language).toBe('typescript');
+    expect(coding?.title).toBe('Greet a typed user');
+    expect(coding?.tests.map((test) => test.hidden)).toEqual([false]);
+    expect(assessment.questions).toHaveLength(5);
+  });
+
+  it('retries malformed and objective-only coding output with a focused code prompt and succeeds', async () => {
+    const { runner, run } = fakeRunner();
+    let codingAttempts = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const prompt = generationPrompt(init);
+      const ids = [...prompt.matchAll(/^\[(s\d+)\] /gm)].map(
+        (match) => match[1],
+      );
+      if (prompt.includes('Use only the coding question type')) {
+        codingAttempts += 1;
+        if (codingAttempts === 1) {
+          return completion('{"questions":[{"type":"coding"');
+        }
+        if (codingAttempts === 2) {
+          return completion(
+            JSON.stringify({
+              questions: objectiveRecords(1, ids[0] ?? 's1'),
+            }),
+          );
+        }
+        expect(prompt).toContain('Focus on the supplied code-bearing material');
+        expect(prompt).toContain('[s2] def add(a, b):');
+        return completion(JSON.stringify({ questions: [validCodingRecord] }));
+      }
+      expect(prompt).toContain('Never write coding exercises');
+      return completion(
+        JSON.stringify({ questions: objectiveRecords(2, ids[0] ?? 's1') }),
+      );
+    });
+    const assessment = await generateStudyAssessment(
+      generationInput(fetchMock as unknown as typeof fetch, runner),
+    );
+    expect(codingAttempts).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(assessment.questions).toHaveLength(3);
+    expect(assessment.questions.some((question) => question.type === 'coding')).toBe(
+      true,
+    );
+  });
+
+  it('keeps code-bearing items and a coding-eligible chunk in long Everything up to here scopes', () => {
+    const prose = (label: string) =>
+      `${label} examines the central claim through examples and careful reasoning. `.repeat(8);
+    const chapters: StoredChapter[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      const id = `c${index + 1}`;
+      const paragraphs: Paragraph[] = Array.from({ length: 5 }, (_, p) =>
+        para(id, `${id}p${p + 1}`, prose(`Chapter ${index + 1} paragraph ${p + 1}`)),
+      );
+      if (index === 1) {
+        paragraphs.push(
+          para(
+            id,
+            'c2-code',
+            'const total: number = items.reduce((sum, item) => sum + item, 0);\nconsole.log(total);',
+            'code',
+          ),
+        );
+      }
+      chapters.push(chapter(id, `Chapter ${index + 1}`, index, paragraphs));
+    }
+    const context = buildStudyContext({
+      chapters,
+      targetChapterId: 'c8',
+      scope: 'upToChapter',
+      charBudget: 2_400,
+    });
+    expect(context.items.some((item) => item.sourceId === 'c2-code')).toBe(true);
+    const analysis = analyzeStudyContextCode(context);
+    expect(analysis.hasCode).toBe(true);
+    const chunks = chunkStudyContext(context, 700);
+    expect(chunks.length).toBeGreaterThan(1);
+    const codingChunks = chunks.filter(
+      (chunk) => analyzeStudyContextCode(chunk.context).hasCode,
+    );
+    expect(codingChunks.length).toBeGreaterThan(0);
+    expect(
+      [...codingChunks[0].context.items].some((item) => item.sourceId === 'c2-code'),
+    ).toBe(true);
   });
 });

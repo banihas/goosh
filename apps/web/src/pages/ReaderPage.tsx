@@ -17,7 +17,6 @@ import {
   type Highlight,
   type HighlightColor,
   type StoredChapter,
-  type StudyScope,
   type TocEntry,
 } from '../types';
 import { useAppStore } from '../state/store';
@@ -38,8 +37,8 @@ import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { AnnotationExportDialog } from '../components/AnnotationExportDialog';
 import { StudyLauncher } from '../components/StudyLauncher';
-import { StudySetupDialog } from '../components/StudySetupDialog';
 import { ContentsToc } from '../components/ContentsToc';
+import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
 import { Icon } from '../components/Icons';
 import { ActionMenu, type MenuAction } from '../components/ui';
 import {
@@ -166,10 +165,6 @@ export function ReaderPage() {
   } | null>(null);
   const [clearDesk, setClearDesk] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [studyRequest, setStudyRequest] = useState<{
-    chapterId: string;
-    scope: StudyScope;
-  } | null>(null);
   const [rulerY, setRulerY] = useState<number | null>(null);
   const [rulerBox, setRulerBox] = useState({ left: 0, width: 0 });
   const [originalPage, setOriginalPage] = useState(1);
@@ -186,14 +181,8 @@ export function ReaderPage() {
   const lastQueryRef = useRef<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => {
-    setStudyRequest(null);
-  }, [bookId]);
   const activeChapter =
     chapters.find((c) => c.id === chapterId) ?? chapters[0] ?? null;
-  const studyChapter = studyRequest
-    ? chapters.find((chapter) => chapter.id === studyRequest.chapterId) ?? null
-    : null;
   const activeChapterIndex = activeChapter
     ? Math.max(
         0,
@@ -1321,19 +1310,19 @@ export function ReaderPage() {
 
   const contentsBody = (
     <>
-      <div className="context-section-head">
-        <h3>Contents</h3>
-        <span className="section-count">{tocItems.length} entries</span>
-      </div>
+      <ContentsStudyHeader
+        countLabel={`${tocItems.length} entries`}
+        bookId={book?.id ?? ''}
+        contentHash={book?.contentHash ?? ''}
+        chapters={chapters}
+        figures={figures}
+        currentChapter={activeChapter}
+      />
       <ContentsToc
         tocItems={tocItems}
-        chapters={chapters}
         activeTocId={activeTocId}
         onNavigate={(entry) =>
           applyJump(entry.targetChapterId, entry.targetParagraphId)
-        }
-        onStudy={(chapter, scope) =>
-          setStudyRequest({ chapterId: chapter.id, scope })
         }
       />
       {bookDetails.bookmarks.length > 0 ? (
@@ -2099,18 +2088,6 @@ export function ReaderPage() {
         onClose={() => setExportOpen(false)}
         initialBookId={book?.id ?? null}
       />
-      {studyChapter && book ? (
-        <StudySetupDialog
-          open
-          onClose={() => setStudyRequest(null)}
-          bookId={book.id}
-          contentHash={book.contentHash}
-          chapters={chapters}
-          figures={figures}
-          chapter={studyChapter}
-          initialScope={studyRequest?.scope ?? 'chapter'}
-        />
-      ) : null}
     </div>
   );
 }

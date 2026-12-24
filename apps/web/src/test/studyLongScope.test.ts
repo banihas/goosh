@@ -23,7 +23,6 @@ import {
 } from '../lib/study/generation';
 import { createIdGenerator } from '../lib/study/ids';
 import { BROWSER_STUDY_CODING_LANGUAGES } from '../lib/study/coding/languages';
-import { resolveTocStudyChapter } from '../lib/study/tocStudy';
 
 function para(
   chapterId: string,
@@ -286,39 +285,6 @@ describe('long-scope context and citations', () => {
     });
   });
 
-  it('resolves TOC entries without a mapped chapter to a readable fallback', () => {
-    const chapters = [
-      chapter('c1', 'Empty', 0, [
-        para('c1', 'c1p1', 'Page 1', 'pagePlaceholder'),
-      ]),
-      chapter('c2', 'Readable', 1, [para('c2', 'c2p1', 'Readable text.')]),
-    ];
-    expect(
-      resolveTocStudyChapter(
-        { targetChapterId: 'missing', targetParagraphId: 'c2p1' },
-        chapters,
-      )?.chapter.id,
-    ).toBe('c2');
-    expect(
-      resolveTocStudyChapter(
-        { targetChapterId: 'missing', targetParagraphId: 'unmapped' },
-        chapters,
-      )?.chapter.id,
-    ).toBe('c2');
-    expect(
-      resolveTocStudyChapter(
-        { targetChapterId: 'c1', targetParagraphId: 'c1p1' },
-        chapters,
-      ),
-    ).toMatchObject({ chapter: { id: 'c1' }, hasPriorChapters: false });
-    expect(
-      resolveTocStudyChapter(
-        { targetChapterId: 'missing', targetParagraphId: '' },
-        [],
-      ),
-    ).toBeNull();
-  });
-
   it('groups chunks by chapter without dropping or reordering material', () => {
     const chapters = longChapters(3, 4);
     const context = buildStudyContext({
@@ -552,7 +518,7 @@ describe('chunked generation reliability', () => {
     expect(retryQuestion?.sourceAnchor.paragraphId).toBe('c1p4');
   });
 
-  it('keeps objective questions when coding output is malformed', async () => {
+  it('retries malformed coding output and surfaces the failure when it stays unrecoverable', async () => {
     const chapters = [
       chapter('c1', 'Code Basics', 0, [
         para('c1', 'c1p1', 'Functions group reused work under one name.'),
@@ -583,34 +549,33 @@ describe('chunked generation reliability', () => {
       return completionRaw('{not valid json');
     }) as unknown as typeof fetch;
 
-    const assessment = await generateStudyAssessment({
-      bookId: 'b1',
-      contentHash: 'hash-b1',
-      chapters,
-      targetChapterId: 'c1',
-      scope: 'chapter',
-      count: 4,
-      settings: settings(),
-      apiKey: 'sk-test',
-      availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
-      fetchImpl: fetchMock,
-      idSeed: 'isolation',
-    });
+    await expect(
+      generateStudyAssessment({
+        bookId: 'b1',
+        contentHash: 'hash-b1',
+        chapters,
+        targetChapterId: 'c1',
+        scope: 'chapter',
+        count: 4,
+        settings: settings(),
+        apiKey: 'sk-test',
+        availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
+        fetchImpl: fetchMock,
+        idSeed: 'isolation',
+      }),
+    ).rejects.toMatchObject({ code: 'coding-unavailable' });
 
-    expect(assessment.questions).toHaveLength(3);
-    expect(assessment.questions.every((question) => question.type !== 'coding')).toBe(
-      true,
-    );
+    // Objective call once, then three coding attempts (full, compact, focused).
     expect(
-      prompts.some((prompt) => prompt.includes('Use only the coding question type')),
-    ).toBe(true);
+      prompts.filter((prompt) =>
+        prompt.includes('Use only the coding question type'),
+      ).length,
+    ).toBeGreaterThanOrEqual(3);
     expect(
       prompts.filter((prompt) => prompt.includes('Never write coding exercises'))
         .length,
-    ).toBeGreaterThanOrEqual(2);
-    expect(
-      prompts.every((prompt) => !prompt.includes('sk-test')),
-    ).toBe(true);
+    ).toBe(1);
+    expect(prompts.every((prompt) => !prompt.includes('sk-test'))).toBe(true);
   });
 
   it('cancels all in-flight calls when the signal aborts', async () => {

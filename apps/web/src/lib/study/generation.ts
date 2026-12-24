@@ -21,6 +21,7 @@ import {
   analyzeStudyContextCode,
   allowedCodingLanguagesForScope,
   codingTargetForCount,
+  textLooksLikeCode,
   type StudyCodeContextAnalysis,
 } from './coding/languages';
 import {
@@ -37,6 +38,7 @@ import {
   buildStudyContext,
   excerptStudyContext,
   formatStudyContextForPrompt,
+  subsetStudyContext,
   type StudyContext,
   type StudyContextItem,
 } from './context';
@@ -50,6 +52,7 @@ import {
   STUDY_CALL_MATERIAL_CHAR_BUDGET,
 } from './chunks';
 import { createIdGenerator, localStudyId, newLocalSeed } from './ids';
+import { isStudyableChapter } from './material';
 import { isRecord } from './json';
 import {
   chatCompletion,
@@ -64,6 +67,7 @@ export type StudyGenerationErrorCode =
   | 'malformed-json'
   | 'malformed-response'
   | 'insufficient-questions'
+  | 'coding-unavailable'
   | 'malformed-feedback';
 
 export class StudyGenerationError extends StudyError {
@@ -212,6 +216,8 @@ export function buildStudyGenerationMessages(
 - commonMistake is optional: one sentence about a mistake readers often make on this point.
 - Keep each question self-contained, in plain language, and avoid trick questions.
 - When the supplied material covers more than one chapter, spread the questions across those chapters.
+- Build questions around the major ideas of the material. When an "Author-stated objectives and key takeaways" list is supplied, treat it as the question blueprint: cover each listed objective proportionally across the requested questions (at least one question per objective when there are enough questions), and avoid trivia, preliminaries, or non-instructional matter.
+- Adapt the questions to the content: for narrative, historical, conceptual, or other non-code material, ask about ideas, facts, reasoning, and implications instead of forcing programming tasks.
 - Do not include question ids; they are assigned locally after you answer.`;
 
   const preferred = plan.analysis.detectedLanguages.filter((language) =>
@@ -232,7 +238,7 @@ export function buildStudyGenerationMessages(
     rules = `- Use only the coding question type. Every question must be a coding exercise; do not write multiple-choice, true-false, or short-answer questions.
 - Include ${count} coding ${count === 1 ? 'exercise' : 'exercises'}.
 - Every question must include type, prompt, explanation, and sourceParagraphId. sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1). The citation legend maps each short id to its real paragraph or figure id. Never invent an id, and return the short id rather than the real paragraph id.
-- Fit the material's actual code or programming instruction. Never force a coding problem when the material has no useful code; if it cannot support a good exercise, return an empty questions array.
+- Fit the material's actual code or programming instruction, and its stated objectives or key takeaways when listed. Never force a coding problem when the material has no useful code; if it cannot support a good exercise, return an empty questions array.
 - Allowed coding languages for this reader's runtime: ${languageList}. ${preferredNote} Never emit a language outside that list. Never require network access, files, third-party packages, or Node APIs.
 ${codingRules}`;
   } else if (!includeCoding) {
@@ -383,40 +389,57 @@ function parseCodingTests(
   record: Record<string, unknown>,
   language: StudyCodingLanguage,
 ): ParsedCodingTest[] | null {
-  if (!Array.isArray(record.tests)) return null;
-  if (record.tests.length === 0 || record.tests.length > STUDY_CODE_MAX_TESTS) {
+  const rawTests = Array.isArray(record.tests)
+    ? record.tests
+    : Array.isArray(record.testCases)
+      ? record.testCases
+      : null;
+  if (!rawTests || rawTests.length === 0 || rawTests.length > STUDY_CODE_MAX_TESTS) {
     return null;
   }
   const tests: ParsedCodingTest[] = [];
   let publicCount = 0;
-  let hiddenCount = 0;
-  for (const raw of record.tests) {
-    if (!isRecord(raw)) return null;
-    const name = nonEmptyString(raw.name);
-    if (!name) return null;
-    let hidden = false;
-    if ('hidden' in raw) {
-      if (typeof raw.hidden !== 'boolean') return null;
-      hidden = raw.hidden;
-    }
+  rawTests.forEach((raw, index) => {
+    if (!isRecord(raw)) return;
+    const name = nonEmptyString(raw.name) ?? `Test ${index + 1}`;
+    const hidden = raw.hidden === true;
     if (language === 'sql') {
       tests.push({ name, hidden });
     } else {
-      if (typeof raw.input !== 'string') return null;
-      if (typeof raw.expectedOutput !== 'string') return null;
+      const rawInput = raw.input ?? raw.stdin;
+      const rawOutput = raw.expectedOutput ?? raw.expected ?? raw.output;
+      if (rawInput !== undefined && typeof rawInput !== 'string') return;
+      if (typeof rawOutput !== 'string') return;
       tests.push({
         name,
         hidden,
-        input: raw.input,
-        expectedOutput: raw.expectedOutput,
+        input: typeof rawInput === 'string' ? rawInput : '',
+        expectedOutput: rawOutput,
       });
     }
-    if (hidden) hiddenCount += 1;
-    else publicCount += 1;
-  }
-  if (publicCount < 1) return null;
-  if (language !== 'sql' && hiddenCount < 1) return null;
+    if (!hidden) publicCount += 1;
+  });
+  if (tests.length === 0 || publicCount < 1) return null;
   return tests;
+}
+
+const CODING_LANGUAGE_ALIASES: Record<string, StudyCodingLanguage> = {
+  js: 'javascript',
+  node: 'javascript',
+  nodejs: 'javascript',
+  ts: 'typescript',
+  py: 'python',
+  python3: 'python',
+  sqlite: 'sql',
+  golang: 'go',
+  rs: 'rust',
+};
+
+function parseCodingLanguage(value: unknown): StudyCodingLanguage | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  if (isStudyCodingLanguage(normalized)) return normalized;
+  return CODING_LANGUAGE_ALIASES[normalized] ?? null;
 }
 
 function parseCodingQuestion(
@@ -425,14 +448,19 @@ function parseCodingQuestion(
   nextId: () => string,
   allowedLanguages: StudyCodingLanguage[],
 ): StudyCodingQuestion | null {
-  const language = record.language;
-  if (!isStudyCodingLanguage(language)) return null;
+  const language = parseCodingLanguage(record.language);
+  if (!language) return null;
   if (!allowedLanguages.includes(language)) return null;
-  const title = nonEmptyString(record.title);
-  if (!title) return null;
-  if (typeof record.starterCode !== 'string') return null;
+  const title =
+    nonEmptyString(record.title) ??
+    nonEmptyString(base.prompt.split(/\r?\n/)[0]) ??
+    'Coding exercise';
+  const starterCode =
+    typeof record.starterCode === 'string' ? record.starterCode : '';
   const rawReference =
-    nonEmptyString(record.referenceSolution) ?? nonEmptyString(record.referenceQuery);
+    nonEmptyString(record.referenceSolution) ??
+    nonEmptyString(record.referenceQuery) ??
+    nonEmptyString(record.solution);
   if (!rawReference) return null;
 
   let sql: StudyCodingSqlDetails | undefined;
@@ -440,6 +468,7 @@ function parseCodingQuestion(
     const nested = isRecord(record.sql) ? record.sql : null;
     const schemaSql =
       nonEmptyString(record.schemaSql) ??
+      nonEmptyString(record.schema) ??
       (nested ? nonEmptyString(nested.schemaSql) : null);
     if (!schemaSql) return null;
     const referenceQuery =
@@ -462,7 +491,7 @@ function parseCodingQuestion(
     ...base,
     language,
     title,
-    starterCode: record.starterCode,
+    starterCode,
     referenceSolution: rawReference,
     tests,
     ...(sql ? { sql } : {}),
@@ -947,6 +976,16 @@ function buildCallMessages(
   return buildStudyGenerationMessages(plan.context, ask, options);
 }
 
+function codeFocusedContext(context: StudyContext): StudyContext {
+  const codeItems = context.items.filter((item) =>
+    textLooksLikeCode(item.text, item.kind),
+  );
+  if (codeItems.length === 0 || codeItems.length === context.items.length) {
+    return context;
+  }
+  return subsetStudyContext(context, codeItems);
+}
+
 function isFatalCallError(error: unknown, signal: AbortSignal): boolean {
   if (signal.aborted) return true;
   if (!(error instanceof StudyError)) return false;
@@ -989,24 +1028,39 @@ async function runStudyCallWithRetry(
   const questions: StudyQuestion[] = [];
   const dropped: StudyDroppedQuestion[] = [];
   let lastError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const maxAttempts = plan.kind === 'coding' ? 3 : 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (signal.aborted) {
       throw new StudyError('cancelled', 'Check cancelled.');
     }
     const ask = attempt === 0 ? plan.ask : compactAskFor(plan.ask);
+    let callPlan = plan;
+    let compact = attempt > 0;
+    if (plan.kind === 'coding' && attempt === maxAttempts - 1) {
+      const focused = codeFocusedContext(plan.context);
+      if (focused.items.length > 0) {
+        callPlan = {
+          ...plan,
+          context: focused,
+          partNote:
+            'Focus on the supplied code-bearing material and write the exercise from it.',
+        };
+        compact = false;
+      }
+    }
     try {
       const completion = await chatCompletion({
         baseUrl: input.settings.providerBaseUrl,
         model: input.settings.model,
         apiKey: input.apiKey,
-        messages: buildCallMessages(plan, ask, attempt > 0),
+        messages: buildCallMessages(callPlan, ask, compact),
         fetchImpl: input.fetchImpl,
         signal,
         timeoutMs: input.timeoutMs,
       });
       const parsed = parseCallContent(
         completion.content,
-        plan,
+        callPlan,
         ask,
         createIdGenerator(`${seed}-${plan.key}-a${attempt}`, 'q'),
       );
@@ -1157,50 +1211,55 @@ async function validateCodingOutcome(
       continue;
     }
     let replacement: StudyQuestion | null = null;
-    try {
-      const repairCompletion = await chatCompletion({
-        baseUrl: input.settings.providerBaseUrl,
-        model: input.settings.model,
-        apiKey: input.apiKey,
-        messages: buildCodingRepairMessages(
-          outcome.plan.context,
-          question,
-          validation.failure ?? 'The reference solution failed its tests.',
-          outcome.plan.allowedCodingLanguages,
-        ),
-        fetchImpl: input.fetchImpl,
-        signal,
-        timeoutMs: input.timeoutMs,
-      });
-      const repairedRaw = extractRepairQuestion(repairCompletion.content);
-      if (repairedRaw !== null) {
-        const candidate = parseSingleStudyQuestion(
-          repairedRaw,
-          outcome.plan.context,
-          {
-            nextQuestionId: createIdGenerator(
-              `${seed}-${outcome.plan.key}-repair-${repairIndex}`,
-              'q',
-            ),
-            allowedCodingLanguages: outcome.plan.allowedCodingLanguages,
-          },
-        );
-        if (candidate && candidate.type === 'coding') {
-          const revalidation = await validateCodingQuestion(
-            candidate,
-            runner,
-            signal,
+    let failure =
+      validation.failure ?? 'The reference solution failed its tests.';
+    for (let repairAttempt = 0; repairAttempt < 2 && !replacement; repairAttempt += 1) {
+      try {
+        const repairCompletion = await chatCompletion({
+          baseUrl: input.settings.providerBaseUrl,
+          model: input.settings.model,
+          apiKey: input.apiKey,
+          messages: buildCodingRepairMessages(
+            outcome.plan.context,
+            question,
+            failure,
+            outcome.plan.allowedCodingLanguages,
+          ),
+          fetchImpl: input.fetchImpl,
+          signal,
+          timeoutMs: input.timeoutMs,
+        });
+        const repairedRaw = extractRepairQuestion(repairCompletion.content);
+        if (repairedRaw !== null) {
+          const candidate = parseSingleStudyQuestion(
+            repairedRaw,
+            outcome.plan.context,
+            {
+              nextQuestionId: createIdGenerator(
+                `${seed}-${outcome.plan.key}-repair-${repairIndex}`,
+                'q',
+              ),
+              allowedCodingLanguages: outcome.plan.allowedCodingLanguages,
+            },
           );
-          if (revalidation.ok) replacement = candidate;
-        } else if (candidate) {
-          replacement = candidate;
+          if (candidate && candidate.type === 'coding') {
+            const revalidation = await validateCodingQuestion(
+              candidate,
+              runner,
+              signal,
+            );
+            if (revalidation.ok) replacement = candidate;
+            else failure = revalidation.failure ?? failure;
+          } else if (candidate) {
+            replacement = candidate;
+          }
         }
+      } catch (error) {
+        if (isFatalCallError(error, signal)) throw error;
+        // A failed repair attempt is retried once before giving up.
       }
-    } catch (error) {
-      if (isFatalCallError(error, signal)) throw error;
-      // A failed repair simply drops this exercise; objective fill covers it.
+      repairIndex += 1;
     }
-    repairIndex += 1;
     if (replacement) validated.push(replacement);
   }
   return validated;
@@ -1222,6 +1281,12 @@ export async function generateStudyAssessment(
     throw new StudyError(
       'invalid-chapter',
       'That chapter is not available for a chapter check.',
+    );
+  }
+  if (!isStudyableChapter(target)) {
+    throw new StudyError(
+      'invalid-chapter',
+      'Front matter is not studyable. Open a chapter to start a check.',
     );
   }
   const count = Math.max(2, Math.min(20, Math.round(input.count) || 5));
@@ -1297,6 +1362,29 @@ export async function generateStudyAssessment(
       }
     }
     candidates = dedupeStudyQuestions(candidates);
+    const hasCodingCandidate = candidates.some(
+      (question) => question.type === 'coding',
+    );
+    const hasObjectiveCandidate = candidates.some(
+      (question) => question.type !== 'coding',
+    );
+    if (
+      overallPlan.codingTarget > 0 &&
+      !hasCodingCandidate &&
+      hasObjectiveCandidate
+    ) {
+      const codingFailure = outcomes.find(
+        (outcome) => outcome.plan.kind === 'coding' && outcome.error !== undefined,
+      )?.error;
+      throw new StudyGenerationError(
+        'coding-unavailable',
+        'This material includes code, but the provider could not produce a valid coding exercise. Try again, or turn off hands-on coding in the check setup.',
+        {
+          retryable: true,
+          ...(codingFailure !== undefined ? { cause: codingFailure } : {}),
+        },
+      );
+    }
     let selected = selectBalancedStudyQuestions(candidates, selectionOptions);
 
     if (selected.length < count && chunks.length > 0) {

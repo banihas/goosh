@@ -54,7 +54,7 @@
   flex-wrap: nowrap;
   gap: 2px;
   justify-content: flex-end;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;

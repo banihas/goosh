@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { Figure, StoredChapter, StudyScope } from '../types';
+import { isStudyableChapter } from '../lib/study/material';
 import { StudySetupDialog } from './StudySetupDialog';
 
 export interface StudyLauncherProps {
@@ -21,7 +22,11 @@ export function StudyLauncher({
   const [setupOpen, setSetupOpen] = useState(false);
   const [initialScope, setInitialScope] = useState<StudyScope>('chapter');
   const chapterIndex = chapters.findIndex((item) => item.id === chapter.id);
-  const hasPriorChapters = chapterIndex > 0;
+  const hasPriorChapters =
+    chapterIndex > 0 &&
+    chapters.slice(0, chapterIndex).some(isStudyableChapter);
+
+  if (!isStudyableChapter(chapter)) return null;
 
   const openSetup = (nextScope: StudyScope) => {
     setInitialScope(
@@ -61,7 +66,7 @@ export function StudyLauncher({
         </div>
         {!hasPriorChapters ? (
           <p id={`${titleId}-first`} className="study-check-note">
-            This is the first chapter, so there is no earlier material yet.
+            This is the first studyable chapter, so there is no earlier material yet.
           </p>
         ) : null}
       </section>

@@ -5,8 +5,8 @@
 **Margin — the private reading room.** The page belongs to the reader; the
 tool stays quiet around it. Goosh uses the official **Rosé Pine** palette
 (`rosepinetheme.com/palette`) across both reading surfaces and app chrome. The
-three selectable themes are **Rosé Pine** (default, dark), **Rosé Pine Moon**
-(soft dark), and **Rosé Pine Dawn** (warm light); the selected theme styles the
+three selectable themes are **Rosé Pine Moon** (default, soft dark), **Rosé
+Pine** (dark), and **Rosé Pine Dawn** (warm light); the selected theme styles the
 reading page and the surrounding chrome together. One graphic system: the
 **voice ribbon** (a 3 px bookmark ribbon with a notched end) paired with a
 bookplate page and monogram. No mascots, no glassmorphism, no gradients, no

@@ -35,7 +35,7 @@ export const READER_THEMES: ReaderThemeOption[] = [
   },
 ];
 
-export const DEFAULT_READER_THEME: ReaderTheme = 'rose-pine';
+export const DEFAULT_READER_THEME: ReaderTheme = 'rose-pine-moon';
 
 /**
  * Legacy theme keys from the Paper/Sepia/Night theme model, plus Flutter enum

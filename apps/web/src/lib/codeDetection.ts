@@ -485,3 +485,31 @@ export function findInlineCodeRuns(text: string): TextRange[] {
   }
   return merged;
 }
+
+function hasInlineCode(text: string): boolean {
+  const runs = findInlineCodeRuns(text);
+  for (const run of runs) {
+    const slice = text.slice(run.start, run.end).trim();
+    if (!slice) continue;
+    if (/^(?:https?:\/\/|www\.)\S+$/i.test(slice)) continue;
+    if (slice.includes('.') || slice.includes('(') || slice.includes('=')) {
+      return true;
+    }
+    if (/[/\\]|::|`/.test(slice)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when text carries source-code or programming-instruction signals:
+ * a parsed code block kind, a code-like line, a code block, or inline code.
+ */
+export function textLooksLikeCode(text: string, kind?: string): boolean {
+  if (kind === 'code') return true;
+  const lines = text.split(/\r?\n/);
+  if (lines.length >= 2 && isLikelyCodeBlock(lines.map((line) => ({ text: line })))) {
+    return true;
+  }
+  if (lines.some((line) => isLikelyCodeLine(line))) return true;
+  return hasInlineCode(text);
+}

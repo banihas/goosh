@@ -134,11 +134,21 @@ provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
 
 ## Chapter Check coding exercises and local runtimes
 
-When a chapter contains code or programming instruction, Chapter Check can mix
-a small number of hands-on coding exercises into the objective questions
-(1 for a 5-question check, up to 2 for 8/10). Settings → Study holds the single
-provider URL/model/API key; the provider is only called to write questions,
-explain answers, and review a submitted solution when explicitly requested.
+Chapter Check is offered only for substantive instructional chapters.
+Front/back matter such as covers, copyright pages, tables of contents,
+prefaces, indexes, and references is never studyable and is excluded from
+"Everything up to here" context. Author-stated learning objectives and key
+takeaways are carried into the prompt as the question blueprint, and questions
+adapt to narrative material as multiple-choice, true-false, or short-answer.
+
+When a chapter contains code or programming instruction, Chapter Check mixes a
+small number of hands-on coding exercises into the objective questions
+(1 for a 5-question check, up to 2 for 8/10). TypeScript material prefers
+TypeScript (or JavaScript). Coding generation retries and repairs the exercise
+locally; if no valid exercise can be produced, the check reports the error
+instead of silently dropping it. Settings → Study holds the single provider
+URL/model/API key; the provider is only called to write questions, explain
+answers, and review a submitted solution when explicitly requested.
 
 - **Runners:** JavaScript, TypeScript, Python, and SQL run locally in disposable
   Web Workers. Go and Rust are unavailable in a plain browser and only run in

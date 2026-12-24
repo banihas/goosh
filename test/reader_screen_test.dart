@@ -156,6 +156,17 @@ void main() {
       expect(find.byKey(const Key('theme-rosePine')), findsOneWidget);
       expect(find.byKey(const Key('theme-rosePineMoon')), findsOneWidget);
       expect(find.byKey(const Key('theme-rosePineDawn')), findsOneWidget);
+      // Fresh settings default to Rosé Pine Moon; all three themes remain
+      // selectable and persist immediately.
+      await tester.tap(find.byKey(const Key('theme-rosePine')));
+      await tester.pumpAndSettle();
+      await _settleDb(tester);
+      final pineRow = await harness.repository.getSettings();
+      expect(
+        (jsonDecode(pineRow.readerJson) as Map<String, dynamic>)['theme'],
+        'rose-pine',
+      );
+      expect(pineRow.dirty, isTrue);
       await tester.tap(find.byKey(const Key('theme-rosePineMoon')));
       await tester.pumpAndSettle();
       await _settleDb(tester);

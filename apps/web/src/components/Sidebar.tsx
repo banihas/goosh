@@ -170,7 +170,9 @@ export function Sidebar({
             {isCurrent ? (
               <span className="book-row-status">
                 <Icon name="check" size={12} />
-                Current{percent > 0 ? ` · ${percent}% read` : ''}
+                <span className="book-row-status-text">
+                  Current{percent > 0 ? ` · ${percent}% read` : ''}
+                </span>
               </span>
             ) : null}
           </span>

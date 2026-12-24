@@ -6,6 +6,7 @@ import { createStudyAttempt } from '../lib/study/grading';
 import { getStudyApiKey, hasStudyApiKey } from '../lib/study/credentials';
 import { generateStudyAssessment } from '../lib/study/generation';
 import { buildStudyContext } from '../lib/study/context';
+import { isStudyableChapter } from '../lib/study/material';
 import {
   analyzeStudyContextCode,
   allowedCodingLanguagesForScope,
@@ -65,7 +66,10 @@ export function StudySetupDialog({
   const studySettings = useAppStore((s) => s.settings.study);
   const pauseNarration = useAppStore((s) => s.pauseNarration);
   const chapterIndex = chapters.findIndex((item) => item.id === chapter.id);
-  const hasPriorChapters = chapterIndex > 0;
+  const studyableChapter = isStudyableChapter(chapter);
+  const hasPriorChapters =
+    chapterIndex > 0 &&
+    chapters.slice(0, chapterIndex).some(isStudyableChapter);
   const codeAnalysis = useMemo(() => {
     try {
       const context = buildStudyContext({
@@ -123,6 +127,7 @@ export function StudySetupDialog({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
     let cancelled = false;
     void hasStudyApiKey()
       .then((present) => {
@@ -163,6 +168,12 @@ export function StudySetupDialog({
 
   const startCheck = async () => {
     if (loading) return;
+    if (!studyableChapter) {
+      setError(
+        'Front matter is not studyable. Open a chapter to start a check.',
+      );
+      return;
+    }
     if (scope === 'upToChapter' && !hasPriorChapters) {
       setScope('chapter');
       return;
@@ -245,6 +256,11 @@ export function StudySetupDialog({
             ? `Questions on “${chapter.title}” only.`
             : `Questions on every chapter up to and including “${chapter.title}”. Material is chosen from across those chapters to fit the length limit.`}
         </p>
+        {!studyableChapter ? (
+          <p className="study-setup-issue" role="status">
+            Front matter is not studyable. Open a chapter to start a check.
+          </p>
+        ) : null}
 
         <fieldset className="study-setup-group" disabled={loading}>
           <legend>What should the questions cover?</legend>
@@ -268,14 +284,14 @@ export function StudySetupDialog({
               <strong>Everything up to here</strong>
               <span>
                 {hasPriorChapters
-                  ? `“${chapter.title}” and earlier chapters.`
-                  : 'No earlier chapter yet.'}
+                  ? `“${chapter.title}” and earlier study material.`
+                  : 'No earlier study material yet.'}
               </span>
             </button>
           </div>
           {!hasPriorChapters ? (
             <p className="muted small">
-              This is the first chapter, so there is no earlier material yet.
+              This is the first studyable chapter, so there is no earlier material yet.
             </p>
           ) : null}
         </fieldset>
@@ -407,7 +423,7 @@ export function StudySetupDialog({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={!ready}
+              disabled={!ready || !studyableChapter}
               onClick={() => void startCheck()}
             >
               Start check

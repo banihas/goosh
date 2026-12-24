@@ -1,12 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { StudyCodingLanguage } from '../../../types';
 import { isTauriRuntime } from '../../platform';
-import {
-  findInlineCodeRuns,
-  isLikelyCodeBlock,
-  isLikelyCodeLine,
-} from '../../codeDetection';
+import { textLooksLikeCode } from '../../codeDetection';
 import type { StudyContext } from '../context';
+
+export { textLooksLikeCode };
 
 export interface StudyCodingLanguageMeta {
   label: string;
@@ -221,29 +219,6 @@ export function buildDesktopRuntimeCapabilities(
   };
 }
 
-function hasInlineCode(text: string): boolean {
-  const runs = findInlineCodeRuns(text);
-  for (const run of runs) {
-    const slice = text.slice(run.start, run.end).trim();
-    if (!slice) continue;
-    if (/^(?:https?:\/\/|www\.)\S+$/i.test(slice)) continue;
-    if (slice.includes('.') || slice.includes('(') || slice.includes('=')) {
-      return true;
-    }
-    if (/[/\\]|::|`/.test(slice)) return true;
-  }
-  return false;
-}
-
-export function textLooksLikeCode(text: string, kind?: string): boolean {
-  if (kind === 'code') return true;
-  const lines = text.split(/\r?\n/);
-  if (lines.length >= 2 && isLikelyCodeBlock(lines.map((line) => ({ text: line })))) {
-    return true;
-  }
-  if (lines.some((line) => isLikelyCodeLine(line))) return true;
-  return hasInlineCode(text);
-}
 
 const LANGUAGE_HINTS: Array<{
   language: StudyCodingLanguage;
@@ -313,7 +288,16 @@ export function detectCodingLanguages(text: string): StudyCodingLanguage[] {
     if (score > 0) scores.push({ language: hint.language, score });
   }
   scores.sort((a, b) => b.score - a.score);
-  return scores.map((entry) => entry.language);
+  const ranked = scores.map((entry) => entry.language);
+  // TypeScript is a superset of JavaScript: when both signals are present,
+  // prefer TypeScript before JavaScript so TS material gets typed exercises.
+  const tsIndex = ranked.indexOf('typescript');
+  const jsIndex = ranked.indexOf('javascript');
+  if (tsIndex > jsIndex && jsIndex >= 0) {
+    ranked.splice(tsIndex, 1);
+    ranked.splice(jsIndex, 0, 'typescript');
+  }
+  return ranked;
 }
 
 export interface StudyCodeContextAnalysis {

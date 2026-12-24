@@ -214,7 +214,7 @@ export const DEFAULT_TEXT_FILTER: TextFilterSettings = {
 };
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
-  theme: 'rose-pine',
+  theme: 'rose-pine-moon',
   fontSize: 19,
   lineHeight: 1.65,
   measure: 66,
