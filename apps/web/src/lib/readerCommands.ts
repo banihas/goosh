@@ -4,7 +4,7 @@ export interface ReaderCommandHandlers {
   openAppearance: () => void;
   openTextFilter: () => void;
   togglePlay: () => void;
-  toggleClearDesk: () => void;
+  toggleZenMode: () => void;
   openBookmarks: () => void;
   openNotes: () => void;
   openExport: () => void;

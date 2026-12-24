@@ -4,7 +4,6 @@ import { useAppStore } from './state/store';
 import { useUpdatesStore } from './state/updates';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
-import { RightPanel } from './components/RightPanel';
 import { PlayerBar } from './components/PlayerBar';
 import { Toasts, ImportBanner } from './components/Overlays';
 import { BrandMark } from './components/BookCover';
@@ -29,6 +28,8 @@ export default function App() {
   const readerTheme = useAppStore((s) => s.settings.reader.theme);
   const chromeTheme = chromeThemeFor(readerTheme);
   const sidebarCollapsed = useAppStore((s) => s.settings.sidebarCollapsed);
+  const zenMode = useAppStore((s) => s.zenMode);
+  const setZenMode = useAppStore((s) => s.setZenMode);
   const init = useAppStore((s) => s.init);
   const initUpdates = useUpdatesStore((s) => s.init);
   const location = useLocation();
@@ -38,10 +39,6 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [rightCollapsed, setRightCollapsed] = useState(() => {
-    const path = window.location.pathname;
-    return path === '/' || path.startsWith('/reader/');
-  });
 
   useEffect(() => {
     void init();
@@ -61,10 +58,10 @@ export default function App() {
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
     setDrawerOpen(false);
-    if (location.pathname === '/' || location.pathname.startsWith('/reader/')) {
-      setRightCollapsed(true);
+    if (!location.pathname.startsWith('/reader/')) {
+      setZenMode(false);
     }
-  }, [location.pathname]);
+  }, [location.pathname, setZenMode]);
 
   // OS file drops outside the Import page route open Import so the pending
   // PDF can be imported by ImportPage's drop consumer.
@@ -181,11 +178,6 @@ export default function App() {
             <span className="skeleton-bar skeleton-line short" />
             <span className="skeleton-bar skeleton-line" />
           </div>
-          <div className="skeleton-panel skeleton-right-panel">
-            <span className="skeleton-bar skeleton-cover" />
-            <span className="skeleton-bar skeleton-line" />
-            <span className="skeleton-bar skeleton-line short" />
-          </div>
         </div>
         <div className="skeleton-player" aria-hidden="true" />
       </div>
@@ -198,6 +190,7 @@ export default function App() {
       data-app-theme={readerTheme}
       data-chrome-theme={chromeTheme}
       data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
+      data-zen={zenMode ? 'true' : 'false'}
     >
       <a className="skip-link" href="#main-content">
         Skip to main content
@@ -206,10 +199,7 @@ export default function App() {
         onOpenDrawer={() => setDrawerOpen(true)}
         onOpenPalette={() => setPaletteOpen(true)}
       />
-      <div
-        className="workspace"
-        data-right-panel={rightCollapsed ? 'collapsed' : 'open'}
-      >
+      <div className="workspace">
         <Sidebar />
         <main
           className="main-panel"
@@ -229,10 +219,6 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
-        <RightPanel
-          collapsed={rightCollapsed}
-          onToggleCollapsed={() => setRightCollapsed((value) => !value)}
-        />
       </div>
       <PlayerBar />
       <Toasts />

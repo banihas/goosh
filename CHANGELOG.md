@@ -8,6 +8,19 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Zen mode:** distraction-free full-screen reading hides the app top bar, library rail, bottom player, reader toolbar, and page/chapter chrome across all Rosé Pine themes and widths. Enter from the reader toolbar or `F`; exit with Esc, the visible Exit Zen control, or the command palette. Keyboard, page-turn keys, horizontal wheel, and swipe navigation stay active.
+
+### Changed
+
+- **Book side drawer removed:** the persistent right-hand Book context panel and its reserved column are gone on every route, giving the reading and library surface the full width.
+- **Contents never covers the reading sheet:** Contents docks in-flow beside the page when the container is wide enough and opens as a dedicated full-width view on narrow widths. Pinned Contents stays coordinated with the in-flow panel, and bookmarks/highlights/export remain available in Contents.
+
+### Fixed
+
+- **Reader paged navigation:** horizontal wheel and touch swipe turn pages in single and two-page layouts without interrupting normal vertical reading.
+
 ## [0.62.0] - 2026-12-23
 
 ### Changed

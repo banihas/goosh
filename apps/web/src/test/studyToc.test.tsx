@@ -19,7 +19,6 @@ import {
   type TocEntry,
 } from '../types';
 import { useAppStore } from '../state/store';
-import { RightPanel } from '../components/RightPanel';
 import { ContentsToc } from '../components/ContentsToc';
 import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
 
@@ -286,8 +285,8 @@ describe('Contents study entry points', () => {
     useAppStore.setState(initial, true);
   });
 
-  it('desktop panel has no per-row study buttons and one header Study action scoped to the current chapter', async () => {
-    setDesktopState('c2', 'c2p1');
+  it('contents header has no per-row study buttons and one header Study action scoped to the current chapter', async () => {
+    const { book, chapters, toc, details } = setDesktopState('c2', 'c2p1');
     const panel = mount(
       createElement(
         MemoryRouter,
@@ -296,7 +295,19 @@ describe('Contents study entry points', () => {
           Fragment,
           null,
           createElement(LocationProbe),
-          createElement(RightPanel),
+          createElement(ContentsStudyHeader, {
+            countLabel: `${toc.length} entries`,
+            bookId: book.id,
+            contentHash: book.contentHash,
+            chapters,
+            figures: details.figures,
+            currentChapter: chapters[1],
+          }),
+          createElement(ContentsToc, {
+            tocItems: toc,
+            activeTocId: toc[1].id,
+            onNavigate: () => undefined,
+          }),
         ),
       ),
     );
@@ -331,7 +342,7 @@ describe('Contents study entry points', () => {
     ).toBe('true');
   });
 
-  it('desktop panel disables study for front matter with a short explanation', async () => {
+  it('contents header disables study for front matter with a short explanation', async () => {
     const { book, chapters, toc } = fixture();
     const frontChapter = chapter('c0', 'Preface', 0, [
       para('c0', 'c0p1', 'This preface explains how to use the book.', 1),
@@ -362,7 +373,14 @@ describe('Contents study entry points', () => {
       createElement(
         MemoryRouter,
         { initialEntries: ['/library'] },
-        createElement(RightPanel),
+        createElement(ContentsStudyHeader, {
+          countLabel: `${allToc.length} entries`,
+          bookId: book.id,
+          contentHash: book.contentHash,
+          chapters: allChapters,
+          figures: [],
+          currentChapter: frontChapter,
+        }),
       ),
     );
 

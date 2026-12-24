@@ -241,10 +241,12 @@ interface AppState {
   toasts: Toast[];
   importUi: ImportUiState;
   selectedBookId: string | null;
+  zenMode: boolean;
   init: () => Promise<void>;
   applySettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
   toggleSidebar: () => Promise<void>;
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>;
+  setZenMode: (enabled: boolean) => void;
   updateReaderSettings: (patch: Partial<ReaderSettings>) => Promise<void>;
   updateTextFilter: (patch: Partial<TextFilterSettings>) => Promise<void>;
   resetTextFilter: () => Promise<void>;
@@ -759,6 +761,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toasts: [],
   importUi: EMPTY_IMPORT_UI,
   selectedBookId: null,
+  zenMode: false,
 
   async init() {
     if (initStarted) return;
@@ -923,6 +926,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async setSidebarCollapsed(collapsed) {
     await get().applySettings({ sidebarCollapsed: collapsed });
+  },
+
+  setZenMode(enabled) {
+    set({ zenMode: enabled });
   },
 
   async updateReaderSettings(patch) {

@@ -8,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type TouchEvent as ReactTouchEvent,
 } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
@@ -41,6 +42,7 @@ import { ContentsToc } from '../components/ContentsToc';
 import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
 import { Icon } from '../components/Icons';
 import { ActionMenu, type MenuAction } from '../components/ui';
+import { contentsPresentationFor } from '../lib/readerContents';
 import {
   clearReaderCommandHandlers,
   setReaderCommandHandlers,
@@ -57,7 +59,7 @@ const SWATCH_VAR: Record<HighlightColor, string> = {
   violet: 'var(--highlight-violet)',
 };
 
-type PanelKind = 'contents' | 'appearance' | 'filter' | 'search';
+type PanelKind = 'appearance' | 'filter' | 'search';
 
 interface SelectionMenuState {
   paraId: string;
@@ -124,6 +126,8 @@ export function ReaderPage() {
   const details = useAppStore((s) => s.details);
   const settings = useAppStore((s) => s.settings);
   const narration = useAppStore((s) => s.narration);
+  const zenMode = useAppStore((s) => s.zenMode);
+  const setZenMode = useAppStore((s) => s.setZenMode);
   const setActiveBook = useAppStore((s) => s.setActiveBook);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const saveReadingPosition = useAppStore((s) => s.saveReadingPosition);
@@ -151,6 +155,10 @@ export function ReaderPage() {
   const [currentParagraphId, setCurrentParagraphId] = useState<string | null>(null);
   const [chapterReady, setChapterReady] = useState(false);
   const [openPanel, setOpenPanel] = useState<PanelKind | null>(null);
+  const [contentsOpen, setContentsOpen] = useState(() => reader.fixedContents);
+  const [readerWidth, setReaderWidth] = useState(() =>
+    typeof window === 'undefined' ? 1280 : window.innerWidth,
+  );
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
   const [highlightMenu, setHighlightMenu] = useState<HighlightMenuState | null>(null);
   const [highlightColor, setHighlightColor] = useState<HighlightColor>('amber');
@@ -163,7 +171,6 @@ export function ReaderPage() {
     start: number;
     end: number;
   } | null>(null);
-  const [clearDesk, setClearDesk] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [rulerY, setRulerY] = useState<number | null>(null);
   const [rulerBox, setRulerBox] = useState({ left: 0, width: 0 });
@@ -175,11 +182,19 @@ export function ReaderPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const contentsRef = useRef<HTMLElement>(null);
+  const readerPageRef = useRef<HTMLDivElement>(null);
+  const contentsWasOpenRef = useRef(contentsOpen);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const wheelTurnRef = useRef(0);
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const restoredRef = useRef<string | null>(null);
   const lastQueryRef = useRef<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const contentsMode = contentsPresentationFor(readerWidth, reader.showOriginal);
+  const canDockContents = contentsMode === 'docked';
 
   const activeChapter =
     chapters.find((c) => c.id === chapterId) ?? chapters[0] ?? null;
@@ -333,11 +348,55 @@ export function ReaderPage() {
     setCurrentParagraphId(null);
     setChapterReady(false);
     setOpenPanel(null);
+    setContentsOpen(useAppStore.getState().settings.reader.fixedContents);
     setSelectionMenu(null);
     setHighlightMenu(null);
     setRulerY(null);
     lastQueryRef.current = null;
   }, [bookId]);
+
+  // Leave Zen mode whenever the reader closes or switches books.
+  useEffect(
+    () => () => {
+      setZenMode(false);
+    },
+    [bookId, setZenMode],
+  );
+
+  // Track the reader container's width so Contents can dock only when the
+  // reading surface still has room; narrow widths use a dedicated view.
+  useEffect(() => {
+    const element = readerPageRef.current;
+    if (!element) return;
+    const update = () => {
+      const width = element.clientWidth || window.innerWidth;
+      setReaderWidth((previous) => (previous === width ? previous : width));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [bookId, chapterReady]);
+
+  // Keep the on-demand Contents state in sync with the pinned preference.
+  useEffect(() => {
+    setContentsOpen(reader.fixedContents);
+  }, [reader.fixedContents]);
+
+  // Focus the Contents view when it opens, and return focus on close.
+  useEffect(() => {
+    const wasOpen = contentsWasOpenRef.current;
+    contentsWasOpenRef.current = contentsOpen;
+    if (contentsOpen && !wasOpen) {
+      const raf = requestAnimationFrame(() => contentsRef.current?.focus());
+      return () => cancelAnimationFrame(raf);
+    }
+    return undefined;
+  }, [contentsOpen]);
 
   // Restore saved position (or deep-link query) once details are available.
   useEffect(() => {
@@ -810,6 +869,55 @@ export function ReaderPage() {
     requestAnimationFrame(() => lastTriggerRef.current?.focus());
   };
 
+  const closeContents = useCallback(
+    (restoreFocus = true) => {
+      setContentsOpen(false);
+      if (useAppStore.getState().settings.reader.fixedContents) {
+        void updateReaderSettings({ fixedContents: false });
+      }
+      if (restoreFocus) {
+        requestAnimationFrame(() => lastTriggerRef.current?.focus());
+      }
+    },
+    [updateReaderSettings],
+  );
+
+  const toggleContents = useCallback(
+    (trigger?: HTMLButtonElement | null) => {
+      if (trigger) lastTriggerRef.current = trigger;
+      setSelectionMenu(null);
+      setHighlightMenu(null);
+      if (contentsOpen) {
+        closeContents();
+      } else {
+        setOpenPanel(null);
+        setContentsOpen(true);
+      }
+    },
+    [closeContents, contentsOpen],
+  );
+
+  const enterZen = useCallback(() => {
+    setOpenPanel(null);
+    setContentsOpen(false);
+    setSelectionMenu(null);
+    setHighlightMenu(null);
+    setZenMode(true);
+  }, [setZenMode]);
+
+  const exitZen = useCallback(() => {
+    setZenMode(false);
+    if (useAppStore.getState().settings.reader.fixedContents) {
+      setContentsOpen(true);
+    }
+    requestAnimationFrame(() => lastTriggerRef.current?.focus());
+  }, [setZenMode]);
+
+  const toggleZenMode = useCallback(() => {
+    if (useAppStore.getState().zenMode) exitZen();
+    else enterZen();
+  }, [enterZen, exitZen]);
+
   useEffect(() => {
     if (!openPanel) return;
     const raf = requestAnimationFrame(() => panelRef.current?.focus());
@@ -829,6 +937,14 @@ export function ReaderPage() {
       setHighlightMenu(null);
     }
   };
+
+  const openContentsTarget = useCallback(
+    (chapterId: string, paragraphId: string) => {
+      applyJump(chapterId, paragraphId);
+      if (!canDockContents) closeContents();
+    },
+    [applyJump, canDockContents, closeContents],
+  );
 
   // Selection menu + highlight menu outside click / escape.
   useEffect(() => {
@@ -1050,17 +1166,27 @@ export function ReaderPage() {
     setHighlightMenu(null);
   }, []);
 
+  const toggleZenShortcut = useCallback(() => {
+    toggleZenMode();
+  }, [toggleZenMode]);
+
   // Register reader commands for the command palette.
   useEffect(() => {
     const handlers = {
-      openContents: () => togglePanelKind('contents'),
+      openContents: () => toggleContents(),
       openSearch: () => togglePanelKind('search'),
       openAppearance: () => togglePanelKind('appearance'),
       openTextFilter: () => togglePanelKind('filter'),
       togglePlay: () => void togglePlay(),
-      toggleClearDesk: () => setClearDesk((value) => !value),
-      openBookmarks: () => togglePanelKind('contents'),
-      openNotes: () => togglePanelKind('contents'),
+      toggleZenMode,
+      openBookmarks: () => {
+        setOpenPanel(null);
+        setContentsOpen(true);
+      },
+      openNotes: () => {
+        setOpenPanel(null);
+        setContentsOpen(true);
+      },
       openExport: () => setExportOpen(true),
       nextPage: () => goNext(),
       previousPage: () => goPrev(),
@@ -1072,8 +1198,10 @@ export function ReaderPage() {
     return () => clearReaderCommandHandlers(handlers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    toggleContents,
     togglePanelKind,
     togglePlay,
+    toggleZenMode,
     goNext,
     goPrev,
     updateReaderSettings,
@@ -1086,9 +1214,9 @@ export function ReaderPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
-        if (clearDesk) {
+        if (zenMode) {
           event.preventDefault();
-          setClearDesk(false);
+          exitZen();
           return;
         }
         if (selectionMenu || highlightMenu) {
@@ -1101,6 +1229,11 @@ export function ReaderPage() {
           event.preventDefault();
           setOpenPanel(null);
           requestAnimationFrame(() => lastTriggerRef.current?.focus());
+          return;
+        }
+        if (contentsOpen) {
+          event.preventDefault();
+          closeContents();
           return;
         }
         return;
@@ -1127,7 +1260,7 @@ export function ReaderPage() {
       const lower = key.toLowerCase();
       if (lower === 't') {
         event.preventDefault();
-        togglePanelKind('contents');
+        toggleContents();
       } else if (lower === 'a') {
         event.preventDefault();
         togglePanelKind('appearance');
@@ -1136,7 +1269,7 @@ export function ReaderPage() {
         togglePanelKind('search');
       } else if (lower === 'f') {
         event.preventDefault();
-        setClearDesk((value) => !value);
+        toggleZenShortcut();
       } else if (lower === 'j') {
         event.preventDefault();
         getAppStorePrevSentence();
@@ -1200,6 +1333,60 @@ export function ReaderPage() {
     );
     setRulerBox({ left, width });
     setRulerY(event.clientY);
+  };
+
+  // Horizontal trackpad wheel turns pages in paged layouts (and Zen mode).
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || effectiveLayout === 'continuous') return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      let direction = 0;
+      if (
+        Math.abs(event.deltaX) > Math.abs(event.deltaY) &&
+        Math.abs(event.deltaX) >= 18
+      ) {
+        direction = event.deltaX > 0 ? 1 : -1;
+      } else if (Math.abs(event.deltaY) >= 18) {
+        const atTop = element.scrollTop <= 1;
+        const atBottom =
+          element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+        if (event.deltaY > 0 && atBottom) direction = 1;
+        else if (event.deltaY < 0 && atTop) direction = -1;
+      }
+      if (direction === 0) return;
+      event.preventDefault();
+      const now = Date.now();
+      if (now - wheelTurnRef.current < 500) return;
+      wheelTurnRef.current = now;
+      if (direction > 0) goNext();
+      else goPrev();
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [chapterReady, effectiveLayout, goNext, goPrev]);
+
+  const handleTouchStart = (event: ReactTouchEvent<HTMLDivElement>) => {
+    if (effectiveLayout === 'continuous') {
+      touchStartRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (event: ReactTouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || effectiveLayout === 'continuous') return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+    if (dx < 0) goNext();
+    else goPrev();
   };
 
   if (!book) {
@@ -1322,7 +1509,7 @@ export function ReaderPage() {
         tocItems={tocItems}
         activeTocId={activeTocId}
         onNavigate={(entry) =>
-          applyJump(entry.targetChapterId, entry.targetParagraphId)
+          openContentsTarget(entry.targetChapterId, entry.targetParagraphId)
         }
       />
       {bookDetails.bookmarks.length > 0 ? (
@@ -1336,7 +1523,9 @@ export function ReaderPage() {
               <button
                 type="button"
                 className="toc-link"
-                onClick={() => applyJump(bookmark.chapterId, bookmark.paragraphId)}
+                onClick={() =>
+                  openContentsTarget(bookmark.chapterId, bookmark.paragraphId)
+                }
               >
                 {bookmark.label}
               </button>
@@ -1350,6 +1539,38 @@ export function ReaderPage() {
               </button>
             </div>
           ))}
+        </div>
+      ) : null}
+      {bookDetails.highlights.length > 0 ? (
+        <div className="reader-panel-section">
+          <h3>Highlights</h3>
+          <div className="context-annotation-list">
+            {bookDetails.highlights.map((highlight) => (
+              <button
+                key={highlight.id}
+                type="button"
+                className="context-annotation-item"
+                onClick={() =>
+                  openContentsTarget(highlight.chapterId, highlight.paragraphId)
+                }
+              >
+                <span
+                  className="annotation-swatch"
+                  style={{ background: SWATCH_VAR[highlight.color] }}
+                  aria-hidden="true"
+                />
+                <span className="annotation-snippet">
+                  {highlight.text}
+                  {highlight.note ? (
+                    <>
+                      <br />
+                      <em>Note: {highlight.note}</em>
+                    </>
+                  ) : null}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
       <div className="reader-panel-section">
@@ -1372,13 +1593,18 @@ export function ReaderPage() {
     '--reader-measure': `${reader.measure}ch`,
   } as CSSProperties;
 
-  const showDocked = reader.fixedContents;
   const readerMoreActions: MenuAction[] = [
     {
       key: 'filter',
       label: 'Text Filter',
       icon: 'filter',
       onSelect: () => togglePanelKind('filter'),
+    },
+    {
+      key: 'zen',
+      label: 'Enter Zen mode',
+      icon: 'maximize',
+      onSelect: enterZen,
     },
     {
       key: 'original',
@@ -1396,15 +1622,31 @@ export function ReaderPage() {
   ];
 
   return (
-    <div className="reader-page" data-clear-desk={clearDesk ? 'true' : 'false'}>
-      {clearDesk ? (
-        <button
-          type="button"
-          className="btn btn-tonal btn-sm clear-desk-exit"
-          onClick={() => setClearDesk(false)}
-        >
-          Show controls
-        </button>
+    <div
+      className="reader-page"
+      ref={readerPageRef}
+      data-zen={zenMode ? 'true' : 'false'}
+      data-contents-mode={contentsMode}
+    >
+      {zenMode ? (
+        <div className="reader-zen-bar">
+          <span className="reader-zen-status">
+            {effectiveLayout === 'continuous'
+              ? `${activeChapter.title} · Section ${activeChapterIndex + 1} of ${chapters.length}`
+              : `Page ${safePageIndex + 1} of ${pageCount}${effectiveLayout === 'two-page' ? ' · two-page spread' : ''}`}
+          </span>
+          <button
+            type="button"
+            className="reader-zen-exit"
+            aria-label="Exit Zen mode"
+            title="Exit Zen mode (Esc)"
+            onClick={exitZen}
+          >
+            <Icon name="close" size={16} />
+            <span>Exit Zen</span>
+            <kbd className="keycap">Esc</kbd>
+          </button>
+        </div>
       ) : null}
       <header className="reader-topbar">
         <div className="reader-title-group">
@@ -1425,10 +1667,10 @@ export function ReaderPage() {
           <button
             type="button"
             className="reader-tool has-tooltip"
-            aria-pressed={openPanel === 'contents'}
+            aria-pressed={contentsOpen}
             aria-label="Contents"
-            data-tooltip="Contents"
-            onClick={(event) => togglePanel('contents', event)}
+            data-tooltip="Contents (T)"
+            onClick={(event) => toggleContents(event.currentTarget)}
           >
             <Icon name="list" size={18} />
             <span className="tool-label">Contents</span>
@@ -1498,6 +1740,16 @@ export function ReaderPage() {
           >
             <Icon name="more" size={18} />
           </ActionMenu>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-label="Enter Zen mode"
+            data-tooltip="Zen mode (F)"
+            onClick={enterZen}
+          >
+            <Icon name="maximize" size={18} />
+            <span className="tool-label">Zen</span>
+          </button>
           <span className="reader-tool-divider" aria-hidden="true" />
           <button
             type="button"
@@ -1528,12 +1780,29 @@ export function ReaderPage() {
 
       <div
         className="reader-body"
-        data-docked={showDocked ? 'true' : 'false'}
+        data-contents={contentsOpen ? 'open' : 'closed'}
+        data-contents-mode={contentsMode}
         data-original={reader.showOriginal ? 'true' : 'false'}
         data-reader-theme={reader.theme}
       >
-        {showDocked ? (
-          <aside className="reader-docked" aria-label="Contents">
+        {contentsOpen ? (
+          <aside
+            className="reader-contents-pane"
+            aria-label="Contents"
+            ref={contentsRef}
+            tabIndex={-1}
+          >
+            <div className="reader-contents-head">
+              <h2>Contents</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close contents"
+                onClick={() => closeContents()}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
             <div className="reader-docked-panel">{contentsBody}</div>
           </aside>
         ) : null}
@@ -1550,6 +1819,8 @@ export function ReaderPage() {
           }}
           onScroll={handleScroll}
           onPointerMove={handlePointerMove}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
         >
           <article
             className="reader-sheet"
@@ -1764,30 +2035,6 @@ export function ReaderPage() {
               )}
             </div>
           </aside>
-        ) : null}
-
-        {openPanel === 'contents' ? (
-          <div
-            className="reader-panel"
-            role="dialog"
-            aria-modal="false"
-            aria-label="Contents"
-            ref={panelRef}
-            tabIndex={-1}
-          >
-            <div className="reader-panel-head">
-              <h2>Contents</h2>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close contents"
-                onClick={closePanel}
-              >
-                <Icon name="close" />
-              </button>
-            </div>
-            {contentsBody}
-          </div>
         ) : null}
 
         {openPanel === 'appearance' ? (

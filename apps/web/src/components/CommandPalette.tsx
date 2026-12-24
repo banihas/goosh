@@ -77,6 +77,7 @@ export function CommandPalette({
   const location = useLocation();
   const books = useAppStore((s) => s.books);
   const settings = useAppStore((s) => s.settings);
+  const zenMode = useAppStore((s) => s.zenMode);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const setLibraryPrefs = useAppStore((s) => s.setLibraryPrefs);
@@ -223,13 +224,13 @@ export function CommandPalette({
           onRun: handlers.togglePlay,
         },
         {
-          id: 'reader-clear-desk',
+          id: 'reader-zen-mode',
           group: 'Reader',
-          label: 'Toggle Clear desk',
-          subtitle: 'Hide chrome and focus on the page',
-          keywords: ['focus', 'zen', 'distraction'],
+          label: zenMode ? 'Exit Zen mode' : 'Enter Zen mode',
+          subtitle: 'Full-screen reading without app chrome',
+          keywords: ['focus', 'clear desk', 'distraction', 'fullscreen'],
           shortcut: 'F',
-          onRun: handlers.toggleClearDesk,
+          onRun: handlers.toggleZenMode,
         },
         {
           id: 'reader-bookmarks',
@@ -470,6 +471,7 @@ export function CommandPalette({
     navigate,
     onOpenShortcuts,
     settings.sidebarCollapsed,
+    zenMode,
     setLibraryPrefs,
     toggleSidebar,
     toast,

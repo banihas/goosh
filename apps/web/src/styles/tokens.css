@@ -115,8 +115,6 @@
   --player-h: 76px;
   --sidebar-w: 280px;
   --sidebar-collapsed-w: 72px;
-  --right-w: 304px;
-  --right-collapsed-w: 56px;
 
   /* Surface roles (resolve against the active Rosé Pine theme) */
   --card-bg: var(--panel-low);

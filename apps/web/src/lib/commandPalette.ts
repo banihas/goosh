@@ -72,7 +72,11 @@ export const SHORTCUT_HELP_ENTRIES: ShortcutHelpEntry[] = [
     description: 'Move narration to the previous sentence',
   },
   { group: 'Reader', keys: ['K'], description: 'Move narration to the next sentence' },
-  { group: 'Reader', keys: ['F'], description: 'Toggle Clear desk (hide reader chrome)' },
+  {
+    group: 'Reader',
+    keys: ['F'],
+    description: 'Toggle Zen mode (distraction-free reading, hides chrome)',
+  },
   { group: 'Reader', keys: ['T'], description: 'Open or close Contents' },
   { group: 'Reader', keys: ['A'], description: 'Open Appearance settings' },
   { group: 'Reader', keys: ['/'], description: 'Search in this book' },
@@ -86,7 +90,7 @@ export const SHORTCUT_HELP_ENTRIES: ShortcutHelpEntry[] = [
   {
     group: 'Reader',
     keys: ['Esc'],
-    description: 'Exit Clear desk or close Contents',
+    description: 'Exit Zen mode or close Contents',
   },
   {
     group: 'General',

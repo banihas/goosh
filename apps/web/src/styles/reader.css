@@ -24,6 +24,58 @@
   z-index: 25;
 }
 
+.reader-zen-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.reader-zen-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-zen-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  opacity: 0.72;
+  transition: opacity var(--motion-fast) var(--ease-settle),
+    background var(--motion-fast) var(--ease-settle),
+    color var(--motion-fast) var(--ease-settle);
+}
+
+.reader-zen-exit:hover,
+.reader-zen-exit:focus-visible {
+  opacity: 1;
+  color: var(--text);
+  background: var(--panel-high);
+}
+
+.reader-zen-exit .keycap {
+  min-height: 20px;
+  font-size: 10px;
+}
+
 .reader-title-group {
   min-width: 0;
   flex: 1 1 auto;
@@ -126,7 +178,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.reader-docked {
+.reader-contents-pane {
   display: none;
   min-height: 0;
   overflow-y: auto;
@@ -135,18 +187,55 @@
   padding: 14px 8px 24px;
 }
 
+.reader-contents-pane:focus {
+  outline: none;
+}
+
+.reader-contents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 10px;
+}
+
+.reader-contents-head h2 {
+  font-size: 18px;
+}
+
 .reader-docked-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-@container (min-width: 640px) {
-  .reader-body[data-docked='true'] {
-    grid-template-columns: 240px minmax(0, 1fr);
+/* Narrow containers: Contents replaces the reading surface full-width. */
+.reader-body[data-contents='open'] .reader-contents-pane {
+  display: block;
+  grid-column: 1 / -1;
+  border-inline-end: 0;
+  padding: 14px 16px 32px;
+}
+
+.reader-body[data-contents='open'] .reader-main-scroll,
+.reader-body[data-contents='open'] .reader-original {
+  display: none;
+}
+
+/* Wide containers: Contents docks in-flow beside the reading surface. */
+@container (min-width: 880px) {
+  .reader-body[data-contents='open'] {
+    grid-template-columns: 244px minmax(0, 1fr);
   }
 
-  .reader-body[data-docked='true'] .reader-docked {
+  .reader-body[data-contents='open'] .reader-contents-pane {
+    display: block;
+    grid-column: 1;
+    border-inline-end: 1px solid var(--hairline);
+    padding: 14px 8px 24px;
+  }
+
+  .reader-body[data-contents='open'] .reader-main-scroll {
     display: block;
   }
 }
@@ -157,10 +246,6 @@
   .reader-body[data-original='true'] {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
   }
-
-  .reader-body[data-original='true'][data-docked='true'] {
-    grid-template-columns: 220px minmax(0, 1fr) minmax(260px, 320px);
-  }
 }
 
 @container (max-width: 819px) {
@@ -168,13 +253,48 @@
     display: none;
   }
 
-  .reader-body[data-original='true'] .reader-docked {
-    display: none;
-  }
-
   .reader-body[data-original='true'] .reader-original {
     grid-column: 1 / -1;
     border-inline-start: 0;
+  }
+}
+
+/* Contents + original page: dedicated view until there is room for three
+   columns (matching CONTENTS_DOCK_MIN_WIDTH_ORIGINAL). */
+@container (min-width: 880px) {
+  .reader-body[data-original='true'][data-contents='open'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reader-body[data-original='true'][data-contents='open'] .reader-contents-pane {
+    grid-column: 1 / -1;
+    border-inline-end: 0;
+    padding: 14px 16px 32px;
+  }
+
+  .reader-body[data-original='true'][data-contents='open'] .reader-main-scroll,
+  .reader-body[data-original='true'][data-contents='open'] .reader-original {
+    display: none;
+  }
+}
+
+@container (min-width: 1160px) {
+  .reader-body[data-original='true'][data-contents='open'] {
+    grid-template-columns: 240px minmax(0, 1fr) minmax(260px, 320px);
+  }
+
+  .reader-body[data-original='true'][data-contents='open'] .reader-contents-pane {
+    grid-column: 1;
+    border-inline-end: 1px solid var(--hairline);
+    padding: 14px 8px 24px;
+  }
+
+  .reader-body[data-original='true'][data-contents='open'] .reader-main-scroll {
+    display: block;
+  }
+
+  .reader-body[data-original='true'][data-contents='open'] .reader-original {
+    display: flex;
   }
 }
 
@@ -210,6 +330,17 @@
 
 .reader-sheet[data-layout='single'] {
   max-width: 860px;
+}
+
+/* Compact container: keep two-page spreads fitting when Contents docks. */
+@container (max-width: 1099px) {
+  .reader-sheet[data-layout='two-page'] {
+    padding: 26px 22px 36px;
+  }
+
+  .reader-sheet[data-layout='two-page'] .reader-columns[data-columns='2'] {
+    gap: 28px;
+  }
 }
 
 .reader-sheet-inner {
@@ -1020,6 +1151,55 @@
 
 .reader-panel .context-toc {
   max-height: 46vh;
+}
+
+.reader-contents-pane .context-toc {
+  max-height: none;
+}
+
+.reader-contents-pane .context-annotation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reader-contents-pane .context-annotation-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-height: var(--target);
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  width: 100%;
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  transition: background var(--motion-fast) var(--ease-settle);
+}
+
+.reader-contents-pane .context-annotation-item:hover {
+  background: var(--panel-high);
+}
+
+.reader-contents-pane .annotation-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-top: 4px;
+  flex: none;
+}
+
+.reader-contents-pane .annotation-snippet {
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .reader-panel .context-section-head h3 {

@@ -186,15 +186,17 @@ web
 - **Bookplate:** deterministic typographic fallback cover (monogram + title +
   author on chalk or ink) used when no rendered page-1 cover exists.
 - **Contents leaf:** the contents/highlights/bookmarks/notes panel styled as a
-  paper leaf with an active notch; fixed TOC opens it as a docked column on
-  wide web and a modal drawer on narrow layouts.
+  paper leaf with an active notch; it docks in-flow beside the page on wide
+  web and opens as a dedicated full-width view on narrow layouts so it never
+  covers reading content.
 - **Reading depth:** reading mode (paginated or continuous scroll), reading
   spacing/width controls, and the optional reading ruler are device-local
   preferences; continuous scroll tracks paragraph/charOffset position while
   keeping listening ribbon, highlights, search, bookmarks, and notes aligned.
-- **Listening ribbon / Clear desk:** the page-edge voice ribbon marks the
-  persisted listening anchor and opens a compact transport; Clear desk hides
-  chrome until the top/bottom edge, Esc, or F reveals it.
+- **Listening ribbon / Zen mode:** the page-edge voice ribbon marks the
+  persisted listening anchor and opens a compact transport; Zen mode hides the
+  app shell and reader chrome around the page, and exits with Esc, F, the exit
+  control, or the command palette.
 - **Voice source:** the active narration engine, shown as a chip:
   `Device voice · offline`, `Chrome · online`, `ElevenLabs · online`, or
   `OpenRouter · online`.

@@ -12,10 +12,11 @@ reading page and the surrounding chrome together. One graphic system: the
 bookplate page and monogram. No mascots, no glassmorphism, no gradients, no
 neon glow, no heavy shadows, no texture behind running text.
 
-**Web shell.** Three quiet panels on the chrome backdrop: the library rail
-(280 px, collapses to 72 px), the main reading/library surface, and a compact
-book context panel (304 px, collapses to 56 px; collapsed by default on Home
-and Reader so the page and hero lead). Surfaces are flat and hairline-separated
+**Web shell.** Two quiet panels on the chrome backdrop: the library rail
+(280 px, collapses to 72 px) and the main reading/library surface. The reader
+shows Contents in-flow beside the page when the container is wide enough, and
+as a dedicated full-width view on narrow widths; Contents never covers the
+reading sheet. Surfaces are flat and hairline-separated
 — no nested cards, no one-sided accent stripes, no radial hero glows. Home
 leads with one featured book, its resume/read action, and a compact chapter
 list; repeated "continue listening"/shelf blocks and competing header buttons
@@ -32,7 +33,7 @@ The Flutter client's tokens live in `lib/ui/theme.dart` (`PageVoiceBrand`,
 `PageVoiceBookplates`); the React web lead ports the same Margin tokens to
 `apps/web/src/styles/tokens.css` and adds the web type scale (`--text-xs`
 through `--text-3xl`) and shell geometry (`--topbar-h`, `--player-h`,
-`--sidebar-w`, `--right-w`). The Tauri desktop app embeds the React web build
+`--sidebar-w`). The Tauri desktop app embeds the React web build
 and shares those tokens (including the window background). Widgets/components
 use the semantic roles; raw color literals and ad-hoc font sizes belong
 nowhere else.
@@ -150,10 +151,13 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
   `BackdropFilter`; it collapses to a 72 px icon rail whose toggle is
   keyboard-focusable, 44 pt, subtle at rest, emphasized on hover/focus, and
   labelled (`Collapse sidebar` / `Expand sidebar`).
-- The right context panel is a compact flat summary (72×96 cover, title,
-  author, progress, plain meta line, Resume/Listen/queue actions, expandable
-  description) followed by hairline-separated Contents and Annotations
-  sections; it uses no nested cards or pill clusters.
+- Reader Contents is a flat in-flow column with a header Study action,
+  active-section TOC, bookmarks, highlights, and annotation export; the pinned
+  Contents preference keeps it docked beside the page on wide windows. On
+  narrow windows it becomes a full-width contents view rather than an overlay.
+- Zen mode hides the app top bar, library rail, bottom player, reader toolbar,
+  and page/chapter navigation while keeping the reading sheet and a minimal
+  exit control; Esc, F, the exit control, and the command palette toggle it.
 - Segmented controls are borderless groups of 44 px rounded buttons; the
   active segment uses the selected tint and an inset accent ring rather than
   a wrapper card. Settings use underline tabs and flat hairline-separated
@@ -186,9 +190,10 @@ for text and 3:1 for the ribbon. Rendered page-1 covers remain preferred.
   hint), grouped title/author/progress, theme swatches (button + selected +
   label), TOC rows (button + selected + label), page navigation (button +
   enabled/disabled), and reader transport controls.
-- Keyboard in the reader: arrows/PageUp/PageDown, Escape (closes contents /
-  fixed TOC), and Space play/pause when focus is not inside editable or
-  selection text (`EditableText`), preserving arrow navigation and copy.
+- Keyboard in the reader: arrows/PageUp/PageDown, horizontal wheel/swipe page
+  turns in paged layouts, Escape (exits Zen mode, closes contents / fixed TOC),
+  and Space play/pause when focus is not inside editable or selection text
+  (`EditableText`), preserving arrow navigation and copy.
 - Screen titles, sheet/dialog titles, and the reader chapter running head carry
   header semantics. Sliders merge a label + visible value + slider role;
   switches pair with labels. Inline errors, import progress, search results,
