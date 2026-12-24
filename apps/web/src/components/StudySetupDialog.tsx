@@ -22,13 +22,6 @@ import { Modal } from './ui';
 
 const LENGTH_OPTIONS = [5, 8, 10] as const;
 
-function runtimeCapabilitiesLabel(capabilities: StudyRuntimeCapabilities): string {
-  const labels = capabilities.availableLanguages.map(
-    (language) => STUDY_CODING_LANGUAGE_META[language].label,
-  );
-  return labels.length > 0 ? labels.join(', ') : 'no installed code runtimes';
-}
-
 export interface StudySetupDialogProps {
   open: boolean;
   onClose: () => void;
@@ -256,6 +249,11 @@ export function StudySetupDialog({
             ? `Questions on “${chapter.title}” only.`
             : `Questions on every chapter up to and including “${chapter.title}”. Material is chosen from across those chapters to fit the length limit.`}
         </p>
+        <p className="muted small study-setup-provider">
+          Questions are written by your configured Study LLM provider
+          {studySettings.model ? ` (${studySettings.model})` : ''} at{' '}
+          {studySettings.providerBaseUrl}. No offline question bank is used.
+        </p>
         {!studyableChapter ? (
           <p className="study-setup-issue" role="status">
             Front matter is not studyable. Open a chapter to start a check.
@@ -325,24 +323,24 @@ export function StudySetupDialog({
               <span>
                 <strong>Include hands-on coding</strong>
                 <span className="study-coding-toggle-hint">
-                  Mix a small coding exercise into the check when this material
-                  contains code.
+                  Prioritize hands-on coding when this material contains code.
+                  Coding exercises appear first and fill at least half the check.
                 </span>
               </span>
             </label>
             {includeCoding ? (
               <p className="muted small study-setup-runner-note">
                 {capabilities
-                  ? `Code runs locally on this device with: ${
-                      allowedForScope.length > 0
-                        ? allowedForScope
-                            .map(
-                              (language) =>
-                                STUDY_CODING_LANGUAGE_META[language].label,
-                            )
-                            .join(', ')
-                        : runtimeCapabilitiesLabel(capabilities)
-                    }. The provider is used only to write questions.`
+                  ? allowedForScope.length > 0
+                    ? `Code runs locally on this device with: ${allowedForScope
+                        .map(
+                          (language) =>
+                            STUDY_CODING_LANGUAGE_META[language].label,
+                        )
+                        .join(', ')}. The configured Study LLM provider is used only to write questions.`
+                    : hasUnsupportedCodeLanguage
+                      ? 'This build has no local runner for the material’s code, so questions stay objective. The configured Study LLM provider is used only to write questions.'
+                      : `No local coding language was identified in the material, so questions stay objective. The configured Study LLM provider is used only to write questions.`
                   : 'Checking which local code runners are available…'}
               </p>
             ) : null}

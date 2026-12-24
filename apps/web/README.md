@@ -141,14 +141,21 @@ prefaces, indexes, and references is never studyable and is excluded from
 takeaways are carried into the prompt as the question blueprint, and questions
 adapt to narrative material as multiple-choice, true-false, or short-answer.
 
-When a chapter contains code or programming instruction, Chapter Check mixes a
-small number of hands-on coding exercises into the objective questions
-(1 for a 5-question check, up to 2 for 8/10). TypeScript material prefers
-TypeScript (or JavaScript). Coding generation retries and repairs the exercise
-locally; if no valid exercise can be produced, the check reports the error
-instead of silently dropping it. Settings → Study holds the single provider
-URL/model/API key; the provider is only called to write questions, explain
-answers, and review a submitted solution when explicitly requested.
+When a chapter contains code or programming instruction and hands-on coding is
+enabled, Chapter Check prioritizes hands-on coding exercises: at least half of
+the requested questions (rounded up; 3 of 5, 4 of 8, 5 of 10) are coding and
+appear first, with objective questions covering the remaining slots and
+author-stated objectives. Prose-only material gets no coding questions. Allowed
+coding languages come only from the code blocks or code-like passages in the
+selected material, with TypeScript ranked before JavaScript when both fit and
+no substitution when the material's language is unsupported locally. Coding
+generation retries and repairs the exercise locally; if no valid exercise can be
+produced, the check reports the error instead of silently dropping it. After a
+check is submitted, every answered or unanswered question shows its solution,
+explanation, and source link automatically. Settings → Study holds the single
+provider URL/model/API key; the provider is only called to write questions,
+give optional feedback, and review a submitted solution when explicitly
+requested.
 
 - **Runners:** JavaScript, TypeScript, Python, and SQL run locally in disposable
   Web Workers. Go and Rust are unavailable in a plain browser and only run in

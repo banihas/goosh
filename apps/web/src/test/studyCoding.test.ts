@@ -30,6 +30,7 @@ import {
   allowedCodingLanguagesForScope,
   analyzeStudyContextCode,
   buildDesktopRuntimeCapabilities,
+  codingTargetForCount,
   detectCodingLanguages,
   getStudyRuntimeCapabilities,
   STUDY_CODING_LANGUAGE_META,
@@ -382,7 +383,7 @@ describe('coding prompt planning and parsing', () => {
     expect(detectCodingLanguages(GO_CODE)).toContain('go');
     expect(
       allowedCodingLanguagesForScope(BROWSER_STUDY_CODING_LANGUAGES, code),
-    ).toContain('python');
+    ).toEqual(['python']);
   });
 
   it('asks for no coding when material has no code or the toggle is off', () => {
@@ -410,9 +411,10 @@ describe('coding prompt planning and parsing', () => {
     });
     const prompt = messages[1].content;
     expect(prompt).toContain('"type": "coding"');
-    expect(prompt).toContain('Include 1 coding exercise');
+    expect(prompt).toContain('Include 3 coding exercises and 2 objective questions');
+    expect(prompt).toContain('Hands-on coding is the priority');
     expect(prompt).toContain('Allowed coding languages for this reader');
-    expect(prompt).toContain('python, javascript, typescript, sql');
+    expect(prompt).toContain("Allowed coding languages for this reader's runtime: python.");
     expect(prompt).toContain('Prefer python');
     expect(prompt).toContain('"hidden": true');
     expect(prompt).toContain('schemaSql');
@@ -423,8 +425,146 @@ describe('coding prompt planning and parsing', () => {
       includeCoding: true,
       availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
     });
-    expect(larger[1].content).toContain('Include 2 coding exercises');
-    expect(larger[1].content).toContain('6 objective questions');
+    expect(larger[1].content).toContain('Include 4 coding exercises and 4 objective questions');
+
+    const largest = buildStudyGenerationMessages(codeContext(), 10, {
+      includeCoding: true,
+      availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
+    });
+    expect(largest[1].content).toContain('Include 5 coding exercises and 5 objective questions');
+  });
+
+  it('keeps coding targets at least half the requested questions', () => {
+    expect([2, 3, 5, 8, 10].map(codingTargetForCount)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+  });
+
+  it('restricts allowed languages to the code and ignores incidental prose mentions', () => {
+    const tsCode = `interface User {
+  id: number;
+  name: string;
+}
+
+function greet(user: User): string {
+  return 'Hello ' + user.name;
+}
+
+console.log(greet({ id: 1, name: 'Ada' }));
+`;
+    const chapters = [
+      chapter('c1', 'Typed Functions', 0, [
+        para(
+          'c1',
+          'c1p1',
+          'TypeScript adds static types to JavaScript. Python programmers often reach for print() and def, but this chapter uses interfaces and type annotations.',
+          'body',
+        ),
+        para('c1', 'c1p2', tsCode, 'code'),
+      ]),
+    ];
+    const context = buildStudyContext({
+      chapters,
+      targetChapterId: 'c1',
+      scope: 'chapter',
+    });
+    const analysis = analyzeStudyContextCode(context);
+    expect(analysis.hasCode).toBe(true);
+    expect(analysis.detectedLanguages[0]).toBe('typescript');
+    expect(analysis.detectedLanguages).not.toContain('python');
+    const allowed = allowedCodingLanguagesForScope(
+      BROWSER_STUDY_CODING_LANGUAGES,
+      analysis,
+    );
+    expect(allowed[0]).toBe('typescript');
+    expect(allowed).not.toContain('python');
+
+    const prompt = buildStudyGenerationMessages(context, 5, {
+      includeCoding: true,
+      availableLanguages: BROWSER_STUDY_CODING_LANGUAGES,
+    })[1].content;
+    expect(prompt).toContain(
+      "Allowed coding languages for this reader's runtime: typescript",
+    );
+    expect(prompt).not.toContain(
+      "Allowed coding languages for this reader's runtime: python",
+    );
+    expect(prompt).toContain('Prefer typescript');
+
+    const parsed = parseStudyQuestions(
+      JSON.stringify({
+        questions: [
+          {
+            ...validCodingRecord,
+            language: 'python',
+            prompt: 'Disallowed Python exercise.',
+            sourceParagraphId: 'c1p2',
+          },
+          {
+            ...validCodingRecord,
+            language: 'javascript',
+            prompt: 'JavaScript exercise promoted to TypeScript.',
+            sourceParagraphId: 'c1p2',
+          },
+          {
+            ...validCodingRecord,
+            language: 'typescript',
+            prompt: 'TypeScript exercise for the chapter.',
+            sourceParagraphId: 'c1p2',
+          },
+        ],
+      }),
+      context,
+      {
+        nextQuestionId: (() => {
+          let index = 0;
+          return () => `q-${++index}`;
+        })(),
+        allowedCodingLanguages: allowed,
+        maxCoding: 3,
+      },
+    );
+    expect(parsed.questions.map((question) => question.type)).toEqual([
+      'coding',
+      'coding',
+    ]);
+    expect(
+      parsed.questions.every(
+        (question) =>
+          question.type === 'coding' && question.language === 'typescript',
+      ),
+    ).toBe(true);
+    expect(parsed.dropped).toEqual([
+      {
+        index: 0,
+        reason: 'invalid-question',
+        type: 'coding',
+        sourceParagraphId: 'c1p2',
+      },
+    ]);
+
+    const proseOnly = buildStudyContext({
+      chapters: [
+        chapter('c1', 'A Prose Mention', 0, [
+          para(
+            'c1',
+            'c1p1',
+            'In Python, print() writes to standard output and def defines a function. This chapter compares several languages in prose.',
+            'body',
+          ),
+        ]),
+      ],
+      targetChapterId: 'c1',
+      scope: 'chapter',
+    });
+    const proseAnalysis = analyzeStudyContextCode(proseOnly);
+    expect(proseAnalysis.hasCode).toBe(false);
+    expect(
+      allowedCodingLanguagesForScope(
+        BROWSER_STUDY_CODING_LANGUAGES,
+        proseAnalysis,
+      ),
+    ).toEqual([]);
   });
 
   it('skips coding when the material language is unavailable in this runtime', () => {
@@ -612,6 +752,13 @@ describe('coding generation validation, repair, and fill', () => {
 
   it('validates the reference and repairs once with the model', async () => {
     const { runner, run } = fakeRunner((code) => code.includes('FIXED'));
+    const fixedSecond = {
+      ...validCodingRecord,
+      title: 'Multiply two numbers',
+      prompt: 'Multiply two input integers and print the product.',
+      referenceSolution:
+        'a, b = map(int, input().split())\nprint(a * b) # FIXED',
+    };
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const prompt = generationPrompt(init);
       expect(prompt).not.toContain('sk-generation-secret');
@@ -628,7 +775,7 @@ describe('coding generation validation, repair, and fill', () => {
       }
       if (prompt.includes('Use only the coding question type')) {
         return completion(
-          JSON.stringify({ questions: [validCodingRecord] }),
+          JSON.stringify({ questions: [validCodingRecord, fixedSecond] }),
         );
       }
       return completion(
@@ -642,13 +789,14 @@ describe('coding generation validation, repair, and fill', () => {
     expect(assessment.generatorVersion).toBe(STUDY_GENERATOR_VERSION);
     expect(STUDY_GENERATOR_VERSION).not.toBe('study-foundation-1');
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(3);
     const coding = assessment.questions.find(
       (question): question is StudyCodingQuestion => question.type === 'coding',
     );
     expect(coding).toBeDefined();
     expect(coding?.referenceSolution).toContain('FIXED');
     expect(assessment.questions).toHaveLength(3);
+    expect(assessment.questions[0].type).toBe('coding');
     const prompts = fetchMock.mock.calls.map((call) =>
       generationPrompt(call[1] as RequestInit | undefined),
     );
@@ -684,7 +832,9 @@ describe('coding generation validation, repair, and fill', () => {
 
     await expect(
       generateStudyAssessment(
-        generationInput(fetchMock as unknown as typeof fetch, runner),
+        generationInput(fetchMock as unknown as typeof fetch, runner, {
+          count: 2,
+        }),
       ),
     ).rejects.toMatchObject({
       code: 'coding-unavailable',
@@ -719,6 +869,16 @@ describe('coding generation validation, repair, and fill', () => {
                 referenceSolution:
                   'a, b = map(int, input().split())\nprint(a + b) # BROKEN',
               },
+              {
+                ...validCodingRecord,
+                title: 'Third exercise',
+                prompt: 'Third exercise with a valid reference.',
+              },
+              {
+                ...validCodingRecord,
+                title: 'Fourth exercise',
+                prompt: 'Fourth exercise with a valid reference.',
+              },
             ],
           }),
         );
@@ -745,7 +905,7 @@ describe('coding generation validation, repair, and fill', () => {
     expect(assessment.questions).toHaveLength(8);
     expect(
       assessment.questions.filter((question) => question.type === 'coding'),
-    ).toHaveLength(1);
+    ).toHaveLength(3);
     expect(
       assessment.questions.some(
         (question) =>
@@ -758,7 +918,8 @@ describe('coding generation validation, repair, and fill', () => {
         (question) => question.prompt === 'Broken second exercise',
       ),
     ).toBe(false);
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(assessment.questions[0].type).toBe('coding');
+    expect(run).toHaveBeenCalledTimes(4);
   });
 
   it('does not run a code runner when coding is disabled', async () => {
@@ -1814,7 +1975,15 @@ console.log(greet(current));
         (match) => match[1],
       );
       if (requestPrompt.includes('Use only the coding question type')) {
-        return completion(JSON.stringify({ questions: [tsCodingRecord] }));
+        return completion(
+          JSON.stringify({
+            questions: [1, 2, 3].map((index) => ({
+              ...tsCodingRecord,
+              title: `Greet a typed user ${index}`,
+              prompt: `Read a name and print greeting ${index}.`,
+            })),
+          }),
+        );
       }
       return completion(
         JSON.stringify({ questions: objectiveRecords(4, ids[0] ?? 's1') }),
@@ -1828,9 +1997,18 @@ console.log(greet(current));
     );
     expect(coding).toBeDefined();
     expect(coding?.language).toBe('typescript');
-    expect(coding?.title).toBe('Greet a typed user');
-    expect(coding?.tests.map((test) => test.hidden)).toEqual([false]);
     expect(assessment.questions).toHaveLength(5);
+    expect(
+      assessment.questions.map((question) => question.type),
+    ).toEqual(['coding', 'coding', 'coding', 'multiple-choice', 'true-false']);
+    expect(
+      assessment.questions
+        .filter(
+          (question): question is StudyCodingQuestion =>
+            question.type === 'coding',
+        )
+        .every((question) => question.language === 'typescript'),
+    ).toBe(true);
   });
 
   it('retries malformed and objective-only coding output with a focused code prompt and succeeds', async () => {
@@ -1855,7 +2033,20 @@ console.log(greet(current));
         }
         expect(prompt).toContain('Focus on the supplied code-bearing material');
         expect(prompt).toContain('[s2] def add(a, b):');
-        return completion(JSON.stringify({ questions: [validCodingRecord] }));
+        return completion(
+          JSON.stringify({
+            questions: [
+              validCodingRecord,
+              {
+                ...validCodingRecord,
+                title: 'Multiply two numbers',
+                prompt: 'Multiply two input integers and print the product.',
+                referenceSolution:
+                  'a, b = map(int, input().split())\nprint(a * b)',
+              },
+            ],
+          }),
+        );
       }
       expect(prompt).toContain('Never write coding exercises');
       return completion(
@@ -1867,11 +2058,126 @@ console.log(greet(current));
     );
     expect(codingAttempts).toBe(3);
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(2);
     expect(assessment.questions).toHaveLength(3);
-    expect(assessment.questions.some((question) => question.type === 'coding')).toBe(
-      true,
+    expect(assessment.questions[0].type).toBe('coding');
+    expect(assessment.questions[1].type).toBe('coding');
+  });
+
+  it('generates TypeScript exercises for a TypeScript chapter with an incidental Python mention', async () => {
+    const tsCode = `interface User {
+  id: number;
+  name: string;
+}
+
+function greet(user: User): string {
+  return 'Hello ' + user.name;
+}
+console.log(greet({ id: 1, name: 'Ada' }));
+`;
+    const chapters = [
+      chapter('c1', 'Typed Functions', 0, [
+        para(
+          'c1',
+          'c1p1',
+          'TypeScript adds static types to JavaScript. Python programmers often reach for print() and def, but this chapter uses interfaces and type annotations.',
+          'body',
+        ),
+        para('c1', 'c1p2', tsCode, 'code'),
+        para(
+          'c1',
+          'c1p3',
+          'Call greet with a User and it returns a greeting.',
+          'body',
+        ),
+      ]),
+    ];
+    const tsCodingRecord = {
+      ...validCodingRecord,
+      language: 'typescript',
+      title: 'Greet a typed user',
+      prompt: 'Read a name and print a greeting.',
+      starterCode: 'const name = "";',
+      referenceSolution: 'console.log("Hello " + name);',
+      tests: [
+        {
+          name: 'Sample',
+          input: 'Ada\n',
+          expectedOutput: 'Hello Ada\n',
+          hidden: false,
+        },
+      ],
+      sourceParagraphId: 'c1p2',
+    };
+    const pythonCodingRecord = {
+      ...validCodingRecord,
+      language: 'python',
+      title: 'Wrong language exercise',
+      prompt: 'Print a greeting from Python.',
+      sourceParagraphId: 'c1p2',
+    };
+    let codingAttempts = 0;
+    const prompts: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const prompt = generationPrompt(init);
+      prompts.push(prompt);
+      const ids = [...prompt.matchAll(/^\[(s\d+)\] /gm)].map(
+        (match) => match[1],
+      );
+      if (prompt.includes('Use only the coding question type')) {
+        codingAttempts += 1;
+        if (codingAttempts === 1) {
+          return completion(
+            JSON.stringify({ questions: [pythonCodingRecord] }),
+          );
+        }
+        return completion(
+          JSON.stringify({
+            questions: [1, 2, 3].map((index) => ({
+              ...tsCodingRecord,
+              title: `Greet a typed user ${index}`,
+              prompt: `Read a name and print greeting ${index}.`,
+            })),
+          }),
+        );
+      }
+      return completion(
+        JSON.stringify({ questions: objectiveRecords(4, ids[0] ?? 's1') }),
+      );
+    });
+    const { runner } = fakeRunner();
+    const assessment = await generateStudyAssessment(
+      generationInput(fetchMock as unknown as typeof fetch, runner, {
+        chapters,
+        count: 5,
+      }),
     );
+    expect(codingAttempts).toBe(2);
+    const allowedPrompt = prompts.find((prompt) =>
+      prompt.includes('Use only the coding question type'),
+    );
+    expect(allowedPrompt).toContain(
+      "Allowed coding languages for this reader's runtime: typescript",
+    );
+    expect(allowedPrompt).not.toContain(
+      "Allowed coding languages for this reader's runtime: python",
+    );
+    expect(assessment.questions).toHaveLength(5);
+    expect(assessment.questions.map((question) => question.type)).toEqual([
+      'coding',
+      'coding',
+      'coding',
+      'multiple-choice',
+      'true-false',
+    ]);
+    expect(
+      assessment.questions
+        .slice(0, 3)
+        .every(
+          (question) =>
+            question.type === 'coding' && question.language === 'typescript',
+        ),
+    ).toBe(true);
   });
 
   it('keeps code-bearing items and a coding-eligible chunk in long Everything up to here scopes', () => {

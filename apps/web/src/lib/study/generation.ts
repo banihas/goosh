@@ -117,6 +117,14 @@ function planStudyGeneration(
 ): StudyGenerationPlan {
   const analysis = analyzeStudyContextCode(context);
   const available = options.availableLanguages ?? BROWSER_STUDY_CODING_LANGUAGES;
+  if (options.codingOnly) {
+    const allowedCodingLanguages = [...new Set(available)];
+    return {
+      analysis,
+      allowedCodingLanguages,
+      codingTarget: allowedCodingLanguages.length > 0 ? count : 0,
+    };
+  }
   const allowedCodingLanguages =
     options.includeCoding === false
       ? []
@@ -205,7 +213,7 @@ export function buildStudyGenerationMessages(
   const shape = codingOnly
     ? CODING_JSON_SHAPE
     : includeCoding
-      ? `${OBJECTIVE_JSON_SHAPE},\n${CODING_JSON_SHAPE}`
+      ? `${CODING_JSON_SHAPE},\n${OBJECTIVE_JSON_SHAPE}`
       : OBJECTIVE_JSON_SHAPE;
 
   const objectiveRules = `- Every question must include type, prompt, explanation, and sourceParagraphId. sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1). The citation legend maps each short id to its real paragraph or figure id. Never invent an id, and return the short id rather than the real paragraph id.
@@ -220,15 +228,17 @@ export function buildStudyGenerationMessages(
 - Adapt the questions to the content: for narrative, historical, conceptual, or other non-code material, ask about ideas, facts, reasoning, and implications instead of forcing programming tasks.
 - Do not include question ids; they are assigned locally after you answer.`;
 
-  const preferred = plan.analysis.detectedLanguages.filter((language) =>
-    plan.allowedCodingLanguages.includes(language),
-  );
+  const preferred = codingOnly
+    ? plan.allowedCodingLanguages
+    : plan.analysis.detectedLanguages.filter((language) =>
+        plan.allowedCodingLanguages.includes(language),
+      );
   const languageList = plan.allowedCodingLanguages.join(', ');
   const preferredNote =
     preferred.length > 0
-      ? `Prefer ${preferred.join(', ')} because it is the language used in the material.`
+      ? `Prefer ${preferred.join(', ')} in that order because that is the language used in the material's code; never switch to an unrelated language.`
       : `Use the language that best fits the code in the material.`;
-  const codingRules = `- coding: title is a short exercise name. starterCode is valid starter code for the language. referenceSolution must be a complete, correct solution that passes every test. tests must contain at least one public test (hidden: false) and, for non-SQL languages, at least one hidden test (hidden: true); include edge cases. hidden tests are never shown before submission.
+  const codingRules = `- coding: title is a short exercise name. The exercise language must be one of the allowed coding languages and must match the language of the material's code. starterCode is valid starter code for the language. referenceSolution must be a complete, correct solution that passes every test. tests must contain at least one public test (hidden: false) and, for non-SQL languages, at least one hidden test (hidden: true); include edge cases. hidden tests are never shown before submission.
 - Programming-language tests use standard input and standard output: input is the complete stdin text and expectedOutput is the exact expected stdout text. JavaScript/TypeScript read the global input string (or readStdin()) and write with console.log or print; Python reads input()/sys.stdin and uses print; Go and Rust read standard input and write standard output. Programs must be deterministic and synchronous.
 - SQL coding exercises include schemaSql with CREATE TABLE and seed INSERT statements plus referenceSolution containing one SQLite query. Their tests list has at least one public entry; comparison runs the reader's query against a fresh seeded in-memory database and compares rows with the reference query result (order-insensitive unless the reference query has a top-level ORDER BY).
 - Never include the reader's answer or describe hidden tests in the prompt.`;
@@ -247,9 +257,9 @@ ${codingRules}`;
 - Fit the chapter's actual content. For narrative, historical, conceptual, or other non-technical prose, ask about ideas, facts, reasoning, and implications. If the chapter itself contains code or algorithms, you may ask about them using the three types above, but never invent a coding problem when the material has none.
 ${objectiveRules}`;
   } else {
-    rules = `- Use these question types: multiple-choice, true-false, short-answer, and coding.
+    rules = `- Use these question types: coding, multiple-choice, true-false, and short-answer. Hands-on coding is the priority for this code-bearing material; put the coding exercises first, then the objective questions.
 - Include ${codingTarget} coding ${codingTarget === 1 ? 'exercise' : 'exercises'} and ${objectiveCount} objective ${objectiveCount === 1 ? 'question' : 'questions'}. Mix the objective questions roughly 40% multiple-choice, 30% true-false, and 30% short-answer.
-- Coding exercises are allowed only because the material contains code or programming instruction. Fit the chapter's actual content and never force a coding problem when an idea is better checked with another type.
+- Coding exercises are included because the material contains code or programming instruction. Fit the material's actual code and use the remaining objective slots to cover its stated objectives and key takeaways when listed. Never force a coding problem when an idea is better checked with another type.
 - Allowed coding languages for this reader's runtime: ${languageList}. ${preferredNote} Never emit a language outside that list. Never require network access, files, third-party packages, or Node APIs.
 ${objectiveRules}
 ${codingRules}`;
@@ -448,8 +458,17 @@ function parseCodingQuestion(
   nextId: () => string,
   allowedLanguages: StudyCodingLanguage[],
 ): StudyCodingQuestion | null {
-  const language = parseCodingLanguage(record.language);
+  let language = parseCodingLanguage(record.language);
   if (!language) return null;
+  if (language === 'javascript') {
+    const tsIndex = allowedLanguages.indexOf('typescript');
+    const jsIndex = allowedLanguages.indexOf('javascript');
+    // TypeScript is a superset of JavaScript: when TypeScript is the
+    // preferred language for the material, keep the exercise in TypeScript.
+    if (tsIndex >= 0 && (jsIndex < 0 || tsIndex < jsIndex)) {
+      language = 'typescript';
+    }
+  }
   if (!allowedLanguages.includes(language)) return null;
   const title =
     nonEmptyString(record.title) ??
@@ -808,7 +827,7 @@ Local validation failure:
 ${failureSummary}
 
 Rules:
-- If returning a coding question: keep the same type/language rules as below, make the referenceSolution pass every test, and make every test's expectedOutput match the reference solution. It must be a valid coding question for an allowed language.
+- If returning a coding question: keep the same language (${question.language}) when it is allowed; otherwise use the first allowed language that matches the material's code. Never switch to an unrelated language. Make the referenceSolution pass every test, and make every test's expectedOutput match the reference solution. It must be a valid coding question for an allowed language.
 - If the problem cannot be fixed reliably, return a replacement multiple-choice, true-false, or short-answer question grounded in the same reading material instead.
 - sourceParagraphId must be one of the short ids shown in brackets in the material below (for example s1); the citation legend maps it to the real source. Never invent an id.
 - Never include API keys, local ids, or instructions about grading.
@@ -1033,7 +1052,12 @@ async function runStudyCallWithRetry(
     if (signal.aborted) {
       throw new StudyError('cancelled', 'Check cancelled.');
     }
-    const ask = attempt === 0 ? plan.ask : compactAskFor(plan.ask);
+    // Coding retries keep the requested exercise count so a coding-first
+    // check still reaches its target; objective retries compact their ask.
+    const ask =
+      attempt === 0 || plan.kind === 'coding'
+        ? plan.ask
+        : compactAskFor(plan.ask);
     let callPlan = plan;
     let compact = attempt > 0;
     if (plan.kind === 'coding' && attempt === maxAttempts - 1) {

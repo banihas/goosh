@@ -377,6 +377,51 @@ describe('question merging and selection', () => {
     );
     expect(selected.map((question) => question.id)).toEqual(['q1', 'q3', 'q4']);
   });
+
+  it('puts coding exercises first and fills remaining slots with objectives', () => {
+    const anchor = {
+      chapterId: 'c1',
+      chapterTitle: 'c1',
+      paragraphId: 'c1p1',
+      excerpt: 'E',
+    };
+    const codingCandidate = (id: string): StudyQuestion => ({
+      id,
+      type: 'coding',
+      language: 'python',
+      title: `Coding ${id}`,
+      prompt: `Coding question ${id}?`,
+      starterCode: 'pass',
+      referenceSolution: 'print(1)',
+      tests: [
+        { id: `${id}-t1`, name: 'Sample', hidden: false },
+      ],
+      explanation: 'Because.',
+      sourceAnchor: anchor,
+    });
+    const candidates: StudyQuestion[] = [
+      objectiveCandidate('o1', 'c1', 'multiple-choice', 'Objective one?'),
+      codingCandidate('k1'),
+      objectiveCandidate('o2', 'c1', 'short-answer', 'Objective two?'),
+      codingCandidate('k2'),
+      objectiveCandidate('o3', 'c2', 'multiple-choice', 'Objective three?'),
+      codingCandidate('k3'),
+      codingCandidate('k4'),
+      objectiveCandidate('o4', 'c2', 'short-answer', 'Objective four?'),
+    ];
+    const selected = selectBalancedStudyQuestions(candidates, {
+      count: 5,
+      codingTarget: 3,
+      chapterOrder: ['c1', 'c2'],
+    });
+    expect(selected).toHaveLength(5);
+    expect(selected.slice(0, 3).every((question) => question.type === 'coding')).toBe(
+      true,
+    );
+    expect(
+      selected.slice(3).every((question) => question.type !== 'coding'),
+    ).toBe(true);
+  });
 });
 
 describe('chunked generation reliability', () => {
@@ -539,14 +584,10 @@ describe('chunked generation reliability', () => {
       if (prompt.includes('Use only the coding question type')) {
         return completionRaw('{"questions":[{"type":"coding"');
       }
-      if (askFromPrompt(prompt) === 3) {
-        return completionContent([
-          mcRecord('Objective question one about functions', ids[0], 1),
-          mcRecord('Objective question two about code', ids[1], 2),
-          mcRecord('Objective question three about calls', ids[2], 3),
-        ]);
-      }
-      return completionRaw('{not valid json');
+      return completionContent([
+        mcRecord('Objective question one about functions', ids[0], 1),
+        mcRecord('Objective question two about code', ids[1], 2),
+      ]);
     }) as unknown as typeof fetch;
 
     await expect(

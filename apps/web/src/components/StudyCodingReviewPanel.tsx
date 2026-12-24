@@ -17,8 +17,6 @@ export function StudyCodingReviewPanel({
   review,
   loading,
   error,
-  referenceShown,
-  onToggleReference,
   onRequestReview,
 }: {
   question: StudyCodingQuestion;
@@ -26,23 +24,12 @@ export function StudyCodingReviewPanel({
   review: StudyCodingReview | null;
   loading: boolean;
   error: StudyCodingReviewError | undefined;
-  referenceShown: boolean;
-  onToggleReference: () => void;
   onRequestReview: () => void;
 }) {
-  const explanationId = `study-coding-explain-${question.id}`;
+  const solutionId = `study-coding-solution-${question.id}`;
   return (
     <div className="study-review-block study-coding-review">
       <div className="study-review-actions">
-        <button
-          type="button"
-          className="btn btn-tonal btn-sm"
-          aria-expanded={referenceShown}
-          aria-controls={explanationId}
-          onClick={onToggleReference}
-        >
-          {referenceShown ? 'Hide explanation' : 'Explain answer'}
-        </button>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
@@ -56,25 +43,28 @@ export function StudyCodingReviewPanel({
               : 'Review my solution'}
         </button>
       </div>
-      {referenceShown ? (
-        <div id={explanationId} className="study-explanation">
-          <p>
-            <strong>Why:</strong> {question.explanation}
-          </p>
-          {question.commonMistake ? (
-            <p>
-              <strong>Common mistake:</strong> {question.commonMistake}
-            </p>
-          ) : null}
-          <div>
-            <p className="study-answer-label">Reference solution</p>
-            <pre className="study-code-block">
-              <code>{question.referenceSolution}</code>
-            </pre>
-          </div>
-          <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
+      <section
+        id={solutionId}
+        className="study-explanation"
+        aria-label="Solution"
+      >
+        <h4 className="study-solution-title">Solution</h4>
+        <div>
+          <p className="study-answer-label">Reference solution</p>
+          <pre className="study-code-block">
+            <code>{question.referenceSolution}</code>
+          </pre>
         </div>
-      ) : null}
+        <p>
+          <strong>Explanation:</strong> {question.explanation}
+        </p>
+        {question.commonMistake ? (
+          <p>
+            <strong>Common mistake:</strong> {question.commonMistake}
+          </p>
+        ) : null}
+        <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
+      </section>
       {loading ? (
         <p className="small study-feedback-status" role="status" aria-live="polite">
           Reading your solution against the tests and reference…

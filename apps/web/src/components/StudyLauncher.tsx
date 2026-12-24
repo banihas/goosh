@@ -43,7 +43,7 @@ export function StudyLauncher({
           <h2 id={titleId}>Check yourself</h2>
           <p>
             Answer a few questions on what you just read. Questions are written
-            from the book and stay on this device.
+            by your configured Study LLM provider from this chapter.
           </p>
         </div>
         <div className="study-check-actions">

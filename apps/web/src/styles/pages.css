@@ -1814,6 +1814,24 @@
   margin: 0;
 }
 
+.study-solution-title {
+  width: 100%;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.study-provider-note {
+  margin: 6px 0 0;
+}
+
+.study-setup-provider {
+  margin: -4px 0 4px;
+}
+
 .study-feedback-verdict {
   font-size: 13px;
   font-weight: 700;

@@ -1,8 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { StudyCodingLanguage } from '../../../types';
 import { isTauriRuntime } from '../../platform';
-import { textLooksLikeCode } from '../../codeDetection';
-import type { StudyContext } from '../context';
+import {
+  isCommentLine,
+  isLikelyCodeLine,
+  textLooksLikeCode,
+} from '../../codeDetection';
+import type { StudyContext, StudyContextItem } from '../context';
 
 export { textLooksLikeCode };
 
@@ -237,10 +241,11 @@ const LANGUAGE_HINTS: Array<{
     language: 'python',
     score: (text) =>
       (
-        text.match(
-          /(?:^|\n)\s*(?:def\s+\w+\s*\(|class\s+\w+\s*(?:\([^)]*\))?\s*:|from\s+[\w.]+\s+import\s+|import\s+\w+|elif\b)|print\s*\(|\bself\b|:\s*(?:#.*)?$/gm,
-        ) ?? []
-      ).length,
+        (text.match(
+          /^[ \t]*(?:(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(|class\s+[A-Za-z_]\w*(?:\s*\([^)]*\))?\s*:|import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*[ \t]*(?:#.*)?$|from\s+[\w.]+\s+import\s+[^\n]+$|(?:if|elif|for|while|with|try|except|else|finally)\b[^;\n]*:\s*(?:#.*)?$|print\s*\()/gm,
+        ) ?? []).length +
+        (text.match(/\bself\.[A-Za-z_]\w*/g) ?? []).length
+      ),
   },
   {
     language: 'typescript',
@@ -288,16 +293,52 @@ export function detectCodingLanguages(text: string): StudyCodingLanguage[] {
     if (score > 0) scores.push({ language: hint.language, score });
   }
   scores.sort((a, b) => b.score - a.score);
-  const ranked = scores.map((entry) => entry.language);
-  // TypeScript is a superset of JavaScript: when both signals are present,
-  // prefer TypeScript before JavaScript so TS material gets typed exercises.
-  const tsIndex = ranked.indexOf('typescript');
-  const jsIndex = ranked.indexOf('javascript');
-  if (tsIndex > jsIndex && jsIndex >= 0) {
-    ranked.splice(tsIndex, 1);
-    ranked.splice(jsIndex, 0, 'typescript');
-  }
+  return rankTypescriptBeforeJavascript(
+    scores.map((entry) => entry.language),
+  );
+}
+
+function rankTypescriptBeforeJavascript(
+  languages: StudyCodingLanguage[],
+): StudyCodingLanguage[] {
+  const tsIndex = languages.indexOf('typescript');
+  const jsIndex = languages.indexOf('javascript');
+  if (tsIndex < 0 || jsIndex < 0 || tsIndex < jsIndex) return languages;
+  const ranked = [...languages];
+  ranked.splice(tsIndex, 1);
+  ranked.splice(jsIndex, 0, 'typescript');
   return ranked;
+}
+
+const STRUCTURAL_CODE_LINE_RE =
+  /^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+[A-Za-z_]\w*\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|ALTER\s+TABLE\b|DROP\s+(?:TABLE|INDEX|VIEW)\b|package\s+[A-Za-z_]\w*\b|func\s+(?:\([^)]*\)\s*)?[A-Za-z_]\w*\s*\(|use\s+std::|impl\b|fn\s+[A-Za-z_]\w*\s*\()/i;
+
+/**
+ * Extracts only the code-form text from a context item. Parsed code blocks
+ * count directly; body paragraphs count only when they contain code-like or
+ * structural source lines, never prose that merely mentions a language.
+ */
+function codeEvidenceForItem(item: StudyContextItem): string | null {
+  if (item.kind === 'code') {
+    if (item.text.trim().length === 0) return '';
+    return item.text
+      .split(/\r?\n/)
+      .filter((line) => !isCommentLine(line))
+      .map((line) => line.replace(/(^|\s)(?:\/\/|#|--).*$/, '$1').trimEnd())
+      .filter((line) => line.trim().length > 0)
+      .join('\n');
+  }
+  const sourceLines = item.text
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !isCommentLine(line) &&
+        (isLikelyCodeLine(line) ||
+          STRUCTURAL_CODE_LINE_RE.test(line.trim())),
+    )
+    .map((line) => line.replace(/(^|\s)(?:\/\/|#|--).*$/, '$1').trimEnd())
+    .filter((line) => line.trim().length > 0);
+  return sourceLines.length > 0 ? sourceLines.join('\n') : null;
 }
 
 export interface StudyCodeContextAnalysis {
@@ -317,17 +358,25 @@ export function analyzeStudyContextCode(
   let codeItemCount = 0;
   const weights = new Map<StudyCodingLanguage, number>();
   for (const item of context.items) {
-    const codeLike = textLooksLikeCode(item.text, item.kind);
-    if (!codeLike) continue;
+    const evidence = codeEvidenceForItem(item);
+    if (evidence === null) continue;
     codeItemCount += 1;
-    const languages = detectCodingLanguages(item.text);
-    for (const language of languages) {
-      weights.set(language, (weights.get(language) ?? 0) + (item.kind === 'code' ? 2 : 1));
-    }
+    if (evidence.trim().length === 0) continue;
+    const languages = detectCodingLanguages(evidence);
+    const itemWeight = item.kind === 'code' ? 3 : 1;
+    languages.forEach((language, rank) => {
+      const rankWeight = languages.length - rank;
+      weights.set(
+        language,
+        (weights.get(language) ?? 0) + itemWeight * rankWeight,
+      );
+    });
   }
-  const detectedLanguages = [...weights.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([language]) => language);
+  const detectedLanguages = rankTypescriptBeforeJavascript(
+    [...weights.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([language]) => language),
+  );
   return {
     hasCode: codeItemCount > 0,
     detectedLanguages,
@@ -345,21 +394,18 @@ export function allowedCodingLanguagesForScope(
     Object.prototype.hasOwnProperty.call(STUDY_CODING_LANGUAGE_META, language),
   );
   if (available.length === 0) return [];
-  if (analysis.detectedLanguages.length === 0) return available;
-  const matching = analysis.detectedLanguages.filter((language) =>
-    available.includes(language),
-  );
-  if (matching.length > 0) {
-    return [
-      ...matching,
-      ...available.filter((language) => !matching.includes(language)),
-    ];
+  const allowed: StudyCodingLanguage[] = [];
+  for (const language of analysis.detectedLanguages) {
+    if (available.includes(language) && !allowed.includes(language)) {
+      allowed.push(language);
+    }
   }
-  // The material is clearly Go/Rust while this build cannot run it: do not
-  // force an unrelated language exercise onto it.
-  return [];
+  // Never substitute an unrelated runtime language: if the material's code
+  // only uses languages this build cannot run, no coding exercise is asked.
+  return rankTypescriptBeforeJavascript(allowed);
 }
 
 export function codingTargetForCount(count: number): number {
-  return count >= 8 ? 2 : 1;
+  if (count <= 0) return 0;
+  return Math.ceil(count / 2);
 }

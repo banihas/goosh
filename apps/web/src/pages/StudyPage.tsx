@@ -82,9 +82,7 @@ function ShortAnswerReview({
   feedback,
   loading,
   error,
-  referenceShown,
   onRequestFeedback,
-  onToggleReference,
 }: {
   question: StudyShortAnswerQuestion;
   attempt: StudyAttempt;
@@ -92,14 +90,11 @@ function ShortAnswerReview({
   feedback: StudyShortAnswerFeedback | null;
   loading: boolean;
   error: FeedbackErrorState | undefined;
-  referenceShown: boolean;
   onRequestFeedback: () => void;
-  onToggleReference: () => void;
 }) {
   const draft = studyAnswerDraft(attempt, question.id);
   const hasResponse = draft.shortAnswerText.trim().length > 0;
   const helpId = `study-short-help-${question.id}`;
-  const referenceId = `study-reference-${question.id}`;
   return (
     <div className="study-review-block study-short-review">
       <div className="study-review-actions">
@@ -116,17 +111,6 @@ function ShortAnswerReview({
               ? 'Ask for feedback again'
               : 'Get feedback'}
         </button>
-        {!feedback ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-expanded={referenceShown}
-            aria-controls={referenceId}
-            onClick={onToggleReference}
-          >
-            {referenceShown ? 'Hide reference answer' : 'Show reference answer'}
-          </button>
-        ) : null}
       </div>
       {!hasResponse ? (
         <p id={helpId} className="muted small">
@@ -172,45 +156,28 @@ function ShortAnswerReview({
               </ul>
             </>
           ) : null}
-          <p>
-            <strong>Reference answer:</strong> {feedback.referenceAnswer}
-          </p>
-          <p>
-            <strong>Why:</strong> {question.explanation}
-          </p>
-          {question.keyPoints.length > 0 ? (
-            <>
-              <p className="study-feedback-list-title">Key points</p>
-              <ul className="study-feedback-list">
-                {question.keyPoints.map((point) => (
-                  <li key={point}>{point}</li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
-        </div>
-      ) : referenceShown ? (
-        <div id={referenceId} className="study-reference">
-          <p>
-            <strong>Reference answer:</strong> {question.referenceAnswer}
-          </p>
-          {question.keyPoints.length > 0 ? (
-            <>
-              <p className="study-feedback-list-title">Key points</p>
-              <ul className="study-feedback-list">
-                {question.keyPoints.map((point) => (
-                  <li key={point}>{point}</li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          <p>
-            <strong>Why:</strong> {question.explanation}
-          </p>
-          <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
         </div>
       ) : null}
+      <section className="study-reference" aria-label="Solution">
+        <h4 className="study-solution-title">Solution</h4>
+        <p>
+          <strong>Reference answer:</strong> {question.referenceAnswer}
+        </p>
+        {question.keyPoints.length > 0 ? (
+          <>
+            <p className="study-feedback-list-title">Key points</p>
+            <ul className="study-feedback-list">
+              {question.keyPoints.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        <p>
+          <strong>Explanation:</strong> {question.explanation}
+        </p>
+        <StudySourceLink bookId={bookId} anchor={question.sourceAnchor} />
+      </section>
     </div>
   );
 }
@@ -235,8 +202,6 @@ export function StudyPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
-  const [referenceShown, setReferenceShown] = useState<Record<string, boolean>>({});
   const [feedbackLoading, setFeedbackLoading] = useState<string | null>(null);
   const [feedbackErrors, setFeedbackErrors] = useState<Record<string, FeedbackErrorState>>({});
   const [codingRunning, setCodingRunning] = useState<Record<string, boolean>>({});
@@ -329,8 +294,6 @@ export function StudyPage() {
     setBookTitle('');
     setChapterEndParagraphId(null);
     setQuestionIndex(0);
-    setRevealed({});
-    setReferenceShown({});
     setFeedbackLoading(null);
     setFeedbackErrors({});
     setCodingRunning({});
@@ -617,8 +580,6 @@ export function StudyPage() {
         }
       }
       if (mountedRef.current) {
-        setRevealed({});
-        setReferenceShown({});
         setQuestionIndex(0);
       }
     } catch (caught) {
@@ -796,8 +757,6 @@ export function StudyPage() {
     attemptRef.current = fresh;
     setAttemptState(fresh);
     setQuestionIndex(0);
-    setRevealed({});
-    setReferenceShown({});
     setFeedbackErrors({});
     setFeedbackLoading(null);
     setCodingRunning({});
@@ -818,6 +777,13 @@ export function StudyPage() {
           <p className="page-subtitle">
             {assessment.targetChapterTitle}
             {bookTitle ? ` · ${bookTitle}` : ''}
+          </p>
+          <p className="muted small study-provider-note">
+            Questions written by the configured Study LLM provider
+            {assessment.generator.model
+              ? ` (${assessment.generator.model} at ${assessment.generator.providerBaseUrl})`
+              : ` at ${assessment.generator.providerBaseUrl}`}
+            .
           </p>
         </div>
         <Link to={readerChapterPath} className="btn btn-ghost btn-sm">
@@ -1094,13 +1060,6 @@ export function StudyPage() {
                           review={codingReviewForQuestion(attempt, item.id)}
                           loading={reviewLoading === item.id}
                           error={reviewErrors[item.id]}
-                          referenceShown={Boolean(referenceShown[item.id])}
-                          onToggleReference={() =>
-                            setReferenceShown((previous) => ({
-                              ...previous,
-                              [item.id]: !previous[item.id],
-                            }))
-                          }
                           onRequestReview={() => void handleRequestReview(item)}
                         />
                       </>
@@ -1111,45 +1070,29 @@ export function StudyPage() {
                           <p>{studyUserAnswerText(item, attempt.answers[item.id])}</p>
                         </div>
                         {isObjectiveQuestion(item) ? (
-                          <div className="study-review-block">
-                            <button
-                              type="button"
-                              className="btn btn-tonal btn-sm"
-                              aria-expanded={Boolean(revealed[item.id])}
-                              aria-controls={`study-explain-${item.id}`}
-                              onClick={() =>
-                                setRevealed((previous) => ({
-                                  ...previous,
-                                  [item.id]: !previous[item.id],
-                                }))
-                              }
-                            >
-                              {revealed[item.id] ? 'Hide explanation' : 'Explain answer'}
-                            </button>
-                            {revealed[item.id] ? (
-                              <div
-                                id={`study-explain-${item.id}`}
-                                className="study-explanation"
-                              >
-                                <p>
-                                  <strong>Correct answer:</strong>{' '}
-                                  {studyQuestionCorrectAnswerText(item)}
-                                </p>
-                                <p>
-                                  <strong>Why:</strong> {item.explanation}
-                                </p>
-                                {item.commonMistake ? (
-                                  <p>
-                                    <strong>Common mistake:</strong> {item.commonMistake}
-                                  </p>
-                                ) : null}
-                                <StudySourceLink
-                                  bookId={assessment.bookId}
-                                  anchor={item.sourceAnchor}
-                                />
-                              </div>
+                          <section
+                            className="study-explanation"
+                            aria-label="Solution"
+                          >
+                            <h4 className="study-solution-title">Solution</h4>
+                            <p>
+                              <strong>Correct answer:</strong>{' '}
+                              {studyQuestionCorrectAnswerText(item)}
+                            </p>
+                            <p>
+                              <strong>Explanation:</strong> {item.explanation}
+                            </p>
+                            {item.commonMistake ? (
+                              <p>
+                                <strong>Common mistake:</strong>{' '}
+                                {item.commonMistake}
+                              </p>
                             ) : null}
-                          </div>
+                            <StudySourceLink
+                              bookId={assessment.bookId}
+                              anchor={item.sourceAnchor}
+                            />
+                          </section>
                         ) : (
                           <ShortAnswerReview
                             question={item}
@@ -1158,14 +1101,7 @@ export function StudyPage() {
                             feedback={feedback}
                             loading={feedbackLoading === item.id}
                             error={feedbackErrors[item.id]}
-                            referenceShown={Boolean(referenceShown[item.id])}
                             onRequestFeedback={() => void handleRequestFeedback(item)}
-                            onToggleReference={() =>
-                              setReferenceShown((previous) => ({
-                                ...previous,
-                                [item.id]: !previous[item.id],
-                              }))
-                            }
                           />
                         )}
                       </>

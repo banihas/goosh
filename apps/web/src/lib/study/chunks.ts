@@ -267,15 +267,16 @@ export function selectBalancedStudyQuestions(
     typeCounts[chosen.type] = (typeCounts[chosen.type] ?? 0) + 1;
   }
 
-  const selected = [...selectedCoding, ...selectedObjective];
-  selected.sort((a, b) => {
+  const compareQuestions = (a: StudyQuestion, b: StudyQuestion) => {
     const chapterDifference = rankFor(a) - rankFor(b);
     if (chapterDifference !== 0) return chapterDifference;
-    return (
-      (candidateIndex.get(a) ?? 0) - (candidateIndex.get(b) ?? 0)
-    );
-  });
-  return selected;
+    return (candidateIndex.get(a) ?? 0) - (candidateIndex.get(b) ?? 0);
+  };
+  // Coding exercises come first, followed by objective questions.
+  return [
+    ...[...selectedCoding].sort(compareQuestions),
+    ...[...selectedObjective].sort(compareQuestions),
+  ];
 }
 
 export function assignStudyQuestionIds(
