@@ -1936,6 +1936,272 @@ impl Db {
         crate::library_search::rebuild_index(&tx)?;
         tx.commit().map_err(|e| e.to_string())
     }
+
+    /* ---------- Local knowledge graph (derived, rebuildable) ---------- */
+
+    pub fn load_knowledge_state(&self) -> Result<Option<Value>, String> {
+        let meta_raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM graph_meta WHERE key = 'meta'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(meta_raw) = meta_raw else {
+            return Ok(None);
+        };
+        let meta: Value = serde_json::from_str(&meta_raw).map_err(|e| e.to_string())?;
+        let links = query_all_values(&self.conn, "SELECT data FROM links ORDER BY id ASC")?;
+        let entities = query_all_values(
+            &self.conn,
+            "SELECT data FROM graph_entities ORDER BY id ASC",
+        )?;
+        let relations = query_all_values(
+            &self.conn,
+            "SELECT data FROM graph_relations ORDER BY id ASC",
+        )?;
+        let evidence = query_all_values(
+            &self.conn,
+            "SELECT data FROM graph_evidence ORDER BY id ASC",
+        )?;
+        let tags = query_all_values(&self.conn, "SELECT data FROM graph_tags ORDER BY id ASC")?;
+        let docs = query_all_values(
+            &self.conn,
+            "SELECT data FROM graph_docs ORDER BY document_id ASC",
+        )?;
+        let version = meta.get("version").and_then(Value::as_i64).unwrap_or(0);
+        Ok(Some(json!({
+            "version": version,
+            "links": links,
+            "entities": entities,
+            "relations": relations,
+            "evidence": evidence,
+            "tags": tags,
+            "docs": docs,
+            "meta": meta,
+        })))
+    }
+
+    pub fn replace_knowledge_state(&self, knowledge: &Value) -> Result<(), String> {
+        let links = knowledge
+            .get("links")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "knowledge state is missing `links`".to_string())?;
+        let entities = knowledge
+            .get("entities")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "knowledge state is missing `entities`".to_string())?;
+        let relations = knowledge
+            .get("relations")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "knowledge state is missing `relations`".to_string())?;
+        let evidence = knowledge
+            .get("evidence")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "knowledge state is missing `evidence`".to_string())?;
+        let tags = knowledge
+            .get("tags")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "knowledge state is missing `tags`".to_string())?;
+        let docs = knowledge
+            .get("docs")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "knowledge state is missing `docs`".to_string())?;
+        let meta = knowledge
+            .get("meta")
+            .ok_or_else(|| "knowledge state is missing `meta`".to_string())?;
+        if links.iter().any(|row| jstr(row, "id").is_none())
+            || entities.iter().any(|row| jstr(row, "id").is_none())
+            || relations.iter().any(|row| jstr(row, "id").is_none())
+            || evidence.iter().any(|row| jstr(row, "id").is_none())
+            || tags.iter().any(|row| jstr(row, "id").is_none())
+            || docs.iter().any(|row| jstr(row, "id").is_none())
+        {
+            return Err("knowledge rows are missing `id`".to_string());
+        }
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        for table in [
+            "links",
+            "graph_entities",
+            "graph_relations",
+            "graph_evidence",
+            "graph_tags",
+            "graph_docs",
+            "graph_meta",
+        ] {
+            tx.execute(&format!("DELETE FROM {table}"), [])
+                .map_err(|e| e.to_string())?;
+        }
+        for row in links {
+            let id = required_str(row, "id", "links")?;
+            let from_document_id = jstr(row, "fromDocumentId").unwrap_or_default();
+            let target_document_id = jstr(row, "targetDocumentId");
+            let target_key = jstr(row, "targetKey").unwrap_or_default();
+            let kind = jstr(row, "kind").unwrap_or_default();
+            tx.execute(
+                "INSERT INTO links (id, from_document_id, target_document_id, target_key, kind, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    from_document_id,
+                    target_document_id,
+                    target_key,
+                    kind,
+                    encode(row)?
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for row in entities {
+            let id = required_str(row, "id", "graph_entities")?;
+            let normalized_name = jstr(row, "normalizedName").unwrap_or_default();
+            let kind = jstr(row, "kind").unwrap_or_default();
+            tx.execute(
+                "INSERT INTO graph_entities (id, normalized_name, kind, data) VALUES (?1, ?2, ?3, ?4)",
+                params![id, normalized_name, kind, encode(row)?],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for row in relations {
+            let id = required_str(row, "id", "graph_relations")?;
+            let from_entity_id = jstr(row, "fromEntityId").unwrap_or_default();
+            let to_entity_id = jstr(row, "toEntityId").unwrap_or_default();
+            let kind = jstr(row, "kind").unwrap_or_default();
+            tx.execute(
+                "INSERT INTO graph_relations (id, from_entity_id, to_entity_id, kind, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, from_entity_id, to_entity_id, kind, encode(row)?],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for row in evidence {
+            let id = required_str(row, "id", "graph_evidence")?;
+            let relation_id = jstr(row, "relationId");
+            let entity_id = jstr(row, "entityId");
+            let document_id = jstr(row, "documentId").unwrap_or_default();
+            tx.execute(
+                "INSERT INTO graph_evidence (id, relation_id, entity_id, document_id, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, relation_id, entity_id, document_id, encode(row)?],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for row in tags {
+            let id = required_str(row, "id", "graph_tags")?;
+            tx.execute(
+                "INSERT INTO graph_tags (id, data) VALUES (?1, ?2)",
+                params![id, encode(row)?],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for row in docs {
+            let id = required_str(row, "id", "graph_docs")?;
+            let document_id = jstr(row, "documentId").unwrap_or_else(|| id.clone());
+            let updated_at = jint(row, "updatedAt").unwrap_or(0);
+            tx.execute(
+                "INSERT INTO graph_docs (id, document_id, updated_at, data) VALUES (?1, ?2, ?3, ?4)",
+                params![id, document_id, updated_at, encode(row)?],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.execute(
+            "INSERT INTO graph_meta (key, value) VALUES ('meta', ?1)",
+            params![encode(meta)?],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn clear_knowledge_state(&self) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        for table in [
+            "links",
+            "graph_entities",
+            "graph_relations",
+            "graph_evidence",
+            "graph_tags",
+            "graph_docs",
+            "graph_meta",
+        ] {
+            tx.execute(&format!("DELETE FROM {table}"), [])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    #[cfg(test)]
+    pub fn knowledge_links_from(&self, document_id: &str) -> Result<Vec<Value>, String> {
+        query_values(
+            &self.conn,
+            "SELECT data FROM links WHERE from_document_id = ?1 ORDER BY id ASC",
+            document_id,
+        )
+    }
+
+    #[cfg(test)]
+    pub fn knowledge_backlinks(&self, document_id: &str) -> Result<Vec<Value>, String> {
+        query_values(
+            &self.conn,
+            "SELECT data FROM links WHERE target_document_id = ?1 ORDER BY id ASC",
+            document_id,
+        )
+    }
+
+    #[cfg(test)]
+    pub fn knowledge_entities(&self, query: &str) -> Result<Vec<Value>, String> {
+        let needle = goosh_core::search::normalize_for_search(query);
+        if needle.trim().is_empty() {
+            return query_all_values(
+                &self.conn,
+                "SELECT data FROM graph_entities ORDER BY id ASC",
+            );
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT data FROM graph_entities WHERE normalized_name LIKE '%' || ?1 || '%' ORDER BY id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![needle], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode(row.map_err(|e| e.to_string())?)?);
+        }
+        Ok(out)
+    }
+
+    #[cfg(test)]
+    pub fn knowledge_relations_for(&self, entity_id: &str) -> Result<Vec<Value>, String> {
+        query_values(
+            &self.conn,
+            "SELECT data FROM graph_relations WHERE from_entity_id = ?1 OR to_entity_id = ?1 ORDER BY id ASC",
+            entity_id,
+        )
+    }
+
+    #[cfg(test)]
+    pub fn knowledge_evidence_for_relation(&self, relation_id: &str) -> Result<Vec<Value>, String> {
+        query_values(
+            &self.conn,
+            "SELECT data FROM graph_evidence WHERE relation_id = ?1 ORDER BY id ASC",
+            relation_id,
+        )
+    }
+
+    #[cfg(test)]
+    pub fn knowledge_tags(&self) -> Result<Vec<Value>, String> {
+        query_all_values(&self.conn, "SELECT data FROM graph_tags ORDER BY id ASC")
+    }
 }
 
 fn migrate(conn: &mut Connection) -> Result<(), String> {
@@ -2220,6 +2486,137 @@ mod tests {
                 "builtAt": 20
             }
         })
+    }
+
+    #[test]
+    fn knowledge_tables_migrate_replace_roundtrip_and_clear() {
+        let db = Db::open_in_memory().unwrap();
+        assert_eq!(db.schema_version().unwrap(), 6);
+        assert!(db.load_knowledge_state().unwrap().is_none());
+        let state = sample_knowledge_state();
+        db.replace_knowledge_state(&state).unwrap();
+        let loaded = db.load_knowledge_state().unwrap().unwrap();
+        assert_eq!(loaded, state);
+        let links = db.knowledge_links_from("note-1").unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0]["targetTitle"], "Target");
+        assert_eq!(db.knowledge_backlinks("target-1").unwrap().len(), 1);
+        let entities = db.knowledge_entities("source").unwrap();
+        assert_eq!(entities.len(), 1);
+        assert_eq!(entities[0]["displayName"], "Source Note");
+        let relations = db.knowledge_relations_for("ge:doc:target-1").unwrap();
+        assert_eq!(relations.len(), 1);
+        assert_eq!(relations[0]["kind"], "links_to");
+        let evidence = db
+            .knowledge_evidence_for_relation("gr:links_to:1234abcd")
+            .unwrap();
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(evidence[0]["snippet"], "See [[Target]]");
+        let tags = db.knowledge_tags().unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0]["name"], "research");
+        // Invalid payloads fail before touching existing rows.
+        let bad = json!({"links": "nope"});
+        assert!(db.replace_knowledge_state(&bad).is_err());
+        assert_eq!(db.load_knowledge_state().unwrap().unwrap(), state);
+        db.clear_knowledge_state().unwrap();
+        assert!(db.load_knowledge_state().unwrap().is_none());
+    }
+
+    #[test]
+    fn v5_database_migrates_to_v6_and_indexes_inline_tags() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+        )
+        .unwrap();
+        for (version, sql) in SCHEMA_MIGRATIONS.iter().take(5) {
+            conn.execute_batch(sql).unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 1)",
+                params![version],
+            )
+            .unwrap();
+        }
+        let document = json!({
+            "id": "legacy-note",
+            "format": "markdown",
+            "title": "Legacy Note",
+            "content": "# Legacy Note\n\nBody #legacy",
+            "tags": ["kept"],
+            "createdAt": 5,
+            "updatedAt": 7
+        });
+        conn.execute(
+            "INSERT INTO documents (id, created_at, updated_at, deleted_at, content_hash, dirty, data)
+             VALUES ('legacy-note', 5, 7, NULL, 'h', 1, ?1)",
+            params![encode(&document).unwrap()],
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let db = Db { conn };
+        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(
+            db.get_document("legacy-note").unwrap().unwrap()["title"],
+            "Legacy Note"
+        );
+        let tables: Vec<String> = {
+            let mut stmt = db
+                .conn
+                .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+                .unwrap();
+            let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        for expected in [
+            "links",
+            "graph_entities",
+            "graph_relations",
+            "graph_evidence",
+            "graph_tags",
+            "graph_docs",
+            "graph_meta",
+        ] {
+            assert!(
+                tables.iter().any(|table| table == expected),
+                "missing {expected}"
+            );
+        }
+        let status = db.search_index_status().unwrap();
+        assert_eq!(status.indexed_documents, 1);
+        assert_eq!(search(&db, "tag:legacy").total, 1);
+        assert_eq!(search(&db, "tag:kept").total, 1);
+    }
+
+    #[test]
+    fn inline_tags_are_extracted_for_markdown_search_but_not_code_or_urls() {
+        let db = Db::open_in_memory().unwrap();
+        let content = "# Research Heading\n\nInline #research and #café tags. \\#escaped\n\n`#inline-code` and https://example.com/#fragment\n\n```md\n#fenced-code\n#another\n```\n\n--- ### and #__\n";
+        db.put_document_details(
+            &search_doc(
+                "inline-note",
+                "Inline Tag Note",
+                "markdown",
+                &[],
+                None,
+                Some(content),
+            ),
+            &[],
+            &[],
+        )
+        .unwrap();
+        let tags = crate::library_search::extract_inline_tags(content);
+        assert_eq!(tags, vec!["research", "café"]);
+        let research = search(&db, "tag:research");
+        assert_eq!(research.total, 1);
+        assert_eq!(research.items[0].document_id, "inline-note");
+        assert!(research.items[0].tags.contains(&"research".to_string()));
+        assert_eq!(search(&db, "tag:cafe").total, 1);
+        assert_eq!(search(&db, "tag:inline-code").total, 0);
+        assert_eq!(search(&db, "tag:fenced-code").total, 0);
+        assert_eq!(search(&db, "tag:another").total, 0);
+        assert_eq!(search(&db, "tag:escaped").total, 0);
+        assert_eq!(search(&db, "tag:fragment").total, 0);
     }
 
     #[test]
