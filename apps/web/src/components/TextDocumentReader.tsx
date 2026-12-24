@@ -27,7 +27,9 @@ import { ContentsToc } from './ContentsToc';
 import { ContentsStudyHeader } from './ContentsStudyHeader';
 import { AnnotationExportDialog } from './AnnotationExportDialog';
 import { SendToNoteDialog } from './SendToNoteDialog';
+import { LinkedNotesPanel } from './LinkedNotesPanel';
 import { Icon } from './Icons';
+import { Modal } from './ui';
 
 const EMPTY_HIGHLIGHTS: Highlight[] = [];
 
@@ -114,6 +116,7 @@ export function TextDocumentReader({ book }: { book: Document }) {
   const [highlightNote, setHighlightNote] = useState('');
   const [sendToNoteHighlight, setSendToNoteHighlight] = useState<Highlight | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [linkedNotesOpen, setLinkedNotesOpen] = useState(false);
   const [sourceFlash, setSourceFlash] = useState<{
     paragraphId: string;
     start: number;
@@ -711,6 +714,17 @@ export function TextDocumentReader({ book }: { book: Document }) {
           <button
             type="button"
             className="reader-tool"
+            aria-haspopup="dialog"
+            aria-label="Linked notes"
+            title="Linked notes from your notes"
+            onClick={() => setLinkedNotesOpen(true)}
+          >
+            <Icon name="note" size={18} />
+            <span className="tool-label">Notes</span>
+          </button>
+          <button
+            type="button"
+            className="reader-tool"
             aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark this passage'}
             title={isBookmarked ? 'Remove bookmark' : 'Bookmark this passage'}
             aria-pressed={isBookmarked}
@@ -1111,6 +1125,17 @@ export function TextDocumentReader({ book }: { book: Document }) {
         onClose={() => setExportOpen(false)}
         initialBookId={book.id}
       />
+      <Modal
+        open={linkedNotesOpen}
+        onClose={() => setLinkedNotesOpen(false)}
+        title="Linked notes"
+      >
+        <LinkedNotesPanel
+          documentId={book.id}
+          chapterId={activeChapter?.id ?? activeChapterId}
+          paragraphId={currentParagraphId}
+        />
+      </Modal>
       <SendToNoteDialog
         open={sendToNoteHighlight !== null}
         sourceTitle={book.title}

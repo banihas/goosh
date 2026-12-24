@@ -488,6 +488,23 @@ fn search_rebuild_index(state: State<'_, AppState>) -> Result<(), String> {
     with_db(&state, |db| db.search_rebuild_index())
 }
 
+/* ---------- Local knowledge graph (derived, rebuildable) ---------- */
+
+#[tauri::command]
+fn kb_load_state(state: State<'_, AppState>) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.load_knowledge_state())
+}
+
+#[tauri::command]
+fn kb_replace_state(state: State<'_, AppState>, knowledge: Value) -> Result<(), String> {
+    with_db(&state, |db| db.replace_knowledge_state(&knowledge))
+}
+
+#[tauri::command]
+fn kb_clear_state(state: State<'_, AppState>) -> Result<(), String> {
+    with_db(&state, |db| db.clear_knowledge_state())
+}
+
 /* ---------- PDF file store ---------- */
 
 #[tauri::command]
@@ -797,6 +814,9 @@ pub fn run() {
             search_index_document,
             search_remove_document,
             search_rebuild_index,
+            kb_load_state,
+            kb_replace_state,
+            kb_clear_state,
             pdf_store_from_path,
             pdf_store_bytes,
             pdf_load,

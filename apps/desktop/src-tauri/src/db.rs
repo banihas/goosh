@@ -220,6 +220,71 @@ CREATE TABLE search_index_meta (
 );
 "#,
     ),
+    (
+        6,
+        r#"
+CREATE TABLE links (
+  id TEXT PRIMARY KEY,
+  from_document_id TEXT NOT NULL,
+  target_document_id TEXT,
+  target_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_links_from ON links(from_document_id);
+CREATE INDEX idx_links_target ON links(target_document_id);
+CREATE INDEX idx_links_target_key ON links(target_key);
+CREATE INDEX idx_links_kind ON links(kind);
+
+CREATE TABLE graph_entities (
+  id TEXT PRIMARY KEY,
+  normalized_name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_graph_entities_name ON graph_entities(normalized_name);
+CREATE INDEX idx_graph_entities_kind ON graph_entities(kind);
+
+CREATE TABLE graph_relations (
+  id TEXT PRIMARY KEY,
+  from_entity_id TEXT NOT NULL,
+  to_entity_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_graph_relations_from ON graph_relations(from_entity_id);
+CREATE INDEX idx_graph_relations_to ON graph_relations(to_entity_id);
+CREATE INDEX idx_graph_relations_kind ON graph_relations(kind);
+
+CREATE TABLE graph_evidence (
+  id TEXT PRIMARY KEY,
+  relation_id TEXT,
+  entity_id TEXT,
+  document_id TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_graph_evidence_relation ON graph_evidence(relation_id);
+CREATE INDEX idx_graph_evidence_document ON graph_evidence(document_id);
+
+CREATE TABLE graph_tags (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
+
+CREATE TABLE graph_docs (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_graph_docs_document ON graph_docs(document_id);
+
+CREATE TABLE graph_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+"#,
+    ),
 ];
 
 pub struct Db {
@@ -909,6 +974,16 @@ impl Db {
         }
         tx.execute(
             "DELETE FROM pdfs WHERE document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM links WHERE from_document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM graph_docs WHERE document_id = ?1",
             params![document_id],
         )
         .map_err(|e| e.to_string())?;
@@ -1695,6 +1770,13 @@ impl Db {
             "assessment_attempts",
             "study_review_cards",
             "study_review_events",
+            "links",
+            "graph_entities",
+            "graph_relations",
+            "graph_evidence",
+            "graph_tags",
+            "graph_docs",
+            "graph_meta",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])
                 .map_err(|e| e.to_string())?;
@@ -2010,9 +2092,9 @@ mod tests {
     #[test]
     fn migration_sets_version_and_is_idempotent() {
         let mut db = Db::open_in_memory().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         migrate(&mut db.conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         let tables: Vec<String> = {
             let mut stmt = db
                 .conn
@@ -2041,10 +2123,103 @@ mod tests {
             "search_documents",
             "search_index",
             "search_index_meta",
+            "links",
+            "graph_entities",
+            "graph_relations",
+            "graph_evidence",
+            "graph_tags",
+            "graph_docs",
+            "graph_meta",
             "schema_migrations",
         ] {
             assert!(tables.iter().any(|t| t == expected), "missing {expected}");
         }
+    }
+
+    fn sample_knowledge_state() -> Value {
+        json!({
+            "version": 1,
+            "links": [{
+                "id": "lk:wiki:note-1:10:target",
+                "fromDocumentId": "note-1",
+                "fromChapterId": "note-1-c0",
+                "fromParagraphId": "note-1:b1",
+                "fromBlockId": "b1",
+                "targetDocumentId": "target-1",
+                "targetTitle": "Target",
+                "targetKey": "target",
+                "kind": "wikilink",
+                "contextSnippet": "See [[Target]]",
+                "fromOffset": 10,
+                "createdAt": 10,
+                "updatedAt": 20
+            }],
+            "entities": [{
+                "id": "ge:doc:note-1",
+                "normalizedName": "source note",
+                "displayName": "Source Note",
+                "kind": "document",
+                "documentIds": ["note-1"],
+                "occurrences": 1,
+                "evidence": [{
+                    "documentId": "note-1",
+                    "chapterId": "note-1-c0",
+                    "blockId": "b1",
+                    "snippet": "Source Note"
+                }]
+            }],
+            "relations": [{
+                "id": "gr:links_to:1234abcd",
+                "fromEntityId": "ge:doc:note-1",
+                "toEntityId": "ge:doc:target-1",
+                "kind": "links_to",
+                "weight": 1,
+                "evidence": [{
+                    "documentId": "note-1",
+                    "chapterId": "note-1-c0",
+                    "blockId": "b1",
+                    "snippet": "See [[Target]]"
+                }]
+            }],
+            "evidence": [{
+                "id": "ev:1234abcd",
+                "relationId": "gr:links_to:1234abcd",
+                "documentId": "note-1",
+                "chapterId": "note-1-c0",
+                "blockId": "b1",
+                "snippet": "See [[Target]]"
+            }],
+            "tags": [{
+                "id": "research",
+                "name": "research",
+                "normalized": "research",
+                "documentIds": ["note-1"],
+                "occurrences": 1,
+                "inline": true
+            }],
+            "docs": [{
+                "id": "note-1",
+                "documentId": "note-1",
+                "title": "Source Note",
+                "aliases": [],
+                "updatedAt": 20,
+                "contentHash": "k12345678",
+                "tags": ["research"],
+                "inlineTags": ["research"],
+                "entities": [],
+                "relations": []
+            }],
+            "meta": {
+                "version": 1,
+                "indexedDocuments": 1,
+                "totalDocuments": 1,
+                "entities": 1,
+                "relations": 1,
+                "links": 1,
+                "tags": 1,
+                "builtAt": 20
+            }
+        })
     }
 
     #[test]
@@ -2186,7 +2361,7 @@ mod tests {
         migrate(&mut conn).unwrap();
         let db = Db { conn };
 
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         let table_exists = |name: &str| -> bool {
             db.conn
                 .query_row(
@@ -3409,7 +3584,7 @@ mod tests {
         .unwrap();
         migrate(&mut conn).unwrap();
         let db = Db { conn };
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         let result = search(&db, "cafe migrated");
         assert_eq!(result.groups.passages.len(), 1);
         assert_eq!(result.groups.passages[0].document_id, "legacy-1");

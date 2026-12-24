@@ -13,6 +13,7 @@ import type {
   CollectionDocument,
   Figure,
   Highlight,
+  KnowledgeState,
   ReadingPosition,
   ReadingQueueItem,
   StoredChapter,
@@ -517,6 +518,21 @@ export async function searchRemoveDocument(documentId: string): Promise<void> {
 
 export async function searchRebuildIndex(): Promise<void> {
   await invoke('search_rebuild_index');
+}
+
+/* ---------- Local knowledge graph (derived links/entities/relations) ---------- */
+
+export async function kbLoadState(): Promise<KnowledgeState | null> {
+  const state = await invoke<KnowledgeState | null>('kb_load_state');
+  return state ?? null;
+}
+
+export async function kbReplaceState(state: KnowledgeState): Promise<void> {
+  await invoke('kb_replace_state', { knowledge: state });
+}
+
+export async function kbClearState(): Promise<void> {
+  await invoke('kb_clear_state');
 }
 
 /* ---------- Transactional shim used by backup restore ---------- */

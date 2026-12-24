@@ -85,6 +85,15 @@ import {
   rebuildIndex,
   removeDocument as removeDocumentFromSearch,
 } from '../lib/search/api';
+import {
+  clearKnowledge,
+  ensureGraphReady,
+  removeDocumentKnowledge,
+  requestKnowledgeRebuild,
+  requestKnowledgeReconcile,
+  rewriteInboundWikilinks,
+  updateDocumentKnowledge,
+} from '../lib/knowledge';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { ImportError as ImportPipelineError } from '../lib/importErrors';
@@ -344,6 +353,7 @@ interface AppState {
     title?: string;
     content?: string;
     tags?: string[];
+    aliases?: string[];
     sourceRefs?: NoteSourceRef[];
   }) => Promise<string>;
   saveNote: (
@@ -903,8 +913,54 @@ async function saveParsedImport(
   await indexDocument(document.id).catch((error) => {
     console.warn('Could not index imported document', error);
   });
+  await updateDocumentKnowledge(document.id);
   await state.refreshDocuments();
   return { documentId: document.id, summary: summaryForParsed(parsed) };
+}
+
+/**
+ * Rewrites inbound wikilinks after a document title change and persists the
+ * updated notes. Returns the updated source documents keyed by id.
+ */
+async function rewriteInboundLinksForRename(
+  oldTitle: string,
+  newTitle: string,
+  documents: Document[],
+): Promise<Map<string, Document>> {
+  const updated = new Map<string, Document>();
+  const previous = oldTitle.trim();
+  const next = newTitle.trim();
+  if (!previous || !next || previous === next) return updated;
+  const candidates = documents.filter(
+    (document) =>
+      document.format === 'markdown' && (document.deletedAt ?? null) === null,
+  );
+  const rewrites = rewriteInboundWikilinks(candidates, previous, next);
+  for (const rewrite of rewrites) {
+    const existing = candidates.find((document) => document.id === rewrite.documentId);
+    if (!existing) continue;
+    const updatedDocument: Document = {
+      ...existing,
+      content: rewrite.content,
+      wordCount: countNoteWords(rewrite.content),
+      sizeBytes: rewrite.content.length,
+      updatedAt: Date.now(),
+      dirty: true,
+    };
+    await putDocumentDetails(
+      updatedDocument,
+      deriveNoteChapters(
+        updatedDocument.id,
+        rewrite.content,
+        updatedDocument.title,
+      ),
+      [],
+    );
+    await indexDocument(updatedDocument.id);
+    await updateDocumentKnowledge(updatedDocument.id);
+    updated.set(updatedDocument.id, updatedDocument);
+  }
+  return updated;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -1040,6 +1096,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (documents.length === 0 && !settings.sampleSeeded && !settings.sampleBypassed) {
         await get().importSample();
       }
+      void ensureGraphReady();
       void ensureSearchIndex();
       void get().initSync();
     } catch (error) {
@@ -1992,6 +2049,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       await get().refreshDocuments();
       void indexDocument(importedBookId);
+      await updateDocumentKnowledge(importedBookId);
       await get().setActiveDocument(importedBookId);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
@@ -2496,6 +2554,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       await get().refreshDocuments();
       void indexDocument(remapped.book.id);
+      await updateDocumentKnowledge(remapped.book.id);
       await get().setActiveDocument(remapped.book.id);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
@@ -2553,6 +2612,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const snapshot = await deleteDocumentCascade(documentId);
     if (!snapshot) return;
     await removeDocumentFromSearch(documentId);
+    await removeDocumentKnowledge(documentId);
     if (get().ragUi.documents[documentId]) {
       void get().removeDocumentFromAsk(documentId, { silent: true });
     }
@@ -2612,6 +2672,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await restoreDocumentSnapshot(snapshot);
     await get().refreshDocuments();
     await indexDocument(snapshot.document.id);
+    await updateDocumentKnowledge(snapshot.document.id);
     await get().setActiveDocument(snapshot.document.id);
     get().noteLocalMutation();
     get().toast(`Restored “${snapshot.document.title}”`, { tone: 'success' });
@@ -2634,8 +2695,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       dirty: true,
     };
     await putDocument(updated);
+    if (existing.title !== updated.title) {
+      const currentDocuments = get().documents.some((item) => item.id === updated.id)
+        ? get().documents.map((item) => (item.id === updated.id ? updated : item))
+        : [...get().documents, updated];
+      await rewriteInboundLinksForRename(
+        existing.title,
+        updated.title,
+        currentDocuments,
+      );
+    }
     await get().refreshDocuments();
     await indexDocument(documentId);
+    await updateDocumentKnowledge(documentId);
     get().noteLocalMutation();
     get().toast('Details saved', { tone: 'success' });
   },
@@ -2648,6 +2720,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       [],
     );
     await indexDocument(document.id);
+    await updateDocumentKnowledge(document.id);
     set({
       documents: [
         document,
@@ -2688,10 +2761,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       [],
     );
     await indexDocument(updated.id);
+    let finalUpdated = updated;
+    const rewrittenDocs = new Map<string, Document>();
+    if (existing.title !== title) {
+      const currentDocuments = get().documents.some((item) => item.id === updated.id)
+        ? get().documents.map((item) => (item.id === updated.id ? updated : item))
+        : [...get().documents, updated];
+      const rewritten = await rewriteInboundLinksForRename(
+        existing.title,
+        title,
+        currentDocuments,
+      );
+      for (const [id, document] of rewritten) rewrittenDocs.set(id, document);
+      const rewrittenSelf = rewritten.get(updated.id);
+      if (rewrittenSelf) finalUpdated = rewrittenSelf;
+    }
+    await updateDocumentKnowledge(finalUpdated.id);
     set({
-      documents: get().documents.map((item) =>
-        item.id === updated.id ? updated : item,
-      ),
+      documents: get().documents.map((item) => {
+        if (item.id === finalUpdated.id) return finalUpdated;
+        return rewrittenDocs.get(item.id) ?? item;
+      }),
     });
     get().noteLocalMutation();
   },
@@ -3066,6 +3156,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const documents = await get().refreshDocuments();
     await refreshLibraryData();
     void rebuildIndex();
+    requestKnowledgeRebuild();
     const activeId = nextSettings.activeDocumentId;
     if (activeId && documents.some((b) => b.id === activeId)) {
       await get().loadDocumentDetails(activeId);
@@ -3087,6 +3178,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     refusedUserId = null;
     await removeAllLocalData();
     await clearSearchIndex();
+    await clearKnowledge();
     const fresh: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       sampleSeeded: true,
@@ -3552,6 +3644,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       // Refresh local views because pull may have changed documents/details/settings.
       const documents = await get().refreshDocuments();
+      void requestKnowledgeReconcile();
       const stored = await getSetting<Partial<AppSettings> | undefined>(
         'appSettings',
         undefined,

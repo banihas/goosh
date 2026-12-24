@@ -149,8 +149,234 @@ fn array_strings(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn starts_with_ci(chars: &[char], at: usize, needle: &str) -> bool {
+    for (offset, expected) in needle.chars().enumerate() {
+        let index = at + offset;
+        if index >= chars.len() || !chars[index].eq_ignore_ascii_case(&expected) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Masks fenced code, inline code and URLs so inline tags never match there.
+fn markdown_tag_mask(chars: &[char]) -> Vec<bool> {
+    let mut flags = vec![false; chars.len()];
+    let mut line_start = 0usize;
+    let mut fence: Option<(char, usize)> = None;
+    while line_start <= chars.len() {
+        let mut line_end = line_start;
+        while line_end < chars.len() && chars[line_end] != '\n' {
+            line_end += 1;
+        }
+        let line: String = chars[line_start..line_end].iter().collect();
+        let trimmed_start = line.trim_start_matches([' ', '\t']);
+        if let Some((fence_char, fence_len)) = fence {
+            for flag in &mut flags[line_start..line_end] {
+                *flag = true;
+            }
+            let close = trimmed_start.trim_end_matches([' ', '\t', '\r']);
+            if !close.is_empty()
+                && close.chars().all(|ch| ch == fence_char)
+                && close.chars().count() >= fence_len
+            {
+                fence = None;
+            }
+        } else {
+            let first = trimmed_start.chars().next();
+            if matches!(first, Some('`') | Some('~')) {
+                let fence_char = first.unwrap_or('`');
+                let run = trimmed_start
+                    .chars()
+                    .take_while(|ch| *ch == fence_char)
+                    .count();
+                if run >= 3 {
+                    fence = Some((fence_char, run));
+                    for flag in &mut flags[line_start..line_end] {
+                        *flag = true;
+                    }
+                }
+            }
+        }
+        if line_end >= chars.len() {
+            break;
+        }
+        line_start = line_end + 1;
+    }
+
+    let mut index = 0usize;
+    while index < chars.len() {
+        if flags[index] || chars[index] != '`' {
+            index += 1;
+            continue;
+        }
+        let mut run = 1usize;
+        while index + run < chars.len() && chars[index + run] == '`' && !flags[index + run] {
+            run += 1;
+        }
+        let mut cursor = index + run;
+        let mut close: Option<usize> = None;
+        while cursor < chars.len() {
+            if flags[cursor] {
+                cursor += 1;
+                continue;
+            }
+            if chars[cursor] == '`' {
+                let mut close_run = 1usize;
+                while cursor + close_run < chars.len()
+                    && chars[cursor + close_run] == '`'
+                    && !flags[cursor + close_run]
+                {
+                    close_run += 1;
+                }
+                if close_run == run {
+                    close = Some(cursor);
+                    break;
+                }
+                cursor += close_run;
+                continue;
+            }
+            cursor += 1;
+        }
+        if let Some(close_index) = close {
+            for flag in &mut flags[index..(close_index + run).min(chars.len())] {
+                *flag = true;
+            }
+            index = close_index + run;
+        } else {
+            index += run;
+        }
+    }
+
+    let mut index = 0usize;
+    while index < chars.len() {
+        if flags[index] {
+            index += 1;
+            continue;
+        }
+        let url_len = if starts_with_ci(chars, index, "https://") {
+            Some(8)
+        } else if starts_with_ci(chars, index, "http://") {
+            Some(7)
+        } else if starts_with_ci(chars, index, "www.") {
+            Some(4)
+        } else if chars[index] == ']' && chars.get(index + 1) == Some(&'(') {
+            Some(2)
+        } else {
+            None
+        };
+        let Some(len) = url_len else {
+            index += 1;
+            continue;
+        };
+        let mut cursor = index + len;
+        while cursor < chars.len()
+            && !chars[cursor].is_whitespace()
+            && !matches!(chars[cursor], '<' | '>' | '(' | ')' | '"' | '\'')
+        {
+            cursor += 1;
+        }
+        if len == 2 {
+            while cursor < chars.len() && chars[cursor] != ')' && !chars[cursor].is_whitespace() {
+                cursor += 1;
+            }
+            if cursor < chars.len() && chars[cursor] == ')' {
+                cursor += 1;
+            }
+        }
+        for flag in &mut flags[index..cursor] {
+            *flag = true;
+        }
+        index = cursor.max(index + 1);
+    }
+    flags
+}
+
+/** Inline `#tag` extraction mirroring the shared TypeScript parser. */
+pub fn extract_inline_tags(markdown: &str) -> Vec<String> {
+    if !markdown.contains('#') {
+        return Vec::new();
+    }
+    let chars: Vec<char> = markdown.chars().collect();
+    let flags = markdown_tag_mask(&chars);
+    let mut tags = Vec::new();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if flags[index] || chars[index] != '#' {
+            index += 1;
+            continue;
+        }
+        if index > 0 {
+            let previous = chars[index - 1];
+            if previous.is_alphanumeric()
+                || matches!(previous, '_' | '&' | '/' | '.' | ':' | '#' | '-' | '\\')
+            {
+                index += 1;
+                continue;
+            }
+        }
+        let mut backslashes = 0usize;
+        let mut cursor = index;
+        while cursor > 0 && chars[cursor - 1] == '\\' {
+            backslashes += 1;
+            cursor -= 1;
+        }
+        if backslashes % 2 == 1 {
+            index += 1;
+            continue;
+        }
+        let body_start = index + 1;
+        let Some(first) = chars.get(body_start) else {
+            break;
+        };
+        if !(first.is_alphabetic() || *first == '_') {
+            index += 1;
+            continue;
+        }
+        let mut body_end = body_start + 1;
+        while body_end < chars.len()
+            && (chars[body_end].is_alphanumeric() || matches!(chars[body_end], '_' | '-' | '/'))
+        {
+            body_end += 1;
+        }
+        while body_end > body_start && matches!(chars[body_end - 1], '/' | '-') {
+            body_end -= 1;
+        }
+        let body: String = chars[body_start..body_end].iter().collect();
+        if body.chars().any(|ch| ch.is_alphabetic()) {
+            tags.push(body);
+        }
+        index = body_end.max(index + 1);
+    }
+    tags
+}
+
 fn raw_tags(document: &Value) -> Vec<String> {
-    array_strings(document.get("tags"))
+    let mut tags: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut push = |raw: String| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let key = normalize_library_filter_value(trimmed.trim_start_matches('#'));
+        if key.is_empty() || !seen.insert(key) {
+            return;
+        }
+        tags.push(trimmed.to_owned());
+    };
+    for tag in array_strings(document.get("tags")) {
+        push(tag);
+    }
+    let format = jstr(document, "format").unwrap_or_default();
+    if format == "markdown" {
+        if let Some(content) = jstr(document, "content") {
+            for tag in extract_inline_tags(&content) {
+                push(tag);
+            }
+        }
+    }
+    tags
 }
 
 fn raw_collection_names(conn: &Connection, document_id: &str, document: &Value) -> Vec<String> {

@@ -13,8 +13,15 @@ import type {
   CachedTtsAudio,
   Collection,
   CollectionDocument,
+  DerivedTag,
   Figure,
+  GraphEntity,
+  GraphEvidenceRecord,
+  GraphRelation,
   Highlight,
+  KnowledgeDocSnapshot,
+  KnowledgeMeta,
+  Link,
   ReadingPosition,
   ReadingQueueItem,
   StoredChapter,
@@ -30,7 +37,7 @@ import {
 } from './study/srs';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 interface GooshDbSchema extends DBSchema {
   documents: { key: string; value: Document };
@@ -93,6 +100,34 @@ interface GooshDbSchema extends DBSchema {
     indexes: { byDocument: string; byCard: string };
   };
   searchIndex: { key: string; value: unknown };
+  links: {
+    key: string;
+    value: Link;
+    indexes: {
+      byFrom: string;
+      byTarget: string;
+      byTargetKey: string;
+      byKind: string;
+    };
+  };
+  graphEntities: {
+    key: string;
+    value: GraphEntity;
+    indexes: { byNormalizedName: string; byKind: string };
+  };
+  graphRelations: {
+    key: string;
+    value: GraphRelation;
+    indexes: { byFrom: string; byTo: string; byKind: string };
+  };
+  graphEvidence: {
+    key: string;
+    value: GraphEvidenceRecord;
+    indexes: { byRelation: string; byDocument: string };
+  };
+  graphTags: { key: string; value: DerivedTag };
+  graphDocs: { key: string; value: KnowledgeDocSnapshot };
+  graphMeta: { key: string; value: { key: string; value: KnowledgeMeta } };
 }
 
 export type GooshDb = IDBPDatabase<GooshDbSchema>;
@@ -173,6 +208,41 @@ function createV5Stores(db: IDBPDatabase<GooshDbSchema>): void {
 }
 
 type LegacyRow = Record<string, unknown>;
+
+function createV7Stores(db: IDBPDatabase<GooshDbSchema>): void {
+  if (!db.objectStoreNames.contains('links')) {
+    const store = db.createObjectStore('links', { keyPath: 'id' });
+    store.createIndex('byFrom', 'fromDocumentId');
+    store.createIndex('byTarget', 'targetDocumentId');
+    store.createIndex('byTargetKey', 'targetKey');
+    store.createIndex('byKind', 'kind');
+  }
+  if (!db.objectStoreNames.contains('graphEntities')) {
+    const store = db.createObjectStore('graphEntities', { keyPath: 'id' });
+    store.createIndex('byNormalizedName', 'normalizedName');
+    store.createIndex('byKind', 'kind');
+  }
+  if (!db.objectStoreNames.contains('graphRelations')) {
+    const store = db.createObjectStore('graphRelations', { keyPath: 'id' });
+    store.createIndex('byFrom', 'fromEntityId');
+    store.createIndex('byTo', 'toEntityId');
+    store.createIndex('byKind', 'kind');
+  }
+  if (!db.objectStoreNames.contains('graphEvidence')) {
+    const store = db.createObjectStore('graphEvidence', { keyPath: 'id' });
+    store.createIndex('byRelation', 'relationId');
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('graphTags')) {
+    db.createObjectStore('graphTags', { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains('graphDocs')) {
+    db.createObjectStore('graphDocs', { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains('graphMeta')) {
+    db.createObjectStore('graphMeta', { keyPath: 'key' });
+  }
+}
 
 function migrateDocumentId(row: LegacyRow): LegacyRow {
   if (!('bookId' in row)) return row;
@@ -327,9 +397,11 @@ export function openGooshDb(): Promise<GooshDb> {
       async upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion > 0 && oldVersion < 5) {
           await migrateToV5(db, tx);
+          createV7Stores(db);
           return;
         }
         createV5Stores(db);
+        createV7Stores(db);
       },
     });
   }
@@ -1153,6 +1225,13 @@ export async function removeAllLocalData(): Promise<void> {
       'assessmentAttempts',
       'studyReviewCards',
       'studyReviewEvents',
+      'links',
+      'graphEntities',
+      'graphRelations',
+      'graphEvidence',
+      'graphTags',
+      'graphDocs',
+      'graphMeta',
     ],
     'readwrite',
   );
@@ -1172,6 +1251,13 @@ export async function removeAllLocalData(): Promise<void> {
     'assessmentAttempts',
     'studyReviewCards',
     'studyReviewEvents',
+    'links',
+    'graphEntities',
+    'graphRelations',
+    'graphEvidence',
+    'graphTags',
+    'graphDocs',
+    'graphMeta',
   ] as const) {
     await tx.objectStore(name).clear();
   }

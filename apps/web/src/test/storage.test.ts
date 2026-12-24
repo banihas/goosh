@@ -148,7 +148,7 @@ describe('versioned IndexedDB schema', () => {
   it('creates every object store with the current version', async () => {
     const db = await openGooshDb();
     expect(db.version).toBe(DB_VERSION);
-    expect(DB_VERSION).toBe(6);
+    expect(DB_VERSION).toBe(7);
     const stores = [
       'documents',
       'chapters',
@@ -166,6 +166,13 @@ describe('versioned IndexedDB schema', () => {
       'studyReviewCards',
       'studyReviewEvents',
       'searchIndex',
+      'links',
+      'graphEntities',
+      'graphRelations',
+      'graphEvidence',
+      'graphTags',
+      'graphDocs',
+      'graphMeta',
     ] as const;
     for (const store of stores) {
       expect(db.objectStoreNames.contains(store)).toBe(true);

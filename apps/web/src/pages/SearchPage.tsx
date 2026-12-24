@@ -14,6 +14,8 @@ import {
 } from '../types';
 import { useAppStore } from '../state/store';
 import { formatLabel } from '../lib/notes';
+import { effectiveDocumentTags } from '../lib/knowledge/tags';
+import { normalizeFilterValue } from '../lib/search/query';
 import {
   ensureSearchIndex,
   getSearchIndexStatus,
@@ -162,10 +164,10 @@ export function SearchPage() {
   const tagOptions = useMemo(() => {
     const tags = new Map<string, string>();
     for (const document of documents) {
-      for (const raw of document.tags ?? []) {
+      for (const raw of effectiveDocumentTags(document)) {
         const tag = raw.trim();
         if (!tag) continue;
-        const key = tag.toLowerCase();
+        const key = normalizeFilterValue(tag);
         if (!tags.has(key)) tags.set(key, tag);
       }
     }

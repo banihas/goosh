@@ -30,6 +30,7 @@ import {
   searchStatusError,
 } from './status';
 import { deriveNoteChapters } from '../notes';
+import { effectiveDocumentTags } from '../knowledge/tags';
 import {
   getChapters,
   getDocument,
@@ -231,7 +232,7 @@ async function buildIndexedDocument(
     id: document.id,
     format: document.format ?? 'pdf',
     title: document.title ?? '',
-    tags: (document.tags ?? []).filter((tag) => tag.trim().length > 0),
+    tags: effectiveDocumentTags(document),
     collections,
     description: document.description ?? '',
     updatedAt: document.updatedAt ?? document.createdAt ?? 0,
@@ -391,7 +392,7 @@ async function reconcileLiveDocumentsUnlocked(): Promise<boolean> {
       existing.title === (document.title ?? '') &&
       existing.format === (document.format ?? 'pdf') &&
       existing.collectionKey === quickCollectionKey &&
-      existing.tags.join('\u0000') === (document.tags ?? []).join('\u0000')
+      existing.tags.join('\u0000') === effectiveDocumentTags(document).join('\u0000')
     ) {
       continue;
     }

@@ -7,7 +7,7 @@ import type {
   ParagraphKind,
   StoredChapter,
 } from '../types';
-import { newId } from './hash';
+import { fnv1a32, newId } from './hash';
 
 export const FORMAT_LABELS: Record<DocumentFormat, string> = {
   pdf: 'PDF',
@@ -78,6 +78,41 @@ export function deriveNoteTitle(markdown: string): string {
 interface RawBlock {
   kind: ParagraphKind;
   text: string;
+  startLine: number;
+  endLine: number;
+}
+
+export interface NoteBlockSpan {
+  chapterIndex: number;
+  chapterId: string;
+  paragraphId: string;
+  blockId: string;
+  kind: ParagraphKind;
+  text: string;
+  startLine: number;
+  endLine: number;
+}
+
+export interface NoteHeadingSpan {
+  chapterIndex: number;
+  chapterId: string;
+  line: number;
+  blockId?: string;
+}
+
+export interface NoteChapterLayout {
+  chapters: StoredChapter[];
+  blocks: NoteBlockSpan[];
+  headings: NoteHeadingSpan[];
+}
+
+/** Removes a trailing Obsidian `^block-id` marker from a block of text. */
+export function stripTrailingBlockId(text: string): { text: string; blockId?: string } {
+  return extractBlockId(text);
+}
+
+function generatedBlockId(kind: ParagraphKind, text: string): string {
+  return `b${fnv1a32(`${kind}:${text}`).toString(16).padStart(8, '0')}`;
 }
 
 function kindForLine(line: string): ParagraphKind {
@@ -94,30 +129,46 @@ function stripListMarker(line: string): string {
 
 /**
  * Derives StoredChapter/Paragraph rows from Markdown source so notes share the
- * document pipeline (anchors, future search). Headings become chapters; blocks
- * become paragraphs, preserving Obsidian-style trailing `^block-id` markers.
+ * document pipeline (anchors, search, links). Headings become chapters; blocks
+ * become paragraphs. Explicit Obsidian `^block-id` markers are preserved, and
+ * generated block ids are content-addressed so editing or inserting one block
+ * never renumbers the others.
  */
-export function deriveNoteChapters(
+export function deriveNoteChapterLayout(
   documentId: string,
   markdown: string,
   fallbackTitle = 'Note',
-): StoredChapter[] {
+): NoteChapterLayout {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
-  const chapters: Array<{ title: string; blockId?: string; blocks: RawBlock[] }> = [];
-  let current: { title: string; blockId?: string; blocks: RawBlock[] } = {
+  const chapters: Array<{
+    title: string;
+    blockId?: string;
+    headingLine: number;
+    blocks: RawBlock[];
+  }> = [];
+  let current = {
     title: fallbackTitle.trim() || 'Note',
-    blocks: [],
+    blockId: undefined as string | undefined,
+    headingLine: -1,
+    blocks: [] as RawBlock[],
   };
   chapters.push(current);
 
   let paragraphLines: string[] = [];
+  let paragraphStartLine = 0;
 
   const flushParagraph = () => {
     if (paragraphLines.length === 0) return;
+    const endLine = paragraphStartLine + paragraphLines.length - 1;
     const raw = paragraphLines.join('\n').trim();
     paragraphLines = [];
     if (!raw) return;
-    current.blocks.push({ kind: kindForLine(raw), text: raw });
+    current.blocks.push({
+      kind: kindForLine(raw),
+      text: raw,
+      startLine: paragraphStartLine,
+      endLine,
+    });
   };
 
   for (let index = 0; index < lines.length; index += 1) {
@@ -125,6 +176,7 @@ export function deriveNoteChapters(
     const fence = line.match(FENCE_PATTERN);
     if (fence) {
       flushParagraph();
+      const fenceStart = index;
       const marker = fence[1][0];
       const language = fence[2];
       const codeLines: string[] = [];
@@ -144,6 +196,8 @@ export function deriveNoteChapters(
       current.blocks.push({
         kind: 'code',
         text: language ? `\`\`\`${language}\n${code}\n\`\`\`` : code,
+        startLine: fenceStart,
+        endLine: Math.min(index, lines.length - 1),
       });
       continue;
     }
@@ -155,6 +209,7 @@ export function deriveNoteChapters(
       current = {
         title: text || fallbackTitle.trim() || 'Note',
         blockId,
+        headingLine: index,
         blocks: [],
       };
       chapters.push(current);
@@ -174,6 +229,7 @@ export function deriveNoteChapters(
     const quote = line.match(QUOTE_PATTERN);
     if (quote) {
       flushParagraph();
+      const quoteStart = index;
       const quoteLines: string[] = [quote[1]];
       while (index + 1 < lines.length) {
         const next = lines[index + 1].match(QUOTE_PATTERN);
@@ -181,12 +237,18 @@ export function deriveNoteChapters(
         quoteLines.push(next[1]);
         index += 1;
       }
-      current.blocks.push({ kind: 'quote', text: quoteLines.join('\n').trim() });
+      current.blocks.push({
+        kind: 'quote',
+        text: quoteLines.join('\n').trim(),
+        startLine: quoteStart,
+        endLine: index,
+      });
       continue;
     }
 
     if (LIST_ITEM_PATTERN.test(line)) {
       flushParagraph();
+      const itemStart = index;
       const itemLines: string[] = [];
       const first = stripListMarker(line);
       const baseIndent = (line.match(/^\s*/) ?? [''])[0].length;
@@ -201,36 +263,79 @@ export function deriveNoteChapters(
         itemLines.push(next.trim());
         index += 1;
       }
-      current.blocks.push({ kind: 'listItem', text: itemLines.join('\n').trim() });
+      current.blocks.push({
+        kind: 'listItem',
+        text: itemLines.join('\n').trim(),
+        startLine: itemStart,
+        endLine: index,
+      });
       continue;
     }
 
+    if (paragraphLines.length === 0) paragraphStartLine = index;
     paragraphLines.push(line);
   }
   flushParagraph();
 
   const nonEmptyChapters = chapters.filter(
-    (chapter) => chapter.blocks.length > 0 || chapters.length === 1,
+    (chapter) =>
+      chapter.blocks.length > 0 ||
+      chapter.headingLine >= 0 ||
+      chapters.length === 1,
   );
   const ordered = nonEmptyChapters.length > 0 ? nonEmptyChapters : [current];
-  let paragraphIndex = 0;
-  return ordered.map((chapter, chapterIndex) => {
+  const usedBlockIds = new Set<string>();
+  const headingSpans: NoteHeadingSpan[] = [];
+  const blockSpans: NoteBlockSpan[] = [];
+
+  const uniqueBlockId = (base: string): string => {
+    let candidate = base;
+    let suffix = 2;
+    while (usedBlockIds.has(candidate)) {
+      candidate = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    usedBlockIds.add(candidate);
+    return candidate;
+  };
+
+  const resultChapters: StoredChapter[] = ordered.map((chapter, chapterIndex) => {
     const chapterId = chapter.blockId
       ? `${documentId}:c:${chapter.blockId}`
       : `${documentId}-c${chapterIndex}`;
+    if (chapter.headingLine >= 0) {
+      headingSpans.push({
+        chapterIndex,
+        chapterId,
+        line: chapter.headingLine,
+        ...(chapter.blockId ? { blockId: chapter.blockId } : {}),
+      });
+    }
     const paragraphs: Paragraph[] = chapter.blocks.map((block, orderIndex) => {
-      const { text, blockId } = extractBlockId(block.text);
-      const id = blockId ? `${documentId}:${blockId}` : `${documentId}-p${paragraphIndex}`;
-      paragraphIndex += 1;
+      const explicit = extractBlockId(block.kind === 'code' ? '' : block.text);
+      const text = block.kind === 'code' ? block.text : explicit.text;
+      const base = explicit.blockId ?? generatedBlockId(block.kind, text);
+      const blockId = uniqueBlockId(base);
+      const id = `${documentId}:${blockId}`;
+      blockSpans.push({
+        chapterIndex,
+        chapterId,
+        paragraphId: id,
+        blockId,
+        kind: block.kind,
+        text,
+        startLine: block.startLine,
+        endLine: block.endLine,
+      });
       return {
         id,
         documentId,
         chapterId,
         orderIndex,
         kind: block.kind,
-        text: block.kind === 'code' ? block.text : text,
+        text,
         sourcePage: 0,
-        ...(blockId ? { blockId } : {}),
+        blockId,
       };
     });
     return {
@@ -242,6 +347,20 @@ export function deriveNoteChapters(
       paragraphs,
     };
   });
+
+  return {
+    chapters: resultChapters,
+    blocks: blockSpans,
+    headings: headingSpans,
+  };
+}
+
+export function deriveNoteChapters(
+  documentId: string,
+  markdown: string,
+  fallbackTitle = 'Note',
+): StoredChapter[] {
+  return deriveNoteChapterLayout(documentId, markdown, fallbackTitle).chapters;
 }
 
 function slugifyTitle(title: string): string {

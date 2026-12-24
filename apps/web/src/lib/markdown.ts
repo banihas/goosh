@@ -1,3 +1,5 @@
+import { parseWikilinkInner } from './knowledge/wikilinks';
+
 export type MarkdownInline =
   | { type: 'text'; value: string }
   | { type: 'code'; value: string }
@@ -5,6 +7,15 @@ export type MarkdownInline =
   | { type: 'emphasis'; children: MarkdownInline[] }
   | { type: 'strike'; children: MarkdownInline[] }
   | { type: 'link'; href: string | null; children: MarkdownInline[] }
+  | {
+      type: 'wikilink';
+      target: string;
+      label?: string;
+      heading?: string;
+      blockId?: string;
+      anchor?: string;
+      raw: string;
+    }
   | { type: 'image'; src: string | null; alt: string }
   | { type: 'break' };
 
@@ -151,6 +162,26 @@ export function parseMarkdownInline(input: string): MarkdownInline[] {
         tokens.push({ type: 'code', value: code });
         index = close + run;
         continue;
+      }
+    }
+
+    if (ch === '[' && input[index + 1] === '[' && input[index - 1] !== '\\') {
+      const close = input.indexOf(']]', index + 2);
+      if (close > index + 2) {
+        const inner = input.slice(index + 2, close);
+        if (!inner.includes('\n') && !inner.includes('[[')) {
+          const parts = parseWikilinkInner(inner);
+          if (parts) {
+            flush();
+            tokens.push({
+              type: 'wikilink',
+              ...parts,
+              raw: input.slice(index, close + 2),
+            });
+            index = close + 2;
+            continue;
+          }
+        }
       }
     }
 

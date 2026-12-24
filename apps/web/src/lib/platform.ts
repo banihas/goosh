@@ -7,13 +7,16 @@
  * false and callers keep their existing web behavior.
  */
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import type { TtsVoice } from '../types';
+import type { KnowledgeState, TtsVoice } from '../types';
 import type {
   SearchFilters,
   SearchIndexStatus,
   SearchResponse,
 } from './search/types';
 import {
+  kbClearState as tauriKbClearState,
+  kbLoadState as tauriKbLoadState,
+  kbReplaceState as tauriKbReplaceState,
   searchIndexDocument as tauriSearchIndexDocument,
   searchIndexStatus as tauriSearchIndexStatus,
   searchLibrary as tauriSearchLibrary,
@@ -50,6 +53,23 @@ export async function searchRemoveDocumentNative(documentId: string): Promise<vo
 export async function searchRebuildIndexNative(): Promise<void> {
   if (!isTauriRuntime()) return;
   await tauriSearchRebuildIndex();
+}
+
+export async function knowledgeLoadStateNative(): Promise<KnowledgeState | null> {
+  if (!isTauriRuntime()) return null;
+  return tauriKbLoadState();
+}
+
+export async function knowledgeReplaceStateNative(
+  state: KnowledgeState,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriKbReplaceState(state);
+}
+
+export async function knowledgeClearStateNative(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriKbClearState();
 }
 
 export type SaveTextOutcome = 'saved' | 'cancelled' | 'unsupported';

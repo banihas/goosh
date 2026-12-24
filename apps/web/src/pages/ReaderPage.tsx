@@ -39,11 +39,12 @@ import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { AnnotationExportDialog } from '../components/AnnotationExportDialog';
 import { SendToNoteDialog } from '../components/SendToNoteDialog';
+import { LinkedNotesPanel } from '../components/LinkedNotesPanel';
 import { StudyLauncher } from '../components/StudyLauncher';
 import { ContentsToc } from '../components/ContentsToc';
 import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
 import { Icon } from '../components/Icons';
-import { ActionMenu, type MenuAction } from '../components/ui';
+import { ActionMenu, Modal, type MenuAction } from '../components/ui';
 import { contentsPresentationFor } from '../lib/readerContents';
 import {
   clearReaderCommandHandlers,
@@ -193,6 +194,7 @@ function PdfReaderPage() {
     end: number;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [linkedNotesOpen, setLinkedNotesOpen] = useState(false);
   const [rulerY, setRulerY] = useState<number | null>(null);
   const [rulerBox, setRulerBox] = useState({ left: 0, width: 0 });
   const [originalPage, setOriginalPage] = useState(1);
@@ -1753,6 +1755,17 @@ function PdfReaderPage() {
             <Icon name="search" size={18} />
             <span className="tool-label">Search</span>
           </button>
+          <button
+            type="button"
+            className="reader-tool has-tooltip"
+            aria-haspopup="dialog"
+            aria-label="Linked notes"
+            data-tooltip="Linked notes from your notes"
+            onClick={() => setLinkedNotesOpen(true)}
+          >
+            <Icon name="note" size={18} />
+            <span className="tool-label">Notes</span>
+          </button>
           <span className="reader-tool-divider" aria-hidden="true" />
           <button
             type="button"
@@ -2407,6 +2420,19 @@ function PdfReaderPage() {
         onClose={() => setExportOpen(false)}
         initialBookId={book?.id ?? null}
       />
+      {book ? (
+        <Modal
+          open={linkedNotesOpen}
+          onClose={() => setLinkedNotesOpen(false)}
+          title="Linked notes"
+        >
+          <LinkedNotesPanel
+            documentId={book.id}
+            chapterId={activeChapter?.id ?? null}
+            paragraphId={currentParagraphId}
+          />
+        </Modal>
+      ) : null}
       {book ? (
         <SendToNoteDialog
           open={sendToNoteHighlight !== null}

@@ -116,6 +116,163 @@ export interface NoteSourceRef {
   page?: number;
 }
 
+/* ---------- Links, tags & local knowledge graph (derived, rebuildable) ---------- */
+
+export type LinkKind = 'wikilink' | 'mention' | 'extract';
+
+/**
+ * A derived link between documents. Wikilinks come from Markdown source;
+ * extracts come from note `sourceRefs`; mentions are optional unlinked
+ * mentions. Every row is derived from document content and can be rebuilt.
+ */
+export interface Link {
+  id: string;
+  fromDocumentId: string;
+  fromChapterId?: string;
+  fromParagraphId?: string;
+  fromBlockId?: string;
+  targetDocumentId?: string;
+  targetTitle: string;
+  targetHeading?: string;
+  targetBlockId?: string;
+  anchor?: string;
+  label?: string;
+  kind: LinkKind;
+  contextSnippet?: string;
+  /** Folded target used for resolution/backlinks when unresolved. */
+  targetKey: string;
+  /** True when several documents share the target title/alias. */
+  ambiguous?: boolean;
+  /** Source offset of the occurrence inside the source document content. */
+  fromOffset?: number;
+  /** Source passage anchors for extract links. */
+  targetChapterId?: string;
+  targetParagraphId?: string;
+  start?: number;
+  end?: number;
+  page?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type GraphEntityKind =
+  | 'document'
+  | 'heading'
+  | 'tag'
+  | 'alias'
+  | 'acronym'
+  | 'person'
+  | 'org'
+  | 'place'
+  | 'concept'
+  | 'term';
+
+export interface GraphEvidenceItem {
+  documentId: string;
+  chapterId?: string;
+  paragraphId?: string;
+  blockId?: string;
+  snippet: string;
+}
+
+export interface GraphEvidenceRecord extends GraphEvidenceItem {
+  id: string;
+  relationId?: string;
+  entityId?: string;
+}
+
+export interface GraphEntity {
+  id: string;
+  normalizedName: string;
+  displayName: string;
+  kind: GraphEntityKind;
+  aliases?: string[];
+  documentIds?: string[];
+  occurrences: number;
+  evidence?: GraphEvidenceItem[];
+}
+
+export type GraphRelationKind =
+  | 'links_to'
+  | 'has_heading'
+  | 'has_tag'
+  | 'has_alias'
+  | 'extracts_from'
+  | 'co_occurs_with'
+  | 'is_a'
+  | 'refers_to'
+  | 'described_in';
+
+export interface GraphRelation {
+  id: string;
+  fromEntityId: string;
+  toEntityId: string;
+  kind: GraphRelationKind;
+  weight: number;
+  evidence: GraphEvidenceItem[];
+}
+
+export interface DerivedTag {
+  id: string;
+  name: string;
+  normalized: string;
+  documentIds: string[];
+  occurrences: number;
+  inline: boolean;
+}
+
+/** Per-document derived graph snapshot used for incremental updates. */
+export interface KnowledgeDocSnapshot {
+  id: string;
+  documentId: string;
+  title: string;
+  aliases: string[];
+  updatedAt: number;
+  contentHash: string;
+  tags: string[];
+  inlineTags: string[];
+  entities: GraphEntity[];
+  relations: GraphRelation[];
+}
+
+export interface KnowledgeMeta {
+  version: number;
+  indexedDocuments: number;
+  totalDocuments: number;
+  entities: number;
+  relations: number;
+  links: number;
+  tags: number;
+  builtAt: number;
+}
+
+export interface KnowledgeState {
+  version: number;
+  links: Link[];
+  entities: GraphEntity[];
+  relations: GraphRelation[];
+  evidence: GraphEvidenceRecord[];
+  tags: DerivedTag[];
+  docs: KnowledgeDocSnapshot[];
+  meta: KnowledgeMeta;
+}
+
+export type GraphState = 'idle' | 'building' | 'ready' | 'stale' | 'error';
+
+export interface GraphStatus {
+  state: GraphState;
+  version: number;
+  indexedDocuments: number;
+  totalDocuments: number;
+  entities: number;
+  relations: number;
+  links: number;
+  tags: number;
+  builtAt: number | null;
+  error: string | null;
+  progress?: number;
+}
+
 export interface Document {
   id: string;
   format: DocumentFormat;
@@ -857,6 +1014,31 @@ export interface TtsCacheUsage {
 
 export type LibrarySortKey = 'lastRead' | 'added' | 'title' | 'author' | 'unfinished';
 export type LibraryFilterKey = 'all' | 'reading' | 'finished';
+
+/** An unlinked mention of a document title/alias inside another note. */
+export interface UnlinkedMention {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  targetDocumentId: string;
+  targetName: string;
+  start: number;
+  end: number;
+  matchedText: string;
+  contextSnippet: string;
+}
+
+export interface BacklinkGroup {
+  documentId: string;
+  title: string;
+  links: Link[];
+}
+
+export interface WikilinkNeighborhood {
+  entity: GraphEntity;
+  relations: GraphRelation[];
+  entities: GraphEntity[];
+}
 
 export interface LibraryPrefs {
   sort: LibrarySortKey;

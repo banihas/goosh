@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import type { Document, NoteSourceRef } from '../types';
 import { useAppStore } from '../state/store';
 import {
@@ -7,10 +12,17 @@ import {
   deriveNoteTitle,
   noteSourceHref,
 } from '../lib/notes';
+import { getChapters } from '../lib/storage';
+import { normalizeKnowledgeKey } from '../lib/knowledge/normalize';
+import { inlineTagsForDocument } from '../lib/knowledge/tags';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Icon } from '../components/Icons';
-import { MarkdownPreview } from '../components/MarkdownPreview';
+import {
+  MarkdownPreview,
+  type WikilinkOpenEvent,
+} from '../components/MarkdownPreview';
 import { NoteMarkdownEditor } from '../components/NoteMarkdownEditor';
+import { BacklinksPanel } from '../components/BacklinksPanel';
 import { Modal } from '../components/ui';
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -41,6 +53,11 @@ export function NotePage() {
   const wide = useMediaQuery('(min-width: 980px)');
 
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const anchorBlock = searchParams.get('block');
+  const anchorHeading = searchParams.get('heading');
+  const previewPaneRef = useRef<HTMLElement>(null);
+  const [anchorNotice, setAnchorNotice] = useState<string | null>(null);
   const noteDocument = documents.find((item) => item.id === documentId) ?? null;
   const note: Document | null =
     noteDocument && noteDocument.format === 'markdown' ? noteDocument : null;
@@ -186,7 +203,134 @@ export function NotePage() {
   );
 
   const wordCount = useMemo(() => countNoteWords(content), [content]);
+  const inlineTags = useMemo(
+    () => inlineTagsForDocument({ format: 'markdown', content }),
+    [content],
+  );
   const sourceRefs: NoteSourceRef[] = note?.sourceRefs ?? [];
+
+  useEffect(() => {
+    if ((anchorBlock || anchorHeading) && mode === 'edit') {
+      setMode('preview');
+    }
+  }, [anchorBlock, anchorHeading, mode]);
+
+  useEffect(() => {
+    if (!anchorBlock && !anchorHeading) {
+      setAnchorNotice(null);
+      return;
+    }
+    if (mode === 'edit') return;
+    const pane = previewPaneRef.current;
+    if (!pane) return;
+    const frame = window.requestAnimationFrame(() => {
+      for (const previous of pane.querySelectorAll('.md-anchor-target')) {
+        previous.classList.remove('md-anchor-target');
+      }
+      let target: HTMLElement | null = null;
+      if (anchorBlock) {
+        target =
+          Array.from(pane.querySelectorAll<HTMLElement>('[data-block-id]')).find(
+            (element) => element.getAttribute('data-block-id') === anchorBlock,
+          ) ?? null;
+      } else if (anchorHeading) {
+        const wanted = normalizeKnowledgeKey(anchorHeading);
+        target =
+          Array.from(
+            pane.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+          ).find(
+            (element) =>
+              normalizeKnowledgeKey(element.textContent ?? '') === wanted,
+          ) ?? null;
+      }
+      if (!target) {
+        setAnchorNotice(
+          anchorBlock
+            ? `Block “${anchorBlock}” wasn’t found in this note.`
+            : `Heading “${anchorHeading}” wasn’t found in this note.`,
+        );
+        return;
+      }
+      setAnchorNotice(null);
+      target.classList.add('md-anchor-target');
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      const reduceMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({
+        block: 'center',
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      });
+      target.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [anchorBlock, anchorHeading, mode, content, loadedId]);
+
+  const handleOpenWikilink = useCallback(
+    async (event: WikilinkOpenEvent) => {
+      const { token, resolution, anchorFound } = event;
+      const target = resolution.documentId
+        ? documents.find((item) => item.id === resolution.documentId)
+        : undefined;
+      if (!target) return;
+      if (!anchorFound) {
+        useAppStore.getState().toast(
+          `Anchor not found in “${target.title}”`,
+        );
+      }
+      const params = new URLSearchParams();
+      if (token.heading) params.set('heading', token.heading);
+      if (token.blockId) params.set('block', token.blockId);
+      if (target.format === 'markdown') {
+        const query = params.toString();
+        navigate(
+          `/note/${encodeURIComponent(target.id)}${query ? `?${query}` : ''}`,
+        );
+        return;
+      }
+      if (token.heading || token.blockId) {
+        const chapters = await getChapters(target.id).catch(() => []);
+        const chapter = token.heading
+          ? chapters.find(
+              (item) =>
+                normalizeKnowledgeKey(item.title) ===
+                normalizeKnowledgeKey(token.heading ?? ''),
+            )
+          : undefined;
+        const paragraphMatch = token.blockId
+          ? chapters
+              .flatMap((chapterItem) =>
+                chapterItem.paragraphs.map((paragraph) => ({
+                  paragraph,
+                  chapter: chapterItem,
+                })),
+              )
+              .find(({ paragraph }) => paragraph.blockId === token.blockId)
+          : undefined;
+        const targetChapter = chapter ?? paragraphMatch?.chapter;
+        if (targetChapter) {
+          params.delete('heading');
+          params.delete('block');
+          params.set('chapter', targetChapter.id);
+          if (paragraphMatch) params.set('paragraph', paragraphMatch.paragraph.id);
+          navigate(`/reader/${encodeURIComponent(target.id)}?${params.toString()}`);
+          return;
+        }
+      }
+      navigate(`/reader/${encodeURIComponent(target.id)}`);
+    },
+    [documents, navigate],
+  );
+
+  const handleCreateWikilink = useCallback(
+    async (target: string) => {
+      const createdId = await useAppStore
+        .getState()
+        .createNote({ title: target });
+      navigate(`/note/${encodeURIComponent(createdId)}`);
+    },
+    [navigate],
+  );
 
   if (!noteDocument) {
     return (
@@ -278,6 +422,15 @@ export function NotePage() {
               maxLength={240}
             />
           </label>
+          {inlineTags.length > 0 ? (
+            <span className="note-inline-tags" aria-label="Inline tags in note">
+              {inlineTags.map((tag) => (
+                <span key={tag} className="note-inline-tag">
+                  #{tag}
+                </span>
+              ))}
+            </span>
+          ) : null}
           <div
             className="note-view-toggle segmented"
             role="group"
@@ -343,6 +496,11 @@ export function NotePage() {
         </section>
       ) : null}
 
+      {anchorNotice ? (
+        <p className="note-anchor-notice" role="status">
+          {anchorNotice}
+        </p>
+      ) : null}
       <div className={`note-workspace mode-${mode}`} data-mode={mode}>
         {mode !== 'preview' ? (
           <section className="note-pane note-pane-editor" aria-label="Markdown editor">
@@ -351,16 +509,28 @@ export function NotePage() {
               value={content}
               onChange={setContent}
               label={`Markdown editor for ${title || 'note'}`}
+              documents={documents}
             />
           </section>
         ) : null}
         {mode !== 'edit' ? (
-          <section className="note-pane note-pane-preview" aria-label="Rendered preview">
+          <section
+            ref={previewPaneRef}
+            className="note-pane note-pane-preview"
+            aria-label="Rendered preview"
+          >
             <h2 className="sr-only">Preview</h2>
-            <MarkdownPreview markdown={content} />
+            <MarkdownPreview
+              markdown={content}
+              documents={documents}
+              onOpenWikilink={(event) => void handleOpenWikilink(event)}
+              onCreateWikilink={(target) => void handleCreateWikilink(target)}
+            />
           </section>
         ) : null}
       </div>
+
+      <BacklinksPanel documentId={note.id} />
 
       <Modal
         open={confirmDelete}
