@@ -14,6 +14,7 @@ import {
   type DocumentNameIndex,
   type WikilinkResolution,
 } from '../lib/knowledge/wikilinks';
+import { deriveSharedNoteBlocks } from '../lib/collab/blocks';
 
 export interface WikilinkTokenInfo {
   target: string;
@@ -34,6 +35,7 @@ interface RenderContext {
   documentsById: Map<string, Document>;
   nameIndex: DocumentNameIndex;
   anchors: Map<string, string[]>;
+  sharedMode?: boolean;
   onCreateWikilink?: (
     target: string,
     token: { label?: string; anchor?: string },
@@ -45,15 +47,25 @@ function normalizeBlockText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function buildAnchorMap(markdown: string): Map<string, string[]> {
-  const layout = deriveNoteChapterLayout('preview', markdown, 'Note');
+function buildAnchorMap(
+  markdown: string,
+  sharedMode = false,
+): Map<string, string[]> {
   const anchors = new Map<string, string[]>();
-  for (const block of layout.blocks) {
-    const key = `${block.kind}\u0000${normalizeBlockText(block.text)}`;
+  const add = (kind: string, text: string, blockId: string) => {
+    const key = `${kind}\u0000${normalizeBlockText(text)}`;
     const queue = anchors.get(key);
-    if (queue) queue.push(block.blockId);
-    else anchors.set(key, [block.blockId]);
+    if (queue) queue.push(blockId);
+    else anchors.set(key, [blockId]);
+  };
+  if (sharedMode) {
+    for (const block of deriveSharedNoteBlocks(markdown)) {
+      add(block.kind, block.text, block.blockId);
+    }
+    return anchors;
   }
+  const layout = deriveNoteChapterLayout('preview', markdown, 'Note');
+  for (const block of layout.blocks) add(block.kind, block.text, block.blockId);
   return anchors;
 }
 
@@ -289,7 +301,10 @@ function renderBlocks(
     const key = `${keyPrefix}-${index}`;
     switch (block.type) {
       case 'heading': {
-        const { text, blockId } = stripTrailingBlockId(block.text);
+        const { text, blockId: explicitId } = stripTrailingBlockId(block.text);
+        const blockId =
+          explicitId ??
+          (ctx.sharedMode ? takeAnchor(ctx, 'heading', text) : undefined);
         const Tag = `h${block.level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
         return (
           <Tag key={key} data-block-id={blockId}>
@@ -306,14 +321,23 @@ function renderBlocks(
           </p>
         );
       }
-      case 'code':
+      case 'code': {
+        const blockId = ctx.sharedMode
+          ? takeAnchor(ctx, 'code', block.text)
+          : undefined;
         return (
-          <pre key={key} className="md-code-block" tabIndex={0}>
+          <pre
+            key={key}
+            className="md-code-block"
+            data-block-id={blockId}
+            tabIndex={0}
+          >
             <code className={block.language ? `language-${block.language}` : undefined}>
               {block.text}
             </code>
           </pre>
         );
+      }
       case 'blockquote': {
         const rawText = plainTextFromBlocks(block.blocks);
         const { text, blockId: explicitId } = stripTrailingBlockId(rawText);
@@ -420,6 +444,7 @@ export function MarkdownPreview({
   documents = [],
   onCreateWikilink,
   onOpenWikilink,
+  sharedBlockIds = false,
 }: {
   markdown: string;
   emptyLabel?: string;
@@ -429,6 +454,8 @@ export function MarkdownPreview({
     token: { label?: string; anchor?: string },
   ) => void;
   onOpenWikilink?: (event: WikilinkOpenEvent) => void;
+  /** Use deterministic shared-note anchors for every block (comments). */
+  sharedBlockIds?: boolean;
 }) {
   const blocks = parseMarkdownBlocks(markdown);
   if (blocks.length === 0) {
@@ -439,7 +466,8 @@ export function MarkdownPreview({
     documents: liveDocuments,
     documentsById: new Map(liveDocuments.map((document) => [document.id, document])),
     nameIndex: buildDocumentNameIndex(liveDocuments),
-    anchors: buildAnchorMap(markdown),
+    anchors: buildAnchorMap(markdown, sharedBlockIds),
+    sharedMode: sharedBlockIds,
     onCreateWikilink,
     onOpenWikilink,
   };

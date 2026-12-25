@@ -64,6 +64,7 @@ import {
   type DeletedDocumentSnapshot,
 } from '../lib/storage';
 import { newId } from '../lib/hash';
+import { purgeAllSharedLocalData } from '../lib/collab/cache';
 import {
   appendExcerptToNoteContent,
   countNoteWords,
@@ -3520,6 +3521,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         cloudUi: INITIAL_CLOUD,
       });
       cloudWorkspaceId = null;
+      await purgeAllSharedLocalData().catch(() => undefined);
       return;
     }
     if (refusedUserId === user.id) return;
@@ -3754,6 +3756,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch {
       // Local state still signs out.
     }
+    await purgeAllSharedLocalData().catch(() => undefined);
     set({
       syncUi: {
         ...get().syncUi,

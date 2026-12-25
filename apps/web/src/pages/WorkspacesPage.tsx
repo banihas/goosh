@@ -9,6 +9,7 @@ import {
   WorkspacesException,
   type WorkspaceSummary,
 } from '../lib/workspaces';
+import { purgeInaccessibleSharedNotes } from '../lib/collab/cache';
 import { Icon } from '../components/Icons';
 
 export function WorkspacesPage() {
@@ -42,6 +43,7 @@ export function WorkspacesPage() {
     try {
       const rows = await getWorkspacesGateway().listWorkspaces();
       setWorkspaces(rows);
+      await purgeInaccessibleSharedNotes(rows).catch(() => undefined);
     } catch (error) {
       setLoadError(workspacesErrorMessage(error));
     } finally {
@@ -62,7 +64,10 @@ export function WorkspacesPage() {
     getWorkspacesGateway()
       .listWorkspaces()
       .then((rows) => {
-        if (!cancelled) setWorkspaces(rows);
+        if (!cancelled) {
+          setWorkspaces(rows);
+          void purgeInaccessibleSharedNotes(rows).catch(() => undefined);
+        }
       })
       .catch((error: unknown) => {
         if (!cancelled) setLoadError(workspacesErrorMessage(error));

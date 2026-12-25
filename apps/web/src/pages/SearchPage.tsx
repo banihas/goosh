@@ -448,9 +448,19 @@ export function SearchPage() {
                     const flatIndex = section.start + index;
                     const isSelected = flatIndex === selected;
                     const context =
-                      item.chapterTitle ||
-                      item.collection ||
-                      (item.tags.length > 0 ? item.tags.slice(0, 3).join(' · ') : '');
+                      item.source === 'shared'
+                        ? [
+                            'Shared',
+                            item.workspaceName ?? 'Shared workspace',
+                            item.chapterTitle ?? '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : item.chapterTitle ||
+                          item.collection ||
+                          (item.tags.length > 0
+                            ? item.tags.slice(0, 3).join(' · ')
+                            : '');
                     return (
                       <li key={resultKey(item, flatIndex)}>
                         <Link
@@ -466,8 +476,13 @@ export function SearchPage() {
                         >
                           <span className="search-result-head">
                             <span className="search-result-title">{item.title}</span>
-                            <span className="format-badge">
-                              {formatLabel(item.format as DocumentFormat) || item.format}
+                            <span className="search-result-badges">
+                              {item.source === 'shared' ? (
+                                <span className="format-badge shared-badge">Shared</span>
+                              ) : null}
+                              <span className="format-badge">
+                                {formatLabel(item.format as DocumentFormat) || item.format}
+                              </span>
                             </span>
                           </span>
                           {context ? (

@@ -30,9 +30,21 @@ export interface StaticSiteBuildOptions {
  * `selectedDocumentIds` are read for content; the rest of `documents` is used
  * solely to distinguish missing/deleted IDs from unselected ones.
  */
+export interface StaticSiteSharedNote {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+  markdown: string;
+  updatedAt: number;
+}
+
 export interface StaticSiteInput {
   selectedDocumentIds: string[];
   selectedCollectionIds?: string[];
+  /** Selected accessible shared notes (static export only; never personal data). */
+  selectedSharedNoteIds?: string[];
+  sharedNotes?: StaticSiteSharedNote[];
   documents: Document[];
   /** Loaded chapters keyed by document id (Markdown notes derive from content). */
   chapters?: Record<string, StoredChapter[]> | Map<string, StoredChapter[]>;
@@ -51,6 +63,7 @@ export type StaticSiteWarningCode =
   | 'missing-chapters'
   | 'empty-document'
   | 'empty-collection'
+  | 'missing-shared-note'
   | 'missing-image'
   | 'asset-invalid'
   | 'asset-too-large'
@@ -79,6 +92,7 @@ export type StaticSitePageKind =
   | 'home'
   | 'document'
   | 'note'
+  | 'shared'
   | 'tag'
   | 'collection'
   | 'search'
@@ -92,6 +106,8 @@ export interface StaticSiteManifestPage {
   tags?: string[];
   collections?: string[];
   wordCount?: number;
+  /** Shared-note pages are labeled with their workspace. */
+  workspaceName?: string;
 }
 
 export interface StaticSiteManifestTag {
@@ -131,6 +147,7 @@ export interface StaticSiteStats {
   pageCount: number;
   documentCount: number;
   noteCount: number;
+  sharedNoteCount: number;
   tagCount: number;
   collectionCount: number;
   assetCount: number;

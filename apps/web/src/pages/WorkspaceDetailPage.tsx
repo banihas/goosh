@@ -25,6 +25,30 @@ import {
 } from '../lib/workspaces';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/ui';
+import {
+  getSharedNotesGateway,
+  sharedNotesErrorMessage,
+} from '../lib/collab/rpc';
+import type { SharedNoteSummary } from '../lib/collab/types';
+import {
+  renameSharedNoteLocalCache,
+  removeSharedNoteLocalData,
+  upsertSharedNoteCache,
+} from '../lib/collab/cache';
+
+const NOTE_TEMPLATES: Array<{ value: string; label: string; markdown: string }> = [
+  { value: 'blank', label: 'Blank note', markdown: '' },
+  {
+    value: 'meeting',
+    label: 'Meeting notes',
+    markdown: '# Meeting notes\n\n## Attendees\n\n- \n\n## Notes\n\n',
+  },
+  {
+    value: 'research',
+    label: 'Research outline',
+    markdown: '# Research outline\n\n## Question\n\n## Sources\n\n## Findings\n\n',
+  },
+];
 
 const ALL_ROLES: WorkspaceRole[] = ['owner', 'editor', 'commenter', 'viewer'];
 
@@ -79,6 +103,43 @@ export function WorkspaceDetailPage() {
   const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const [sharedNotes, setSharedNotes] = useState<SharedNoteSummary[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [notesCanEdit, setNotesCanEdit] = useState(false);
+  const [newNoteTitle, setNewNoteTitle] = useState('');
+  const [newNoteTemplate, setNewNoteTemplate] = useState('blank');
+  const [newNoteBusy, setNewNoteBusy] = useState(false);
+  const [newNoteError, setNewNoteError] = useState<string | null>(null);
+  const [renameNote, setRenameNote] = useState<SharedNoteSummary | null>(null);
+  const [renameNoteTitle, setRenameNoteTitle] = useState('');
+  const [renameNoteBusy, setRenameNoteBusy] = useState(false);
+  const [renameNoteError, setRenameNoteError] = useState<string | null>(null);
+  const [deleteNote, setDeleteNote] = useState<SharedNoteSummary | null>(null);
+  const [deleteNoteBusy, setDeleteNoteBusy] = useState(false);
+  const [deleteNoteError, setDeleteNoteError] = useState<string | null>(null);
+
+  const refreshSharedNotes = useCallback(async () => {
+    if (!workspaceId || !canQuery) {
+      setSharedNotes([]);
+      setNotesCanEdit(false);
+      return;
+    }
+    setNotesLoading(true);
+    setNotesError(null);
+    try {
+      const result = await getSharedNotesGateway().listSharedNotes(workspaceId);
+      setSharedNotes(result.notes);
+      setNotesCanEdit(result.canEdit);
+    } catch (error) {
+      setSharedNotes([]);
+      setNotesCanEdit(false);
+      setNotesError(sharedNotesErrorMessage(error));
+    } finally {
+      setNotesLoading(false);
+    }
+  }, [workspaceId, canQuery]);
+
   const refresh = useCallback(
     async (showLoading = false) => {
       if (!workspaceId || !canQuery) {
@@ -122,6 +183,113 @@ export function WorkspaceDetailPage() {
       setActionError(workspacesErrorMessage(error));
     } finally {
       setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    if (detail) void refreshSharedNotes();
+    else {
+      setSharedNotes([]);
+      setNotesCanEdit(false);
+    }
+    // Refresh the list when the workspace detail first loads for this id.
+  }, [detail?.workspace.id, refreshSharedNotes]);
+
+  const submitCreateSharedNote = async (event: FormEvent) => {
+    event.preventDefault();
+    if (newNoteBusy) return;
+    const title = newNoteTitle.trim();
+    if (title.length < 1 || title.length > 200) {
+      setNewNoteError('Use 1–200 characters for the shared note title.');
+      return;
+    }
+    setNewNoteBusy(true);
+    setNewNoteError(null);
+    try {
+      const markdown =
+        NOTE_TEMPLATES.find((template) => template.value === newNoteTemplate)?.markdown ?? '';
+      const created = await getSharedNotesGateway().createSharedNote({
+        workspaceId,
+        title,
+        markdown,
+      });
+      const workspaceLabel = detail?.workspace.name ?? 'Shared workspace';
+      await upsertSharedNoteCache({
+        id: created.id,
+        workspaceId,
+        workspaceName: workspaceLabel,
+        title: created.title,
+        markdown: created.markdown,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+        canEdit: created.canEdit,
+        canComment: created.canComment,
+        role: created.role,
+        snapshotSeq: created.snapshotSeq,
+        latestSeq: created.latestSeq,
+        appliedSeq: 0,
+      }).catch(() => undefined);
+      setNewNoteTitle('');
+      navigate(`/workspaces/${encodeURIComponent(workspaceId)}/notes/${encodeURIComponent(created.id)}`);
+    } catch (error) {
+      setNewNoteError(sharedNotesErrorMessage(error));
+    } finally {
+      setNewNoteBusy(false);
+    }
+  };
+
+  const openRenameSharedNote = (note: SharedNoteSummary) => {
+    setRenameNote(note);
+    setRenameNoteTitle(note.title);
+    setRenameNoteError(null);
+  };
+
+  const submitRenameSharedNote = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!renameNote || renameNoteBusy) return;
+    const title = renameNoteTitle.trim();
+    if (title.length < 1 || title.length > 200) {
+      setRenameNoteError('Use 1–200 characters for the shared note title.');
+      return;
+    }
+    setRenameNoteBusy(true);
+    setRenameNoteError(null);
+    try {
+      const result = await getSharedNotesGateway().updateSharedNoteTitle(
+        renameNote.id,
+        title,
+      );
+      await renameSharedNoteLocalCache(
+        renameNote.id,
+        result.title,
+        result.updatedAt,
+      ).catch(() => undefined);
+      await refreshSharedNotes();
+      setActionMessage(`Renamed “${renameNote.title}”.`);
+      setRenameNote(null);
+    } catch (error) {
+      setRenameNoteError(sharedNotesErrorMessage(error));
+    } finally {
+      setRenameNoteBusy(false);
+    }
+  };
+
+  const submitDeleteSharedNote = async () => {
+    if (!deleteNote || deleteNoteBusy) return;
+    setDeleteNoteBusy(true);
+    setDeleteNoteError(null);
+    try {
+      await getSharedNotesGateway().deleteSharedNote(deleteNote.id);
+      await removeSharedNoteLocalData(deleteNote.id, workspaceId).catch(
+        () => undefined,
+      );
+      await refreshSharedNotes();
+      setActionMessage(`Deleted shared note “${deleteNote.title}”.`);
+      setDeleteNote(null);
+    } catch (error) {
+      setDeleteNoteError(sharedNotesErrorMessage(error));
+    } finally {
+      setDeleteNoteBusy(false);
     }
   };
 
@@ -364,6 +532,138 @@ export function WorkspaceDetailPage() {
           {actionMessage}
         </p>
       ) : null}
+
+      <section className="workspaces-section shared-notes-section" aria-labelledby="shared-notes-title">
+        <div className="workspaces-section-head">
+          <div>
+            <h2 id="shared-notes-title">Shared notes</h2>
+            <p className="muted small">
+              Co-edited notes live only in this shared workspace. Members with
+              owner or editor roles can edit and comment; commenters can add
+              comments; viewers read only.
+            </p>
+          </div>
+        </div>
+
+        {notesError ? (
+          <p className="workspaces-error" role="alert">
+            {notesError}
+          </p>
+        ) : null}
+
+        {notesCanEdit || workspace.role === 'owner' || workspace.role === 'editor' ? (
+          <form className="workspaces-form shared-note-create-form" onSubmit={(event) => void submitCreateSharedNote(event)}>
+            <label className="field-label" htmlFor="shared-note-new-title">
+              New shared note title
+              <input
+                id="shared-note-new-title"
+                className="input"
+                name="sharedNoteTitle"
+                type="text"
+                value={newNoteTitle}
+                maxLength={200}
+                placeholder="e.g. Launch plan"
+                disabled={newNoteBusy}
+                onChange={(event) => setNewNoteTitle(event.target.value)}
+              />
+            </label>
+            <label className="field-label" htmlFor="shared-note-new-template">
+              Starting template
+              <select
+                id="shared-note-new-template"
+                className="workspace-select"
+                value={newNoteTemplate}
+                disabled={newNoteBusy}
+                onChange={(event) => setNewNoteTemplate(event.target.value)}
+              >
+                {NOTE_TEMPLATES.map((template) => (
+                  <option key={template.value} value={template.value}>
+                    {template.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={newNoteBusy || newNoteTitle.trim().length === 0}
+            >
+              {newNoteBusy ? 'Creating…' : 'Create shared note'}
+            </button>
+          </form>
+        ) : null}
+        {newNoteError ? (
+          <p className="workspaces-error" role="alert">
+            {newNoteError}
+          </p>
+        ) : null}
+
+        {notesLoading && sharedNotes.length === 0 ? (
+          <p className="muted small" role="status">
+            Loading shared notes…
+          </p>
+        ) : sharedNotes.length === 0 ? (
+          <p className="muted small">
+            {notesCanEdit || workspace.role === 'owner' || workspace.role === 'editor'
+              ? 'No shared notes yet. Create the first one above.'
+              : 'No shared notes in this workspace yet.'}
+          </p>
+        ) : (
+          <ul className="shared-note-list">
+            {sharedNotes.map((note) => (
+              <li key={note.id} className="shared-note-row">
+                <div className="shared-note-main">
+                  <div className="shared-note-title-line">
+                    <Link
+                      className="shared-note-link"
+                      to={`/workspaces/${encodeURIComponent(workspaceId)}/notes/${encodeURIComponent(note.id)}`}
+                    >
+                      {note.title}
+                    </Link>
+                    <span className="format-badge shared-badge">Shared</span>
+                  </div>
+                  <span className="muted small">
+                    Updated {formatWorkspaceDate(note.updatedAt)}
+                    {note.updatedByName ? ` by ${note.updatedByName}` : ''}
+                    {note.updatedBy && !note.updatedByName ? ' by a workspace member' : ''}
+                  </span>
+                </div>
+                {notesCanEdit || workspace.role === 'owner' || workspace.role === 'editor' ? (
+                  <div className="shared-note-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Rename shared note ${note.title}`}
+                      onClick={() => openRenameSharedNote(note)}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      aria-label={`Delete shared note ${note.title}`}
+                      onClick={() => {
+                        setDeleteNote(note);
+                        setDeleteNoteError(null);
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!notesCanEdit && workspace.role !== 'owner' && workspace.role !== 'editor' ? (
+          <p className="muted small shared-notes-readonly-hint">
+            {workspace.role === 'commenter'
+              ? 'You can comment inside shared notes; only owners and editors can create, rename, or delete them.'
+              : 'You have read-only access to shared notes; only owners and editors can change them.'}
+          </p>
+        ) : null}
+      </section>
 
       {isOwner ? (
         <section className="workspaces-section" aria-labelledby="workspace-rename-title">
@@ -690,6 +990,86 @@ export function WorkspaceDetailPage() {
           </div>
         </div>
       </Modal>
+
+      <Modal
+        open={renameNote !== null}
+        onClose={() => setRenameNote(null)}
+        title="Rename shared note"
+      >
+        <form className="modal-form" onSubmit={(event) => void submitRenameSharedNote(event)}>
+          <label className="field-label" htmlFor="shared-note-rename-title">
+            Shared note title
+            <input
+              id="shared-note-rename-title"
+              className="input"
+              name="sharedNoteRenameTitle"
+              type="text"
+              value={renameNoteTitle}
+              maxLength={200}
+              disabled={renameNoteBusy}
+              onChange={(event) => setRenameNoteTitle(event.target.value)}
+            />
+          </label>
+          {renameNoteError ? (
+            <p className="workspaces-error" role="alert">
+              {renameNoteError}
+            </p>
+          ) : null}
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setRenameNote(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={renameNoteBusy || renameNoteTitle.trim().length === 0}
+            >
+              {renameNoteBusy ? 'Saving…' : 'Save title'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={deleteNote !== null}
+        onClose={() => setDeleteNote(null)}
+        title="Delete shared note"
+      >
+        <div className="modal-form">
+          <p>
+            Delete “{deleteNote?.title ?? 'this note'}” for everyone in this
+            workspace? Its edit history and comments stop being available, and
+            cached copies are cleared from each device when refreshed.
+          </p>
+          {deleteNoteError ? (
+            <p className="workspaces-error" role="alert">
+              {deleteNoteError}
+            </p>
+          ) : null}
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setDeleteNote(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={deleteNoteBusy}
+              onClick={() => void submitDeleteSharedNote()}
+            >
+              {deleteNoteBusy ? 'Deleting…' : 'Delete shared note'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
     </div>
   );
 }

@@ -27,6 +27,7 @@ import {
   type StaticSiteManifestCollection,
   type StaticSiteManifestPage,
   type StaticSiteManifestTag,
+  type StaticSiteSharedNote,
   type StaticSiteWarning,
 } from './types';
 import {
@@ -74,6 +75,14 @@ interface DocBuild {
   wordCount: number;
 }
 
+interface SharedBuild {
+  note: StaticSiteSharedNote;
+  path: string;
+  title: string;
+  manifest: StaticSiteManifestPage;
+  wordCount: number;
+}
+
 interface CollectionBuild {
   id: string;
   name: string;
@@ -95,6 +104,11 @@ function lookupList<T>(
   if (!source) return undefined;
   if (source instanceof Map) return source.get(id);
   return (source as Record<string, T[]>)[id];
+}
+
+function displayTitleText(raw: string): string {
+  const trimmed = collapseWhitespace(raw || '');
+  return trimmed || 'Shared note';
 }
 
 function displayTitle(document: Document): string {
@@ -184,10 +198,17 @@ export function buildStaticSite(input: StaticSiteInput): StaticSite {
   const rawCollectionIds = Array.isArray(input.selectedCollectionIds)
     ? input.selectedCollectionIds
     : [];
-  if (rawDocIds.length === 0 && rawCollectionIds.length === 0) {
+  const rawSharedIds = Array.isArray(input.selectedSharedNoteIds)
+    ? input.selectedSharedNoteIds
+    : [];
+  if (
+    rawDocIds.length === 0 &&
+    rawCollectionIds.length === 0 &&
+    rawSharedIds.length === 0
+  ) {
     throw new StaticSiteBuildError(
       'empty-selection',
-      'Select at least one note, document, or collection to export.',
+      'Select at least one note, document, collection, or shared note to export.',
     );
   }
 
@@ -222,6 +243,33 @@ export function buildStaticSite(input: StaticSiteInput): StaticSite {
     selectedDocs.push(document);
   }
 
+  const sharedById = new Map<string, StaticSiteSharedNote>();
+  for (const note of input.sharedNotes ?? []) {
+    if (note && typeof note.id === 'string') sharedById.set(note.id, note);
+  }
+  const selectedShared: StaticSiteSharedNote[] = [];
+  const seenSharedIds = new Set<string>();
+  for (const id of rawSharedIds) {
+    if (typeof id !== 'string' || id.length === 0) continue;
+    if (seenSharedIds.has(id)) {
+      warnings.push({
+        code: 'duplicate-selection',
+        message: 'Duplicate shared note selection was ignored.',
+      });
+      continue;
+    }
+    seenSharedIds.add(id);
+    const note = sharedById.get(id);
+    if (!note) {
+      warnings.push({
+        code: 'missing-shared-note',
+        message: 'A selected shared note is no longer accessible and was skipped.',
+      });
+      continue;
+    }
+    selectedShared.push(note);
+  }
+
   const collectionsById = new Map<string, Collection>();
   for (const collection of input.collections ?? []) {
     collectionsById.set(collection.id, collection);
@@ -249,7 +297,11 @@ export function buildStaticSite(input: StaticSiteInput): StaticSite {
     selectedCollections.push(collection);
   }
 
-  if (selectedDocs.length === 0 && selectedCollections.length === 0) {
+  if (
+    selectedDocs.length === 0 &&
+    selectedCollections.length === 0 &&
+    selectedShared.length === 0
+  ) {
     throw new StaticSiteBuildError(
       'no-valid-selection',
       'None of the selected items are available in your library. Review the selection and try again.',
@@ -647,11 +699,119 @@ ${backlinkHtml}
     pendingHtml.set(page.path, html);
   }
 
+  /* ---------- Render selected shared notes (isolated from personal links) ---------- */
+  const sortedShared = [...selectedShared].sort((a, b) => {
+    const keyA = normalizeKnowledgeKey(a.title || '');
+    const keyB = normalizeKnowledgeKey(b.title || '');
+    return (
+      compareCodePoints(keyA, keyB) ||
+      compareCodePoints(
+        normalizeKnowledgeKey(a.workspaceName || ''),
+        normalizeKnowledgeKey(b.workspaceName || ''),
+      ) ||
+      compareCodePoints(sha256Hex(a.id), sha256Hex(b.id))
+    );
+  });
+  const sharedSlugs = uniqueSlugAssignments(
+    sortedShared.map((note) => ({
+      key: note.id,
+      base:
+        slugifySegment(displayTitleText(note.title), 72) ||
+        `shared-${sha256Hex(note.id).slice(0, 8)}`,
+    })),
+  );
+  const sharedBuilds: SharedBuild[] = [];
+  const sharedPagesHtml = new Map<string, string>();
+  const isolatedNameIndex = buildDocumentNameIndex([]);
+  for (const note of sortedShared) {
+    const slug =
+      sharedSlugs.get(note.id) ?? `shared-${sha256Hex(note.id).slice(0, 8)}`;
+    const pagePath = `shared/${slug}.html`;
+    const title = collapseWhitespace(note.title || '') || 'Shared note';
+    const workspaceName =
+      collapseWhitespace(note.workspaceName || '') || 'Shared workspace';
+    const markdown = note.markdown ?? '';
+    const search = new SearchCollector();
+    const ctx: RenderContext = {
+      pagePath,
+      documentTitle: title,
+      documentKey: `shared:${note.id}`,
+      siteTitle,
+      siteDescription,
+      // Empty name index + page map: shared-note wikilinks render as plain
+      // text and can never resolve or link to personal notes.
+      pagesByDocId: new Map(),
+      nameIndex: isolatedNameIndex,
+      tagsByNormalized: new Map(),
+      anchorsByDocId: new Map(),
+      assets,
+      warnings,
+      warningKeys,
+      search,
+    };
+    const state: RenderState = {
+      mode: 'render',
+      slugger: new AnchorSlugger(),
+      ctx,
+    };
+    let bodyHtml = renderMarkdownContent(markdown, state);
+    if (!bodyHtml.trim()) {
+      bodyHtml = '<p class="placeholder">This shared note has no content yet.</p>\n';
+    }
+    const chunks = search.finish();
+    const wordCount = countNoteWords(markdown);
+    totalWordCount += wordCount;
+    const metaBits = [
+      '<span class="format-badge">Shared note</span>',
+      `<span>Workspace: ${escapeHtml(workspaceName)}</span>`,
+      wordCount > 0 ? `<span>${wordCount} word${wordCount === 1 ? '' : 's'}</span>` : '',
+    ].filter(Boolean);
+    const articleBody = `<article class="doc shared-note">
+<header class="doc-header">
+<h1 class="doc-title">${escapeHtml(title)}</h1>
+<div class="doc-meta">${metaBits.join(' ')}</div>
+<p class="doc-description">Shared note from ${escapeHtml(workspaceName)}, exported as a read-only page.</p>
+</header>
+<div class="doc-body">
+${bodyHtml.trimEnd()}
+</div>
+</article>`;
+    const html = renderPageShell({
+      path: pagePath,
+      title,
+      siteTitle,
+      siteDescription,
+      description: `Shared note in ${workspaceName}`,
+      ogType: 'article',
+      body: articleBody,
+    });
+    sharedPagesHtml.set(pagePath, html);
+    const manifest: StaticSiteManifestPage = {
+      path: pagePath,
+      title,
+      kind: 'shared',
+      workspaceName,
+      wordCount,
+    };
+    sharedBuilds.push({ note, path: pagePath, title, manifest, wordCount });
+    searchEntries.push({
+      u: pagePath,
+      t: title,
+      d: `Shared note in ${workspaceName}`,
+      g: [],
+      k: 'Shared note',
+      c: chunks,
+    });
+  }
+
   const docBuildsById = new Map<string, DocBuild>();
   for (const build of docBuilds) docBuildsById.set(build.document.id, build);
 
   /* ---------- Tag, collection, home, search, 404 pages ---------- */
-  const docManifestPages = docBuilds.map((build) => build.manifest);
+  const docManifestPages = [
+    ...docBuilds.map((build) => build.manifest),
+    ...sharedBuilds.map((build) => build.manifest),
+  ];
 
   const tagPagesHtml = new Map<string, string>();
   for (const tag of tagPages) {
@@ -725,6 +885,10 @@ ${backlinkHtml}
     const html = pendingHtml.get(build.page.path);
     if (html) files.set(build.page.path, utf8Bytes(html));
   }
+  for (const build of sharedBuilds) {
+    const html = sharedPagesHtml.get(build.path);
+    if (html) files.set(build.path, utf8Bytes(html));
+  }
   for (const tag of tagPages) {
     const html = tagPagesHtml.get(tag.path);
     if (html) files.set(tag.path, utf8Bytes(html));
@@ -748,6 +912,7 @@ ${backlinkHtml}
 
   const manifestPages: StaticSiteManifestPage[] = [
     ...docBuilds.map((build) => build.manifest),
+    ...sharedBuilds.map((build) => build.manifest),
     ...manifestTags.map((tag) => ({
       path: tag.path,
       title: `#${tag.name}`,
@@ -777,7 +942,11 @@ ${backlinkHtml}
   const documentCount = docBuilds.filter((build) => build.document.format !== 'markdown').length;
   const noteCount = docBuilds.filter((build) => build.document.format === 'markdown').length;
   const htmlPageCount =
-    3 + docBuilds.length + tagPages.length + collectionBuilds.length;
+    3 +
+    docBuilds.length +
+    sharedBuilds.length +
+    tagPages.length +
+    collectionBuilds.length;
 
   const manifest: StaticSiteManifest = {
     version: PUBLISH_SITE_VERSION,
@@ -797,6 +966,7 @@ ${backlinkHtml}
     pageCount: htmlPageCount,
     documentCount,
     noteCount,
+    sharedNoteCount: sharedBuilds.length,
     tagCount: tagPages.length,
     collectionCount: collectionBuilds.length,
     assetCount: manifestAssets.length,

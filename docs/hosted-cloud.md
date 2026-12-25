@@ -94,6 +94,14 @@ documented in [`self-hosting.md`](self-hosting.md).
      collab entitlement/host helpers (`has_collab_access`,
      `workspace_host_active`), rate limits, service-role atomic workspace RPCs,
      and tightened RLS. See [`collaboration.md`](collaboration.md).
+   - `20261227000001_shared_note_coediting.sql` — shared-note co-editing
+     (Phase 8b): `shared_notes`, `shared_note_updates` (idempotent Yjs update
+     log), `shared_note_comments`, read-only member RLS, atomic security-definer
+     RPCs (create/state/list/append/compact/title/delete/comments),
+     `can_access_realtime_topic`, and private `realtime.messages` policies. No
+     new edge functions or secrets are required: signed-in clients call the
+     RPCs with their own JWT and `p_actor_id = auth.uid()`. See
+     [`collaboration.md`](collaboration.md).
    ```sh
    supabase db push
    ```
@@ -113,6 +121,8 @@ documented in [`self-hosting.md`](self-hosting.md).
      -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
    psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
+   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/shared_notes.sql
    ```
    `rls.sql` proves self-hosted free sync, hosted free/cancelled/expired/
    grace-expired denial, past-due grace access, paid Sync and trialing Ask
@@ -137,7 +147,14 @@ documented in [`self-hosting.md`](self-hosting.md).
    (hashed tokens, expiry, revoke, single use, email binding, caps, rate
    limits), owner-only membership management with last-owner protection,
    host-lapse pause/recovery, profile display names, direct client write
-   blocking, and account-deletion cascade.
+   blocking, and account-deletion cascade. `shared_notes.sql` proves the
+   Phase 8b role matrix (owner/editor edit, commenter comment-only, viewer
+   read-only, non-member/lapsed-host denial), CRDT append idempotency/paging/
+   caps, compaction conflict and no-data-loss, comment threads/anchor
+   validation/tombstones/rate limits, RLS cross-workspace isolation,
+   direct-write blocking, realtime topic helper and `realtime.messages`
+   policy checks when the local realtime schema exists, workspace cascade,
+   and account deletion.
 5. Turn on hosted mode **only** on the Goosh Cloud project, after functions
    and webhooks are deployed:
    ```sql
@@ -323,6 +340,14 @@ Server code lives in `supabase/functions/`:
 | `workspace-create` / `workspace-list` / `workspace-detail` / `workspace-members-list` / `workspace-invite-create` / `workspace-invite-list` / `workspace-invite-revoke` / `workspace-invite-accept` / `workspace-member-role` / `workspace-member-remove` / `workspace-update` / `workspace-delete` / `profile-update` | Shared workspaces, roles, expiring single-use invite links, and display names (Phase 8a) | Supabase user JWT; hosted create/manage requires Sync/Ask entitlement (`collab_required`) and host-active; free invited accounts can accept; owner-only management enforced server-side |
 | `pub-site` | Public serving of manifest-listed active-version files with strict CSP/security headers, password gate, and signed member-link/cookie access | No Supabase JWT (`--no-verify-jwt`); visibility, HMAC tokens, and password rate limits enforced in handler |
 | `kg-ingest` / `kg-retrieve` / `kg-ask` | Workspace Graph RAG indexing/removal, hybrid retrieval, and cited answers | Supabase user JWT; Ask entitlement (or self-host flag) |
+
+Phase 8b shared-note co-editing adds **no new edge functions**: the
+`shared_*` RPCs are security-definer functions granted to `authenticated` and
+`service_role`. Authenticated callers can only act as `auth.uid()` (the actor
+guard rejects spoofed ids), and each RPC re-checks membership, role, and
+`workspace_host_active()`. Realtime private-channel access is enforced by
+policies on `realtime.messages` rather than an edge function. Existing
+`workspace-*` functions remain the only shared-workspace metadata endpoints.
 
 Shared logic lives in `supabase/functions/_shared/` (`paddle.ts`,
 `supabase_rest.ts`, `handlers.ts`, `rag.ts`, `rag_handlers.ts`, `kg.ts`,
@@ -577,6 +602,25 @@ entitlement checks.
    last-owner protection. Hosted shared workspaces pause for everyone when
    the host's entitlement lapses (personal workspaces and local libraries are
    unaffected); self-host parity is free. See
+   [`collaboration.md`](collaboration.md).
+ - **Shared note isolation (Phase 8b):** `shared_notes`,
+   `shared_note_updates`, and `shared_note_comments` are select-only for
+   `authenticated` members while the host is active (live rows only); all
+   mutations use the atomic RPCs with `p_actor_id` self-validation. Realtime
+   topic helper `can_access_realtime_topic` and the `realtime.messages`
+   select/insert policies restrict private channels to exact
+   `workspace:<uuid>:note:<uuid>` topics for members of active shared
+   workspaces and live notes, denying anon, non-members, cross-workspace
+   topics, and lapsed hosts. The table is owned by `supabase_realtime_admin`;
+   the migration does not run `alter table realtime.messages` (RLS is already
+   enabled and `supautils` delegates policy management), and skips the policy
+   block with a notice if the realtime schema is absent. Shared note content
+   stays in shared tables/local shared caches: it is never written to
+   personal `documents`, backups, personal sync payloads, or hosted
+   publishing; static export includes only explicitly selected shared notes
+   in isolated pages. Client cleanup purges cached shared notes, pending
+   updates, Yjs IndexedDB databases, and search entries on sign-out, workspace
+   list refresh, removed membership, host lapse, or note deletion. See
    [`collaboration.md`](collaboration.md).
  - **Open-source boundary:** no paid-plan code gates local reading, PDF import,
    OCR, TTS BYO keys, exports, or self-hosted sync. Static site export stays

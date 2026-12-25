@@ -9,6 +9,7 @@ import {
   type SearchQueryTerm,
   type SearchResponse,
   type SearchResultItem,
+  type SharedSearchNote,
 } from './types';
 import {
   buildSearchSnippet,
@@ -19,7 +20,6 @@ import {
   normalizeFilterValue,
   parseSearchQuery,
   readerHref,
-  resultHrefFor,
   sortAndLimitItems,
   tokenizeSearchTextWithOffsets,
   type SearchToken,
@@ -30,6 +30,7 @@ import {
   searchStatusError,
 } from './status';
 import { deriveNoteChapters } from '../notes';
+import { listSharedNoteCaches } from '../collab/localStore';
 import { effectiveDocumentTags } from '../knowledge/tags';
 import {
   getChapters,
@@ -62,6 +63,9 @@ interface PersistedIndexedDocument {
   updatedAt: number;
   collectionKey: string;
   paragraphs: IndexedParagraph[];
+  source?: 'personal' | 'shared';
+  workspaceId?: string | null;
+  workspaceName?: string | null;
 }
 
 interface RuntimeIndexedDocument
@@ -76,6 +80,7 @@ interface PersistedSearchIndexRecord {
   builtAt: number;
   miniSearch: unknown;
   documents: PersistedIndexedDocument[];
+  sharedNotes?: PersistedIndexedDocument[];
 }
 
 interface SearchRecord {
@@ -83,6 +88,7 @@ interface SearchRecord {
   documentId: string;
   kind: 'document' | 'paragraph';
   paragraphId: string;
+  source: 'personal' | 'shared';
   title: string;
   chapterTitle: string;
   tags: string;
@@ -95,13 +101,14 @@ type IndexedHit = SearchResult & {
   documentId: string;
   kind: 'document' | 'paragraph';
   paragraphId: string;
+  source: 'personal' | 'shared';
 };
 
 function miniSearchOptions() {
   return {
     idField: 'id',
     fields: ['title', 'chapterTitle', 'tags', 'collection', 'format', 'text'],
-    storeFields: ['documentId', 'kind', 'paragraphId'],
+    storeFields: ['documentId', 'kind', 'paragraphId', 'source'],
     tokenize: (text: string) => tokenizeSearchTextWithOffsets(text).map((token) => token.value),
     processTerm: (term: string) => term,
     searchOptions: {
@@ -124,16 +131,41 @@ function createMiniSearch(): MiniSearch<SearchRecord> {
   return new MiniSearch<SearchRecord>(miniSearchOptions());
 }
 
-function docRecordId(documentId: string): string {
-  return `d\u0000${documentId}`;
+function docRecordId(
+  documentId: string,
+  source: 'personal' | 'shared' = 'personal',
+): string {
+  return `${source === 'shared' ? 'sd' : 'd'}\u0000${documentId}`;
 }
 
-function paragraphRecordId(documentId: string, paragraphId: string): string {
-  return `p\u0000${documentId}\u0000${paragraphId}`;
+function paragraphRecordId(
+  documentId: string,
+  paragraphId: string,
+  source: 'personal' | 'shared' = 'personal',
+): string {
+  return `${source === 'shared' ? 'sp' : 'p'}\u0000${documentId}\u0000${paragraphId}`;
+}
+
+function sharedNoteHref(workspaceId: string, noteId: string): string {
+  return `/workspaces/${encodeURIComponent(workspaceId)}/notes/${encodeURIComponent(noteId)}`;
+}
+
+function itemHrefFor(document: RuntimeIndexedDocument): string {
+  if (document.source === 'shared' && document.workspaceId) {
+    return sharedNoteHref(document.workspaceId, document.id);
+  }
+  return document.format === 'markdown'
+    ? noteHref(document.id)
+    : readerHref(document.id, null, null);
+}
+
+function noteKeyFor(document: RuntimeIndexedDocument): string {
+  return `${document.source ?? 'personal'}:${document.id}`;
 }
 
 let mini: MiniSearch<SearchRecord> | null = null;
 let indexedDocuments = new Map<string, RuntimeIndexedDocument>();
+let indexedSharedDocuments = new Map<string, RuntimeIndexedDocument>();
 let startup: Promise<void> | null = null;
 let operationChain: Promise<unknown> = Promise.resolve();
 
@@ -239,31 +271,71 @@ async function buildIndexedDocument(
     collectionKey: collectionKeyFor(collections),
     paragraphs,
     paragraphMap: map,
+    source: 'personal',
+    workspaceId: null,
+    workspaceName: null,
+  };
+}
+
+function buildSharedIndexedDocument(note: SharedSearchNote): RuntimeIndexedDocument {
+  const title = note.title || 'Shared note';
+  const chapters = deriveNoteChapters(note.id, note.markdown, title);
+  const paragraphs: IndexedParagraph[] = [];
+  for (const chapter of chapters) {
+    for (const paragraph of chapter.paragraphs) {
+      if (paragraph.kind === 'pagePlaceholder') continue;
+      if (!paragraph.text || !paragraph.text.trim()) continue;
+      paragraphs.push({
+        id: paragraph.id,
+        chapterId: paragraph.chapterId || chapter.id,
+        chapterTitle: chapter.title ?? '',
+        orderIndex: paragraph.orderIndex,
+        text: paragraph.text,
+      });
+    }
+  }
+  paragraphs.sort((a, b) => a.orderIndex - b.orderIndex);
+  return {
+    id: note.id,
+    format: 'markdown',
+    title,
+    tags: [],
+    collections: [],
+    description: `Shared note in ${note.workspaceName}`,
+    updatedAt: note.updatedAt,
+    collectionKey: '',
+    paragraphs,
+    paragraphMap: new Map(paragraphs.map((paragraph) => [paragraph.id, paragraph])),
+    source: 'shared',
+    workspaceId: note.workspaceId,
+    workspaceName: note.workspaceName,
   };
 }
 
 function recordsForDocument(document: RuntimeIndexedDocument): SearchRecord[] {
+  const source = document.source ?? 'personal';
   const shared = {
     documentId: document.id,
+    source,
     title: document.title,
     tags: document.tags.join(' '),
-    collection: document.collections.join(' '),
+    collection: document.collections.join(' ') || (document.workspaceName ?? ''),
     format: document.format,
   };
   const records: SearchRecord[] = [
     {
       ...shared,
-      id: docRecordId(document.id),
+      id: docRecordId(document.id, source),
       kind: 'document',
       paragraphId: '',
       chapterTitle: '',
-      text: '',
+      text: document.workspaceName ?? '',
     },
   ];
   for (const paragraph of document.paragraphs) {
     records.push({
       ...shared,
-      id: paragraphRecordId(document.id, paragraph.id),
+      id: paragraphRecordId(document.id, paragraph.id, source),
       kind: 'paragraph',
       paragraphId: paragraph.id,
       chapterTitle: paragraph.chapterTitle,
@@ -273,12 +345,17 @@ function recordsForDocument(document: RuntimeIndexedDocument): SearchRecord[] {
   return records;
 }
 
-function discardDocument(index: MiniSearch<SearchRecord>, documentId: string): void {
-  index.discard(docRecordId(documentId));
-  const existing = indexedDocuments.get(documentId);
+function discardDocument(
+  index: MiniSearch<SearchRecord>,
+  documentId: string,
+  source: 'personal' | 'shared' = 'personal',
+): void {
+  const map = source === 'shared' ? indexedSharedDocuments : indexedDocuments;
+  const existing = map.get(documentId);
+  index.discard(docRecordId(documentId, source));
   if (!existing) return;
   for (const paragraph of existing.paragraphs) {
-    index.discard(paragraphRecordId(documentId, paragraph.id));
+    index.discard(paragraphRecordId(documentId, paragraph.id, source));
   }
 }
 
@@ -291,10 +368,18 @@ function serializeDocuments(): PersistedIndexedDocument[] {
   return [...indexedDocuments.values()].map(toPersistedDocument);
 }
 
+function serializeSharedDocuments(): PersistedIndexedDocument[] {
+  return [...indexedSharedDocuments.values()].map(toPersistedDocument);
+}
+
 function hydrateDocument(document: PersistedIndexedDocument): RuntimeIndexedDocument {
   const paragraphs = Array.isArray(document.paragraphs) ? document.paragraphs : [];
+  const source = document.source === 'shared' ? 'shared' : 'personal';
   return {
     ...document,
+    source,
+    workspaceId: document.workspaceId ?? null,
+    workspaceName: document.workspaceName ?? null,
     tags: Array.isArray(document.tags) ? document.tags : [],
     collections: Array.isArray(document.collections) ? document.collections : [],
     paragraphs,
@@ -325,6 +410,7 @@ async function persistUnlocked(): Promise<boolean> {
       builtAt: Date.now(),
       miniSearch: mini.toJSON(),
       documents: serializeDocuments(),
+      sharedNotes: serializeSharedDocuments(),
     };
     await db.put(STORE_NAME, record);
     return true;
@@ -340,10 +426,11 @@ async function persistUnlocked(): Promise<boolean> {
 }
 
 function publishReadyStatus(): void {
+  const total = indexedDocuments.size + indexedSharedDocuments.size;
   setSearchIndexStatus({
     state: 'ready',
-    indexedDocuments: indexedDocuments.size,
-    totalDocuments: indexedDocuments.size,
+    indexedDocuments: total,
+    totalDocuments: total,
     progress: 1,
     version: SEARCH_INDEX_VERSION,
     error: null,
@@ -353,9 +440,11 @@ function publishReadyStatus(): void {
 function replaceInMemoryIndex(
   nextMini: MiniSearch<SearchRecord>,
   nextDocs: Map<string, RuntimeIndexedDocument>,
+  nextShared: Map<string, RuntimeIndexedDocument> = new Map(),
 ): void {
   mini = nextMini;
   indexedDocuments = nextDocs;
+  indexedSharedDocuments = nextShared;
 }
 
 function addDocumentToIndex(
@@ -405,6 +494,36 @@ async function reconcileLiveDocumentsUnlocked(): Promise<boolean> {
     indexedDocuments.set(document.id, built);
     changed = true;
   }
+
+  const sharedNotes = await listSharedNoteCaches();
+  const sharedById = new Map(sharedNotes.map((note) => [note.id, note]));
+  for (const id of [...indexedSharedDocuments.keys()]) {
+    if (!sharedById.has(id)) {
+      discardDocument(mini, id, 'shared');
+      indexedSharedDocuments.delete(id);
+      changed = true;
+    }
+  }
+  for (const note of sharedNotes) {
+    const existing = indexedSharedDocuments.get(note.id);
+    if (
+      existing &&
+      existing.title === (note.title || 'Shared note') &&
+      existing.updatedAt === note.updatedAt &&
+      existing.workspaceId === note.workspaceId &&
+      existing.workspaceName === note.workspaceName
+    ) {
+      continue;
+    }
+    if (existing) {
+      discardDocument(mini, note.id, 'shared');
+      indexedSharedDocuments.delete(note.id);
+    }
+    const built = buildSharedIndexedDocument(note);
+    addDocumentToIndex(mini, built);
+    indexedSharedDocuments.set(note.id, built);
+    changed = true;
+  }
   return changed;
 }
 
@@ -416,37 +535,55 @@ async function rebuildUnlocked(): Promise<void> {
     version: SEARCH_INDEX_VERSION,
   });
   try {
-    const [liveDocuments, membership] = await Promise.all([
+    const [liveDocuments, membership, sharedNotes] = await Promise.all([
       listDocuments(),
       collectionMembership(),
+      listSharedNoteCaches(),
     ]);
     const nextMini = createMiniSearch();
     const nextDocs = new Map<string, RuntimeIndexedDocument>();
+    const nextShared = new Map<string, RuntimeIndexedDocument>();
+    const totalDocuments = liveDocuments.length + sharedNotes.length;
     let processed = 0;
     for (const document of liveDocuments) {
       const built = await buildIndexedDocument(document, membership);
       addDocumentToIndex(nextMini, built);
       nextDocs.set(document.id, built);
       processed += 1;
-      if (processed % 10 === 0 || processed === liveDocuments.length) {
+      if (processed % 10 === 0 || processed === totalDocuments) {
         setSearchIndexStatus({
           state: 'indexing',
           indexedDocuments: processed,
-          totalDocuments: liveDocuments.length,
-          progress: liveDocuments.length ? processed / liveDocuments.length : 1,
+          totalDocuments,
+          progress: totalDocuments ? processed / totalDocuments : 1,
           error: null,
         });
-        if (processed < liveDocuments.length) await yieldToUi();
+        if (processed < totalDocuments) await yieldToUi();
       }
     }
-    replaceInMemoryIndex(nextMini, nextDocs);
+    for (const note of sharedNotes) {
+      const built = buildSharedIndexedDocument(note);
+      addDocumentToIndex(nextMini, built);
+      nextShared.set(note.id, built);
+      processed += 1;
+      if (processed % 10 === 0 || processed === totalDocuments) {
+        setSearchIndexStatus({
+          state: 'indexing',
+          indexedDocuments: processed,
+          totalDocuments,
+          progress: totalDocuments ? processed / totalDocuments : 1,
+          error: null,
+        });
+      }
+    }
+    replaceInMemoryIndex(nextMini, nextDocs, nextShared);
     const persisted = await persistUnlocked();
     if (persisted) publishReadyStatus();
     else {
       setSearchIndexStatus({
         state: 'error',
-        indexedDocuments: indexedDocuments.size,
-        totalDocuments: liveDocuments.length,
+        indexedDocuments: indexedDocuments.size + indexedSharedDocuments.size,
+        totalDocuments,
         progress: 1,
       });
     }
@@ -485,7 +622,14 @@ async function loadOrRebuildUnlocked(): Promise<void> {
       if (!document || typeof document.id !== 'string') continue;
       loadedDocs.set(document.id, hydrateDocument(document));
     }
-    replaceInMemoryIndex(loadedMini, loadedDocs);
+    const loadedShared = new Map<string, RuntimeIndexedDocument>();
+    for (const document of stored.sharedNotes ?? []) {
+      if (!document || typeof document.id !== 'string') continue;
+      const hydrated = hydrateDocument(document);
+      hydrated.source = 'shared';
+      loadedShared.set(document.id, hydrated);
+    }
+    replaceInMemoryIndex(loadedMini, loadedDocs, loadedShared);
     const changed = await reconcileLiveDocumentsUnlocked();
     if (changed) {
       const persisted = await persistUnlocked();
@@ -509,6 +653,7 @@ async function loadOrRebuildUnlocked(): Promise<void> {
 export function resetWebSearchIndexForTests(): void {
   mini = null;
   indexedDocuments = new Map();
+  indexedSharedDocuments = new Map();
   startup = null;
   operationChain = Promise.resolve();
   setSearchIndexStatus({
@@ -597,9 +742,73 @@ export function webRemoveDocument(documentId: string): Promise<void> {
   );
 }
 
+export function webIndexSharedNote(note: SharedSearchNote): Promise<void> {
+  return ensureWebSearchIndex().then(() =>
+    enqueue(async () => {
+      try {
+        if (!mini) mini = createMiniSearch();
+        if (indexedSharedDocuments.has(note.id)) {
+          discardDocument(mini, note.id, 'shared');
+          indexedSharedDocuments.delete(note.id);
+        }
+        const built = buildSharedIndexedDocument(note);
+        addDocumentToIndex(mini, built);
+        indexedSharedDocuments.set(note.id, built);
+        const persisted = await persistUnlocked();
+        if (persisted) publishReadyStatus();
+      } catch (error) {
+        setSearchIndexStatus({
+          state: 'error',
+          error: searchStatusError(error),
+          indexedDocuments: indexedDocuments.size + indexedSharedDocuments.size,
+        });
+      }
+    }),
+  );
+}
+
+export function webRemoveSharedNote(noteId: string): Promise<void> {
+  return ensureWebSearchIndex().then(() =>
+    enqueue(async () => {
+      if (!mini) return;
+      try {
+        if (indexedSharedDocuments.has(noteId)) {
+          discardDocument(mini, noteId, 'shared');
+          indexedSharedDocuments.delete(noteId);
+        } else {
+          mini.discard(docRecordId(noteId, 'shared'));
+        }
+        const persisted = await persistUnlocked();
+        if (persisted) publishReadyStatus();
+      } catch (error) {
+        setSearchIndexStatus({
+          state: 'error',
+          error: searchStatusError(error),
+          indexedDocuments: indexedDocuments.size + indexedSharedDocuments.size,
+        });
+      }
+    }),
+  );
+}
+
+export function webClearSharedNotes(): Promise<void> {
+  return enqueue(async () => {
+    if (!mini) {
+      indexedSharedDocuments = new Map();
+      return;
+    }
+    for (const noteId of [...indexedSharedDocuments.keys()]) {
+      discardDocument(mini, noteId, 'shared');
+      indexedSharedDocuments.delete(noteId);
+    }
+    const persisted = await persistUnlocked();
+    if (persisted) publishReadyStatus();
+  });
+}
+
 export function webClearSearchIndex(): Promise<void> {
   return enqueue(async () => {
-    replaceInMemoryIndex(createMiniSearch(), new Map());
+    replaceInMemoryIndex(createMiniSearch(), new Map(), new Map());
     try {
       const db = await openGooshDb();
       await db.delete(STORE_NAME, RECORD_KEY);
@@ -627,7 +836,11 @@ function excerptText(document: RuntimeIndexedDocument): string {
 
 function filterOnlyItems(parsed: ParsedSearchQuery): SearchResultItem[] {
   const items: SearchResultItem[] = [];
-  for (const document of indexedDocuments.values()) {
+  const allDocuments = [
+    ...indexedDocuments.values(),
+    ...indexedSharedDocuments.values(),
+  ];
+  for (const document of allDocuments) {
     if (
       !filterMatchesDocument(
         {
@@ -640,10 +853,17 @@ function filterOnlyItems(parsed: ParsedSearchQuery): SearchResultItem[] {
     ) {
       continue;
     }
-    const isNote = document.format === 'markdown';
+    const isNote = document.format === 'markdown' || document.source === 'shared';
     items.push({
       documentId: document.id,
       format: document.format,
+      source: document.source ?? 'personal',
+      ...(document.source === 'shared'
+        ? {
+            workspaceId: document.workspaceId ?? undefined,
+            workspaceName: document.workspaceName ?? undefined,
+          }
+        : {}),
       group: isNote ? 'note' : 'document',
       title: document.title,
       chapterId: null,
@@ -652,7 +872,7 @@ function filterOnlyItems(parsed: ParsedSearchQuery): SearchResultItem[] {
       snippet: excerptText(document),
       matches: [],
       score: 0,
-      href: isNote ? noteHref(document.id) : readerHref(document.id, null, null),
+      href: itemHrefFor(document),
       tags: document.tags,
       collection: document.collections[0] ?? null,
     });
@@ -675,6 +895,7 @@ function metadataSnippet(
 ): { snippet: string; matches: SearchResultItem['matches'] } {
   const preferred = [
     document.title,
+    document.workspaceName ?? '',
     document.tags.join(', '),
     document.collections.join(', '),
     document.format,
@@ -696,11 +917,18 @@ function metadataItem(
   score: number,
   terms: SearchQueryTerm[],
 ): SearchResultItem {
-  const isNote = document.format === 'markdown';
+  const isNote = document.format === 'markdown' || document.source === 'shared';
   const { snippet, matches } = metadataSnippet(document, terms);
   return {
     documentId: document.id,
     format: document.format,
+    source: document.source ?? 'personal',
+    ...(document.source === 'shared'
+      ? {
+          workspaceId: document.workspaceId ?? undefined,
+          workspaceName: document.workspaceName ?? undefined,
+        }
+      : {}),
     group: isNote ? 'note' : 'document',
     title: document.title,
     chapterId: null,
@@ -709,7 +937,7 @@ function metadataItem(
     snippet,
     matches,
     score,
-    href: resultHrefFor(document.id, document.format, null, null),
+    href: itemHrefFor(document),
     tags: document.tags,
     collection: document.collections[0] ?? null,
   };
@@ -783,7 +1011,10 @@ export async function webSearchLibrary(
   for (const raw of hitsToScan) {
     const hit = raw as unknown as IndexedHit;
     if (!hit || typeof hit.documentId !== 'string') continue;
-    const document = indexedDocuments.get(hit.documentId);
+    const document =
+      hit.source === 'shared'
+        ? indexedSharedDocuments.get(hit.documentId)
+        : indexedDocuments.get(hit.documentId);
     if (!document) continue;
     if (
       !filterMatchesDocument(
@@ -799,6 +1030,7 @@ export async function webSearchLibrary(
     }
     const fields = [
       document.title,
+      document.workspaceName ?? '',
       document.tags.join(' '),
       document.collections.join(' '),
       document.format,
@@ -808,6 +1040,10 @@ export async function webSearchLibrary(
       if (!paragraph) continue;
       const paragraphFields = [
         { text: document.title, tokens: tokenizeSearchTextWithOffsets(document.title) },
+        {
+          text: document.workspaceName ?? '',
+          tokens: tokenizeSearchTextWithOffsets(document.workspaceName ?? ''),
+        },
         {
           text: paragraph.chapterTitle,
           tokens: tokenizeSearchTextWithOffsets(paragraph.chapterTitle),
@@ -832,11 +1068,18 @@ export async function webSearchLibrary(
       if (!fieldsMatchAllTerms(paragraphFields, parsed.terms)) continue;
       const snippetResult = buildSearchSnippet(paragraph.text, parsed.terms);
       if (snippetResult.firstStart !== null && snippetResult.firstEnd !== null) {
-        const isNote = document.format === 'markdown';
+        const isNote = document.format === 'markdown' || document.source === 'shared';
         if (isNote) {
           const item: SearchResultItem = {
             documentId: document.id,
             format: document.format,
+            source: document.source ?? 'personal',
+            ...(document.source === 'shared'
+              ? {
+                  workspaceId: document.workspaceId ?? undefined,
+                  workspaceName: document.workspaceName ?? undefined,
+                }
+              : {}),
             group: 'note',
             title: document.title,
             chapterId: paragraph.chapterId,
@@ -845,19 +1088,21 @@ export async function webSearchLibrary(
             snippet: snippetResult.snippet,
             matches: snippetResult.matches,
             score: hit.score,
-            href: noteHref(document.id),
+            href: itemHrefFor(document),
             tags: document.tags,
             collection: document.collections[0] ?? null,
           };
-          const existing = noteBest.get(document.id);
+          const key = noteKeyFor(document);
+          const existing = noteBest.get(key);
           if (!existing || item.score > existing.score) {
-            noteBest.set(document.id, item);
+            noteBest.set(key, item);
           }
         } else {
           const key = `${document.id}\u0000${paragraph.id}`;
           const item: SearchResultItem = {
             documentId: document.id,
             format: document.format,
+            source: document.source ?? 'personal',
             group: 'passage',
             title: document.title,
             chapterId: paragraph.chapterId,
@@ -881,11 +1126,14 @@ export async function webSearchLibrary(
         continue;
       }
       // A metadata-only hit on a paragraph collapses to a document result.
-      const metaFields = paragraphFields.slice(0, 5);
+      const metaFields = paragraphFields.slice(0, 6);
       if (!fieldsMatchAllTerms(metaFields, parsed.terms)) continue;
       const item = metadataItem(document, hit.score, parsed.terms);
-      if (document.format === 'markdown') keepBest(noteBest, document.id, item);
-      else keepBest(documentBest, document.id, item);
+      if (document.format === 'markdown' || document.source === 'shared') {
+        keepBest(noteBest, noteKeyFor(document), item);
+      } else {
+        keepBest(documentBest, document.id, item);
+      }
       continue;
     }
 
@@ -895,8 +1143,11 @@ export async function webSearchLibrary(
     }));
     if (!fieldsMatchAllTerms(metaFields, parsed.terms)) continue;
     const item = metadataItem(document, hit.score, parsed.terms);
-    if (document.format === 'markdown') keepBest(noteBest, document.id, item);
-    else keepBest(documentBest, document.id, item);
+    if (document.format === 'markdown' || document.source === 'shared') {
+      keepBest(noteBest, noteKeyFor(document), item);
+    } else {
+      keepBest(documentBest, document.id, item);
+    }
   }
 
   const candidates = [

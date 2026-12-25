@@ -11,11 +11,11 @@ export const ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
   owner:
     'Owners manage members, roles, invite links, the workspace name, and deletion. Only owners can change membership.',
   editor:
-    'Editors can edit shared notes and workspace content when co-editing arrives in the next step. Only owners manage members and invites.',
+    'Editors can create, rename, delete, and co-edit shared notes, and add or manage comments. Only owners manage members and invites.',
   commenter:
-    'Commenters can comment on shared notes when comments arrive in the next step. Only owners manage members and invites.',
+    'Commenters can read shared notes and add, reply to, resolve, and delete their own comments. Only owners manage members and invites.',
   viewer:
-    'Viewers have read-only access to shared workspace content when it arrives in the next step. Only owners manage members and invites.',
+    'Viewers have read-only access to shared notes, their comments, and the workspace. Only owners manage members and invites.',
 };
 
 export const INVITABLE_ROLE_OPTIONS: Array<{

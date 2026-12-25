@@ -50,8 +50,13 @@ desktop folder with offline search, backlinks and images, and hosted web
 workspace members only, with versions/rollback, auto-rebuild, and unpublish
 purge; subscription on hosted cloud, free on self-hosted backends), and shared
 workspaces with owner/editor/commenter/viewer roles, expiring single-use
-invite links, and member management. Shared-note co-editing, comments, and
-live co-reading rooms are the next Phase 8 slices, not yet shipped.
+invite links, and member management. Phase 8b adds shared-note co-editing
+(Yjs CRDT with offline persistence and reconnect merge), live presence/cursors,
+block-anchored comments with replies/resolve/tombstones, and materialized
+shared notes in local lexical search and static export. Shared notes stay out
+of personal libraries/backups/sync/hosted publishing, and cached shared data is
+cleared on sign-out or access loss. Live co-reading rooms and guest links are
+deferred to the next Phase 8 slice.
 
 ## Local-first product truth
 
@@ -89,8 +94,19 @@ live co-reading rooms are the next Phase 8 slices, not yet shipped.
   after 7 days, are single-use, optionally email-bound, and owner-revocable.
   Member lists show sanitized display names and never expose emails or other
   users' personal workspaces. If a hosted host's entitlement lapses, shared
-  access pauses for everyone (local libraries remain intact). Co-editing and
-  live rooms are deferred to the next Phase 8 slices.
+  access pauses for everyone (local libraries remain intact).
+ - Shared-note co-editing (Phase 8b) keeps content in shared tables and a
+  separate local cache: members with owner/editor roles edit, commenters post
+  comments without editing, and viewers read only. Yjs updates are bounded and
+  validated server-side, retried idempotently, compacted with conflict-safe
+  sequence checks, and synced over private Realtime topics authorized by
+  membership + host-active + live-note RLS. Shared notes are never written to
+  personal libraries, backups, sync payloads, or hosted publishing; static
+  export includes only explicitly selected shared notes in isolated read-only
+  pages. Removing a member, lapsing a host, signing out, or deleting a note
+  clears local shared caches, pending queues, Yjs IndexedDB state, and search
+  entries. Live co-reading rooms and guest links are deferred to the next
+  Phase 8 slice.
  - Hosted web publishing is explicit selection only: publishing uploads the
   rendered static-site files for the selected notes/documents/collections
   (plus selection ids for rebuilds) to the workspace's private publication

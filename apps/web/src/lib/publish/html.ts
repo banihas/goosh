@@ -200,7 +200,12 @@ export function renderHomePage(options: {
   const docItems = options.docPages
     .map((page) => {
       const metaBits = [
-        page.format ? formatLabelForSite(page.format) : '',
+        page.kind === 'shared'
+          ? 'Shared note'
+          : page.format
+            ? formatLabelForSite(page.format)
+            : '',
+        page.workspaceName ? page.workspaceName : '',
         page.wordCount ? `${page.wordCount} words` : '',
       ].filter(Boolean);
       const tags = (page.tags ?? [])

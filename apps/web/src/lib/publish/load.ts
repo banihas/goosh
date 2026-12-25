@@ -12,11 +12,13 @@ import {
   listCollections,
   listDocuments,
 } from '../storage';
-import type { StaticSiteInput } from './types';
+import type { StaticSiteInput, StaticSiteSharedNote } from './types';
 
 export interface LoadStaticSiteInputOptions {
   selectedDocumentIds: string[];
   selectedCollectionIds?: string[];
+  selectedSharedNoteIds?: string[];
+  sharedNotes?: StaticSiteSharedNote[];
   siteTitle?: string;
   description?: string;
   /** Library metadata already in memory; loaded from storage when omitted. */
@@ -73,6 +75,8 @@ export async function loadStaticSiteInput(
   return {
     selectedDocumentIds: options.selectedDocumentIds,
     selectedCollectionIds: options.selectedCollectionIds ?? [],
+    selectedSharedNoteIds: options.selectedSharedNoteIds ?? [],
+    sharedNotes: options.sharedNotes ?? [],
     documents,
     chapters,
     figures,

@@ -1,4 +1,4 @@
-# Goosh shared workspaces (Phase 8a)
+# Goosh shared workspaces (Phase 8a–8b)
 
 Shared workspaces are the permission and membership foundation for Goosh
 collaboration: a cloud-subscription host (or any authenticated user on a
@@ -6,11 +6,14 @@ self-hosted backend) can create a shared workspace, invite people by expiring
 single-use links with a role, manage members and roles, and let invited
 accounts join even on the free tier.
 
-This first Phase 8 slice deliberately ships **membership and permissions
-only**. Shared-note co-editing (Yjs CRDT), comments, materialized shared
-notes/search, and live co-reading rooms are the next Phase 8 tasks and are not
-part of this schema or UI. Personal libraries, sync, Goosh Ask / Cloud Graph
-RAG, hosted publishing, and local-only use are unchanged.
+Phase 8b adds **shared-note co-editing** on top of those roles: Yjs CRDT
+edits with offline persistence and merge-on-reconnect, live presence and
+cursors over private Supabase Realtime channels, block-anchored comments
+(create/reply/resolve/delete), and materialized Markdown that feeds local
+search and static export. Co-reading rooms / guest links, voice/video, custom
+domains, hosted publishing of shared notes, and Flutter/Android remain
+deferred. Personal libraries, sync, Goosh Ask / Cloud Graph RAG, hosted
+publishing, and local-only use are unchanged.
 
 ## Hosting and entitlement boundary
 
@@ -61,9 +64,11 @@ owners remain `owner`.
 | Capability | Owner | Editor | Commenter | Viewer |
 | --- | --- | --- | --- | --- |
 | Read workspace + member list (when host active) | Yes | Yes | Yes | Yes |
-| Read shared content (next Phase 8 slice) | Yes | Yes | Yes | Yes |
-| Edit shared notes/content (next slice) | Yes | Yes | No | No |
-| Comment on shared notes (next slice) | Yes | Yes | Yes | No |
+| Read shared notes, presence, and comments | Yes | Yes | Yes | Yes |
+| Create/rename/delete and edit shared notes | Yes | Yes | No | No |
+| Add comments, replies, resolve/reopen threads | Yes | Yes | Yes | No |
+| Delete own comments | Yes | Yes | Yes | No |
+| Delete any comment (moderation) | Yes | Yes | No | No |
 | Rename workspace | Yes | No | No | No |
 | Create/list/revoke invite links | Yes | No | No | No |
 | Change member roles | Yes | No | No | No |
@@ -297,6 +302,8 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/shared_notes.sql
 
 pnpm -C apps/web typecheck
 pnpm -C apps/web test
@@ -315,11 +322,169 @@ account-deletion cascade. Edge handler tests live in
 `apps/web/src/test/workspaceFunctions.test.ts` (mock fetch only, no network),
 client gateway tests in `apps/web/src/test/workspaces.test.ts`, and UI tests in
 `apps/web/src/test/workspacesUi.test.tsx` (mocked gateway).
+`supabase/tests/shared_notes.sql` covers shared-note roles, validation,
+paging, idempotent retries, compaction conflict/no-data-loss, caps/rates,
+comments/anchor fallback/delete permissions, RLS and direct-write blocking,
+realtime topic helper and `realtime.messages` policy behavior, workspace
+cascade, and account deletion. Client CRDT/offline/compaction/presence/search
+tests live in `apps/web/src/test/sharedCollab.test.ts`; UI tests (mocked
+editor/RPC/channel) in `apps/web/src/test/sharedNotesUi.test.tsx`.
 
-## Deferred to the next Phase 8 tasks
+## Shared-note co-editing (Phase 8b)
 
-Yjs shared-note co-editing, comments, materialized shared notes/search,
-co-reading rooms and anonymous guest links, custom domains, analytics,
-Obsidian interop, and Flutter are intentionally out of scope here. The role
-helpers (`is_workspace_editor`, `is_workspace_commenter`) and membership/RLS
-foundation are ready for those slices to consume.
+The migration `20261227000001_shared_note_coediting.sql` adds the server
+model. No new edge functions are deployed: signed-in clients call the
+atomic security-definer RPCs directly with the existing Supabase session, and
+every RPC takes a `p_actor_id` that is rejected unless it matches `auth.uid()`
+for authenticated callers (service-role/server calls may pass any actor).
+All functions use `set search_path = ''` and schema-qualified references.
+
+### Tables and RLS
+
+- **`shared_notes`** (`workspace_id`, `title` 1–200, `markdown` ≤ 2 MB,
+  `snapshot bytea`, `snapshot_seq`, `created_by`/`updated_by`, timestamps,
+  `deleted_at`) — materialized Markdown plus the latest compacted Yjs
+  snapshot. Indexed by `(workspace_id, updated_at desc)` where live.
+- **`shared_note_updates`** (`note_id`, `workspace_id`, monotonic `seq`,
+  `update_data bytea` 1–262144 bytes, `client_id` 1–80, server-computed
+  SHA-256 `update_hash`, `author_id`, `created_at`) — append-only Yjs update
+  log. Unique `(note_id, seq)` and `(note_id, client_id, update_hash)` make
+  retries idempotent. Rows are pruned only through compaction.
+- **`shared_note_comments`** (`note_id`, optional `parent_id`, optional
+  `block_id` ≤ 120, `quote` ≤ 1000, `body` ≤ 4000, author, `resolved_*`,
+  timestamps, `deleted_at`) — root threads plus one-level replies that inherit
+  the root anchor/quote. Deletes are soft tombstones (`body = ''`); deleting a
+  root also tombstones its replies.
+
+RLS is enabled on all three tables. Authenticated members can `select` live
+rows only while `workspace_host_active(workspace_id)` is true; deleted notes
+and tombstones are hidden, and replies require a live root. Insert/update/
+delete policies and grants are omitted on purpose — only `select` is granted
+to `authenticated`, while all mutations run through the RPCs below. `anon` has
+no grants. Workspace deletion cascades notes/updates/comments; account
+deletion nulls author references and removes profiles.
+
+### RPCs, limits, and sequencing
+
+| RPC | Who / gating | Behavior |
+| --- | --- | --- |
+| `create_shared_note(p_workspace_id, p_actor_id, p_title, p_initial_update, p_initial_markdown, p_client_id?)` | Owner/editor, host active, shared workspace | Inserts note + initial update at `seq = 1`; returns safe metadata + seq. Title normalized/trimmed; update/markdown bounded. Cap 200 live notes/workspace; create rate 60/hour. |
+| `append_shared_note_update(p_note_id, p_actor_id, p_client_id, p_update)` | Owner/editor, host active, live note | Advisory-lock per note id; hash computed server-side; same `(client_id, hash)` returns `{seq, duplicate:true}`; otherwise assigns `max(snapshot_seq, max seq) + 1`. Rejects once 500 uncompacted updates exist with `compaction_required`. |
+| `get_shared_note_state(p_note_id, p_actor_id, p_after_seq = 0, p_limit = 300)` | Any member, host active | Returns metadata, role-derived `can_edit`/`can_comment`, base64 `snapshot` when the caller is behind it, and ordered updates with `seq > max(p_after_seq, snapshot_seq)`, bounded pages and `has_more`. |
+| `list_shared_notes(p_workspace_id, p_actor_id)` | Any member, host active | Metadata only (`id, title, author display names, timestamps, can_edit, can_comment`); never returns snapshot/update bytes or emails. |
+| `compact_shared_note(p_note_id, p_actor_id, p_title, p_markdown, p_state, p_through_seq)` | Owner/editor, host active | Under the same advisory lock, requires `p_through_seq = latest_seq`; otherwise returns `{conflict:true, latest_seq}` with no mutation. On success stores snapshot, advances `snapshot_seq`, updates materialized markdown/title, deletes updates `<= p_through_seq`. |
+| `update_shared_note_title(p_note_id, p_actor_id, p_title)` | Owner/editor, host active | Normalizes 1–200 chars and updates metadata/search title. |
+| `delete_shared_note(p_note_id, p_actor_id)` | Owner/editor, host active | Soft-deletes (tombstone) and is idempotent; later reads/mutations return `note_not_found`. |
+| `create_shared_note_comment(p_note_id, p_actor_id, p_body, p_block_id?, p_quote?, p_parent_id?)` | Commenter+, host active, live note | Normalizes plain-text body (control chars stripped, newlines normalized), validates anchor and root parent; replies inherit root anchor/quote. Rate limit 10 comments/minute per user per note. |
+| `resolve_shared_note_comment(p_comment_id, p_actor_id, p_resolved)` | Commenter+ | Resolves/reopens a root thread; replies rejected with `invalid_comment`. |
+| `delete_shared_note_comment(p_comment_id, p_actor_id)` | Author or workspace owner/editor | Tombstones body/`deleted_at`; deleting a root tombstones replies; idempotent. |
+| `list_shared_note_comments(p_note_id, p_actor_id)` | Any member, host active | Threads grouped as roots with live replies, display names (never emails), `is_you`, resolved metadata, anchors/quotes, timestamps. |
+
+Errors are stable codes (`not_member`, `editor_required`, `commenter_required`,
+`host_inactive`, `note_not_found`, `compaction_required`, `conflict`,
+`rate_limited`, validation codes). Error messages never include secrets or
+unrelated rows.
+
+### Realtime privacy
+
+Private channels use exact topics
+`workspace:<workspace_uuid>:note:<note_uuid>`. The security-definer helper
+`can_access_realtime_topic(p_topic)` parses that shape and confirms the
+caller (`auth.uid()`) is a member of the workspace, the host is active, the
+note is live, and the workspace is shared. When `realtime.messages` exists,
+the migration installs `select` and `insert` policies for `authenticated`
+allowing only `broadcast`/`presence` rows whose topic passes the helper; anon,
+non-members, cross-workspace topics, deleted notes, and lapsed hosts are
+denied. The migration intentionally does **not** `alter table
+realtime.messages` (it is owned by `supabase_realtime_admin`; RLS is already
+enabled and Supabase's `supautils` delegates policy management). Deployments
+without the realtime schema skip the policy block with a notice; if a
+self-hosted deployment lacks Supabase's `supautils` bridge and the migration
+role cannot manage `realtime.messages`, the block raises a notice and the two
+policies can be applied manually as the realtime table owner (the
+`can_access_realtime_topic` helper and all RPC/offline behavior still work).
+Self-host realtime remains optional.
+
+### Client CRDT engine, offline persistence, and merge
+
+- **`apps/web/src/lib/collab/`**:
+  - `session.ts` (`SharedNoteSession`) owns one `Y.Doc` with
+    `Y.Text('markdown')`. `y-codemirror.next` (`yCollab`) binds the editor
+    (read-only for viewers/commenters); our own CodeMirror decoration field
+    renders remote selections/carets from presence payloads. Test seam and
+    edit-helper support are independent of the DOM.
+  - `persistence.ts` wraps `y-indexeddb` per `(workspaceId, noteId)` so the
+    Yjs document survives reloads and offline sessions.
+  - `localStore.ts` opens IndexedDB `goosh-shared-coediting` with `notes`
+    (materialized `SharedNoteCache`) and `pending` (durable per-note update
+    queue). `clientId.ts` derives a per-tab client id (sessionStorage with
+    localStorage fallback) used for append idempotency and echo filtering.
+  - On join/reconnect `get_shared_note_state` pages until `has_more` is false:
+    snapshots and missed updates are applied idempotently (`origin = remote`),
+    then pending local updates flush in order via
+    `append_shared_note_update`; `{duplicate:true}` clears the queue item
+    without re-appending. Transient failures keep the queue and retry with
+    exponential backoff; permanent access errors or `note_not_found` mark the
+    session denied/deleted and purge local data.
+  - Compaction runs when server updates since the snapshot reach 80, after an
+    idle timer (5 s), or on leave. A `conflict` response refetches missed
+    updates (bounded attempts) and retries; `compaction_required` compacts
+    the server backlog before retrying the pending append. Local edits are
+    never dropped on conflict/offline/errors.
+  - Realtime (`realtime.ts`): private channel with `sync-request` (state
+    vector), `sync-reply` (differential update), `update`, `title`, and
+    `comments-changed` broadcasts, plus presence tracking. Own broadcasts are
+    ignored by client id and `self:false`; channel errors/closed statuses
+    trigger a backoff reconnect loop that re-requests sync and catches up.
+    Leaving untracks presence, unsubscribes, and destroys persistence/doc
+    handles without deleting stored state.
+  - Presence payloads carry `user_id`, display name, a stable token-derived
+    color, and Yjs relative cursor positions (encoded base64) so cursors track
+    concurrent edits; cursor tracking is throttled (60 ms by default).
+    Untrusted presence payloads are validated client-side (colors map to
+    existing theme tokens only).
+- **Materialized cache and local search:** `cache.ts` persists
+  `SharedNoteCache` (`id, workspaceId, workspaceName, title, markdown,
+  updatedAt, canEdit, canComment, role, snapshotSeq, latestSeq, appliedSeq`)
+  after state load, debounced local/remote edits, compaction responses, and
+  metadata changes. The local search index (`lib/search/webIndex.ts`) indexes
+  cached shared notes with a `shared` source marker and workspace label;
+  `/search` renders a **Shared** badge, workspace context, and deep link
+  `/workspaces/<ws>/notes/<noteId>`. Shared notes are lexical-search only
+  (no vector/Graph RAG indexing in this slice) and are removed from the index
+  when deleted, inaccessible, or purged.
+- **Access cleanup:** `purgeInaccessibleSharedNotes(workspaces)` (called when
+  `/workspaces` refreshes its list) and `purgeSharedNotesForWorkspace` delete
+  cached notes, pending queues, Yjs IndexedDB databases, and search entries
+  for missing, non-shared, or host-inactive workspaces.
+  `purgeAllSharedLocalData()` runs on sign-out/account change and on session
+  denial/deletion. Removed members and lapsed hosts therefore lose local
+  shared-note caches immediately, while personal libraries stay untouched.
+- **Static export:** `/publish` lists accessible cached shared notes under
+  **Shared notes** and passes only selected shared notes to `buildStaticSite`.
+  Shared pages are generated at `shared/<slug>.html`, labeled with
+  “Shared note” and the workspace name, rendered with an isolated empty name
+  index so `[[wikilinks]]` and links never resolve to personal notes, and
+  excluded from the personal backup/sync pipeline. Hosted publishing and
+  personal `documents` never include shared notes.
+- **UI:** `WorkspaceDetailPage` adds the **Shared notes** section (list with
+  Shared badge, updated time/editor display name, create with title + blank/
+  meeting/research template, rename/delete confirmations for owner/editor;
+  read-only list for commenters/viewers). `SharedNotePage`
+  (`/workspaces/:workspaceId/notes/:noteId`) shows the breadcrumb, editable
+  title (owner/editor), CodeMirror editor + debounced read-only preview,
+  presence avatars/carets, status (`Synced`, `Saving…`, `Offline — edits saved
+  locally`, `Reconnecting…`, retry), role badges/read-only explanations, and
+  the comments panel (filter All/Open/Resolved, block quote + “Anchor changed”
+  fallback, jump/highlight, reply, resolve/reopen, delete with role rules,
+  plain-text bodies). Viewer/commenter actions are hidden and rejected
+  server-side. A deleted note shows a clear tombstone state; access loss or a
+  lapsed host shows a denied state; signed-out routes show a sign-in prompt.
+
+## Deferred to later Phase 8 slices
+
+Co-reading rooms and anonymous guest links, custom domains, analytics,
+voice/video, hosted publishing of shared notes (static export only here),
+semantic/Graph RAG indexing of shared notes, Obsidian vault interop, and
+Flutter/Android remain out of scope. The Phase 8a role helpers and membership/
+RLS foundation are reused by this slice and remain ready for rooms.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Document } from '../types';
 import { useAppStore } from '../state/store';
+import { listSharedNoteCaches } from '../lib/collab/localStore';
 import {
   buildHostedPublishPayload,
   buildStaticSite,
@@ -205,6 +206,12 @@ export function PublishPage() {
   const [selectedCollectionIds, setSelectedCollectionIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [sharedNotes, setSharedNotes] = useState<
+    Awaited<ReturnType<typeof listSharedNoteCaches>>
+  >([]);
+  const [selectedSharedIds, setSelectedSharedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [siteTitle, setSiteTitle] = useState('');
   const [siteDescription, setSiteDescription] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
@@ -309,7 +316,23 @@ export function PublishPage() {
     [collections, selectedCollectionIds],
   );
   const selectedCollectionCount = selectedCollectionList.length;
-  const selectedItemCount = selectedDocs.length + selectedCollectionCount;
+  const selectedSharedNotes = useMemo(
+    () =>
+      sharedNotes
+        .filter((note) => selectedSharedIds.has(note.id))
+        .map((note) => ({
+          id: note.id,
+          workspaceId: note.workspaceId,
+          workspaceName: note.workspaceName,
+          title: note.title,
+          markdown: note.markdown,
+          updatedAt: note.updatedAt,
+        })),
+    [sharedNotes, selectedSharedIds],
+  );
+  const selectedSharedCount = selectedSharedNotes.length;
+  const selectedItemCount =
+    selectedDocs.length + selectedCollectionCount + selectedSharedCount;
   const nothingSelected = selectedItemCount === 0;
   const notesTotal = liveDocuments.filter((document) => document.format === 'markdown').length;
   const documentsTotal = liveDocuments.length - notesTotal;
@@ -354,6 +377,20 @@ export function PublishPage() {
       previewSessionRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listSharedNoteCaches()
+      .then((rows) => {
+        if (!cancelled) setSharedNotes(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSharedNotes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [syncUi.signedIn]);
 
   const applyHostedReport = (report: HostedSyncReport) => {
     setHostedPublications(report.publications);
@@ -426,6 +463,8 @@ export function PublishPage() {
     const input = await loadStaticSiteInput({
       selectedDocumentIds: [...selectedDocIds],
       selectedCollectionIds: [...selectedCollectionIds],
+      selectedSharedNoteIds: [...selectedSharedIds],
+      sharedNotes: selectedSharedNotes,
       documents,
       collections,
       collectionDocuments,
@@ -751,6 +790,15 @@ export function PublishPage() {
     });
   };
 
+  const toggleSharedNote = (id: string) => {
+    setSelectedSharedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const toggleCollection = (id: string) => {
     setSelectedCollectionIds((previous) => {
       const next = new Set(previous);
@@ -776,6 +824,7 @@ export function PublishPage() {
   const clearSelection = () => {
     setSelectedDocIds(new Set());
     setSelectedCollectionIds(new Set());
+    setSelectedSharedIds(new Set());
     setResult(null);
     setWarnings([]);
     setError(null);
@@ -809,6 +858,8 @@ export function PublishPage() {
       const input = await loadStaticSiteInput({
         selectedDocumentIds: [...selectedDocIds],
         selectedCollectionIds: [...selectedCollectionIds],
+        selectedSharedNoteIds: [...selectedSharedIds],
+        sharedNotes: selectedSharedNotes,
         documents,
         collections,
         collectionDocuments,
@@ -960,7 +1011,8 @@ export function PublishPage() {
     );
   };
 
-  const emptyLibrary = liveDocuments.length === 0 && collections.length === 0;
+  const emptyLibrary =
+    liveDocuments.length === 0 && collections.length === 0 && sharedNotes.length === 0;
 
   return (
     <div className="page publish-page">
@@ -1057,9 +1109,14 @@ export function PublishPage() {
                     {liveDocuments.length} item{liveDocuments.length === 1 ? '' : 's'} in
                     your library · {notesTotal} note{notesTotal === 1 ? '' : 's'} ·{' '}
                     {documentsTotal} document{documentsTotal === 1 ? '' : 's'}
+                    {sharedNotes.length > 0
+                      ? ` · ${sharedNotes.length} shared note${sharedNotes.length === 1 ? '' : 's'}`
+                      : ''}
                   </p>
                 </div>
-                {selectedDocIds.size > 0 || selectedCollectionIds.size > 0 ? (
+                {selectedDocIds.size > 0 ||
+                selectedCollectionIds.size > 0 ||
+                selectedSharedIds.size > 0 ? (
                   <button
                     type="button"
                     className="link-btn"
@@ -1129,6 +1186,48 @@ export function PublishPage() {
                 </>
               )}
             </section>
+
+            {sharedNotes.length > 0 ? (
+              <section className="publish-section" aria-labelledby="publish-shared-heading">
+                <div className="publish-section-head">
+                  <div>
+                    <h2 className="section-title" id="publish-shared-heading">
+                      Shared notes
+                    </h2>
+                    <p className="muted small">
+                      Accessible shared notes cached on this device. Static export
+                      only — shared notes are never uploaded to hosted publishing
+                      or written into your personal library, sync, or backup.
+                    </p>
+                  </div>
+                </div>
+                <ul className="publish-list" role="list">
+                  {sharedNotes.map((note) => {
+                    const checked = selectedSharedIds.has(note.id);
+                    return (
+                      <li key={note.id} className="publish-list-item">
+                        <label className={`publish-check ${checked ? 'is-checked' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSharedNote(note.id)}
+                          />
+                          <span className="publish-check-copy">
+                            <span className="publish-item-title">{note.title}</span>
+                            <span className="publish-item-meta">
+                              <span className="format-badge shared-badge">Shared</span>
+                              <span className="publish-item-context">
+                                {note.workspaceName}
+                              </span>
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
 
             {collections.length > 0 ? (
               <section className="publish-section" aria-labelledby="publish-collections-heading">
@@ -1355,7 +1454,8 @@ export function PublishPage() {
                     {selectedItemCount}
                     <span className="muted small">
                       {' '}
-                      of {liveDocuments.length + collections.length}
+                      of{' '}
+                      {liveDocuments.length + collections.length + sharedNotes.length}
                     </span>
                   </dd>
                 </div>

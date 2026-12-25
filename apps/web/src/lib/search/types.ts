@@ -39,6 +39,10 @@ export interface SearchMatchRange {
 export interface SearchResultItem {
   documentId: string;
   format: DocumentFormat | string;
+  /** Where the hit lives: personal library (default) or a shared workspace. */
+  source?: 'personal' | 'shared';
+  workspaceId?: string;
+  workspaceName?: string;
   group: 'note' | 'document' | 'passage';
   title: string;
   chapterId: string | null;
@@ -91,6 +95,16 @@ export interface SearchOptions {
 
 export interface SearchIndexInfo {
   version: number;
+}
+
+/** Materialized shared note supplied to the local lexical search index. */
+export interface SharedSearchNote {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+  markdown: string;
+  updatedAt: number;
 }
 
 export function emptyGroups(): SearchGroups {

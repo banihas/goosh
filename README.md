@@ -198,8 +198,15 @@ signing status of each build, and signing setup is documented in
   commenter/viewer roles, rename, and delete. Invite links are shown once and
   stored only as SHA-256 hashes; invited free accounts can join. Hosted shared
   workspaces pause for everyone if the host's entitlement lapses, while local
-  libraries stay intact. Co-editing and live rooms follow in the next Phase 8
-  slice. See [`docs/collaboration.md`](docs/collaboration.md).
+  libraries stay intact. Phase 8b adds shared-note co-editing: Yjs CRDT edits
+  with offline IndexedDB persistence and merge-on-reconnect, live presence and
+  cursors over private Realtime channels, block-anchored comments (replies,
+  resolve/reopen, tombstones), and materialized Markdown that feeds local
+  search (Shared badge/deep link) and static export. Workspace members edit and
+  comment; commenters comment only; viewers read only. Shared notes never enter
+  personal libraries, backups, sync, or hosted publishing, and cached shared
+  data is purged on sign-out/access loss. See
+  [`docs/collaboration.md`](docs/collaboration.md).
 - **Desktop integration** (Tauri): native file dialogs and drag-drop, SQLite
   storage, OS keychain for API keys/sessions, native macOS/Windows text-to-speech,
   and native save dialogs for backups/exports.
@@ -375,8 +382,10 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
    Goosh hosted cloud: Supabase Pro, entitlements, Paddle products/webhooks/env,
    edge functions, email OTP, grace/cancellation/deletion policy, and security.
 - [`docs/collaboration.md`](docs/collaboration.md) — shared workspaces (Phase
-  8a): roles, invite-link security/lifecycle, hosting entitlement/self-host
-  parity, caps/rate limits, edge API, and what remains for co-editing/rooms.
+  8a–8b): roles, invite-link security/lifecycle, hosting entitlement/self-host
+  parity, Yjs co-editing/offline merge/compaction, private Realtime topics,
+  comments and anchors, shared-note search/static export, cleanup, caps/rate
+  limits, and what remains for co-reading rooms.
 - [`docs/rag-ask.md`](docs/rag-ask.md) — Goosh Ask (RAG) plans/quota, privacy
   and data flow, ingestion lifecycle, deletion/retention, provider setup, edge
   function API boundary, self-hosting, and testing commands.
