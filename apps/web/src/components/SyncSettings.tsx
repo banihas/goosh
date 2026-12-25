@@ -30,9 +30,10 @@ export function SyncSettings() {
     return (
       <div className="sync-settings">
         <p className="panel-note">
-          Keep reading progress, highlights, book metadata, covers, and
-          preferences in sync across your devices. PDFs stay on each device and
-          match by content hash.
+          Keep reading progress, highlights, document metadata, Markdown notes,
+          links, annotations, collections, covers, and preferences in sync
+          across your devices. Original PDF/EPUB/DOCX/image bytes stay on each
+          device and match by content hash.
         </p>
         <section className="reader-panel-section" aria-labelledby="sync-unconfigured-title">
           <h3 id="sync-unconfigured-title">Sync isn’t configured</h3>
@@ -68,15 +69,18 @@ export function SyncSettings() {
   return (
     <div className="sync-settings">
       <p className="panel-note">
-        Keep reading progress, highlights, book metadata, covers, and
-        preferences in sync across your devices. PDFs stay on each device and
+        Keep reading progress, highlights, document metadata, Markdown notes,
+        links, annotations, collections, covers, and preferences in sync across
+        your devices. Original PDF/EPUB/DOCX/image bytes stay on each device and
         match by content hash.
       </p>
       <p className="muted small">
-        Only your provider, model, voice, font, theme, and reading preferences
-        sync. API keys stay on this device. Notes, bookmarks, image highlights,
-        collections, the reading queue, page thumbnails, and extracted text stay
-        on this device.
+        Synced knowledge includes workspace document metadata, Markdown note
+        content, tags, links, bookmarks, highlights, reading positions,
+        collections, and versioned index status. Original file bytes, extracted
+        text and embeddings, the reading queue, narration caches, page
+        thumbnails, and API keys stay on this device. Cloud Graph RAG indexing
+        is a separate explicit per-document opt-in under Ask or Retrieve.
       </p>
       <p className="muted small">
         {sync.hostedCloud
@@ -186,6 +190,35 @@ export function SyncSettings() {
           <p className="muted small">
             This device is linked to {sync.boundEmail || sync.email}.
           </p>
+          {sync.workspaceId ? (
+            <div className="sync-knowledge-summary" role="status">
+              <p className="muted small">
+                Knowledge workspace: <code>{sync.workspaceId}</code>
+              </p>
+              <p className="muted small">
+                Last sync knowledge updates: {sync.knowledgeCounts.documents}{' '}
+                document{sync.knowledgeCounts.documents === 1 ? '' : 's'},{' '}
+                {sync.knowledgeCounts.links} link
+                {sync.knowledgeCounts.links === 1 ? '' : 's'},{' '}
+                {sync.knowledgeCounts.annotations} annotation
+                {sync.knowledgeCounts.annotations === 1 ? '' : 's'},{' '}
+                {sync.knowledgeCounts.collections} collection
+                {sync.knowledgeCounts.collections === 1 ? '' : 's'}.
+              </p>
+              {sync.remoteIndexMeta ? (
+                <p className="muted small">
+                  Shared cloud index: {sync.remoteIndexMeta.status} ·{' '}
+                  {sync.remoteIndexMeta.chunkCount} chunk
+                  {sync.remoteIndexMeta.chunkCount === 1 ? '' : 's'} ·{' '}
+                  {sync.remoteIndexMeta.entityCount} entities ·{' '}
+                  {sync.remoteIndexMeta.communityCount} communities
+                  {sync.remoteIndexMeta.embeddingModel
+                    ? ` · ${sync.remoteIndexMeta.embeddingModel}`
+                    : ''}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {conflictText ? (
             <p className="small" role="status">
               {conflictText}

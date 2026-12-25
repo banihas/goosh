@@ -27,6 +27,8 @@ export interface SyncEngineDeps {
   repository: SyncRepository;
   now?: () => number;
   entitlement?: () => Promise<SyncEntitlementGate | null>;
+  /** Called after pull when remote documents changed so derived indexes can refresh. */
+  onRemoteDocumentsApplied?: (documentIds: string[]) => void | Promise<void>;
 }
 
 function dataUrlBytes(dataUrl: string): ArrayBuffer | null {
@@ -104,8 +106,52 @@ export class SyncEngine {
     }
 
     const result = emptySyncResult('synced', now);
+    const hasKnowledge =
+      typeof gateway.ensureWorkspace === 'function' &&
+      typeof gateway.pushSyncedDocuments === 'function' &&
+      typeof gateway.pullSyncedDocuments === 'function' &&
+      typeof gateway.pushSyncedAnnotations === 'function' &&
+      typeof gateway.pullSyncedAnnotations === 'function' &&
+      typeof gateway.pushSyncedLinks === 'function' &&
+      typeof gateway.pullSyncedLinks === 'function' &&
+      typeof gateway.pushSyncedCollections === 'function' &&
+      typeof gateway.pullSyncedCollections === 'function' &&
+      typeof gateway.pushSyncedCollectionDocuments === 'function' &&
+      typeof gateway.pullSyncedCollectionDocuments === 'function';
+
+    let workspaceId: string | null = null;
+    if (hasKnowledge) {
+      const previousWorkspaceId = await repository.getWorkspaceId();
+      workspaceId = await gateway.ensureWorkspace!();
+      result.workspaceId = workspaceId;
+      if (previousWorkspaceId !== workspaceId) {
+        await repository.setWorkspaceId(workspaceId);
+        if (previousWorkspaceId === null) {
+          await repository.markAllSyncableDirty();
+        }
+      }
+    }
 
     const dirtyBooks = await repository.getDirtyBooks();
+    const dirtySyncedDocuments = hasKnowledge
+      ? await repository.getDirtySyncedDocuments()
+      : [];
+    const dirtySyncedAnnotations = hasKnowledge
+      ? await repository.getDirtySyncedAnnotations()
+      : [];
+    const dirtySyncedLinks = hasKnowledge
+      ? await repository.getDirtySyncedLinks()
+      : [];
+    const dirtyCollections = hasKnowledge
+      ? await repository.getDirtySyncedCollections()
+      : null;
+    const localIndexMeta =
+      hasKnowledge &&
+      typeof gateway.pushSyncedIndexMeta === 'function' &&
+      workspaceId
+        ? await repository.getLocalIndexMeta(workspaceId)
+        : null;
+
     // 1. Covers for dirty, live documents.
     for (const book of dirtyBooks) {
       if ((book.deletedAt ?? null) !== null) continue;
@@ -116,7 +162,11 @@ export class SyncEngine {
       }
     }
 
-    // 2. Push each group; dirty flags clear only after a successful push.
+    // 2. Push each group; dirty flags clear only after every successful push.
+    const dirtyPositions = await repository.getDirtyReadingPositions();
+    const dirtyHighlights = await repository.getDirtyHighlights();
+    const settingsDirty = await repository.isSettingsDirty();
+
     if (dirtyBooks.length > 0) {
       const rows: RemoteBook[] = dirtyBooks.map((book) => ({
         bookHash: remoteBookHash(book),
@@ -129,43 +179,26 @@ export class SyncEngine {
         deletedAt: book.deletedAt ?? null,
       }));
       await gateway.pushBooks(rows);
-      for (const book of dirtyBooks) {
-        if ((book.deletedAt ?? null) !== null) {
-          const hash = remoteBookHash(book);
-          await gateway.deleteRemoteBookContent(hash);
-          try {
-            await gateway.deleteCover(hash);
-          } catch {
-            // Cover deletion is best effort.
-          }
-        }
-      }
-      await repository.clearBooksDirty(dirtyBooks.map((book) => book.id));
       result.pushedBooks = rows.length;
     }
 
-    const dirtyPositions = await repository.getDirtyReadingPositions();
-    if (dirtyPositions.length > 0) {
-      const rows: RemoteReadingPosition[] = dirtyPositions.map(
-        ({ position, book }) => ({
-          bookHash: remoteBookHash(book),
-          chapterId: position.chapterId,
-          paragraphId: position.paragraphId,
-          charOffset: position.charOffset ?? 0,
-          percent: Math.min(1, Math.max(0, position.percent / 100)),
-          finished: position.finished === true,
-        }),
-      );
-      await gateway.pushReadingPositions(rows);
-      await repository.clearReadingPositionsDirty(
-        dirtyPositions.map(({ position }) => position.id),
-      );
-      result.pushedReadingPositions = rows.length;
+    const positionRows: RemoteReadingPosition[] = dirtyPositions.map(
+      ({ position, book }) => ({
+        bookHash: remoteBookHash(book),
+        chapterId: position.chapterId,
+        paragraphId: position.paragraphId,
+        charOffset: position.charOffset ?? 0,
+        percent: Math.min(1, Math.max(0, position.percent / 100)),
+        finished: position.finished === true,
+      }),
+    );
+    if (positionRows.length > 0) {
+      await gateway.pushReadingPositions(positionRows);
+      result.pushedReadingPositions = positionRows.length;
     }
 
-    const dirtyHighlights = await repository.getDirtyHighlights();
-    if (dirtyHighlights.length > 0) {
-      const rows: RemoteHighlight[] = dirtyHighlights.map(({ highlight, book }) => ({
+    const highlightRows: RemoteHighlight[] = dirtyHighlights.map(
+      ({ highlight, book }) => ({
         id: highlight.id,
         bookHash: remoteBookHash(book),
         chapterId: highlight.chapterId,
@@ -175,26 +208,99 @@ export class SyncEngine {
         color: highlight.color,
         createdAt: highlight.createdAt,
         deletedAt: highlight.deletedAt ?? null,
-      }));
-      await gateway.pushHighlights(rows);
-      await repository.clearHighlightsDirty(
-        dirtyHighlights.map(({ highlight }) => highlight.id),
-      );
-      result.pushedHighlights = rows.length;
+      }),
+    );
+    if (highlightRows.length > 0) {
+      await gateway.pushHighlights(highlightRows);
+      result.pushedHighlights = highlightRows.length;
     }
 
-    if (await repository.isSettingsDirty()) {
+    let pushedSettings = false;
+    if (settingsDirty) {
       const settings: AppSettings = await repository.getSettingsForPush();
       const push = remoteSettingsForPush(settings);
       await gateway.pushSettings({
         readerJson: push.readerJson,
         ttsJson: push.ttsJson,
       });
-      await repository.clearSettingsDirty();
+      pushedSettings = true;
       result.pushedSettings = 1;
     }
 
+    if (hasKnowledge) {
+      if (dirtySyncedDocuments.length > 0) {
+        await gateway.pushSyncedDocuments!(dirtySyncedDocuments);
+        result.pushedDocuments = dirtySyncedDocuments.length;
+      }
+      if (dirtySyncedAnnotations.length > 0) {
+        await gateway.pushSyncedAnnotations!(dirtySyncedAnnotations);
+        result.pushedAnnotations = dirtySyncedAnnotations.length;
+      }
+      if (dirtySyncedLinks.length > 0) {
+        await gateway.pushSyncedLinks!(dirtySyncedLinks);
+        result.pushedLinks = dirtySyncedLinks.length;
+      }
+      if (dirtyCollections && dirtyCollections.collections.length > 0) {
+        await gateway.pushSyncedCollections!(dirtyCollections.collections);
+        result.pushedCollections = dirtyCollections.collections.length;
+      }
+      if (
+        dirtyCollections &&
+        dirtyCollections.collectionDocuments.length > 0
+      ) {
+        await gateway.pushSyncedCollectionDocuments!(
+          dirtyCollections.collectionDocuments,
+        );
+        result.pushedCollectionDocuments =
+          dirtyCollections.collectionDocuments.length;
+      }
+      if (localIndexMeta && typeof gateway.pushSyncedIndexMeta === 'function') {
+        await gateway.pushSyncedIndexMeta(localIndexMeta);
+      }
+    }
+
+    for (const book of dirtyBooks) {
+      if ((book.deletedAt ?? null) !== null) {
+        const hash = remoteBookHash(book);
+        await gateway.deleteRemoteBookContent(hash);
+        try {
+          await gateway.deleteCover(hash);
+        } catch {
+          // Cover deletion is best effort.
+        }
+      }
+    }
+    if (dirtyBooks.length > 0) {
+      await repository.clearBooksDirty(dirtyBooks.map((book) => book.id));
+    }
+    if (dirtyPositions.length > 0) {
+      await repository.clearReadingPositionsDirty(
+        dirtyPositions.map(({ position }) => position.id),
+      );
+    }
+    if (dirtyHighlights.length > 0) {
+      await repository.clearHighlightsDirty(
+        dirtyHighlights.map(({ highlight }) => highlight.id),
+      );
+    }
+    if (pushedSettings) await repository.clearSettingsDirty();
+    if (hasKnowledge) {
+      if (dirtySyncedAnnotations.length > 0) {
+        await repository.commitSyncedAnnotations(dirtySyncedAnnotations);
+      }
+      if (dirtySyncedLinks.length > 0) {
+        await repository.commitSyncedLinks(dirtySyncedLinks);
+      }
+      if (dirtyCollections) {
+        await repository.commitSyncedCollections(
+          dirtyCollections.collections,
+          dirtyCollections.collectionDocuments,
+        );
+      }
+    }
+
     // 3. Pull remote changes. Local-dirty rows always win and are counted.
+    const derivedDocumentIds = new Set<string>();
     const remoteBooks = await gateway.pullBooks();
     const tombstoned = new Set<string>();
     for (const remote of remoteBooks) {
@@ -209,6 +315,8 @@ export class SyncEngine {
       }
       if (applied === 'applied') {
         result.pulledBooks++;
+        const local = await repository.findBookByHash(remote.bookHash);
+        if (local) derivedDocumentIds.add(local.id);
         if (await repository.isMetadataOnlyBook(remote.bookHash)) {
           try {
             const bytes = await gateway.downloadCover(remote.bookHash);
@@ -226,6 +334,60 @@ export class SyncEngine {
       }
     }
 
+    if (hasKnowledge) {
+      const remoteSyncedDocuments = await gateway.pullSyncedDocuments!();
+      for (const remote of remoteSyncedDocuments) {
+        const applied = await repository.applyRemoteSyncedDocument(remote);
+        if (applied === 'skippedDirty') {
+          result.conflicts++;
+          continue;
+        }
+        if (applied === 'tombstoned') {
+          tombstoned.add(remote.documentHash);
+          continue;
+        }
+        if (applied === 'applied') {
+          result.pulledDocuments++;
+          const local = await repository.findBookByHash(remote.documentHash);
+          if (local) derivedDocumentIds.add(local.id);
+        }
+      }
+
+      const remoteAnnotations = await gateway.pullSyncedAnnotations!();
+      for (const remote of remoteAnnotations) {
+        if (tombstoned.has(remote.documentHash)) continue;
+        const applied = await repository.applyRemoteSyncedAnnotation(remote);
+        if (applied) result.pulledAnnotations++;
+      }
+
+      const remoteLinks = await gateway.pullSyncedLinks!();
+      for (const remote of remoteLinks) {
+        const applied = await repository.applyRemoteSyncedLink(remote);
+        if (applied) result.pulledLinks++;
+      }
+
+      const remoteCollections = await gateway.pullSyncedCollections!();
+      for (const remote of remoteCollections) {
+        const applied = await repository.applyRemoteSyncedCollection(remote);
+        if (applied) result.pulledCollections++;
+      }
+
+      const remoteCollectionDocuments =
+        await gateway.pullSyncedCollectionDocuments!();
+      for (const remote of remoteCollectionDocuments) {
+        const applied = await repository.applyRemoteSyncedCollectionDocument(remote);
+        if (applied) result.pulledCollectionDocuments++;
+      }
+
+      if (typeof gateway.pullSyncedIndexMeta === 'function') {
+        const remoteIndexMeta = await gateway.pullSyncedIndexMeta();
+        if (remoteIndexMeta) {
+          await repository.applyRemoteSyncedIndexMeta(remoteIndexMeta);
+          result.remoteIndexMeta = remoteIndexMeta;
+        }
+      }
+    }
+
     const remotePositions = await gateway.pullReadingPositions();
     for (const remote of remotePositions) {
       if (tombstoned.has(remote.bookHash)) continue;
@@ -234,7 +396,11 @@ export class SyncEngine {
         continue;
       }
       const applied = await repository.applyRemoteReadingPosition(remote);
-      if (applied) result.pulledReadingPositions++;
+      if (applied) {
+        result.pulledReadingPositions++;
+        const local = await repository.findBookByHash(remote.bookHash);
+        if (local) derivedDocumentIds.add(local.id);
+      }
     }
 
     const remoteHighlights = await gateway.pullHighlights();
@@ -254,6 +420,13 @@ export class SyncEngine {
         result.conflicts++;
       } else {
         await repository.applyRemoteSettings(remoteSettings);
+      }
+    }
+
+    if (derivedDocumentIds.size > 0) {
+      result.pulledDocumentIds = [...derivedDocumentIds];
+      if (this.deps.onRemoteDocumentsApplied) {
+        await this.deps.onRemoteDocumentsApplied(result.pulledDocumentIds);
       }
     }
 

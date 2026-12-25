@@ -1,0 +1,420 @@
+/* Cloud Graph RAG: retrieval mode switch, consent/index controls, results. */
+
+.retrieve-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: 4px;
+  margin-bottom: var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  background: var(--panel-low);
+  max-width: 100%;
+}
+
+.retrieve-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  white-space: normal;
+  text-align: left;
+}
+
+.retrieve-mode-btn:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.retrieve-mode-btn[aria-pressed='true'] {
+  color: var(--on-accent, #191724);
+  background: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--hairline));
+  font-weight: 700;
+}
+
+.retrieve-mode-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.cloud-retrieve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+
+.cloud-panel,
+.cloud-ask,
+.cloud-index-panel,
+.cloud-retrieve-unavailable {
+  padding: var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--panel-low);
+}
+
+.cloud-retrieve-unavailable {
+  margin-top: var(--space-lg);
+}
+
+.cloud-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.cloud-panel-head h2,
+.cloud-panel-head h3 {
+  margin: 0 0 var(--space-xs);
+}
+
+.cloud-panel-sub {
+  margin: 0;
+  color: var(--muted);
+  max-width: 68ch;
+}
+
+.cloud-retrieve-form label,
+.cloud-ask-form label {
+  display: block;
+  margin-bottom: var(--space-xs);
+}
+
+.cloud-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.cloud-input-wrap input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.cloud-retrieve-submit {
+  flex: 0 0 auto;
+}
+
+.cloud-mode-fieldset {
+  border: 0;
+  padding: 0;
+  margin: var(--space-md) 0;
+}
+
+.cloud-mode-fieldset legend {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  margin-bottom: var(--space-xs);
+}
+
+.cloud-filters {
+  margin-top: var(--space-md);
+}
+
+.cloud-status-grid {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--hairline);
+}
+
+.cloud-status-grid p {
+  margin: 0 0 var(--space-xs);
+}
+
+.cloud-banner,
+.cloud-error {
+  padding: var(--space-md);
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--hairline));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 10%, var(--panel-low));
+}
+
+.cloud-error {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--hairline));
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel-low));
+}
+
+.cloud-banner p,
+.cloud-error p {
+  margin: 0 0 var(--space-sm);
+}
+
+.cloud-fallback-actions,
+.cloud-document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.cloud-count {
+  margin-bottom: var(--space-sm);
+}
+
+.cloud-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cloud-result-card {
+  padding: var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.cloud-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.cloud-result-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+a.cloud-result-title:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.cloud-result-context {
+  margin: var(--space-xs) 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.cloud-result-snippet {
+  margin: var(--space-sm) 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.cloud-result-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.cloud-related,
+.cloud-empty {
+  margin-top: var(--space-lg);
+}
+
+.cloud-related h2,
+.cloud-empty h2 {
+  font-size: var(--text-lg);
+  margin: 0 0 var(--space-sm);
+}
+
+.cloud-relation-list,
+.cloud-community-list,
+.cloud-evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.cloud-relation-item,
+.cloud-community-item {
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+}
+
+.cloud-relation-item p,
+.cloud-community-item p {
+  margin: 0 0 var(--space-xs);
+}
+
+.cloud-relation-kind {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.cloud-community-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.cloud-community-summary {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cloud-ask {
+  margin-top: var(--space-xl);
+}
+
+.cloud-answer {
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.cloud-answer-text {
+  margin: 0 0 var(--space-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cloud-citation-unavailable {
+  opacity: 0.85;
+  cursor: default;
+}
+
+.cloud-index-panel {
+  margin-top: var(--space-md);
+}
+
+.cloud-index-summary {
+  margin: var(--space-md) 0;
+}
+
+.cloud-index-summary p {
+  margin: 0 0 var(--space-xs);
+}
+
+.cloud-privacy-note {
+  margin: var(--space-md) 0;
+  padding: var(--space-md);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.cloud-privacy-note p {
+  margin: 0 0 var(--space-xs);
+  max-width: 75ch;
+}
+
+.cloud-document-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.cloud-document-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.cloud-document-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.cloud-document-meta strong {
+  overflow-wrap: anywhere;
+}
+
+.cloud-doc-error {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+
+.tag-warning {
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--hairline));
+  color: var(--warning);
+}
+
+.cloud-status-indexed {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--hairline));
+  color: var(--success);
+}
+
+.cloud-status-error {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--hairline));
+  color: var(--danger);
+}
+
+.sync-knowledge-summary {
+  margin: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+}
+
+.sync-knowledge-summary p {
+  margin: 0 0 var(--space-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .cloud-panel,
+  .cloud-ask,
+  .cloud-index-panel,
+  .cloud-retrieve-unavailable {
+    padding: var(--space-md);
+  }
+
+  .cloud-document-row {
+    align-items: flex-start;
+  }
+
+  .cloud-document-actions {
+    width: 100%;
+  }
+
+  .cloud-document-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .retrieve-mode-switch {
+    width: 100%;
+    border-radius: var(--radius-md);
+  }
+
+  .retrieve-mode-btn {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+}

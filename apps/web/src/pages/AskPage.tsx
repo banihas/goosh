@@ -8,6 +8,7 @@ import {
 import type { Document } from '../types';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/ui';
+import { CloudIndexPanel } from '../components/CloudIndexPanel';
 
 type AskMode = 'search' | 'ask';
 
@@ -186,11 +187,14 @@ export function AskPage() {
               </p>
               <p className="muted small">
                 Operators: deploy the <code>rag-ingest</code>,{' '}
-                <code>rag-query</code>, and <code>rag-ask</code> edge functions,
-                set <code>GOOSH_RAG_ALLOW_SELF_HOSTED=true</code> plus your AI
+                <code>rag-query</code>, and <code>rag-ask</code> edge functions
+                plus <code>kg-ingest</code>, <code>kg-retrieve</code>, and{' '}
+                <code>kg-ask</code> for cloud Graph RAG, set{' '}
+                <code>GOOSH_RAG_ALLOW_SELF_HOSTED=true</code> plus your AI
                 provider key, and build the web app with{' '}
                 <code>VITE_GOOSH_ASK_ENABLED=true</code>. Details in{' '}
-                <code>docs/rag-ask.md</code>.
+                <code>docs/rag-ask.md</code> and{' '}
+                <code>docs/cloud-knowledge.md</code>.
               </p>
             </>
           )}
@@ -572,6 +576,8 @@ export function AskPage() {
           </div>
         </div>
       </Modal>
+
+      <CloudIndexPanel />
     </div>
   );
 }

@@ -90,6 +90,11 @@ the hosted-cloud entitlement tables/helpers live in
 [`supabase/migrations/20261221000001_hosted_cloud_entitlements.sql`](../supabase/migrations/20261221000001_hosted_cloud_entitlements.sql),
 and the optional Goosh Ask RAG schema (pgvector) lives in
 [`supabase/migrations/20261222000001_rag_ask.sql`](../supabase/migrations/20261222000001_rag_ask.sql).
+Cloud knowledge sync + Graph RAG schema lives in
+[`20261224000001_cloud_knowledge_workspaces.sql`](../supabase/migrations/20261224000001_cloud_knowledge_workspaces.sql)
+and
+[`20261224000002_kg_graph_rag.sql`](../supabase/migrations/20261224000002_kg_graph_rag.sql);
+see [`cloud-knowledge.md`](cloud-knowledge.md).
 In self-hosted mode (`hosted_mode = false`, the default) sync works for every
 authenticated user with no billing rows. Syncable tables are:
 
@@ -113,6 +118,8 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
 supabase status                        # prints API URL and anon/publishable key
 ```
 
@@ -137,11 +144,11 @@ The local template in `supabase/config.jsonc` sends the 6-digit code
    supabase link --project-ref YOUR_PROJECT_REF
    ```
 3. Apply the migrations in order (`pagevoice_sync`, `hosted_cloud_entitlements`,
-   `rag_ask`):
+   `rag_ask`, `cloud_knowledge_workspaces`, `kg_graph_rag`):
    ```sh
    supabase db push
    ```
-   Alternatively paste all three migration files into the dashboard SQL editor
+   Alternatively paste all five migration files into the dashboard SQL editor
    (or run them with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ...`). Leave
    `public.billing_settings.hosted_mode = false` for self-hosted free sync.
    pgvector is enabled by the `rag_ask` migration; runtime AI provider keys are
@@ -317,10 +324,13 @@ defaults, and privacy details are in [`docs/rag-ask.md`](rag-ask.md).
 3. Deploy the RAG edge functions (keep JWT verification on; the functions
    authenticate the Supabase user token themselves):
    ```sh
-   supabase functions deploy rag-ingest rag-query rag-ask
+   supabase functions deploy rag-ingest rag-query rag-ask kg-ingest kg-retrieve kg-ask
    ```
-   Locally, `supabase functions serve rag-ingest rag-query rag-ask --env-file
-   supabase/functions/.env` runs them against your local stack.
+   Locally, `supabase functions serve rag-ingest rag-query rag-ask kg-ingest
+   kg-retrieve kg-ask --env-file supabase/functions/.env` runs them against
+   your local stack. Cloud Graph RAG uses the optional `GOOSH_KG_*` env
+   placeholders (extraction/community/rerank models, caps, quotas, rate limits)
+   documented in `.env.example` and [`cloud-knowledge.md`](cloud-knowledge.md).
 4. Keep `public.billing_settings.hosted_mode = false` for free self-hosted sync.
    `VITE_GOOSH_HOSTED` stays false/unset so Paddle/plan UI stays hidden;
    `GOOSH_RAG_ALLOW_SELF_HOSTED=true` is what lets signed-in readers use Ask
@@ -333,16 +343,22 @@ defaults, and privacy details are in [`docs/rag-ask.md`](rag-ask.md).
    pnpm -C apps/web build
    ```
    Settings → Sync & Account signs readers in; the sidebar/command palette
-   **Ask** entry opens per-book opt-in indexing, search/ask with clickable
-   citations, and quota display.
+   **Ask** entry opens per-book opt-in indexing, cloud Graph RAG per-document
+   consent/index controls, search/ask with clickable citations, and quota
+   display. `/retrieve` switches between **On this device** and **Cloud Graph
+   RAG (subscription)**; self-hosted direct client reads of `kg_*` tables stay
+   closed, while the authenticated `kg-*` edge functions handle access with the
+   service role.
 6. Provider costs are yours: the embedded key is a server secret and is never
    sent to clients. Set `GOOSH_ASK_MONTHLY_QUOTA`, `GOOSH_RAG_*` limits, and
    `GOOSH_AI_TIMEOUT_MS` to control spend. If you later enable billing, run
    `select public.purge_expired_sync_data();` periodically (it also purges RAG
    rows for lapsed accounts); during `hosted_mode=false` it is a no-op.
 
-Security boundary: only `rag-ingest`, `rag-query`, and `rag-ask` use the
+Security boundary: only `rag-ingest`, `rag-query`, `rag-ask`, `kg-ingest`,
+`kg-retrieve`, and `kg-ask` (plus billing/admin functions) use the
 service-role key inside the edge-function runtime; clients only hold the
 Supabase anon/publishable key and their JWT. Client table reads remain blocked
-in self-hosted mode because the RAG RLS policies require `has_ask_access()`, so
-self-hosted Ask runs through the authenticated edge functions.
+in self-hosted mode because the RAG/KG RLS policies require `has_ask_access()`,
+so self-hosted Ask and Cloud Graph RAG run through the authenticated edge
+functions.

@@ -18,11 +18,24 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   with RLS, hybrid `rag_search_chunks`, service-role quota/rate RPCs, book
   deletion/tombstone cleanup triggers, and extends the retention purge to RAG
   rows.
-- `functions/` — Supabase Edge Functions for hosted billing and Goosh Ask:
-  `paddle-webhook` (signature-verified Paddle subscription events),
-  `create-checkout`, `customer-portal`, `delete-account`, `rag-ingest`,
-  `rag-query`, `rag-ask`, plus shared modules in `_shared/` (`rag.ts`,
-  `rag_handlers.ts`). `functions/.env.example` lists placeholder billing and
+- `migrations/20261224000001_cloud_knowledge_workspaces.sql` — personal
+  `workspaces`/`workspace_members` auto-provisioned per auth user plus
+  workspace-scoped knowledge sync tables (`synced_documents`, `synced_links`,
+  `synced_annotations`, `synced_collections`,
+  `synced_collection_documents`, `synced_index_meta`), RLS, and
+  `ensure_personal_workspace()`.
+- `migrations/20261224000002_kg_graph_rag.sql` — server Graph RAG schema
+  (`kg_documents`, `kg_chunks` with tsvector + pgvector, entities/relations/
+  mentions/evidence, communities/members, index meta, usage, rate limits),
+  hybrid/community retrieval RPCs, service-role quota/rate/prune/remove RPCs,
+  deletion/tombstone cleanup triggers, and extended retention purge. See
+  [`docs/cloud-knowledge.md`](../docs/cloud-knowledge.md).
+- `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, and
+  Cloud Graph RAG: `paddle-webhook` (signature-verified Paddle subscription
+  events), `create-checkout`, `customer-portal`, `delete-account`, `rag-ingest`,
+  `rag-query`, `rag-ask`, `kg-ingest`, `kg-retrieve`, `kg-ask`, plus shared
+  modules in `_shared/` (`rag.ts`, `rag_handlers.ts`, `kg.ts`,
+  `kg_handlers.ts`). `functions/.env.example` lists placeholder billing and
   AI-provider env vars; real keys are never committed.
 - `tests/rls.sql` — RLS and entitlement verification script for local
   self-hosted and hosted modes (free, paid Sync, trialing Ask, past-due grace,
@@ -31,6 +44,11 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
 - `tests/rag.sql` — RAG RLS/entitlement/isolation/ranking/quota/rate-limit/
   deletion/purge verification script (runs after `db reset --no-seed`; rolls
   back).
+- `tests/kg.sql` — workspace auto-provision, membership/entitlement gating,
+  cross-workspace isolation, hybrid lexical+vector+graph+community ranking,
+  consent/removal/prune/tombstone cleanup, quota/rate RPC permissions,
+  retention purge, account cascade, and client write-blocking verification
+  (runs after `db reset --no-seed`; rolls back).
 - `templates/magic_link.html` — email OTP template containing `{{ .Token }}`.
 - `config.jsonc` — local Supabase CLI configuration (keeps the historical
   local `project_id: pagevoice` so local volumes stay stable).
@@ -44,6 +62,8 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
 supabase status
 ```
 
@@ -57,7 +77,10 @@ and the security review), see
 Goosh Ask (RAG) has its own API/operator guide in
 [`docs/rag-ask.md`](../docs/rag-ask.md): plans/quota, privacy/data flow,
 provider env, ingestion lifecycle, deletion/retention, self-hosting, and the
-edge-function API boundary.
+edge-function API boundary. Cloud knowledge sync + server Graph RAG (workspaces,
+synced notes/links/annotations, `kg_*` schema/RPCs/functions, consent UI and
+self-host parity) is documented in
+[`docs/cloud-knowledge.md`](../docs/cloud-knowledge.md).
 
 Mock billing and RAG-provider tests run without production keys:
 `pnpm install --frozen-lockfile && pnpm -C apps/web test`

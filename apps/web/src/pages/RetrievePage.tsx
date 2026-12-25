@@ -56,6 +56,7 @@ import type {
 } from '../lib/retrieval/types';
 import { HighlightedSnippet } from '../components/HighlightedSnippet';
 import { RetrieveAnswerSettingsDialog } from '../components/RetrieveAnswerSettingsDialog';
+import { CloudRetrievePanel } from '../components/CloudRetrievePanel';
 import { Icon } from '../components/Icons';
 
 const DEBOUNCE_MS = 240;
@@ -193,6 +194,8 @@ export function RetrievePage() {
   const [graphState, setGraphState] = useState(() => getGraphStatusSnapshot().state);
   const documents = useAppStore((state) => state.documents);
   const collections = useAppStore((state) => state.collections);
+  const cloudMode = useAppStore((state) => state.cloudUi.mode);
+  const setCloudMode = useAppStore((state) => state.setCloudRetrieveMode);
 
   const [queryInput, setQueryInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -482,16 +485,51 @@ export function RetrievePage() {
     <div className="page retrieve-page">
       <header className="page-head retrieve-head">
         <div>
-          <p className="eyebrow">Local Graph RAG</p>
-          <h1 className="page-title">Retrieve from your library</h1>
+          <p className="eyebrow">
+            {cloudMode === 'cloud' ? 'Cloud Graph RAG' : 'Local Graph RAG'}
+          </p>
+          <h1 className="page-title">
+            {cloudMode === 'cloud'
+              ? 'Retrieve from your cloud workspace'
+              : 'Retrieve from your library'}
+          </h1>
           <p className="page-subtitle">
-            Ranked passages fused from lexical search, optional on-device
-            embeddings, and your knowledge graph — with related entities, notes,
-            and graph paths. Everything stays on this device.
+            {cloudMode === 'cloud'
+              ? 'Server-side hybrid retrieval across documents and notes you opted into your synced workspace, with graph evidence, community summaries, and cited answers. Local offline retrieval stays one click away.'
+              : 'Ranked passages fused from lexical search, optional on-device embeddings, and your knowledge graph — with related entities, notes, and graph paths. Everything stays on this device.'}
           </p>
         </div>
       </header>
 
+      <div
+        className="retrieve-mode-switch"
+        role="group"
+        aria-label="Retrieval source"
+      >
+        <button
+          type="button"
+          className="retrieve-mode-btn"
+          aria-pressed={cloudMode === 'local'}
+          onClick={() => setCloudMode('local')}
+        >
+          <Icon name="book-open" size={16} />
+          On this device
+        </button>
+        <button
+          type="button"
+          className="retrieve-mode-btn"
+          aria-pressed={cloudMode === 'cloud'}
+          onClick={() => setCloudMode('cloud')}
+        >
+          <Icon name="sparkle" size={16} />
+          Cloud Graph RAG (subscription)
+        </button>
+      </div>
+
+      {cloudMode === 'cloud' ? (
+        <CloudRetrievePanel />
+      ) : (
+        <>
       <section className="search-panel retrieve-panel" aria-label="Retrieve passages">
         <form className="retrieve-form" onSubmit={submit}>
           <label
@@ -1228,6 +1266,8 @@ export function RetrievePage() {
         }}
         onKeyPresenceChange={setAnswerKeyPresent}
       />
+        </>
+      )}
     </div>
   );
 }

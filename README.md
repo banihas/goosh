@@ -156,11 +156,12 @@ signing status of each build, and signing setup is documented in
   (Markdown/JSON annotation exports plus versioned backup/restore).
 - **On-device OCR** for scanned PDFs: Tesseract.js in the browser and desktop
   webview. English/Latin text, first 120 pages, fully local.
-- **Optional self-hosted Supabase sync** with email OTP sign-in: syncs book
-  metadata, reading progress, text highlights, covers (private bucket), and
-  syncable reader/TTS preferences. Notes, bookmarks, image highlights,
-  collections, reading queue, listening positions, OCR text, caches, and API
-  keys stay device-local.
+- **Optional self-hosted Supabase sync** with email OTP sign-in: syncs the
+  personal workspace (document metadata, Markdown note content, tags, links,
+  reading progress, highlights/bookmarks/positions, collections, versioned
+  index status, covers in a private bucket, and syncable reader/TTS
+  preferences). Original file bytes, extracted text/embeddings, reading queue,
+  narration caches, and API keys stay device-local.
 - **Goosh Ask (optional RAG search and cited answers; deferred and off in
   current test builds)** on a self-hosted backend: opt individual books in to
   indexing, then
@@ -169,6 +170,12 @@ signing status of each build, and signing setup is documented in
   text goes to the configured OpenAI-compatible AI provider; PDFs are never
   uploaded by Ask. Includes a monthly question quota (default 500 grounded
   questions) and explicit per-book consent/removal.
+- **Cloud knowledge sync + server Graph RAG (phase 6, opt-in):** per-user
+  workspaces sync notes/links/annotations/collections; explicit per-document
+  consent indexes extracted text for server pgvector + tsvector + graph +
+  community hybrid retrieval and cited cloud Ask (`kg-ingest`, `kg-retrieve`,
+  `kg-ask`). Original files never upload; local retrieval stays default and
+  offline. See [`docs/cloud-knowledge.md`](docs/cloud-knowledge.md).
 - **Desktop integration** (Tauri): native file dialogs and drag-drop, SQLite
   storage, OS keychain for API keys/sessions, native macOS/Windows text-to-speech,
   and native save dialogs for backups/exports.
@@ -321,8 +328,8 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 | `crates/goosh-core/` | Shared pure Rust core (WASM + native) with parity fixtures |
 | `lib/`, `android/`, `test/`, `integration_test/`, `web/`, `pubspec.yaml` | Frozen Flutter/Android sources (not in current scope; kept until a separate archive decision) |
 | `site/` | Static Goosh docs/marketing site |
-| `supabase/` | Optional sync + RAG migrations, RLS/entitlement/RAG tests, billing + RAG edge functions, local config, email template |
-| `docs/` | Self-hosting guide, hosted-cloud and Goosh Ask (RAG) operator/API guides, and README screenshots |
+| `supabase/` | Optional sync + knowledge + RAG migrations, RLS/entitlement/RAG/KG tests, billing + RAG + KG edge functions, local config, email template |
+| `docs/` | Self-hosting guide, hosted-cloud, Goosh Ask (RAG), and Cloud Knowledge (sync + Graph RAG) operator/API guides, and README screenshots |
 | `scripts/` | Desktop build helper, terminal update installers (`install-macos.sh`, `install-windows.ps1`), release version helper (`release.sh`), updater manifest generator, and secret scan |
 | `.github/workflows/` | CI for web, Rust, and desktop bundles |
 

@@ -188,6 +188,7 @@ import {
   SyncAuthException,
   SyncEntitlementException,
   SyncException,
+  type RemoteSyncedIndexMeta,
   type SyncResult,
   type SyncUser,
 } from '../lib/sync/models';
@@ -206,6 +207,22 @@ import type {
   RagSearchResult,
   RagUsage,
 } from '../lib/rag/types';
+import {
+  cloudDocumentHash,
+  cloudDocumentIdHashes,
+  cloudKnowledgeAvailability,
+  cloudKnowledgeErrorMessage,
+  CloudKnowledgeException,
+  buildCloudIngestRequest,
+  createCloudKnowledgeGateway,
+  type CloudAskResponse,
+  type CloudDocumentState,
+  type CloudIndexMeta,
+  type CloudKnowledgeGateway,
+  type CloudRetrieveMode,
+  type CloudRetrieveResponse,
+  type CloudUsage,
+} from '../lib/cloudKnowledge';
 
 export interface ImportUiState {
   active: boolean;
@@ -254,6 +271,34 @@ export interface SyncUiState {
   entitlementLoading: boolean;
   billingBusy: 'checkout' | 'portal' | 'delete' | null;
   billingError: string | null;
+  workspaceId: string | null;
+  knowledgeCounts: {
+    documents: number;
+    links: number;
+    annotations: number;
+    collections: number;
+  };
+  remoteIndexMeta: RemoteSyncedIndexMeta | null;
+}
+
+export interface CloudKnowledgeUiState {
+  workspaceId: string | null;
+  statusLoading: boolean;
+  statusError: string | null;
+  documents: Record<string, CloudDocumentState>;
+  index: CloudIndexMeta | null;
+  usage: CloudUsage | null;
+  busyDocumentId: string | null;
+  mode: 'local' | 'cloud';
+  searchMode: CloudRetrieveMode;
+  query: string;
+  retrieving: boolean;
+  retrieveError: string | null;
+  retrieveResult: CloudRetrieveResponse | null;
+  question: string;
+  asking: boolean;
+  askError: string | null;
+  answer: CloudAskResponse | null;
 }
 
 export interface SpeechUiState {
@@ -290,6 +335,7 @@ interface AppState {
   speech: SpeechUiState;
   syncUi: SyncUiState;
   ragUi: RagUiState;
+  cloudUi: CloudKnowledgeUiState;
   offlineJob: OfflineDownloadJob | null;
   toasts: Toast[];
   importUi: ImportUiState;
@@ -440,6 +486,23 @@ interface AppState {
   searchLibraryRag: (rawQuery?: string) => Promise<void>;
   setRagQuestion: (question: string) => void;
   askLibraryRag: (rawQuestion?: string) => Promise<void>;
+  refreshCloudKnowledgeStatus: () => Promise<void>;
+  indexDocumentForCloud: (documentId: string) => Promise<void>;
+  removeDocumentFromCloud: (documentId: string) => Promise<void>;
+  setCloudRetrieveMode: (mode: 'local' | 'cloud') => void;
+  setCloudSearchMode: (mode: CloudRetrieveMode) => void;
+  setCloudQuery: (query: string) => void;
+  retrieveCloud: (
+    rawQuery?: string,
+    filters?: { format?: string; tag?: string; collection?: string },
+  ) => Promise<void>;
+  clearCloudRetrieve: () => void;
+  setCloudQuestion: (question: string) => void;
+  askCloud: (
+    rawQuestion?: string,
+    filters?: { format?: string; tag?: string; collection?: string },
+  ) => Promise<void>;
+  clearCloudAnswer: () => void;
   refreshPendingChanges: () => Promise<void>;
   noteLocalMutation: () => void;
   toast: (
@@ -548,6 +611,9 @@ const INITIAL_SYNC: SyncUiState = {
   entitlementLoading: false,
   billingBusy: null,
   billingError: null,
+  workspaceId: null,
+  knowledgeCounts: { documents: 0, links: 0, annotations: 0, collections: 0 },
+  remoteIndexMeta: null,
 };
 
 const INITIAL_RAG: RagUiState = {
@@ -562,6 +628,26 @@ const INITIAL_RAG: RagUiState = {
   asking: false,
   answer: null,
   askError: null,
+};
+
+const INITIAL_CLOUD: CloudKnowledgeUiState = {
+  workspaceId: null,
+  statusLoading: false,
+  statusError: null,
+  documents: {},
+  index: null,
+  usage: null,
+  busyDocumentId: null,
+  mode: 'local',
+  searchMode: 'local',
+  query: '',
+  retrieving: false,
+  retrieveError: null,
+  retrieveResult: null,
+  question: '',
+  asking: false,
+  askError: null,
+  answer: null,
 };
 
 function isRagBookStatus(value: unknown): value is RagBookIndexState['status'] {
@@ -606,6 +692,54 @@ function canUseAsk(state: { syncUi: SyncUiState }): boolean {
     signedIn: state.syncUi.signedIn,
     entitlement: state.syncUi.entitlement,
   });
+}
+
+function cloudAvailabilityFor(ui: SyncUiState) {
+  return cloudKnowledgeAvailability({
+    configured: ui.configured,
+    hostedCloud: ui.hostedCloud,
+    askSelfHosted: ui.askSelfHosted,
+    signedIn: ui.signedIn,
+    entitlement: ui.entitlement,
+  });
+}
+
+function cloudFiltersFor(
+  state: {
+    documents: Document[];
+    collections: Collection[];
+    collectionDocuments: CollectionDocument[];
+  },
+  filters?: { format?: string; tag?: string; collection?: string },
+): { format?: string; tag?: string; documentHashes?: string[] } {
+  const out: { format?: string; tag?: string; documentHashes?: string[] } = {};
+  if (filters?.format) out.format = filters.format;
+  if (filters?.tag) out.tag = filters.tag;
+  if (filters?.collection) {
+    out.documentHashes = cloudDocumentIdHashes(
+      state.documents,
+      state.collections,
+      state.collectionDocuments,
+      { collection: filters.collection },
+    );
+  }
+  return out;
+}
+
+let cloudGateway: CloudKnowledgeGateway | null = null;
+let cloudWorkspaceId: string | null = null;
+
+function getCloudKnowledgeGateway(): CloudKnowledgeGateway {
+  if (!cloudGateway) cloudGateway = createCloudKnowledgeGateway();
+  return cloudGateway;
+}
+
+/** Test seam for the cloud Graph RAG gateway. */
+export function setCloudKnowledgeGatewayForTests(
+  gateway: CloudKnowledgeGateway | null,
+): void {
+  cloudGateway = gateway;
+  cloudWorkspaceId = null;
 }
 
 let ragGateway: RagGateway | null = null;
@@ -986,6 +1120,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   speech: EMPTY_SPEECH,
   syncUi: INITIAL_SYNC,
   ragUi: INITIAL_RAG,
+  cloudUi: INITIAL_CLOUD,
   offlineJob: null,
   toasts: [],
   importUi: EMPTY_IMPORT_UI,
@@ -3226,6 +3361,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         boundEmail: '',
       },
       ragUi: INITIAL_RAG,
+      cloudUi: INITIAL_CLOUD,
       offlineJob: null,
       narration: { ...UNCONFIGURED_NARRATION },
     });
@@ -3276,6 +3412,14 @@ export const useAppStore = create<AppState>((set, get) => ({
           status: entitlement.status,
         };
       },
+      onRemoteDocumentsApplied: async (documentIds) => {
+        for (const documentId of documentIds) {
+          await indexDocument(documentId);
+          await updateDocumentKnowledge(documentId);
+          await updateRetrievalDocument(documentId);
+        }
+        await requestKnowledgeReconcile();
+      },
     });
     if (!syncListenersAttached && typeof window !== 'undefined') {
       syncListenersAttached = true;
@@ -3294,6 +3438,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const state = await repository.getSyncState();
       const pending = await computePendingChanges();
+      const [workspaceId, remoteIndexMeta] = await Promise.all([
+        repository.getWorkspaceId(),
+        repository.getSyncedIndexMeta(),
+      ]);
       set({
         syncUi: {
           ...get().syncUi,
@@ -3304,6 +3452,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           boundEmail: state.boundEmail,
           lastSyncedAt: state.lastSyncedAt,
           pendingChanges: pending,
+          workspaceId,
+          remoteIndexMeta,
         },
       });
       const user = await auth.currentUser();
@@ -3343,7 +3493,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           billingBusy: null,
           billingError: null,
         },
+        cloudUi: INITIAL_CLOUD,
       });
+      cloudWorkspaceId = null;
       return;
     }
     if (refusedUserId === user.id) return;
@@ -3567,6 +3719,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async signOutSync() {
+    cloudWorkspaceId = null;
+    set({ cloudUi: INITIAL_CLOUD });
     if (syncDebounce) {
       clearTimeout(syncDebounce);
       syncDebounce = null;
@@ -3660,6 +3814,18 @@ export const useAppStore = create<AppState>((set, get) => ({
           lastConflictCount: conflicts,
           offline: false,
           error: null,
+          workspaceId: result.workspaceId ?? get().syncUi.workspaceId,
+          remoteIndexMeta: result.remoteIndexMeta ?? get().syncUi.remoteIndexMeta,
+          knowledgeCounts: {
+            documents: result.pushedDocuments + result.pulledDocuments,
+            links: result.pushedLinks + result.pulledLinks,
+            annotations: result.pushedAnnotations + result.pulledAnnotations,
+            collections:
+              result.pushedCollections +
+              result.pulledCollections +
+              result.pushedCollectionDocuments +
+              result.pulledCollectionDocuments,
+          },
           message:
             conflicts > 0
               ? `Sync complete. ${conflicts} remote change${conflicts === 1 ? ' was' : 's were'} kept as local edits and will push on the next sync.`
@@ -3881,7 +4047,9 @@ export const useAppStore = create<AppState>((set, get) => ({
             'Your Goosh account and synced cloud data were deleted. Local documents on this device stay until you remove them under Settings → Data.',
         },
         ragUi: INITIAL_RAG,
+        cloudUi: INITIAL_CLOUD,
       });
+      cloudWorkspaceId = null;
       try {
         await setSetting('ragBooks', {});
       } catch {
@@ -4122,6 +4290,412 @@ export const useAppStore = create<AppState>((set, get) => ({
         },
       });
     }
+  },
+
+  async refreshCloudKnowledgeStatus() {
+    const ui = get();
+    const availability = cloudAvailabilityFor(ui.syncUi);
+    if (!availability.available) {
+      set({
+        cloudUi: {
+          ...ui.cloudUi,
+          workspaceId: null,
+          statusLoading: false,
+          statusError: null,
+          documents: {},
+          index: null,
+          usage: null,
+        },
+      });
+      return;
+    }
+    if (ui.cloudUi.statusLoading) return;
+    set({
+      cloudUi: { ...ui.cloudUi, statusLoading: true, statusError: null },
+    });
+    try {
+      const gateway = getCloudKnowledgeGateway();
+      const workspaceId =
+        cloudWorkspaceId ??
+        (cloudWorkspaceId = await gateway.ensureWorkspace());
+      const status = await gateway.status(workspaceId);
+      const documents: Record<string, CloudDocumentState> = {};
+      for (const document of status.documents) {
+        documents[document.documentHash] = document;
+      }
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          workspaceId,
+          statusLoading: false,
+          statusError: null,
+          documents,
+          index: status.index ?? get().cloudUi.index,
+          usage: status.usage ?? get().cloudUi.usage,
+        },
+      });
+    } catch (error) {
+      if (error instanceof CloudKnowledgeException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          statusLoading: false,
+          statusError: cloudKnowledgeErrorMessage(error),
+        },
+      });
+    }
+  },
+
+  async indexDocumentForCloud(documentId) {
+    const ui = get();
+    const availability = cloudAvailabilityFor(ui.syncUi);
+    if (!availability.available) {
+      ui.toast(availability.message, { tone: 'error' });
+      return;
+    }
+    if (ui.cloudUi.busyDocumentId) return;
+    const document =
+      ui.documents.find((item) => item.id === documentId) ??
+      (await getDocument(documentId));
+    if (!document) return;
+    const documentHash = cloudDocumentHash(document);
+    const existing = ui.cloudUi.documents[documentHash];
+    const baseState: CloudDocumentState = {
+      documentHash,
+      format: document.format,
+      title: document.title,
+      author: document.author,
+      tags: [...(document.tags ?? [])],
+      status: 'pending',
+      enabled: true,
+      chunkCount: existing?.chunkCount ?? 0,
+      consentedAt: Date.now(),
+      indexedAt: existing?.indexedAt ?? null,
+      error: null,
+    };
+    const setDocumentState = (state: CloudDocumentState) => {
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          documents: { ...get().cloudUi.documents, [documentHash]: state },
+        },
+      });
+    };
+    set({
+      cloudUi: {
+        ...get().cloudUi,
+        busyDocumentId: documentId,
+      },
+    });
+    setDocumentState(baseState);
+    try {
+      const chapters = await getChapters(documentId);
+      const gateway = getCloudKnowledgeGateway();
+      const workspaceId =
+        cloudWorkspaceId ??
+        (cloudWorkspaceId = await gateway.ensureWorkspace());
+      const request = await buildCloudIngestRequest(
+        document,
+        chapters,
+        workspaceId,
+      );
+      if (!request) {
+        const message =
+          'This document has no extracted text on this device to index. Open or import it here first.';
+        setDocumentState({ ...baseState, status: 'error', error: message });
+        get().toast(message, { tone: 'error' });
+        return;
+      }
+      setDocumentState({ ...baseState, status: 'indexing' });
+      const result = await gateway.ingest(request);
+      const nextDocument: CloudDocumentState = result.document ?? {
+        ...baseState,
+        status: result.status === 'indexed' ? 'indexed' : 'indexing',
+        enabled: true,
+        chunkCount: result.chunkCount,
+        consentedAt: baseState.consentedAt,
+        indexedAt: result.indexedAt ?? Date.now(),
+        error: null,
+      };
+      setDocumentState(nextDocument);
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          busyDocumentId: null,
+          index: result.index ?? get().cloudUi.index,
+        },
+      });
+      get().toast(
+        result.skipped
+          ? `“${document.title}” is already indexed for Cloud Graph RAG.`
+          : `Indexed “${document.title}” for Cloud Graph RAG (${result.chunkCount} chunk${result.chunkCount === 1 ? '' : 's'}).`,
+        { tone: 'success' },
+      );
+      void get().refreshCloudKnowledgeStatus();
+    } catch (error) {
+      if (error instanceof CloudKnowledgeException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      const message = cloudKnowledgeErrorMessage(error);
+      setDocumentState({ ...baseState, status: 'error', error: message });
+      set({ cloudUi: { ...get().cloudUi, busyDocumentId: null } });
+      get().toast(message, { tone: 'error' });
+    }
+  },
+
+  async removeDocumentFromCloud(documentId) {
+    const ui = get();
+    const availability = cloudAvailabilityFor(ui.syncUi);
+    if (!availability.available) return;
+    const document =
+      ui.documents.find((item) => item.id === documentId) ??
+      (await getDocument(documentId));
+    if (!document) return;
+    const documentHash = cloudDocumentHash(document);
+    set({ cloudUi: { ...get().cloudUi, busyDocumentId: documentId } });
+    try {
+      const gateway = getCloudKnowledgeGateway();
+      const workspaceId =
+        cloudWorkspaceId ??
+        (cloudWorkspaceId = await gateway.ensureWorkspace());
+      await gateway.remove(workspaceId, documentHash);
+      const documents = { ...get().cloudUi.documents };
+      delete documents[documentHash];
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          busyDocumentId: null,
+          documents,
+        },
+      });
+      get().toast(`Removed “${document.title}” from the cloud index.`, {
+        tone: 'success',
+      });
+    } catch (error) {
+      if (error instanceof CloudKnowledgeException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      const message = cloudKnowledgeErrorMessage(error);
+      const existing = get().cloudUi.documents[documentHash];
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          busyDocumentId: null,
+          documents: existing
+            ? {
+                ...get().cloudUi.documents,
+                [documentHash]: { ...existing, status: 'error', error: message },
+              }
+            : get().cloudUi.documents,
+        },
+      });
+      get().toast(message, { tone: 'error' });
+    }
+  },
+
+  setCloudRetrieveMode(mode) {
+    set({ cloudUi: { ...get().cloudUi, mode } });
+  },
+
+  setCloudSearchMode(searchMode) {
+    set({ cloudUi: { ...get().cloudUi, searchMode, retrieveError: null } });
+  },
+
+  setCloudQuery(query) {
+    set({ cloudUi: { ...get().cloudUi, query, retrieveError: null } });
+  },
+
+  async retrieveCloud(rawQuery, filters) {
+    const ui = get();
+    const availability = cloudAvailabilityFor(ui.syncUi);
+    if (!availability.available) {
+      set({
+        cloudUi: {
+          ...ui.cloudUi,
+          retrieveError: availability.message,
+          retrieveResult: null,
+        },
+      });
+      return;
+    }
+    if (ui.syncUi.offline) {
+      set({
+        cloudUi: {
+          ...ui.cloudUi,
+          retrieveError:
+            'You’re offline. Local retrieval still works on this device; cloud Graph RAG resumes when you reconnect.',
+          retrieveResult: null,
+        },
+      });
+      return;
+    }
+    const query = (rawQuery ?? ui.cloudUi.query).trim();
+    if (!query) {
+      set({
+        cloudUi: {
+          ...ui.cloudUi,
+          retrieveError: 'Enter a word, question, or topic to retrieve from the cloud index.',
+        },
+      });
+      return;
+    }
+    if (ui.cloudUi.retrieving) return;
+    set({
+      cloudUi: {
+        ...ui.cloudUi,
+        query,
+        retrieving: true,
+        retrieveError: null,
+        answer: null,
+        askError: null,
+      },
+    });
+    try {
+      const gateway = getCloudKnowledgeGateway();
+      const workspaceId =
+        cloudWorkspaceId ??
+        (cloudWorkspaceId = await gateway.ensureWorkspace());
+      const response = await gateway.retrieve({
+        workspaceId,
+        query,
+        mode: ui.cloudUi.searchMode,
+        limit: 10,
+        filters: cloudFiltersFor(ui, filters),
+      });
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          retrieving: false,
+          retrieveError: null,
+          retrieveResult: response,
+          workspaceId,
+          index: response.index ?? get().cloudUi.index,
+          usage: response.usage ?? get().cloudUi.usage,
+        },
+      });
+    } catch (error) {
+      if (error instanceof CloudKnowledgeException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      const usage =
+        error instanceof CloudKnowledgeException && error.usage
+          ? error.usage
+          : null;
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          retrieving: false,
+          retrieveError: cloudKnowledgeErrorMessage(error),
+          usage: usage ?? get().cloudUi.usage,
+        },
+      });
+    }
+  },
+
+  clearCloudRetrieve() {
+    set({
+      cloudUi: {
+        ...get().cloudUi,
+        query: '',
+        retrieveResult: null,
+        retrieveError: null,
+        answer: null,
+        askError: null,
+      },
+    });
+  },
+
+  setCloudQuestion(question) {
+    set({ cloudUi: { ...get().cloudUi, question, askError: null } });
+  },
+
+  async askCloud(rawQuestion, filters) {
+    const ui = get();
+    const availability = cloudAvailabilityFor(ui.syncUi);
+    if (!availability.available) {
+      set({
+        cloudUi: { ...ui.cloudUi, askError: availability.message, answer: null },
+      });
+      return;
+    }
+    if (ui.syncUi.offline) {
+      set({
+        cloudUi: {
+          ...ui.cloudUi,
+          askError:
+            'You’re offline. Local retrieval still works; cloud cited Ask resumes when you reconnect.',
+          answer: null,
+        },
+      });
+      return;
+    }
+    const question = (rawQuestion ?? ui.cloudUi.question).trim();
+    if (!question) {
+      set({
+        cloudUi: {
+          ...ui.cloudUi,
+          askError: 'Enter a question about your cloud-indexed documents.',
+        },
+      });
+      return;
+    }
+    if (ui.cloudUi.asking) return;
+    set({
+      cloudUi: {
+        ...ui.cloudUi,
+        question,
+        asking: true,
+        askError: null,
+        answer: null,
+      },
+    });
+    try {
+      const gateway = getCloudKnowledgeGateway();
+      const workspaceId =
+        cloudWorkspaceId ??
+        (cloudWorkspaceId = await gateway.ensureWorkspace());
+      const answer = await gateway.ask({
+        workspaceId,
+        question,
+        mode: ui.cloudUi.searchMode,
+        filters: cloudFiltersFor(ui, filters),
+      });
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          asking: false,
+          askError: null,
+          answer,
+          workspaceId,
+          usage: answer.usage ?? get().cloudUi.usage,
+          index: answer.index ?? get().cloudUi.index,
+        },
+      });
+    } catch (error) {
+      if (error instanceof CloudKnowledgeException && error.code === 'ask_required') {
+        void get().refreshEntitlement({ silent: true });
+      }
+      const usage =
+        error instanceof CloudKnowledgeException && error.usage
+          ? error.usage
+          : null;
+      set({
+        cloudUi: {
+          ...get().cloudUi,
+          asking: false,
+          askError: cloudKnowledgeErrorMessage(error),
+          usage: usage ?? get().cloudUi.usage,
+        },
+      });
+    }
+  },
+
+  clearCloudAnswer() {
+    set({
+      cloudUi: { ...get().cloudUi, answer: null, askError: null },
+    });
   },
 
   async refreshPendingChanges() {

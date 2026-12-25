@@ -1,3 +1,5 @@
+import type { DocumentFormat, LinkKind } from '../../types';
+
 export interface SyncUser {
   id: string;
   email: string;
@@ -72,6 +74,110 @@ export interface RemoteSettings {
   updatedAt?: number;
 }
 
+export type RemoteAnnotationKind =
+  | 'highlight'
+  | 'bookmark'
+  | 'reading_position'
+  | 'listening_position';
+
+export interface RemoteSyncedDocument {
+  documentHash: string;
+  format: DocumentFormat;
+  title: string;
+  author: string;
+  tags: string[];
+  content: string | null;
+  metadata: Record<string, unknown>;
+  addedAt: number;
+  lastOpenedAt: number | null;
+  deletedAt: number | null;
+  updatedAt?: number;
+}
+
+export interface RemoteSyncedLink {
+  id: string;
+  fromDocumentHash: string;
+  fromChapterId?: string | null;
+  fromParagraphId?: string | null;
+  fromBlockId?: string | null;
+  targetDocumentHash?: string | null;
+  targetTitle: string;
+  targetHeading?: string | null;
+  targetBlockId?: string | null;
+  anchor?: string | null;
+  label?: string | null;
+  kind: LinkKind;
+  contextSnippet?: string | null;
+  fromOffset?: number | null;
+  targetChapterId?: string | null;
+  targetParagraphId?: string | null;
+  startOffset?: number | null;
+  endOffset?: number | null;
+  page?: number | null;
+  createdAt: number;
+  deletedAt: number | null;
+  updatedAt?: number;
+}
+
+export interface RemoteSyncedAnnotation {
+  id: string;
+  documentHash: string;
+  kind: RemoteAnnotationKind;
+  chapterId?: string | null;
+  paragraphId?: string | null;
+  pageIndex?: number | null;
+  startOffset?: number | null;
+  endOffset?: number | null;
+  color?: string | null;
+  text?: string | null;
+  note?: string | null;
+  label?: string | null;
+  percent?: number | null;
+  finished?: boolean;
+  charOffset?: number | null;
+  anchor?: Record<string, unknown>;
+  createdAt: number;
+  deletedAt: number | null;
+  updatedAt?: number;
+}
+
+export interface RemoteSyncedCollection {
+  id: string;
+  name: string;
+  createdAt: number;
+  deletedAt: number | null;
+  updatedAt?: number;
+}
+
+export interface RemoteSyncedCollectionDocument {
+  id: string;
+  collectionId: string;
+  documentHash: string;
+  addedAt: number;
+  deletedAt: number | null;
+  updatedAt?: number;
+}
+
+export interface RemoteSyncedIndexMeta {
+  workspaceId: string;
+  indexVersion: number;
+  chunkerVersion: number;
+  embeddingModel: string;
+  embeddingDim: number;
+  extractionModel: string;
+  communityModel: string;
+  documentCount: number;
+  chunkCount: number;
+  entityCount: number;
+  relationCount: number;
+  communityCount: number;
+  status: 'idle' | 'indexing' | 'ready' | 'error';
+  error: string | null;
+  builtAt: number | null;
+  updatedAt?: number;
+}
+
+
 export interface SyncResult {
   outcome: 'synced' | 'notSignedIn';
   lastSyncedAt: number | null;
@@ -84,6 +190,19 @@ export interface SyncResult {
   pulledHighlights: number;
   downloadedCovers: number;
   conflicts: number;
+  workspaceId: string | null;
+  pushedDocuments: number;
+  pushedLinks: number;
+  pushedAnnotations: number;
+  pushedCollections: number;
+  pushedCollectionDocuments: number;
+  pulledDocuments: number;
+  pulledLinks: number;
+  pulledAnnotations: number;
+  pulledCollections: number;
+  pulledCollectionDocuments: number;
+  pulledDocumentIds: string[];
+  remoteIndexMeta: RemoteSyncedIndexMeta | null;
 }
 
 export function emptySyncResult(
@@ -102,5 +221,18 @@ export function emptySyncResult(
     pulledHighlights: 0,
     downloadedCovers: 0,
     conflicts: 0,
+    workspaceId: null,
+    pushedDocuments: 0,
+    pushedLinks: 0,
+    pushedAnnotations: 0,
+    pushedCollections: 0,
+    pushedCollectionDocuments: 0,
+    pulledDocuments: 0,
+    pulledLinks: 0,
+    pulledAnnotations: 0,
+    pulledCollections: 0,
+    pulledCollectionDocuments: 0,
+    pulledDocumentIds: [],
+    remoteIndexMeta: null,
   };
 }

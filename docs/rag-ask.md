@@ -18,6 +18,9 @@ client extracts chapter text on device and sends only opted-in chunk text.
 - Schema: [`supabase/migrations/20261222000001_rag_ask.sql`](../supabase/migrations/20261222000001_rag_ask.sql)
 - Tests: [`apps/web/src/test/rag.test.ts`](../apps/web/src/test/rag.test.ts),
   [`supabase/tests/rag.sql`](../supabase/tests/rag.sql)
+- Cloud knowledge sync + stronger server Graph RAG (workspaces, synced
+  notes/links/annotations, `kg-ingest`/`kg-retrieve`/`kg-ask`, community
+  summaries, optional reranker, consent/indexing UI): [`cloud-knowledge.md`](cloud-knowledge.md)
 
 ## 1. Plans, quota, and cost controls
 
@@ -371,6 +374,10 @@ without production credentials.
 - **Ask entry:** sidebar and command palette show **Ask** when Supabase is
   configured on a hosted build (`VITE_GOOSH_HOSTED=true`) or a self-hosted
   build with `VITE_GOOSH_ASK_ENABLED=true`. Pure local builds are unchanged.
+  Ask also hosts the Cloud Graph RAG consent/indexing panel
+  (`CloudIndexPanel`); `/retrieve` offers **On this device** vs **Cloud Graph
+  RAG (subscription)** with cited cloud answers. See
+  [`cloud-knowledge.md`](cloud-knowledge.md).
 - **Entitlement:** hosted Ask requires a signed-in account with `ask_enabled`;
   otherwise the Ask page shows a graceful upgrade prompt linking to Account &
   Billing. Self-hosted Ask requires `VITE_GOOSH_ASK_ENABLED=true` on the client

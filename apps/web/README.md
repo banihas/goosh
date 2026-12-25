@@ -61,6 +61,8 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
 supabase status                     # shows API URL + anon/publishable key
 ```
 
@@ -69,13 +71,18 @@ key in `apps/web/.env.local`. Local email OTPs are captured by Mailpit at
 `http://127.0.0.1:54324` (template subject "Your Goosh sign-in code").
 
 Sync is push-before-pull, dirty-flag/tombstone aware, and local-dirty-wins on
-conflicts. It syncs book metadata, reading progress, highlights, covers (private
-`book-covers` bucket at `<user_id>/<book_hash>.jpg`), and synced reader/TTS
-preferences. PDFs, notes, bookmarks, collections, reading queue, listening
-positions, caches, and API keys stay device-local. The first account that signs
-in binds this install; a different account is refused until local data is
-removed. Remote books without a local PDF appear as metadata-only tiles and
-attach when the same PDF is imported.
+conflicts. It syncs the user's personal workspace: book/document metadata,
+Markdown note content, tags, links, annotations (highlights, bookmarks,
+reading/listening positions), collections, versioned index status, reading
+progress, PDF cover thumbnails (private `book-covers` bucket at
+`<user_id>/<book_hash>.jpg`), and synced reader/TTS preferences. Original
+PDF/EPUB/DOCX/HTML/image bytes, extracted text/embeddings, narration caches,
+reading queue, and API keys stay device-local. Pull applies notes, links, and
+annotations to local storage and refreshes search/knowledge/retrieval indexes.
+The first account that signs in binds this install; a different account is
+refused until local data is removed. Remote documents without local source
+bytes appear as metadata-only entries (Markdown notes still open from synced
+source) and attach when the same file is imported.
 
 Settings → Sync & Account handles email OTP sign-in and sync status. Settings →
 Account & Billing shows the current plan/status, Goosh Sync and Goosh Ask
@@ -99,6 +106,21 @@ graceful upgrade prompt. Pure local builds make no Ask network calls. Mock
 provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
 [`docs/rag-ask.md`](../../docs/rag-ask.md).
 
+**Cloud Graph RAG (`/retrieve` mode switch + `/ask` consent panel):** on a
+configured backend, signed-in Ask-entitled accounts (or self-hosted builds with
+`VITE_GOOSH_ASK_ENABLED=true`) get **On this device** (default/offline) vs
+**Cloud Graph RAG (subscription)** retrieval with local/global mode, graph and
+community evidence, quota usage, and cited cloud Ask. `CloudIndexPanel` lists
+every document format and Markdown note for explicit per-document cloud
+indexing consent (status, index/retry/remove) and explains that extracted
+text/chunks and Markdown source go to the workspace index and configured AI
+provider while original files are never uploaded. Metadata-only documents show
+a clear unavailable state instead of broken links; offline/unentitled/error
+states fall back to local retrieval. Tests live in
+`src/test/cloudKnowledge.test.ts`, `src/test/cloudKnowledgeUi.test.tsx`, and
+`src/test/syncKnowledge.test.ts`; schema/API/self-host docs are in
+[`docs/cloud-knowledge.md`](../../docs/cloud-knowledge.md).
+
 ## What is inside
 
 - `src/styles/tokens.css` — Margin tokens ported from `DESIGN.md` and
@@ -108,7 +130,8 @@ provider tests live in `src/test/rag.test.ts`; API and self-hosting docs are in
 - `src/lib/` — IndexedDB v5 persistence (`storage.ts`, migrating v4 libraries),
   pdf.js extraction and structural analysis, code detection, Text Filter,
   narration units, device/browser speech and cloud TTS (`tts/`), Supabase sync
-  (`sync/`), Goosh Ask client/chunking/citations/gateway (`rag/`), versioned
+  (`sync/`), Goosh Ask client/chunking/citations/gateway (`rag/`), Cloud Graph
+  RAG gateway/ingest/availability (`cloudKnowledge/`), versioned
   backup/restore (`backup.ts`), annotation export
   (`annotations.ts`), in-book search (`bookSearch.ts`), OCR (`ocr.ts`,
   `ocrExtract.ts`), Markdown parsing and safe preview (`markdown.ts`),

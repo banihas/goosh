@@ -66,6 +66,14 @@ documented in [`self-hosting.md`](self-hosting.md).
      (`rag_documents`, `rag_chunks`, `rag_usage`, `rag_rate_limits`), RLS,
      hybrid search/quota/rate RPCs, deletion hooks, and extends the retention
      purge to RAG rows. See [`rag-ask.md`](rag-ask.md).
+   - `20261224000001_cloud_knowledge_workspaces.sql` — personal workspaces and
+     workspace-scoped synced knowledge tables (`synced_documents`,
+     `synced_links`, `synced_annotations`, `synced_collections`,
+     `synced_collection_documents`, `synced_index_meta`) with RLS.
+   - `20261224000002_kg_graph_rag.sql` — server Graph RAG (`kg_*` tables,
+     hybrid/community retrieval RPCs, service-role quota/rate/prune/remove
+     RPCs, deletion/tombstone hooks, extended purge). See
+     [`cloud-knowledge.md`](cloud-knowledge.md).
    ```sh
    supabase db push
    ```
@@ -79,6 +87,8 @@ documented in [`self-hosting.md`](self-hosting.md).
      -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
    psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
+   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
    ```
    `rls.sql` proves self-hosted free sync, hosted free/cancelled/expired/
    grace-expired denial, past-due grace access, paid Sync and trialing Ask
@@ -87,7 +97,11 @@ documented in [`self-hosting.md`](self-hosting.md).
    entitlement gating, disabled-book hiding, cross-user isolation for direct
    reads and `rag_search_chunks`, hybrid vector/keyword ranking, service-role
    quota/rate RPCs, book-deletion/tombstone hooks, account cascade, and the RAG
-   retention purge.
+   retention purge. `kg.sql` proves workspace auto-provision, membership and
+   entitlement gating, cross-workspace isolation, lexical+vector+graph+
+   community ranking, consent/removal/prune/tombstone behavior, KG quota/rate
+   RPC permissions, retention purge, account cascade, and client write
+   blocking for the cloud knowledge/Graph RAG tables.
 5. Turn on hosted mode **only** on the Goosh Cloud project, after functions
    and webhooks are deployed:
    ```sql
@@ -170,8 +184,14 @@ boundary live in [`rag-ask.md`](rag-ask.md). Operator checklist:
   deploy the RAG functions, and set `GOOSH_AI_API_KEY` plus the provider/model
   env vars (see [`rag-ask.md`](rag-ask.md#5-provider-configuration)). Never
   expose provider or service-role keys to the client.
-- The client asks for explicit per-book consent before indexing and never sends
-  PDFs; only opted-in chunk text is stored server-side.
+ - The client asks for explicit per-book consent before indexing and never sends
+   PDFs; only opted-in chunk text is stored server-side.
+ - Deploy `kg-ingest`, `kg-retrieve`, and `kg-ask` alongside the `rag-*`
+   functions for cloud knowledge sync + server Graph RAG; set the
+   `GOOSH_KG_*` provider/limit placeholders as needed. Sync metadata, note
+   content, links, annotations, and collections are separate from per-document
+   cloud indexing consent. Details in
+   [`cloud-knowledge.md`](cloud-knowledge.md).
 
 ## 3. Paddle Billing setup
 

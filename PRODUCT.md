@@ -58,23 +58,33 @@ upgrades, publishing, and multiplayer — are planned, not shipped.
   book's extracted chunk text (never the PDF, highlights, notes, positions,
   caches, or keys) to the configured OpenAI-compatible AI provider and RAG
   tables; the reader confirms an explicit consent dialog and can remove a book
-  from the index, which deletes its chunks. Answers use only retrieved excerpts
-  with inline citations that jump back to the book, page, and section; when no
-  context is retrieved or the model does not cite it, Goosh refuses rather than
-  answering from general knowledge. Unindexed/local-only builds never call Ask
-  endpoints.
+  from the index, which deletes its chunks. Cloud Graph RAG adds workspace
+  sync plus per-document consent for all formats and Markdown notes (`kg-*`
+  schema/functions: pgvector + tsvector + graph/community retrieval, cited
+  cloud Ask, quota/rate limits, self-host parity); original files are never
+  uploaded. Answers use only retrieved excerpts with inline citations that
+  jump back to the book, page, and section; when no context is retrieved or
+  the model does not cite it, Goosh refuses rather than answering from general
+  knowledge. Unindexed/local-only builds never call Ask or cloud Graph RAG
+  endpoints, and `/retrieve` defaults to on-device retrieval.
 - Web stores data in IndexedDB (`goosh-web`); the Tauri desktop app stores it in
   SQLite (`goosh.sqlite3`) with original PDFs in app data. Markdown notes live
   in the same local store alongside books; storage schemas migrate forward
   without losing existing libraries, annotations, or settings.
 - Reading progress and the listening position are stored separately so reading
-  ahead and listening ahead do not overwrite each other. The listening position
-  is device-local (not synced); an existing reading bookmark seeds it once on
-  first open without moving or losing reading progress.
-- Reader bookmarks and notes (anchored to paragraph/sentence offsets) are
-  device-local and never uploaded to Supabase; exported annotation files
-  (Markdown/JSON) are generated on device and saved locally with no server
-  upload.
+  ahead and listening ahead do not overwrite each other. Positions, highlights,
+  and bookmarks can sync across the signed-in user's personal workspace via
+  `synced_annotations`; narration state/caches stay device-local. An existing
+  reading bookmark seeds listening once on first open without moving or losing
+  reading progress.
+- Synced knowledge covers document metadata, Markdown note content, tags,
+  links, annotations/positions, and collections in the workspace. Original
+  file bytes (PDF/EPUB/DOCX/image), extracted text/embeddings, narration
+  caches, the reading queue, and API keys stay device-local; exported
+  annotation files (Markdown/JSON) are generated on device. Cloud Graph RAG
+  indexing is a separate explicit per-document consent: opted-in extracted
+  chunks/note source go to the `kg_*` workspace index and configured AI
+  provider, never the original files, and removal prunes chunks/graph data.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
   Goosh voice, no account requirement, and no runtime network fetch for fonts or
   brand assets.

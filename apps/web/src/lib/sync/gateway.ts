@@ -10,10 +10,17 @@ import { parseEntitlement, type EntitlementSummary } from './entitlement';
 import {
   SyncAuthException,
   SyncException,
+  type RemoteAnnotationKind,
   type RemoteBook,
   type RemoteHighlight,
   type RemoteReadingPosition,
   type RemoteSettings,
+  type RemoteSyncedAnnotation,
+  type RemoteSyncedCollection,
+  type RemoteSyncedCollectionDocument,
+  type RemoteSyncedDocument,
+  type RemoteSyncedIndexMeta,
+  type RemoteSyncedLink,
   type SyncUser,
 } from './models';
 
@@ -46,6 +53,22 @@ export interface SyncGateway {
   pullHighlights(): Promise<RemoteHighlight[]>;
   pullSettings(): Promise<RemoteSettings | null>;
   deleteRemoteBookContent(bookHash: string): Promise<void>;
+  /** Workspace-scoped knowledge sync (optional for older test doubles). */
+  ensureWorkspace?(): Promise<string>;
+  pushSyncedDocuments?(rows: RemoteSyncedDocument[]): Promise<void>;
+  pullSyncedDocuments?(): Promise<RemoteSyncedDocument[]>;
+  pushSyncedLinks?(rows: RemoteSyncedLink[]): Promise<void>;
+  pullSyncedLinks?(): Promise<RemoteSyncedLink[]>;
+  pushSyncedAnnotations?(rows: RemoteSyncedAnnotation[]): Promise<void>;
+  pullSyncedAnnotations?(): Promise<RemoteSyncedAnnotation[]>;
+  pushSyncedCollections?(rows: RemoteSyncedCollection[]): Promise<void>;
+  pullSyncedCollections?(): Promise<RemoteSyncedCollection[]>;
+  pushSyncedCollectionDocuments?(
+    rows: RemoteSyncedCollectionDocument[],
+  ): Promise<void>;
+  pullSyncedCollectionDocuments?(): Promise<RemoteSyncedCollectionDocument[]>;
+  pushSyncedIndexMeta?(meta: RemoteSyncedIndexMeta): Promise<void>;
+  pullSyncedIndexMeta?(): Promise<RemoteSyncedIndexMeta | null>;
 }
 
 let clientInstance: SupabaseClient | null = null;
@@ -284,8 +307,196 @@ function isoOrNull(ms: number | null | undefined): string | null {
   return new Date(ms).toISOString();
 }
 
+const SYNC_PAGE_SIZE = 500;
+
+function isoOrNow(ms: number | null | undefined): string {
+  return new Date(ms ?? Date.now()).toISOString();
+}
+
+function parseTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function parseMetadata(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function parseIndexStatus(value: unknown): RemoteSyncedIndexMeta['status'] {
+  return value === 'indexing' || value === 'ready' || value === 'error'
+    ? value
+    : 'idle';
+}
+
+function parseAnnotationKind(value: unknown): RemoteAnnotationKind {
+  return value === 'bookmark' ||
+    value === 'reading_position' ||
+    value === 'listening_position'
+    ? value
+    : 'highlight';
+}
+
+function parseLinkKind(value: unknown): 'wikilink' | 'mention' | 'extract' {
+  return value === 'mention' || value === 'extract' ? value : 'wikilink';
+}
+
+function rowToRemoteDocument(raw: unknown): RemoteSyncedDocument | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const documentHash = asString(row.document_hash);
+  if (!documentHash) return null;
+  const format = asString(row.format, 'pdf');
+  return {
+    documentHash,
+    format: (
+      ['pdf', 'epub', 'markdown', 'html', 'docx', 'text', 'image'].includes(format)
+        ? format
+        : 'pdf'
+    ) as RemoteSyncedDocument['format'],
+    title: asString(row.title),
+    author: asString(row.author),
+    tags: parseTags(row.tags),
+    content: typeof row.content === 'string' ? row.content : null,
+    metadata: parseMetadata(row.metadata),
+    addedAt: asDateMs(row.added_at, 0) ?? 0,
+    lastOpenedAt: asDateMs(row.last_opened_at, null),
+    deletedAt: asDateMs(row.deleted_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
+function rowToRemoteLink(raw: unknown): RemoteSyncedLink | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const id = asString(row.id);
+  const fromDocumentHash = asString(row.from_document_hash);
+  if (!id || !fromDocumentHash) return null;
+  return {
+    id,
+    fromDocumentHash,
+    fromChapterId: asNullableString(row.from_chapter_id),
+    fromParagraphId: asNullableString(row.from_paragraph_id),
+    fromBlockId: asNullableString(row.from_block_id),
+    targetDocumentHash: asNullableString(row.target_document_hash),
+    targetTitle: asString(row.target_title),
+    targetHeading: asNullableString(row.target_heading),
+    targetBlockId: asNullableString(row.target_block_id),
+    anchor: asNullableString(row.anchor),
+    label: asNullableString(row.label),
+    kind: parseLinkKind(row.kind),
+    contextSnippet: asNullableString(row.context_snippet),
+    fromOffset: asNullableNumber(row.from_offset),
+    targetChapterId: asNullableString(row.target_chapter_id),
+    targetParagraphId: asNullableString(row.target_paragraph_id),
+    startOffset: asNullableNumber(row.start_offset),
+    endOffset: asNullableNumber(row.end_offset),
+    page: asNullableNumber(row.page),
+    createdAt: asDateMs(row.created_at, 0) ?? 0,
+    deletedAt: asDateMs(row.deleted_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
+function rowToRemoteAnnotation(raw: unknown): RemoteSyncedAnnotation | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const id = asString(row.id);
+  const documentHash = asString(row.document_hash);
+  if (!id || !documentHash) return null;
+  return {
+    id,
+    documentHash,
+    kind: parseAnnotationKind(row.kind),
+    chapterId: asNullableString(row.chapter_id),
+    paragraphId: asNullableString(row.paragraph_id),
+    pageIndex: asNullableNumber(row.page_index),
+    startOffset: asNullableNumber(row.start_offset),
+    endOffset: asNullableNumber(row.end_offset),
+    color: asNullableString(row.color),
+    text: asNullableString(row.text),
+    note: asNullableString(row.note),
+    label: asNullableString(row.label),
+    percent: asNullableNumber(row.percent),
+    finished: asBool(row.finished),
+    charOffset: asNullableNumber(row.char_offset),
+    anchor: parseMetadata(row.anchor),
+    createdAt: asDateMs(row.created_at, 0) ?? 0,
+    deletedAt: asDateMs(row.deleted_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
+function rowToRemoteCollection(raw: unknown): RemoteSyncedCollection | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const id = asString(row.id);
+  if (!id) return null;
+  return {
+    id,
+    name: asString(row.name),
+    createdAt: asDateMs(row.created_at, 0) ?? 0,
+    deletedAt: asDateMs(row.deleted_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
+function rowToRemoteCollectionDocument(
+  raw: unknown,
+): RemoteSyncedCollectionDocument | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const id = asString(row.id);
+  const collectionId = asString(row.collection_id);
+  const documentHash = asString(row.document_hash);
+  if (!id || !collectionId || !documentHash) return null;
+  return {
+    id,
+    collectionId,
+    documentHash,
+    addedAt: asDateMs(row.added_at, 0) ?? 0,
+    deletedAt: asDateMs(row.deleted_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function asNullableNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function rowToRemoteIndexMeta(raw: unknown): RemoteSyncedIndexMeta | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const workspaceId = asString(row.workspace_id);
+  if (!workspaceId) return null;
+  return {
+    workspaceId,
+    indexVersion: Math.round(asNumber(row.index_version, 1)),
+    chunkerVersion: Math.round(asNumber(row.chunker_version, 1)),
+    embeddingModel: asString(row.embedding_model),
+    embeddingDim: Math.round(asNumber(row.embedding_dim, 0)),
+    extractionModel: asString(row.extraction_model),
+    communityModel: asString(row.community_model),
+    documentCount: Math.round(asNumber(row.document_count, 0)),
+    chunkCount: Math.round(asNumber(row.chunk_count, 0)),
+    entityCount: Math.round(asNumber(row.entity_count, 0)),
+    relationCount: Math.round(asNumber(row.relation_count, 0)),
+    communityCount: Math.round(asNumber(row.community_count, 0)),
+    status: parseIndexStatus(row.status),
+    error: asNullableString(row.error),
+    builtAt: asDateMs(row.built_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
 export class SupabaseSyncGateway implements SyncGateway {
   private readonly userIdProvider: () => Promise<string | null>;
+  private workspaceId: string | null = null;
 
   constructor(userIdProvider: () => Promise<string | null>) {
     this.userIdProvider = userIdProvider;
@@ -533,5 +744,308 @@ export class SupabaseSyncGateway implements SyncGateway {
     if (highlights.error) {
       throw new SyncException('Could not delete synced highlights for this book.');
     }
+  }
+
+  /* ---------- Workspace-scoped knowledge sync ---------- */
+
+  async ensureWorkspace(): Promise<string> {
+    if (this.workspaceId) return this.workspaceId;
+    const { client, userId } = await this.context();
+    try {
+      const { data, error } = await client.rpc('ensure_personal_workspace');
+      if (!error && typeof data === 'string' && data.length > 0) {
+        this.workspaceId = data;
+        return data;
+      }
+    } catch {
+      // Fall through to workspace lookup for older deployments.
+    }
+    const { data, error } = await client
+      .from('workspaces')
+      .select('id')
+      .eq('owner_id', userId)
+      .limit(1);
+    if (error) {
+      throw new SyncException('Could not resolve your workspace for sync.');
+    }
+    const row = Array.isArray(data) ? asRecord(data[0] ?? null) : null;
+    const id = asString(row?.id);
+    if (!id) throw new SyncException('Could not resolve your workspace for sync.');
+    this.workspaceId = id;
+    return id;
+  }
+
+  private async workspaceContext(): Promise<{
+    client: SupabaseClient;
+    userId: string;
+    workspaceId: string;
+  }> {
+    const { client, userId } = await this.context();
+    const workspaceId = await this.ensureWorkspace();
+    return { client, userId, workspaceId };
+  }
+
+  async pushSyncedDocuments(rows: RemoteSyncedDocument[]): Promise<void> {
+    if (rows.length === 0) return;
+    const { client, userId, workspaceId } = await this.workspaceContext();
+    const payload = rows.map((row) => ({
+      workspace_id: workspaceId,
+      user_id: userId,
+      document_hash: row.documentHash,
+      format: row.format,
+      title: row.title,
+      author: row.author,
+      tags: row.tags,
+      content: row.content,
+      metadata: row.metadata,
+      added_at: isoOrNow(row.addedAt),
+      last_opened_at: isoOrNull(row.lastOpenedAt),
+      deleted_at: isoOrNull(row.deletedAt),
+    }));
+    for (let start = 0; start < payload.length; start += SYNC_PAGE_SIZE) {
+      const { error } = await client
+        .from('synced_documents')
+        .upsert(payload.slice(start, start + SYNC_PAGE_SIZE), {
+          onConflict: 'workspace_id,document_hash',
+        });
+      if (error) throw new SyncException('Could not upload documents to knowledge sync.');
+    }
+  }
+
+  async pullSyncedDocuments(): Promise<RemoteSyncedDocument[]> {
+    const { client, workspaceId } = await this.workspaceContext();
+    const { data, error } = await client
+      .from('synced_documents')
+      .select('*')
+      .eq('workspace_id', workspaceId);
+    if (error) throw new SyncException('Could not download documents from knowledge sync.');
+    return (Array.isArray(data) ? data : [])
+      .map(rowToRemoteDocument)
+      .filter((row): row is RemoteSyncedDocument => row !== null);
+  }
+
+  async pushSyncedLinks(rows: RemoteSyncedLink[]): Promise<void> {
+    if (rows.length === 0) return;
+    const { client, userId, workspaceId } = await this.workspaceContext();
+    const payload = rows.map((row) => ({
+      workspace_id: workspaceId,
+      user_id: userId,
+      id: row.id,
+      from_document_hash: row.fromDocumentHash,
+      from_chapter_id: row.fromChapterId ?? null,
+      from_paragraph_id: row.fromParagraphId ?? null,
+      from_block_id: row.fromBlockId ?? null,
+      target_document_hash: row.targetDocumentHash ?? null,
+      target_title: row.targetTitle,
+      target_heading: row.targetHeading ?? null,
+      target_block_id: row.targetBlockId ?? null,
+      anchor: row.anchor ?? null,
+      label: row.label ?? null,
+      kind: row.kind,
+      context_snippet: row.contextSnippet ?? null,
+      from_offset: row.fromOffset ?? null,
+      target_chapter_id: row.targetChapterId ?? null,
+      target_paragraph_id: row.targetParagraphId ?? null,
+      start_offset: row.startOffset ?? null,
+      end_offset: row.endOffset ?? null,
+      page: row.page ?? null,
+      created_at: isoOrNow(row.createdAt),
+      deleted_at: isoOrNull(row.deletedAt),
+    }));
+    for (let start = 0; start < payload.length; start += SYNC_PAGE_SIZE) {
+      const { error } = await client
+        .from('synced_links')
+        .upsert(payload.slice(start, start + SYNC_PAGE_SIZE), {
+          onConflict: 'workspace_id,id',
+        });
+      if (error) throw new SyncException('Could not upload links to knowledge sync.');
+    }
+  }
+
+  async pullSyncedLinks(): Promise<RemoteSyncedLink[]> {
+    const { client, workspaceId } = await this.workspaceContext();
+    const { data, error } = await client
+      .from('synced_links')
+      .select('*')
+      .eq('workspace_id', workspaceId);
+    if (error) throw new SyncException('Could not download links from knowledge sync.');
+    return (Array.isArray(data) ? data : [])
+      .map(rowToRemoteLink)
+      .filter((row): row is RemoteSyncedLink => row !== null);
+  }
+
+  async pushSyncedAnnotations(rows: RemoteSyncedAnnotation[]): Promise<void> {
+    if (rows.length === 0) return;
+    const { client, userId, workspaceId } = await this.workspaceContext();
+    const payload = rows.map((row) => ({
+      workspace_id: workspaceId,
+      user_id: userId,
+      id: row.id,
+      document_hash: row.documentHash,
+      kind: row.kind,
+      chapter_id: row.chapterId ?? null,
+      paragraph_id: row.paragraphId ?? null,
+      page_index: row.pageIndex ?? null,
+      start_offset: row.startOffset ?? null,
+      end_offset: row.endOffset ?? null,
+      color: row.color ?? null,
+      text: row.text ?? null,
+      note: row.note ?? null,
+      label: row.label ?? null,
+      percent: row.percent ?? null,
+      finished: row.finished === true,
+      char_offset: row.charOffset ?? null,
+      anchor: row.anchor ?? {},
+      created_at: isoOrNow(row.createdAt),
+      deleted_at: isoOrNull(row.deletedAt),
+    }));
+    for (let start = 0; start < payload.length; start += SYNC_PAGE_SIZE) {
+      const { error } = await client
+        .from('synced_annotations')
+        .upsert(payload.slice(start, start + SYNC_PAGE_SIZE), {
+          onConflict: 'workspace_id,id',
+        });
+      if (error) {
+        throw new SyncException('Could not upload annotations to knowledge sync.');
+      }
+    }
+  }
+
+  async pullSyncedAnnotations(): Promise<RemoteSyncedAnnotation[]> {
+    const { client, workspaceId } = await this.workspaceContext();
+    const { data, error } = await client
+      .from('synced_annotations')
+      .select('*')
+      .eq('workspace_id', workspaceId);
+    if (error) {
+      throw new SyncException('Could not download annotations from knowledge sync.');
+    }
+    return (Array.isArray(data) ? data : [])
+      .map(rowToRemoteAnnotation)
+      .filter((row): row is RemoteSyncedAnnotation => row !== null);
+  }
+
+  async pushSyncedCollections(rows: RemoteSyncedCollection[]): Promise<void> {
+    if (rows.length === 0) return;
+    const { client, userId, workspaceId } = await this.workspaceContext();
+    const payload = rows.map((row) => ({
+      workspace_id: workspaceId,
+      user_id: userId,
+      id: row.id,
+      name: row.name,
+      created_at: isoOrNow(row.createdAt),
+      deleted_at: isoOrNull(row.deletedAt),
+    }));
+    for (let start = 0; start < payload.length; start += SYNC_PAGE_SIZE) {
+      const { error } = await client
+        .from('synced_collections')
+        .upsert(payload.slice(start, start + SYNC_PAGE_SIZE), {
+          onConflict: 'workspace_id,id',
+        });
+      if (error) {
+        throw new SyncException('Could not upload collections to knowledge sync.');
+      }
+    }
+  }
+
+  async pullSyncedCollections(): Promise<RemoteSyncedCollection[]> {
+    const { client, workspaceId } = await this.workspaceContext();
+    const { data, error } = await client
+      .from('synced_collections')
+      .select('*')
+      .eq('workspace_id', workspaceId);
+    if (error) {
+      throw new SyncException('Could not download collections from knowledge sync.');
+    }
+    return (Array.isArray(data) ? data : [])
+      .map(rowToRemoteCollection)
+      .filter((row): row is RemoteSyncedCollection => row !== null);
+  }
+
+  async pushSyncedCollectionDocuments(
+    rows: RemoteSyncedCollectionDocument[],
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    const { client, userId, workspaceId } = await this.workspaceContext();
+    const payload = rows.map((row) => ({
+      workspace_id: workspaceId,
+      user_id: userId,
+      id: row.id,
+      collection_id: row.collectionId,
+      document_hash: row.documentHash,
+      added_at: isoOrNow(row.addedAt),
+      deleted_at: isoOrNull(row.deletedAt),
+    }));
+    for (let start = 0; start < payload.length; start += SYNC_PAGE_SIZE) {
+      const { error } = await client
+        .from('synced_collection_documents')
+        .upsert(payload.slice(start, start + SYNC_PAGE_SIZE), {
+          onConflict: 'workspace_id,id',
+        });
+      if (error) {
+        throw new SyncException(
+          'Could not upload collection documents to knowledge sync.',
+        );
+      }
+    }
+  }
+
+  async pullSyncedCollectionDocuments(): Promise<
+    RemoteSyncedCollectionDocument[]
+  > {
+    const { client, workspaceId } = await this.workspaceContext();
+    const { data, error } = await client
+      .from('synced_collection_documents')
+      .select('*')
+      .eq('workspace_id', workspaceId);
+    if (error) {
+      throw new SyncException(
+        'Could not download collection documents from knowledge sync.',
+      );
+    }
+    return (Array.isArray(data) ? data : [])
+      .map(rowToRemoteCollectionDocument)
+      .filter((row): row is RemoteSyncedCollectionDocument => row !== null);
+  }
+
+  async pushSyncedIndexMeta(meta: RemoteSyncedIndexMeta): Promise<void> {
+    const { client, userId, workspaceId } = await this.workspaceContext();
+    const { error } = await client.from('synced_index_meta').upsert(
+      {
+        workspace_id: workspaceId,
+        user_id: userId,
+        index_version: meta.indexVersion,
+        chunker_version: meta.chunkerVersion,
+        embedding_model: meta.embeddingModel,
+        embedding_dim: meta.embeddingDim,
+        extraction_model: meta.extractionModel,
+        community_model: meta.communityModel,
+        document_count: meta.documentCount,
+        chunk_count: meta.chunkCount,
+        entity_count: meta.entityCount,
+        relation_count: meta.relationCount,
+        community_count: meta.communityCount,
+        status: meta.status,
+        error: meta.error,
+        built_at: isoOrNull(meta.builtAt),
+      },
+      { onConflict: 'workspace_id' },
+    );
+    if (error) {
+      throw new SyncException('Could not upload index metadata to knowledge sync.');
+    }
+  }
+
+  async pullSyncedIndexMeta(): Promise<RemoteSyncedIndexMeta | null> {
+    const { client, workspaceId } = await this.workspaceContext();
+    const { data, error } = await client
+      .from('synced_index_meta')
+      .select('*')
+      .eq('workspace_id', workspaceId)
+      .limit(1);
+    if (error) {
+      throw new SyncException('Could not download index metadata from knowledge sync.');
+    }
+    return Array.isArray(data) ? rowToRemoteIndexMeta(data[0] ?? null) : null;
   }
 }
