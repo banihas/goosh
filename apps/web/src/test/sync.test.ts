@@ -238,6 +238,49 @@ describe('sync engine push and pull', () => {
     expect((await repo.isSettingsDirty())).toBe(false);
   });
 
+  it('notifies onSyncComplete after a successful sync and ignores observer failures', async () => {
+    const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
+    const gateway = new MemoryGateway();
+    const repo = new IndexedDbSyncRepository();
+    const completed: number[] = [];
+    const engine = new SyncEngine({
+      auth,
+      gateway,
+      repository: repo,
+      now: () => 7000,
+      onSyncComplete: (result) => {
+        completed.push(result.lastSyncedAt ?? -1);
+      },
+    });
+    const result = await engine.syncOnce();
+    expect(result.outcome).toBe('synced');
+    expect(completed).toEqual([7000]);
+
+    const throwing = new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+      onSyncComplete: () => {
+        throw new Error('hosted refresh failed');
+      },
+    });
+    const stillSynced = await throwing.syncOnce();
+    expect(stillSynced.outcome).toBe('synced');
+
+    const signedOutCalls: number[] = [];
+    const signedOut = new SyncEngine({
+      auth: fakeAuth(null),
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+      onSyncComplete: () => {
+        signedOutCalls.push(1);
+      },
+    });
+    const notSignedIn = await signedOut.syncOnce();
+    expect(notSignedIn.outcome).toBe('notSignedIn');
+    expect(signedOutCalls).toEqual([]);
+  });
+
   it('pulls a synced library to a second empty client as metadata-only documents', async () => {
     const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
     const gateway = new MemoryGateway();

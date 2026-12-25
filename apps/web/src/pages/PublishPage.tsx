@@ -3,10 +3,21 @@ import { Link } from 'react-router-dom';
 import type { Document } from '../types';
 import { useAppStore } from '../state/store';
 import {
+  buildHostedPublishPayload,
   buildStaticSite,
   downloadStaticSiteZip,
+  getHostedPublishingGateway,
+  hostedPublishingAvailability,
+  hostedPublishingErrorMessage,
   loadStaticSiteInput,
+  rebuildHostedPublication,
+  syncHostedPublications,
   toPublishFilePayloads,
+  type HostedLibrarySnapshot,
+  type HostedMemberLink,
+  type HostedPublication,
+  type HostedSyncReport,
+  type HostedVisibility,
   type StaticSite,
   type StaticSiteWarning,
 } from '../lib/publish';
@@ -24,6 +35,95 @@ import { Modal } from '../components/ui';
 
 type ActionKind = 'preview' | 'zip' | 'folder';
 type FormatFilter = 'all' | 'note' | 'document';
+type PublishTab = 'static' | 'hosted';
+
+const VISIBILITY_OPTIONS: Array<{
+  value: HostedVisibility;
+  label: string;
+  hint: string;
+  badge: string;
+}> = [
+  {
+    value: 'public',
+    label: 'Public — anyone with link & search engines',
+    hint: 'Anyone with the URL can read it, and search engines may index it.',
+    badge: 'Public',
+  },
+  {
+    value: 'unlisted',
+    label: 'Unlisted — anyone with link, hidden from search engines',
+    hint: 'Anyone with the URL can read it, but pages ask search engines not to index them.',
+    badge: 'Unlisted',
+  },
+  {
+    value: 'password',
+    label: 'Password protected',
+    hint: 'Visitors must enter a password you set before any page or file is shown.',
+    badge: 'Password',
+  },
+  {
+    value: 'members',
+    label: 'Workspace members only',
+    hint: 'Only people with a short-lived member link generated from your signed-in workspace can view it.',
+    badge: 'Members',
+  },
+];
+
+function visibilityOption(value: HostedVisibility) {
+  return VISIBILITY_OPTIONS.find((option) => option.value === value) ?? VISIBILITY_OPTIONS[1];
+}
+
+function formatPublishedDate(timestamp: number | null): string {
+  if (!timestamp) return '—';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the selection fallback
+  }
+  try {
+    if (typeof document === 'undefined' || typeof document.execCommand !== 'function') {
+      return false;
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
+interface HostedRowStatus {
+  state: 'rebuilding' | 'rebuilt' | 'needs_source' | 'error';
+  message: string;
+}
+
+interface HostedSuccess {
+  title: string;
+  url: string;
+  version: number;
+}
 
 interface ExportResult {
   kind: 'preview' | 'zip' | 'folder';
@@ -99,6 +199,7 @@ export function PublishPage() {
   const documents = useAppStore((s) => s.documents);
   const collections = useAppStore((s) => s.collections);
   const collectionDocuments = useAppStore((s) => s.collectionDocuments);
+  const syncUi = useAppStore((s) => s.syncUi);
 
   const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(() => new Set());
   const [selectedCollectionIds, setSelectedCollectionIds] = useState<Set<string>>(
@@ -115,8 +216,60 @@ export function PublishPage() {
   const [result, setResult] = useState<ExportResult | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [lastAction, setLastAction] = useState<ActionKind | null>(null);
+  const [tab, setTab] = useState<PublishTab>('static');
+  const [hostedSlug, setHostedSlug] = useState('');
+  const [hostedVisibility, setHostedVisibility] = useState<HostedVisibility>('unlisted');
+  const [hostedPassword, setHostedPassword] = useState('');
+  const [hostedBusy, setHostedBusy] = useState<null | 'building' | 'publishing'>(null);
+  const [hostedProgress, setHostedProgress] = useState('');
+  const [hostedPublishError, setHostedPublishError] = useState<string | null>(null);
+  const [hostedSuccess, setHostedSuccess] = useState<HostedSuccess | null>(null);
+  const [hostedWarnings, setHostedWarnings] = useState<StaticSiteWarning[]>([]);
+  const [hostedPublications, setHostedPublications] = useState<HostedPublication[]>([]);
+  const [hostedLoading, setHostedLoading] = useState(false);
+  const [hostedError, setHostedError] = useState<string | null>(null);
+  const [hostedRowStatus, setHostedRowStatus] = useState<Record<string, HostedRowStatus>>({});
+  const [hostedNotice, setHostedNotice] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [versionsPub, setVersionsPub] = useState<HostedPublication | null>(null);
+  const [versionsBusy, setVersionsBusy] = useState<number | null>(null);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [editPub, setEditPub] = useState<HostedPublication | null>(null);
+  const [editVisibility, setEditVisibility] = useState<HostedVisibility>('unlisted');
+  const [editPassword, setEditPassword] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [unpublishPub, setUnpublishPub] = useState<HostedPublication | null>(null);
+  const [unpublishBusy, setUnpublishBusy] = useState(false);
+  const [unpublishError, setUnpublishError] = useState<string | null>(null);
+  const [memberLink, setMemberLink] = useState<{
+    publicationId: string;
+    link: HostedMemberLink;
+  } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const previewSessionRef = useRef<StaticSitePreviewSession | null>(null);
+  const mountedRef = useRef(true);
+  const hostedRunRef = useRef(0);
+  const hostedSnapshotRef = useRef<HostedLibrarySnapshot>({
+    documents: [],
+    collections: [],
+    collectionDocuments: [],
+  });
+  hostedSnapshotRef.current = {
+    documents,
+    collections,
+    collectionDocuments,
+  };
+  const availability = useMemo(
+    () =>
+      hostedPublishingAvailability({
+        configured: syncUi.configured,
+        hostedCloud: syncUi.hostedCloud,
+        signedIn: syncUi.signedIn,
+        entitlement: syncUi.entitlement,
+      }),
+    [syncUi.configured, syncUi.hostedCloud, syncUi.signedIn, syncUi.entitlement],
+  );
 
   const desktop = isTauriRuntime();
   const liveDocuments = useMemo(
@@ -194,11 +347,368 @@ export function PublishPage() {
   const selectedDocumentsCount = selectedDocs.length - selectedNotesCount;
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       previewSessionRef.current?.dispose();
       previewSessionRef.current = null;
     };
   }, []);
+
+  const applyHostedReport = (report: HostedSyncReport) => {
+    setHostedPublications(report.publications);
+    const next: Record<string, HostedRowStatus> = {};
+    for (const id of report.rebuilt) {
+      next[id] = { state: 'rebuilt', message: 'Rebuilt from your current library.' };
+    }
+    for (const id of report.needsSource) {
+      next[id] = {
+        state: 'needs_source',
+        message: 'Needs rebuild on a device with the source files.',
+      };
+    }
+    for (const [id, message] of Object.entries(report.errors)) {
+      next[id] = { state: 'error', message };
+    }
+    setHostedRowStatus(next);
+    if (report.rebuilt.length > 0) {
+      setHostedNotice(
+        `Rebuilt ${report.rebuilt.length} publication${report.rebuilt.length === 1 ? '' : 's'} from synced changes.`,
+      );
+    }
+  };
+
+  const refreshHosted = async () => {
+    if (!availability.available) return;
+    const run = ++hostedRunRef.current;
+    setHostedLoading(true);
+    setHostedError(null);
+    try {
+      const report = await syncHostedPublications(hostedSnapshotRef.current);
+      if (!mountedRef.current || hostedRunRef.current !== run) return;
+      applyHostedReport(report);
+    } catch (error) {
+      if (mountedRef.current && hostedRunRef.current === run) {
+        setHostedError(hostedPublishingErrorMessage(error));
+      }
+    } finally {
+      if (mountedRef.current && hostedRunRef.current === run) {
+        setHostedLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!availability.available) {
+      setHostedPublications([]);
+      setHostedRowStatus({});
+      setHostedLoading(false);
+      setHostedNotice(null);
+      return;
+    }
+    void refreshHosted();
+    // Refresh hosted publications (and rebuild dirty ones) when the signed-in
+    // entitlement or backend becomes available on page load.
+  }, [
+    availability.available,
+    availability.reason,
+    syncUi.configured,
+    syncUi.signedIn,
+    syncUi.hostedCloud,
+    syncUi.entitlement?.syncEnabled,
+  ]);
+
+  const buildHostedSiteForSelection = async (
+    onProgress: (message: string) => void,
+  ): Promise<StaticSite> => {
+    onProgress('Preparing your selection…');
+    await yieldToUi();
+    const input = await loadStaticSiteInput({
+      selectedDocumentIds: [...selectedDocIds],
+      selectedCollectionIds: [...selectedCollectionIds],
+      documents,
+      collections,
+      collectionDocuments,
+      siteTitle: siteTitle.trim() || undefined,
+      description: siteDescription.trim() || undefined,
+      onProgress: (loaded, total) =>
+        onProgress(
+          total > 0
+            ? `Reading selected content (${loaded} of ${total})…`
+            : 'Reading selected content…',
+        ),
+    });
+    onProgress('Building pages, search index and images…');
+    await yieldToUi();
+    return buildStaticSite(input);
+  };
+
+  const runHostedPreview = async () => {
+    if (hostedBusy || nothingSelected) return;
+    setHostedPublishError(null);
+    setHostedWarnings([]);
+    setHostedBusy('building');
+    try {
+      const site = await buildHostedSiteForSelection(setHostedProgress);
+      if (!mountedRef.current) return;
+      setHostedWarnings(site.warnings);
+      const session = createStaticSitePreview(site);
+      previewSessionRef.current?.dispose();
+      previewSessionRef.current = session;
+      setPreview({ session, pagePath: 'index.html', hash: '', navId: 0 });
+    } catch (caught) {
+      if (mountedRef.current) {
+        setHostedPublishError(
+          caught instanceof Error
+            ? caught.message
+            : 'Could not build the preview. Try again.',
+        );
+      }
+    } finally {
+      if (mountedRef.current) {
+        setHostedBusy(null);
+        setHostedProgress('');
+      }
+    }
+  };
+
+  const runHostedPublish = async () => {
+    if (!availability.available || hostedBusy || nothingSelected) return;
+    setHostedPublishError(null);
+    setHostedSuccess(null);
+    setHostedWarnings([]);
+    if (hostedVisibility === 'password') {
+      if (!hostedPassword) {
+        setHostedPublishError(
+          'Enter a password (8–72 characters) for password-protected publishing.',
+        );
+        return;
+      }
+      if (hostedPassword.length < 8 || hostedPassword.length > 72) {
+        setHostedPublishError('Passwords must be 8–72 characters.');
+        return;
+      }
+    }
+    setHostedBusy('publishing');
+    setHostedProgress('Building your site locally…');
+    try {
+      const site = await buildHostedSiteForSelection(setHostedProgress);
+      if (!mountedRef.current) return;
+      setHostedWarnings(site.warnings);
+      setHostedProgress('Uploading selected pages to your Goosh workspace…');
+      const payload = buildHostedPublishPayload({
+        site,
+        title: siteTitle.trim() || site.manifest.title,
+        description: siteDescription.trim() || site.manifest.description,
+        slug: hostedSlug.trim() || undefined,
+        visibility: hostedVisibility,
+        password: hostedVisibility === 'password' ? hostedPassword : undefined,
+        sourceDocumentIds: [...selectedDocIds],
+        sourceCollectionIds: [...selectedCollectionIds],
+      });
+      const result = await getHostedPublishingGateway().publish(payload);
+      if (!mountedRef.current) return;
+      setHostedPublications((previous) => [
+        result.publication,
+        ...previous.filter((publication) => publication.id !== result.publication.id),
+      ]);
+      setHostedSuccess({
+        title: result.publication.title,
+        url: result.publicUrl,
+        version: result.version,
+      });
+      setHostedPassword('');
+      setHostedSlug('');
+      setHostedRowStatus((previous) => {
+        const next = { ...previous };
+        delete next[result.publication.id];
+        return next;
+      });
+    } catch (caught) {
+      if (mountedRef.current) {
+        setHostedPublishError(hostedPublishingErrorMessage(caught));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setHostedBusy(null);
+        setHostedProgress('');
+      }
+    }
+  };
+
+  const handleHostedRebuild = async (publication: HostedPublication) => {
+    if (hostedRowStatus[publication.id]?.state === 'rebuilding') return;
+    setHostedRowStatus((previous) => ({
+      ...previous,
+      [publication.id]: {
+        state: 'rebuilding',
+        message: 'Rebuilding from your current library…',
+      },
+    }));
+    const outcome = await rebuildHostedPublication(
+      publication,
+      hostedSnapshotRef.current,
+    );
+    if (!mountedRef.current) return;
+    if (outcome.ok) {
+      setHostedPublications((previous) =>
+        previous.map((item) =>
+          item.id === publication.id ? outcome.result.publication : item,
+        ),
+      );
+      setHostedRowStatus((previous) => ({
+        ...previous,
+        [publication.id]: {
+          state: 'rebuilt',
+          message: `Rebuilt as version ${outcome.result.version}.`,
+        },
+      }));
+      setHostedNotice(
+        `Rebuilt ${outcome.result.publication.title} as version ${outcome.result.version}.`,
+      );
+      return;
+    }
+    setHostedRowStatus((previous) => ({
+      ...previous,
+      [publication.id]: {
+        state: outcome.reason === 'missing_sources' ? 'needs_source' : 'error',
+        message: outcome.message,
+      },
+    }));
+  };
+
+  const handleRollback = async (publication: HostedPublication, version: number) => {
+    if (versionsBusy !== null) return;
+    setVersionsBusy(version);
+    setVersionsError(null);
+    try {
+      const result = await getHostedPublishingGateway().rollback(publication.id, version);
+      if (!mountedRef.current) return;
+      setHostedPublications((previous) =>
+        previous.map((item) =>
+          item.id === publication.id ? result.publication : item,
+        ),
+      );
+      setVersionsPub(result.publication);
+      setHostedRowStatus((previous) => {
+        const next = { ...previous };
+        delete next[publication.id];
+        return next;
+      });
+      setHostedNotice(
+        `Rolled back ${result.publication.title} to version ${result.version}.`,
+      );
+    } catch (error) {
+      if (mountedRef.current) setVersionsError(hostedPublishingErrorMessage(error));
+    } finally {
+      if (mountedRef.current) setVersionsBusy(null);
+    }
+  };
+
+  const openEdit = (publication: HostedPublication) => {
+    setEditPub(publication);
+    setEditVisibility(publication.visibility);
+    setEditPassword('');
+    setEditError(null);
+  };
+
+  const handleEditSave = async () => {
+    if (!editPub || editBusy) return;
+    if (editVisibility === 'password') {
+      if (!editPub.hasPassword && !editPassword) {
+        setEditError(
+          'Enter a password (8–72 characters) for password-protected publishing.',
+        );
+        return;
+      }
+      if (editPassword && (editPassword.length < 8 || editPassword.length > 72)) {
+        setEditError('Passwords must be 8–72 characters.');
+        return;
+      }
+    }
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      const result = await getHostedPublishingGateway().update({
+        publicationId: editPub.id,
+        visibility: editVisibility,
+        ...(editVisibility === 'password' && editPassword
+          ? { password: editPassword }
+          : {}),
+      });
+      if (!mountedRef.current) return;
+      setHostedPublications((previous) =>
+        previous.map((item) => (item.id === editPub.id ? result.publication : item)),
+      );
+      if (
+        memberLink?.publicationId === editPub.id &&
+        result.publication.visibility !== 'members'
+      ) {
+        setMemberLink(null);
+      }
+      setEditPub(null);
+      setEditPassword('');
+      setHostedNotice(`Updated visibility for ${result.publication.title}.`);
+    } catch (error) {
+      if (mountedRef.current) setEditError(hostedPublishingErrorMessage(error));
+    } finally {
+      if (mountedRef.current) setEditBusy(false);
+    }
+  };
+
+  const handleUnpublish = async () => {
+    if (!unpublishPub || unpublishBusy) return;
+    setUnpublishBusy(true);
+    setUnpublishError(null);
+    const removedId = unpublishPub.id;
+    const title = unpublishPub.title;
+    try {
+      await getHostedPublishingGateway().unpublish(removedId);
+      if (!mountedRef.current) return;
+      setHostedPublications((previous) =>
+        previous.filter((item) => item.id !== removedId),
+      );
+      setHostedRowStatus((previous) => {
+        const next = { ...previous };
+        delete next[removedId];
+        return next;
+      });
+      if (memberLink?.publicationId === removedId) setMemberLink(null);
+      if (versionsPub?.id === removedId) setVersionsPub(null);
+      setUnpublishPub(null);
+      setHostedNotice(`Unpublished ${title}. Its URL now returns 404.`);
+    } catch (error) {
+      if (mountedRef.current) setUnpublishError(hostedPublishingErrorMessage(error));
+    } finally {
+      if (mountedRef.current) setUnpublishBusy(false);
+    }
+  };
+
+  const handleMemberLink = async (publication: HostedPublication) => {
+    setHostedError(null);
+    try {
+      const link = await getHostedPublishingGateway().memberLink(publication.id);
+      if (!mountedRef.current) return;
+      setMemberLink({ publicationId: publication.id, link });
+    } catch (error) {
+      if (mountedRef.current) setHostedError(hostedPublishingErrorMessage(error));
+    }
+  };
+
+  const handleCopy = async (key: string, text: string) => {
+    const copied = await copyTextToClipboard(text);
+    if (!mountedRef.current) return;
+    if (!copied) {
+      setHostedError('Could not copy automatically. Select the URL and copy it.');
+      return;
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      if (mountedRef.current) {
+        setCopiedKey((current) => (current === key ? null : current));
+      }
+    }, 2000);
+  };
 
   const previewOpen = preview !== null;
   useEffect(() => {
@@ -485,6 +995,36 @@ export function PublishPage() {
         </div>
       </section>
 
+      <div className="publish-tabs" role="tablist" aria-label="Publishing options">
+        <button
+          type="button"
+          role="tab"
+          id="publish-tab-static"
+          aria-selected={tab === 'static'}
+          aria-controls="publish-panel-content"
+          className={`publish-tab${tab === 'static' ? ' is-active' : ''}`}
+          onClick={() => setTab('static')}
+        >
+          Download static site
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="publish-tab-hosted"
+          aria-selected={tab === 'hosted'}
+          aria-controls="publish-panel-content"
+          className={`publish-tab${tab === 'hosted' ? ' is-active' : ''}`}
+          onClick={() => setTab('hosted')}
+        >
+          Hosted web <span className="publish-tab-note">Subscription</span>
+        </button>
+      </div>
+
+      <div
+        id="publish-panel-content"
+        role="tabpanel"
+        aria-labelledby={tab === 'static' ? 'publish-tab-static' : 'publish-tab-hosted'}
+      >
       {emptyLibrary ? (
         <div className="empty-state">
           <Icon name="upload" size={28} />
@@ -504,6 +1044,7 @@ export function PublishPage() {
           </div>
         </div>
       ) : (
+        <>
         <div className="publish-layout">
           <div className="publish-panel">
             <section className="publish-section" aria-labelledby="publish-selection-heading">
@@ -698,6 +1239,108 @@ export function PublishPage() {
                 </div>
               </div>
             </section>
+
+            {tab === 'hosted' ? (
+              <section
+                className="publish-section publish-hosted-settings"
+                aria-labelledby="hosted-settings-heading"
+              >
+                <div className="publish-section-head">
+                  <div>
+                    <h2 className="section-title" id="hosted-settings-heading">
+                      Hosted web settings
+                    </h2>
+                    <p className="muted small">
+                      Publish this selection to a Goosh URL with its own
+                      visibility, versions, and unpublish control.
+                    </p>
+                  </div>
+                </div>
+                <div className="publish-fields">
+                  <label className="field-label" htmlFor="hosted-slug">
+                    URL slug
+                    <span className="field-hint">
+                      Optional lowercase letters, numbers and hyphens. Leave
+                      blank to generate one (random for unlisted and password
+                      sites).
+                    </span>
+                  </label>
+                  <div className="field">
+                    <input
+                      id="hosted-slug"
+                      name="hostedSlug"
+                      type="text"
+                      value={hostedSlug}
+                      maxLength={64}
+                      placeholder="my-notes"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      onChange={(event) => setHostedSlug(event.target.value)}
+                    />
+                  </div>
+                  <label className="field-label" htmlFor="hosted-visibility">
+                    Who can view it
+                  </label>
+                  <div className="field">
+                    <select
+                      id="hosted-visibility"
+                      name="hostedVisibility"
+                      value={hostedVisibility}
+                      aria-describedby="hosted-visibility-hint"
+                      onChange={(event) => {
+                        const next = event.target.value as HostedVisibility;
+                        setHostedVisibility(next);
+                        if (next !== 'password') setHostedPassword('');
+                        setHostedSuccess(null);
+                      }}
+                    >
+                      {VISIBILITY_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p
+                    className="muted small publish-visibility-hint"
+                    id="hosted-visibility-hint"
+                  >
+                    {visibilityOption(hostedVisibility).hint}
+                  </p>
+                  {hostedVisibility === 'password' ? (
+                    <>
+                      <label className="field-label" htmlFor="hosted-password">
+                        Password
+                        <span className="field-hint">
+                          8–72 characters. Never shown again; visitors enter it
+                          before any page is served.
+                        </span>
+                      </label>
+                      <div className="field">
+                        <input
+                          id="hosted-password"
+                          name="hostedPassword"
+                          type="password"
+                          autoComplete="new-password"
+                          value={hostedPassword}
+                          minLength={8}
+                          maxLength={72}
+                          required
+                          aria-describedby="hosted-visibility-hint"
+                          onChange={(event) => setHostedPassword(event.target.value)}
+                        />
+                      </div>
+                    </>
+                  ) : null}
+                  <p className="publish-hosted-privacy">
+                    Only the selected rendered pages and images are uploaded to
+                    your Goosh workspace and served at the URL below. Original
+                    files, highlights, settings, and unselected items are not
+                    uploaded.
+                  </p>
+                </div>
+              </section>
+            ) : null}
           </div>
 
           <aside className="publish-side" aria-label="Export summary and actions">
@@ -744,6 +1387,7 @@ export function PublishPage() {
               </p>
             </section>
 
+            {tab === 'static' ? (
             <section className="card publish-actions-card" aria-labelledby="publish-actions-heading">
               <h2 className="section-title" id="publish-actions-heading">
                 Preview and export
@@ -867,9 +1511,400 @@ export function PublishPage() {
                 </div>
               ) : null}
             </section>
+            ) : (
+              <section
+                className="card publish-actions-card publish-hosted-card"
+                aria-labelledby="hosted-actions-heading"
+              >
+                <h2 className="section-title" id="hosted-actions-heading">
+                  Hosted web
+                </h2>
+                {!availability.available ? (
+                  <div className="publish-hosted-unavailable">
+                    <p>{availability.message}</p>
+                    <div className="publish-hosted-unavailable-actions">
+                      {availability.actionHref && availability.actionLabel ? (
+                        <Link
+                          to={availability.actionHref}
+                          className="btn btn-primary btn-sm"
+                        >
+                          {availability.actionLabel}
+                        </Link>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setTab('static')}
+                      >
+                        Download static site
+                      </button>
+                    </div>
+                    <p className="muted small">
+                      Local static export stays free and works offline on this
+                      device.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <p className="muted small">{availability.message}</p>
+                    <div
+                      className="publish-actions-row"
+                      aria-busy={hostedBusy !== null}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-tonal"
+                        disabled={hostedBusy !== null || nothingSelected}
+                        onClick={() => void runHostedPreview()}
+                      >
+                        <Icon name="book-open" size={16} />
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={hostedBusy !== null || nothingSelected}
+                        onClick={() => void runHostedPublish()}
+                      >
+                        <Icon name="upload" size={16} />
+                        {hostedBusy === 'publishing'
+                          ? 'Publishing…'
+                          : 'Publish to web'}
+                      </button>
+                    </div>
+                    <p className="muted small" role="status" aria-live="polite">
+                      {hostedBusy
+                        ? hostedProgress || 'Preparing your site…'
+                        : nothingSelected
+                          ? 'Select at least one note, document, or collection to publish.'
+                          : 'Only the selected rendered pages and images are uploaded. Preview stays local.'}
+                    </p>
+                    {hostedPublishError ? (
+                      <div className="publish-error" role="alert">
+                        <p>{hostedPublishError}</p>
+                      </div>
+                    ) : null}
+                    {hostedSuccess ? (
+                      <div className="publish-result" role="status">
+                        <p>
+                          <strong>Published {hostedSuccess.title}</strong> (version{' '}
+                          {hostedSuccess.version})
+                        </p>
+                        <p>
+                          <a
+                            href={hostedSuccess.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {hostedSuccess.url}
+                          </a>
+                        </p>
+                        <p className="muted small">
+                          Copy the URL to share, or manage visibility, versions,
+                          and unpublishing below.
+                        </p>
+                      </div>
+                    ) : null}
+                    {hostedWarnings.length > 0 ? (
+                      <div className="publish-warnings" role="status">
+                        <h3>Included with warnings</h3>
+                        <ul>
+                          {hostedWarnings.map((warning, index) => (
+                            <li key={`${warning.code}-${index}`}>{warning.message}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </section>
+            )}
           </aside>
         </div>
+        {tab === 'hosted' && availability.available ? (
+          <section
+            className="publish-section publish-hosted-list"
+            aria-labelledby="hosted-list-heading"
+          >
+            <div className="publish-section-head">
+              <div>
+                <h2 className="section-title" id="hosted-list-heading">
+                  Published sites
+                </h2>
+                <p className="muted small">
+                  Hosted publications in your workspaces. Synced changes
+                  rebuild automatically when their source pages are on this
+                  device.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={hostedLoading || hostedBusy === 'publishing'}
+                onClick={() => void refreshHosted()}
+              >
+                <Icon name="refresh" size={16} />
+                {hostedLoading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+            {hostedError ? (
+              <div className="publish-error" role="alert">
+                <p>{hostedError}</p>
+              </div>
+            ) : null}
+            {hostedNotice ? (
+              <p className="publish-result" role="status">
+                {hostedNotice}
+              </p>
+            ) : null}
+            {hostedLoading && hostedPublications.length === 0 ? (
+              <p className="muted small" role="status">
+                Loading publications…
+              </p>
+            ) : hostedPublications.length === 0 ? (
+              <p className="muted small">
+                No hosted publications yet. Choose your pages above and use
+                Publish to web.
+              </p>
+            ) : (
+              <ul className="publish-hosted-items" role="list">
+                {hostedPublications.map((publication) => {
+                  const status = hostedRowStatus[publication.id];
+                  const activeVersion =
+                    publication.versions.find((version) => version.active) ??
+                    publication.versions.find(
+                      (version) => version.version === publication.activeVersion,
+                    );
+                  const option = visibilityOption(publication.visibility);
+                  const showMemberLink =
+                    publication.visibility === 'members' &&
+                    memberLink?.publicationId === publication.id;
+                  return (
+                    <li key={publication.id} className="publish-hosted-item">
+                      <div className="publish-hosted-head">
+                        <div className="publish-hosted-title-wrap">
+                          <h3 className="publish-hosted-title">
+                            {publication.title}
+                          </h3>
+                          <div className="publish-hosted-badges">
+                            <span
+                              className={`publish-visibility-badge is-${publication.visibility}`}
+                            >
+                              {option.badge}
+                            </span>
+                            <span className="muted small">
+                              Version {publication.activeVersion}
+                            </span>
+                            {publication.dirty ? (
+                              <span className="publish-status-pill is-warning">
+                                {status?.state === 'needs_source'
+                                  ? 'Needs rebuild on a device with the source files'
+                                  : status?.state === 'rebuilding'
+                                    ? 'Rebuilding…'
+                                    : 'Needs rebuild after synced changes'}
+                              </span>
+                            ) : (
+                              <span className="publish-status-pill is-ok">
+                                Up to date
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="publish-hosted-url">
+                          <a
+                            href={publication.publicUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {publication.publicUrl}
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            aria-label={`Copy URL for ${publication.title}`}
+                            onClick={() =>
+                              void handleCopy(`url:${publication.id}`, publication.publicUrl)
+                            }
+                          >
+                            {copiedKey === `url:${publication.id}` ? 'Copied' : 'Copy URL'}
+                          </button>
+                        </div>
+                      </div>
+                      <p className="muted small publish-hosted-meta">
+                        Last published {formatPublishedDate(publication.lastBuiltAt)}
+                        {activeVersion
+                          ? ` · ${activeVersion.fileCount} files · ${formatBytes(activeVersion.totalBytes)}`
+                          : ''}
+                        {publication.visibility === 'password' && publication.hasPassword
+                          ? ' · Password required'
+                          : ''}
+                      </p>
+                      {status ? (
+                        <p
+                          className={`publish-hosted-status is-${status.state}`}
+                          role={status.state === 'error' ? 'alert' : 'status'}
+                        >
+                          {status.message}
+                        </p>
+                      ) : null}
+                      {showMemberLink && memberLink ? (
+                        <div className="publish-member-link">
+                          <label
+                            className="field-label"
+                            htmlFor={`member-link-${publication.id}`}
+                          >
+                            Member link
+                            <span className="field-hint">
+                              Expires {formatPublishedDate(memberLink.link.expiresAt)}.
+                              Anyone with this link can view the publication until
+                              it expires.
+                            </span>
+                          </label>
+                          <div className="publish-member-link-row">
+                            <input
+                              id={`member-link-${publication.id}`}
+                              type="text"
+                              readOnly
+                              value={memberLink.link.url}
+                              onFocus={(event) => event.target.select()}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-tonal btn-sm"
+                              aria-label={`Copy member link for ${publication.title}`}
+                              onClick={() =>
+                                void handleCopy(
+                                  `member:${publication.id}`,
+                                  memberLink.link.url,
+                                )
+                              }
+                            >
+                              {copiedKey === `member:${publication.id}`
+                                ? 'Copied'
+                                : 'Copy link'}
+                            </button>
+                            <a
+                              className="btn btn-ghost btn-sm"
+                              href={memberLink.link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Open link
+                            </a>
+                          </div>
+                          <p className="muted small">
+                            Unpublishing this site revokes the link immediately.
+                          </p>
+                        </div>
+                      ) : null}
+                      <div className="publish-hosted-actions">
+                        <a
+                          className="btn btn-tonal btn-sm"
+                          href={publication.publicUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Open
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={status?.state === 'rebuilding'}
+                          onClick={() => void handleHostedRebuild(publication)}
+                        >
+                          <Icon name="refresh" size={16} />
+                          {status?.state === 'rebuilding' ? 'Rebuilding…' : 'Rebuild'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setVersionsError(null);
+                            setVersionsBusy(null);
+                            setVersionsPub(publication);
+                          }}
+                        >
+                          Versions
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => openEdit(publication)}
+                        >
+                          <Icon name="edit" size={16} />
+                          Edit visibility/password
+                        </button>
+                        {publication.visibility === 'members' ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => void handleMemberLink(publication)}
+                          >
+                            Member link
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => {
+                            setUnpublishError(null);
+                            setUnpublishPub(publication);
+                          }}
+                        >
+                          <Icon name="trash" size={16} />
+                          Unpublish
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ) : null}
+        </>
       )}
+      {emptyLibrary && tab === 'hosted' ? (
+        <section
+          className="publish-section publish-hosted-empty"
+          aria-labelledby="hosted-empty-heading"
+        >
+          <h2 className="section-title" id="hosted-empty-heading">
+            {availability.available ? 'Hosted web' : 'Hosted web (subscription)'}
+          </h2>
+          {!availability.available ? (
+            <>
+              <p>{availability.message}</p>
+              <div className="publish-hosted-unavailable-actions">
+                {availability.actionHref && availability.actionLabel ? (
+                  <Link
+                    to={availability.actionHref}
+                    className="btn btn-primary btn-sm"
+                  >
+                    {availability.actionLabel}
+                  </Link>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setTab('static')}
+                >
+                  Download static site
+                </button>
+              </div>
+              <p className="muted small">
+                Local static export stays free and works offline on this device.
+              </p>
+            </>
+          ) : (
+            <p className="muted small">
+              Add a note or import a document first, then choose pages to
+              publish to a Goosh URL.
+            </p>
+          )}
+        </section>
+      ) : null}
+      </div>
 
       <Modal open={preview !== null} onClose={closePreview} title="Site preview">
         <div className="publish-preview">
@@ -894,6 +1929,205 @@ export function PublishPage() {
             </button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={versionsPub !== null}
+        onClose={() => {
+          if (versionsBusy === null) setVersionsPub(null);
+        }}
+        title={versionsPub ? `Versions — ${versionsPub.title}` : 'Versions'}
+      >
+        {versionsPub ? (
+          <div className="publish-versions">
+            <p className="muted small">
+              Every publish or rebuild creates an immutable snapshot. Rolling
+              back switches the live URL to the version you choose.
+            </p>
+            {versionsError ? (
+              <div className="publish-error" role="alert">
+                <p>{versionsError}</p>
+              </div>
+            ) : null}
+            <ul className="publish-versions-list" role="list">
+              {versionsPub.versions.map((version) => (
+                <li
+                  key={version.version}
+                  className={`publish-version-row${version.active ? ' is-active' : ''}`}
+                >
+                  <div>
+                    <strong>Version {version.version}</strong>{' '}
+                    {version.active ? (
+                      <span className="publish-status-pill is-ok">Current</span>
+                    ) : null}
+                    <div className="muted small">
+                      {formatPublishedDate(version.createdAt)} · {version.fileCount}{' '}
+                      files · {formatBytes(version.totalBytes)}
+                    </div>
+                  </div>
+                  {!version.active ? (
+                    <button
+                      type="button"
+                      className="btn btn-tonal btn-sm"
+                      disabled={versionsBusy !== null}
+                      onClick={() => void handleRollback(versionsPub, version.version)}
+                    >
+                      {versionsBusy === version.version ? 'Rolling back…' : 'Roll back'}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {versionsPub.versions.length === 0 ? (
+              <p className="muted small">No versions are available.</p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={versionsBusy !== null}
+                onClick={() => setVersionsPub(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={editPub !== null}
+        onClose={() => {
+          if (!editBusy) setEditPub(null);
+        }}
+        title="Edit visibility and password"
+      >
+        {editPub ? (
+          <div className="publish-edit-form">
+            {editError ? (
+              <div className="publish-error" role="alert">
+                <p>{editError}</p>
+              </div>
+            ) : null}
+            <label className="field-label" htmlFor="edit-hosted-visibility">
+              Who can view it
+            </label>
+            <div className="field">
+              <select
+                id="edit-hosted-visibility"
+                name="editHostedVisibility"
+                value={editVisibility}
+                aria-describedby="edit-hosted-visibility-hint"
+                onChange={(event) => {
+                  const next = event.target.value as HostedVisibility;
+                  setEditVisibility(next);
+                  if (next !== 'password') setEditPassword('');
+                }}
+              >
+                {VISIBILITY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p
+              className="muted small"
+              id="edit-hosted-visibility-hint"
+            >
+              {visibilityOption(editVisibility).hint}
+            </p>
+            {editVisibility === 'password' ? (
+              <>
+                <label className="field-label" htmlFor="edit-hosted-password">
+                  Password
+                  <span className="field-hint">
+                    {editPub.hasPassword
+                      ? 'Leave blank to keep the current password.'
+                      : 'Required when switching to password protection.'}
+                  </span>
+                </label>
+                <div className="field">
+                  <input
+                    id="edit-hosted-password"
+                    name="editHostedPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    value={editPassword}
+                    minLength={8}
+                    maxLength={72}
+                    required={!editPub.hasPassword}
+                    onChange={(event) => setEditPassword(event.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
+            <p className="muted small">
+              Switching away from password protection deletes the stored
+              password and its gate attempts. Unpublishing deletes all
+              versions and files.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={editBusy}
+                onClick={() => setEditPub(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={editBusy}
+                onClick={() => void handleEditSave()}
+              >
+                {editBusy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={unpublishPub !== null}
+        onClose={() => {
+          if (!unpublishBusy) setUnpublishPub(null);
+        }}
+        title="Unpublish permanently?"
+      >
+        {unpublishPub ? (
+          <div className="publish-unpublish-confirm">
+            <p>
+              This permanently removes <strong>{unpublishPub.title}</strong> and
+              every version and file it published. Its URL returns 404
+              immediately and nobody can view the published pages afterward.
+            </p>
+            {unpublishError ? (
+              <div className="publish-error" role="alert">
+                <p>{unpublishError}</p>
+              </div>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={unpublishBusy}
+                onClick={() => setUnpublishPub(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={unpublishBusy}
+                onClick={() => void handleUnpublish()}
+              >
+                {unpublishBusy ? 'Unpublishing…' : 'Unpublish permanently'}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

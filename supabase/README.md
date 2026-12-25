@@ -30,13 +30,23 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   hybrid/community retrieval RPCs, service-role quota/rate/prune/remove RPCs,
   deletion/tombstone cleanup triggers, and extended retention purge. See
   [`docs/cloud-knowledge.md`](../docs/cloud-knowledge.md).
-- `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, and
-  Cloud Graph RAG: `paddle-webhook` (signature-verified Paddle subscription
-  events), `create-checkout`, `customer-portal`, `delete-account`, `rag-ingest`,
-  `rag-query`, `rag-ask`, `kg-ingest`, `kg-retrieve`, `kg-ask`, plus shared
-  modules in `_shared/` (`rag.ts`, `rag_handlers.ts`, `kg.ts`,
-  `kg_handlers.ts`). `functions/.env.example` lists placeholder billing and
-  AI-provider env vars; real keys are never committed.
+- `migrations/20261225000001_hosted_publishing.sql` — hosted web publishing:
+  `publications`, immutable `publication_versions`, service-role-only
+  `publication_secrets` (bcrypt) and `publication_access_attempts`, private
+  `publication-sites` Storage bucket with restrictive policy, `pub_*` RPCs,
+  sync dirty triggers, storage cleanup triggers, and extended retention purge.
+  See [`docs/publishing.md`](../docs/publishing.md).
+- `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, Cloud
+  Graph RAG, and hosted publishing: `paddle-webhook` (signature-verified Paddle
+  subscription events), `create-checkout`, `customer-portal`, `delete-account`,
+  `rag-ingest`, `rag-query`, `rag-ask`, `kg-ingest`, `kg-retrieve`, `kg-ask`,
+  `pub-publish`, `pub-rebuild`, `pub-update`, `pub-rollback`, `pub-list`,
+  `pub-unpublish`, `pub-member-link`, and public `pub-site` (deployed with
+  `--no-verify-jwt`), plus shared modules in `_shared/` (`rag.ts`,
+  `rag_handlers.ts`, `kg.ts`, `kg_handlers.ts`, `publish.ts`,
+  `publish_handlers.ts`, `publish_entry.ts`). `functions/.env.example` lists
+  placeholder billing, AI-provider, and `GOOSH_PUBLISH_*` env vars; real keys
+  are never committed.
 - `tests/rls.sql` — RLS and entitlement verification script for local
   self-hosted and hosted modes (free, paid Sync, trialing Ask, past-due grace,
   grace-expired, cancelled, expired, cross-user isolation, storage gating,
@@ -48,6 +58,12 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   cross-workspace isolation, hybrid lexical+vector+graph+community ranking,
   consent/removal/prune/tombstone cleanup, quota/rate RPC permissions,
   retention purge, account cascade, and client write-blocking verification
+  (runs after `db reset --no-seed`; rolls back).
+- `tests/publications.sql` — publication/slug/version constraints, self-host
+  and hosted entitlement metadata RLS, cross-workspace isolation, client write
+  and secrets/attempts blocking, private bucket policy, password hash/verify +
+  5-failures/15-min rate-limit RPCs, atomic activation, sync dirty triggers,
+  storage cleanup/cascade, retention purge, and account deletion verification
   (runs after `db reset --no-seed`; rolls back).
 - `templates/magic_link.html` — email OTP template containing `{{ .Token }}`.
 - `config.jsonc` — local Supabase CLI configuration (keeps the historical
@@ -64,6 +80,8 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
 supabase status
 ```
 

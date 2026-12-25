@@ -29,6 +29,8 @@ export interface SyncEngineDeps {
   entitlement?: () => Promise<SyncEntitlementGate | null>;
   /** Called after pull when remote documents changed so derived indexes can refresh. */
   onRemoteDocumentsApplied?: (documentIds: string[]) => void | Promise<void>;
+  /** Called after a successful sync/reconcile (e.g. hosted publish auto-rebuild). */
+  onSyncComplete?: (result: SyncResult) => void | Promise<void>;
 }
 
 function dataUrlBytes(dataUrl: string): ArrayBuffer | null {
@@ -432,6 +434,14 @@ export class SyncEngine {
 
     await repository.setLastSyncedAt(now);
     result.lastSyncedAt = now;
+    if (this.deps.onSyncComplete) {
+      try {
+        await this.deps.onSyncComplete(result);
+      } catch {
+        // Post-sync observers (e.g. hosted publishing refreshes) are
+        // non-blocking; a failure must never fail or retry the sync itself.
+      }
+    }
     return result;
   }
 }

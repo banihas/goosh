@@ -177,6 +177,14 @@ signing status of each build, and signing setup is documented in
   collection pages, local images, client-side search and strict CSP — no
   server, account or network connection is required, and unselected content,
   highlights, annotations, settings and keys are never included.
+- **Hosted web publishing (`/publish` → Hosted web; Goosh Cloud subscription
+  or self-hosted backend):** publish the same explicitly selected static-site
+  snapshot to a Goosh URL with public, unlisted, password-protected, or
+  workspace-members-only visibility; local preview, versions and rollback,
+  automatic rebuild after sync changes, short-lived member links, strict CSP /
+  security headers, server-side manifest/path validation, and unpublish that
+  purges all versions/files. Free local static export stays unchanged. See
+  [`docs/publishing.md`](docs/publishing.md).
 - **Cloud knowledge sync + server Graph RAG (phase 6, opt-in):** per-user
   workspaces sync notes/links/annotations/collections; explicit per-document
   consent indexes extracted text for server pgvector + tsvector + graph +

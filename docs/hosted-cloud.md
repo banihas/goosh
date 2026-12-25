@@ -26,8 +26,8 @@ production credentials are needed to run it.
 | Plan | Price | Entitlement tier | What it includes |
 | --- | --- | --- | --- |
 | Free / self-host | $0 | `free` (self-hosted bypasses billing) | Full app, unlimited books, BYO TTS keys or device voice, local storage. Sync is free only when you self-host Supabase (community support). There is no free hosted-sync tier. |
-| Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, and syncable preferences across devices; email one-time-code sign-in; cancel anytime. |
-| Goosh Ask | $9.99/month or $99/year | `ask` | Everything in Sync plus library-wide semantic search and grounded, cited answers over books the reader explicitly indexes (opt-in per book), with an included monthly question quota (default 500 grounded questions/month; see [`rag-ask.md`](rag-ask.md)). |
+| Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, and syncable preferences across devices; **hosted web publishing** of selected notes/documents/collections (public, unlisted, password-protected, or workspace members only) with preview, versions/rollback, automatic rebuild after sync changes, and unpublish purge; email one-time-code sign-in; cancel anytime. |
+| Goosh Ask | $9.99/month or $99/year | `ask` | Everything in Sync (including hosted web publishing) plus library-wide semantic search and grounded, cited answers over books the reader explicitly indexes (opt-in per book), with an included monthly question quota (default 500 grounded questions/month; see [`rag-ask.md`](rag-ask.md)). |
 
 Hosted and self-hosted deployments use the same migrations. The difference is
 one operator setting:
@@ -41,6 +41,13 @@ one operator setting:
 Only the hosted project flips `hosted_mode`; self-hosters never need Paddle.
 The client opts into hosted billing UI with `VITE_GOOSH_HOSTED=true`; when it
 is false or unset, Settings shows self-hosted sync as free and hides plans.
+
+Hosted web publishing uses the same `has_sync_access()` gate on hosted
+deployments (Sync and Ask tiers, no new plan/Paddle product). Self-hosted
+deployments include it free for any authenticated workspace member. The free
+local static-site export (`/publish` → **Download static site**) is unchanged
+and never needs an account or backend. See
+[`publishing.md`](publishing.md) for the full publishing guide.
 
 ## 2. Hosted Supabase setup
 
@@ -70,10 +77,16 @@ documented in [`self-hosting.md`](self-hosting.md).
      workspace-scoped synced knowledge tables (`synced_documents`,
      `synced_links`, `synced_annotations`, `synced_collections`,
      `synced_collection_documents`, `synced_index_meta`) with RLS.
-   - `20261224000002_kg_graph_rag.sql` — server Graph RAG (`kg_*` tables,
+    - `20261224000002_kg_graph_rag.sql` — server Graph RAG (`kg_*` tables,
      hybrid/community retrieval RPCs, service-role quota/rate/prune/remove
      RPCs, deletion/tombstone hooks, extended purge). See
      [`cloud-knowledge.md`](cloud-knowledge.md).
+   - `20261225000001_hosted_publishing.sql` — hosted web publishing
+     (`publications`, `publication_versions`, service-role-only
+     `publication_secrets`/`publication_access_attempts`, the private
+     `publication-sites` Storage bucket, `pub_*` RPCs, sync dirty triggers,
+     storage-cleanup triggers, and extended retention purge). See
+     [`publishing.md`](publishing.md).
    ```sh
    supabase db push
    ```
@@ -89,6 +102,8 @@ documented in [`self-hosting.md`](self-hosting.md).
      -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
    psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
+   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
    ```
    `rls.sql` proves self-hosted free sync, hosted free/cancelled/expired/
    grace-expired denial, past-due grace access, paid Sync and trialing Ask
@@ -101,7 +116,13 @@ documented in [`self-hosting.md`](self-hosting.md).
    entitlement gating, cross-workspace isolation, lexical+vector+graph+
    community ranking, consent/removal/prune/tombstone behavior, KG quota/rate
    RPC permissions, retention purge, account cascade, and client write
-   blocking for the cloud knowledge/Graph RAG tables.
+   blocking for the cloud knowledge/Graph RAG tables. `publications.sql`
+   proves publication slug/version/storage-prefix constraints, member metadata
+   reads vs hosted entitlement gating, client write blocking, secret/attempt
+   table isolation, private Storage bucket policy, bcrypt password set/verify
+   RPCs plus the 5-failures/15-minute gate rate limit, atomic activation,
+   sync dirty triggers across all `synced_*` tables, storage cleanup triggers,
+   cascade unpublish, account deletion, and the extended retention purge.
 5. Turn on hosted mode **only** on the Goosh Cloud project, after functions
    and webhooks are deployed:
    ```sql
@@ -115,8 +136,11 @@ documented in [`self-hosting.md`](self-hosting.md).
    sync while you finish Paddle wiring; flip it when billing is ready. If you
    ever need to roll back, set it to `false` (all authenticated users regain
    self-hosted-style sync access).
-6. Keep the `book-covers` bucket private. RLS on `storage.objects` confines each
-   user to `<user_id>/` and applies the same `has_sync_access()` gate.
+6. Keep both `book-covers` and `publication-sites` buckets private. RLS on
+    `storage.objects` confines cover objects to `<user_id>/` with the same
+    `has_sync_access()` gate; `publication-sites` has a restrictive policy
+    denying all `anon`/`authenticated` access (only edge functions with the
+    service role read/write published snapshots).
 
 ### Entitlement model
 
@@ -280,21 +304,31 @@ Server code lives in `supabase/functions/`:
 | `rag-ingest` | Indexes/deletes one opted-in book's chunk text with server-side embeddings and idempotency | Supabase user JWT; Ask entitlement (or self-host flag) |
 | `rag-query` | Hybrid pgvector + full-text search returning ranked snippets, anchors, and usage | Supabase user JWT; Ask entitlement (or self-host flag) |
 | `rag-ask` | Grounded cited answer over retrieved chunks with monthly quota check/increment | Supabase user JWT; Ask entitlement (or self-host flag) |
+| `pub-publish` / `pub-rebuild` / `pub-update` / `pub-rollback` / `pub-list` / `pub-unpublish` | Hosted publication snapshots, immutable versions/rollback, safe metadata listing, password/visibility edits, member links, and full unpublish purge | Supabase user JWT; hosted Sync/Ask entitlement or self-host; workspace membership enforced server-side |
+| `pub-site` | Public serving of manifest-listed active-version files with strict CSP/security headers, password gate, and signed member-link/cookie access | No Supabase JWT (`--no-verify-jwt`); visibility, HMAC tokens, and password rate limits enforced in handler |
+| `kg-ingest` / `kg-retrieve` / `kg-ask` | Workspace Graph RAG indexing/removal, hybrid retrieval, and cited answers | Supabase user JWT; Ask entitlement (or self-host flag) |
 
 Shared logic lives in `supabase/functions/_shared/` (`paddle.ts`,
-`supabase_rest.ts`, `handlers.ts`, `rag.ts`, `rag_handlers.ts`) and is covered
-by the Vitest mock suites in `apps/web/src/test/billing.test.ts` (mock Paddle
-API, signed webhook payloads, checkout/portal/delete flows) and
-`apps/web/src/test/rag.test.ts` (mock embeddings/chat provider, chunking,
-ranking, citations, quota, entitlement gating, provider errors; no production
-keys).
+`supabase_rest.ts`, `handlers.ts`, `rag.ts`, `rag_handlers.ts`, `kg.ts`,
+`kg_handlers.ts`, `publish.ts`, `publish_handlers.ts`, `publish_entry.ts`) and
+is covered by the Vitest mock suites in `apps/web/src/test/billing.test.ts`
+(mock Paddle API, signed webhook payloads, checkout/portal/delete flows),
+`apps/web/src/test/rag.test.ts` and `kgFunctions.test.ts` (mock
+embeddings/chat provider, chunking, ranking, citations, quota, entitlement
+gating, provider errors), and `publishFunctions.test.ts` /
+`hostedPublish.test.ts` (mock auth/entitlement/REST/Storage/RPC and client
+gateway/auto-rebuild; no production keys or network).
 
 Deploy:
 ```sh
-supabase functions deploy paddle-webhook --no-verify-jwt
-supabase functions deploy create-checkout customer-portal delete-account
-supabase functions deploy rag-ingest rag-query rag-ask
-```
+ supabase functions deploy paddle-webhook --no-verify-jwt
+ supabase functions deploy create-checkout customer-portal delete-account
+ supabase functions deploy rag-ingest rag-query rag-ask
+ supabase functions deploy kg-ingest kg-retrieve kg-ask
+ supabase functions deploy pub-publish pub-rebuild pub-update pub-rollback \
+   pub-list pub-unpublish pub-member-link
+ supabase functions deploy pub-site --no-verify-jwt
+ ```
 
 Set secrets from [`supabase/functions/.env.example`](../supabase/functions/.env.example):
 ```sh
@@ -325,6 +359,11 @@ tooling.
 | `GOOSH_ASK_MONTHLY_QUOTA` | No | Grounded questions per user per UTC month (default `500`) |
 | `GOOSH_RAG_ALLOW_SELF_HOSTED` | No | `false` on hosted cloud; `true` only for self-hosted Ask deployments |
 | `GOOSH_RAG_*` limits/rate env | No | Size, batch, context, rate, and timeout controls listed in [`rag-ask.md`](rag-ask.md#5-provider-configuration) |
+| `GOOSH_PUBLISH_TOKEN_SECRET` | For password/members publishing | HMAC-SHA256 secret signing member links and password-gate cookies; use ≥32 random bytes. Missing/empty fails closed. |
+| `GOOSH_PUBLISH_MEMBER_LINK_TTL_SECONDS` / `GOOSH_PUBLISH_GATE_TTL_SECONDS` | No | Member link lifetime (default 24h) and gate cookie lifetime (default 12h). |
+| `GOOSH_PUBLISH_GATE_MAX_FAILURES` / `GOOSH_PUBLISH_GATE_WINDOW_SECONDS` | No | Password gate failure limit/window (defaults 5 / 900s). |
+| `GOOSH_PUBLISH_MAX_FILES` / `GOOSH_PUBLISH_MAX_FILE_BYTES` / `GOOSH_PUBLISH_MAX_TOTAL_BYTES` / `GOOSH_PUBLISH_MAX_BODY_BYTES` / `GOOSH_PUBLISH_MAX_VERSIONS` | No | Snapshot/version limits listed in [`publishing.md`](publishing.md#configuration-edge-function-envsecrets). |
+| `GOOSH_KG_*` models/limits/rates | For Graph RAG | `kg.ts` provider/limit/rate env listed in [`cloud-knowledge.md`](cloud-knowledge.md#configuration-edge-function-envsecrets) |
 
 ### Client build env (`apps/web`)
 
@@ -371,20 +410,21 @@ locally (they stay pending and push after renewal). The client shows the paused
 state and renewal prompt under Settings → Account & Billing. No local feature
 is restricted.
 
-**Data retention window:** sync rows and cover objects for lapsed accounts are
-retained for **30 days** after grace end / cancellation / expiry, so accidental
-lapse or resubscribe does not lose data. RAG documents/chunks/usage/rate limits
-for lapsed Ask accounts are immediately unreadable (RLS + edge gates) and use
-the same 30-day retention window. After that, run the retention purge
+**Data retention window:** sync rows, cover objects, and hosted publication
+rows/files for lapsed accounts are retained for **30 days** after grace end /
+cancellation / expiry, so accidental lapse or resubscribe does not lose data.
+RAG documents/chunks/usage/rate limits and hosted publications for lapsed
+accounts are immediately unreadable/unserved (RLS + edge gates) and use the
+same 30-day retention window. After that, run the retention purge
 (e.g. daily with `pg_cron`, or a scheduled operator job):
 ```sql
 select public.purge_expired_sync_data();          -- default 30 days
 -- or: select public.purge_expired_sync_data(interval '14 days');
 ```
-It deletes sync rows, cover objects, and RAG rows for lapsed accounts past the
-window, keeps entitlement/billing history for accounting, and leaves auth users
-intact. It is a no-op in self-hosted mode and executable only by
-`service_role`/owner.
+It deletes sync rows, cover objects, RAG rows, and hosted publication
+rows/files for lapsed accounts past the window, keeps entitlement/billing
+history for accounting, and leaves auth users intact. It is a no-op in
+self-hosted mode and executable only by `service_role`/owner.
 
 **Voluntary cancellation:** the reader uses `Manage subscription` in Settings
 → Account & Billing (Paddle customer portal). Subscription state is driven by
@@ -399,9 +439,13 @@ Account & Billing reuses the stored Paddle customer and reactivates on the
    cancellation fails, deletion stops and returns an error so a deleted user
    is never left billed).
 2. Lists and deletes the user's `book-covers` storage objects.
-3. Deletes the auth user; `ON DELETE CASCADE` removes `books`,
+3. Lists and deletes `publication-sites` objects for publication rows the user
+   created (and owned workspace prefixes).
+4. Deletes the auth user; `ON DELETE CASCADE` removes `books`,
    `reading_progress`, `highlights`, `user_settings`, `rag_documents`,
-   `rag_chunks`, `rag_usage`, `rag_rate_limits`, and the entitlement row.
+   `rag_chunks`, `rag_usage`, `rag_rate_limits`, publications/versions/
+   secrets/attempts, and the entitlement row. Storage cleanup triggers also
+   remove publication object rows on publication/version cascade.
 
 Local device data is not deleted by account deletion; the reader can remove it
 from Settings → Data. Operator fallback if the function is unavailable:
@@ -409,11 +453,14 @@ from Settings → Data. Operator fallback if the function is unavailable:
 2. Delete the auth user in Supabase **Authentication → Users** (or
    `select` the id and `delete from auth.users where id = '<uuid>';`), which
    cascades sync rows and entitlement.
-3. Remove storage objects under `<user_id>/` in the `book-covers` bucket via
+3. Remove storage objects under `<user_id>/` in the `book-covers` bucket and
+   all objects under deleted publication prefixes in `publication-sites` via
    the dashboard/Storage API or SQL.
 4. Confirm no rows remain in `books`, `reading_progress`, `highlights`,
    `user_settings`, `user_entitlements`, `rag_documents`, `rag_chunks`,
-   `rag_usage`, `rag_rate_limits`, and `storage.objects`.
+   `rag_usage`, `rag_rate_limits`, `publications`, `publication_versions`,
+   `publication_secrets`, `publication_access_attempts`, and
+   `storage.objects`.
 
 **Data export:** Settings → Account & Billing → Export data (and Settings →
 Data → Back up library) downloads the existing versioned JSON backup (library
@@ -485,8 +532,23 @@ entitlement checks.
   `select hosted_mode from public.billing_settings;` is `true` in production,
   the `paddle-webhook` function is deployed with `--no-verify-jwt`, the webhook
   secret matches, and the RLS tests passed on the same migrations.
+- **Hosted publishing isolation:** `publications`/`publication_versions` are
+   member-select + `has_sync_access()` only; writes happen solely through
+   service-role edge functions after JWT/workspace/entitlement checks.
+   `publication_secrets` (bcrypt hashes) and `publication_access_attempts`
+   have RLS with no client policies and no client grants. The
+   `publication-sites` bucket is private with a restrictive
+   `storage.objects` policy; `pub-site` serves only manifest-listed
+   active-version files with strict CSP/security headers, rejects traversal
+   and other versions, and gates password/members content with signed
+   HttpOnly cookies/member links and hashed client-key rate limits. Unpublish
+   and account deletion purge all version files/rows; `publications.sql`,
+   `publishFunctions.test.ts`, and `publishHostedUi.test.tsx` cover the
+   boundary. See [`publishing.md`](publishing.md).
 - **Open-source boundary:** no paid-plan code gates local reading, PDF import,
-  OCR, TTS BYO keys, exports, or self-hosted sync. The AGPL license text and
+  OCR, TTS BYO keys, exports, or self-hosted sync. Static site export stays
+  free; hosted publishing is free on self-hosted backends and included with
+  hosted Sync/Ask without a new billing tier. The AGPL license text and
   source distribution obligations are unchanged.
 
 ### Local verification commands
@@ -499,8 +561,12 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
 
-# Mock Paddle billing + RAG provider tests (no production keys)
+# Mock Paddle billing, RAG provider, KG, and publishing handler tests (no production keys)
 pnpm install --frozen-lockfile
 pnpm -C apps/web test
 

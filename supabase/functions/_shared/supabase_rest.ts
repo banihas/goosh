@@ -186,6 +186,130 @@ export async function deleteUserCoverObjects(
   }
 }
 
+interface StorageListEntry {
+  name?: unknown;
+  id?: unknown;
+  metadata?: unknown;
+}
+
+async function listStorageFolder(
+  config: SupabaseRestConfig,
+  bucket: string,
+  folderPrefix: string,
+  fetchImpl: typeof fetch,
+): Promise<StorageListEntry[]> {
+  const entries: StorageListEntry[] = [];
+  let offset = 0;
+  const limit = 1000;
+  for (let page = 0; page < 50; page += 1) {
+    const response = await fetchImpl(
+      `${config.supabaseUrl}/storage/v1/object/list/${bucket}`,
+      {
+        method: 'POST',
+        headers: serviceHeaders(config, { Accept: 'application/json' }),
+        body: JSON.stringify({ prefix: folderPrefix, limit, offset }),
+      },
+    );
+    if (response.status === 404) return entries;
+    if (!response.ok) {
+      throw new Error(`Could not list storage objects (${response.status}).`);
+    }
+    const chunk = (await readJson<StorageListEntry[]>(response)) ?? [];
+    if (!Array.isArray(chunk)) return entries;
+    entries.push(...chunk);
+    if (chunk.length < limit) return entries;
+    offset += chunk.length;
+  }
+  return entries;
+}
+
+/**
+ * Lists every object below a folder prefix (recursively) and deletes it via
+ * the Storage API. `folderPrefix` is without a trailing slash. Service-role
+ * credentials stay server-side.
+ */
+export async function deleteStorageObjectsByPrefix(
+  config: SupabaseRestConfig,
+  bucket: string,
+  folderPrefix: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const files: string[] = [];
+  const walk = async (prefix: string, depth: number): Promise<void> => {
+    if (depth > 12 || files.length > 20000) return;
+    const entries = await listStorageFolder(config, bucket, prefix, fetchImpl);
+    for (const entry of entries) {
+      if (typeof entry?.name !== 'string' || !entry.name) continue;
+      const full = `${prefix}${entry.name}`;
+      if (entry.id == null) {
+        await walk(`${full}/`, depth + 1);
+      } else {
+        files.push(full);
+      }
+    }
+  };
+  const normalized = folderPrefix.replace(/^\/+/, '').replace(/\/*$/, '/');
+  if (normalized.length <= 1) throw new Error('Refusing to purge an entire bucket.');
+  await walk(normalized, 0);
+  for (let index = 0; index < files.length; index += 1000) {
+    const prefixes = files.slice(index, index + 1000);
+    const response = await fetchImpl(
+      `${config.supabaseUrl}/storage/v1/object/${bucket}`,
+      {
+        method: 'DELETE',
+        headers: serviceHeaders(config, { Accept: 'application/json' }),
+        body: JSON.stringify({ prefixes }),
+      },
+    );
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Could not delete storage objects (${response.status}).`);
+    }
+  }
+}
+
+/**
+ * Removes publication-sites objects owned by a deleting account: everything
+ * under workspaces the user owns plus publications the user created in shared
+ * workspaces. Missing tables/routes (older self-hosted mock) are tolerated.
+ */
+export async function deleteUserPublicationObjects(
+  config: SupabaseRestConfig,
+  userId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const prefixes = new Set<string>();
+  const collect = async (url: string, build: (row: Record<string, unknown>) => string | null) => {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: serviceHeaders(config),
+    });
+    if (response.status === 404) return;
+    if (!response.ok) {
+      throw new Error(`Could not list publication storage (${response.status}).`);
+    }
+    const rows = (await readJson<Record<string, unknown>[]>(response)) ?? [];
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      const prefix = build(row);
+      if (prefix) prefixes.add(prefix);
+    }
+  };
+  await collect(
+    `${config.supabaseUrl}/rest/v1/publications?created_by=eq.${encodeURIComponent(userId)}&select=id,workspace_id&limit=1000`,
+    (row) =>
+      typeof row.workspace_id === 'string' && typeof row.id === 'string'
+        ? `${row.workspace_id}/${row.id}`
+        : null,
+  );
+  await collect(
+    `${config.supabaseUrl}/rest/v1/workspaces?owner_id=eq.${encodeURIComponent(userId)}&select=id&limit=1000`,
+    (row) => (typeof row.id === 'string' ? row.id : null),
+  );
+  for (const prefix of prefixes) {
+    await deleteStorageObjectsByPrefix(config, 'publication-sites', prefix, fetchImpl);
+  }
+}
+
 export async function deleteAuthUser(
   config: BillingConfig,
   userId: string,

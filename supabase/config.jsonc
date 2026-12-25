@@ -6,6 +6,16 @@
   // working directory name when running `supabase init`.
   "project_id": "pagevoice",
 
+  // Hosted publishing serves public/member/password-gated pages to guests
+  // without a Supabase JWT; the function verifies signed member/gate tokens
+  // and publication visibility itself. All other pub-* functions verify JWTs.
+  "functions": {
+    "pub-site": {
+      "enabled": true,
+      "verify_jwt": false
+    }
+  },
+
   "api": {
     "enabled": true,
     // Port to use for the API URL.

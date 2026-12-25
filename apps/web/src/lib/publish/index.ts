@@ -35,3 +35,5 @@ export {
   resolvePreviewPath,
   type StaticSitePreviewSession,
 } from './preview';
+export * from './hosted';
+export * from './hostedSync';

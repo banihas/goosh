@@ -22,6 +22,7 @@ import {
   authenticateRequest,
   deleteAuthUser,
   deleteUserCoverObjects,
+  deleteUserPublicationObjects,
   fetchEntitlementByUserId,
   findEntitlementByPaddleIds,
   savePaddleCustomerForUser,
@@ -273,6 +274,7 @@ export async function handleDeleteAccount(
 
   try {
     await deleteUserCoverObjects(input.config, user.id, fetchImpl);
+    await deleteUserPublicationObjects(input.config, user.id, fetchImpl);
     await deleteAuthUser(input.config, user.id, fetchImpl);
   } catch {
     return { status: 500, body: { error: 'account_delete_failed' } };

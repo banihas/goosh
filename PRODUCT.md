@@ -43,10 +43,13 @@ store documents and Markdown notes on device, then search and retrieve across
 them. Current releases deliver the unified `Document` model (PDF and other
 formats), first-class Markdown notes with local storage and backup,
 highlight-to-note passage links, multi-format import, wikilinks/backlinks,
-local Graph RAG/hybrid retrieval, cloud knowledge sync, and local static site
+local Graph RAG/hybrid retrieval, cloud knowledge sync, local static site
 export (`/publish`) of selected notes, documents and collections as a ZIP or
-desktop folder with offline search, backlinks and images. Cloud-hosted
-publishing, multiplayer and further sync upgrades are planned, not shipped.
+desktop folder with offline search, backlinks and images, and hosted web
+publishing of selected snapshots (public, unlisted, password-protected, or
+workspace members only, with versions/rollback, auto-rebuild, and unpublish
+purge; subscription on hosted cloud, free on self-hosted backends).
+Multiplayer and further sync upgrades are planned, not shipped.
 
 ## Local-first product truth
 
@@ -77,6 +80,15 @@ publishing, multiplayer and further sync upgrades are planned, not shipped.
   `synced_annotations`; narration state/caches stay device-local. An existing
   reading bookmark seeds listening once on first open without moving or losing
   reading progress.
+- Hosted web publishing is explicit selection only: publishing uploads the
+  rendered static-site files for the selected notes/documents/collections
+  (plus selection ids for rebuilds) to the workspace's private publication
+  bucket, served through `pub-site` with strict CSP/security headers and
+  visibility gates (public, unlisted, password, members-only member links).
+  Unselected content, original files, highlights/positions, settings, backups,
+  and keys are never uploaded; passwords are bcrypt-hashed server-side and
+  never returned. Static ZIP/folder export stays free, local, and offline, and
+  unpublishing purges every version and file.
 - Synced knowledge covers document metadata, Markdown note content, tags,
   links, annotations/positions, and collections in the workspace. Original
   file bytes (PDF/EPUB/DOCX/image), extracted text/embeddings, narration

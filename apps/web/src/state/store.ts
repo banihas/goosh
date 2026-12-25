@@ -223,6 +223,10 @@ import {
   type CloudRetrieveResponse,
   type CloudUsage,
 } from '../lib/cloudKnowledge';
+import {
+  hostedPublishingAvailability,
+  syncHostedPublications,
+} from '../lib/publish';
 
 export interface ImportUiState {
   active: boolean;
@@ -3419,6 +3423,26 @@ export const useAppStore = create<AppState>((set, get) => ({
           await updateRetrievalDocument(documentId);
         }
         await requestKnowledgeReconcile();
+      },
+      onSyncComplete: async () => {
+        const ui = get().syncUi;
+        const availability = hostedPublishingAvailability({
+          configured: ui.configured,
+          hostedCloud: ui.hostedCloud,
+          signedIn: ui.signedIn,
+          entitlement: ui.entitlement,
+        });
+        if (!availability.available) return;
+        const [documents, collections, collectionDocuments] = await Promise.all([
+          listDocuments(),
+          listCollections(),
+          listCollectionDocuments(),
+        ]);
+        await syncHostedPublications({
+          documents,
+          collections,
+          collectionDocuments,
+        });
       },
     });
     if (!syncListenersAttached && typeof window !== 'undefined') {

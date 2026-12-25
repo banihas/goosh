@@ -22,6 +22,12 @@ Cloud features are explicit opt-ins:
   reader explicitly chooses **Cloud Graph RAG** in `/retrieve` or asks a cloud
   question.
 
+Hosted web publishing of selected notes/documents/collections (public,
+unlisted, password-protected, or workspace-members-only URLs with
+versions/rollback, auto-rebuild on sync changes, and unpublish purge) is part
+of the same workspace subscription and is documented separately in
+[`publishing.md`](publishing.md).
+
 ## Privacy boundary
 
 | Data | Sync (`synced_*`) | Cloud index (`kg_*`) | Local only |
@@ -225,7 +231,8 @@ supabase db reset --no-seed --workdir <worktree>
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
-pnpm -C apps/web exec vitest run src/test/kgFunctions.test.ts src/test/cloudKnowledge.test.ts src/test/cloudKnowledgeUi.test.tsx src/test/syncKnowledge.test.ts
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
+pnpm -C apps/web exec vitest run src/test/kgFunctions.test.ts src/test/cloudKnowledge.test.ts src/test/cloudKnowledgeUi.test.tsx src/test/syncKnowledge.test.ts src/test/publishFunctions.test.ts src/test/hostedPublish.test.ts src/test/publishHostedUi.test.tsx
 pnpm -C apps/web typecheck && pnpm -C apps/web test && pnpm -C apps/web build
 scripts/secret-scan.sh
 ```
