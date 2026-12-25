@@ -47,7 +47,10 @@ const editorTheme = EditorView.theme({
     fontFamily: 'inherit',
     lineHeight: '1.6',
   },
-  '&.cm-focused': { outline: 'none' },
+  '&.cm-focused': {
+    outline: '2px solid var(--focus-ring)',
+    outlineOffset: '2px',
+  },
 });
 
 interface CompletionPopup {

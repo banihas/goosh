@@ -4635,4 +4635,234 @@ mod tests {
         db.remove_all().unwrap();
         assert!(db.load_retrieval_index().unwrap().is_none());
     }
+
+    /// Manual scale benchmark for the desktop SQLite FTS5 index. Ignored by
+    /// default so `cargo test --workspace` stays fast. Run with:
+    /// `cargo test -p goosh-desktop --release benchmark_fts5_10k -- --ignored --nocapture`
+    #[test]
+    #[ignore = "manual 10k-document desktop FTS benchmark"]
+    fn benchmark_fts5_10k() {
+        use std::time::Instant;
+
+        const DOCS: usize = 10_000;
+        const NOTES: usize = 7_500;
+        const TEXT_DOCS: usize = 1_900;
+        const QUERY_COUNT: usize = 40;
+
+        let topics = [
+            "aurora",
+            "nebula",
+            "harbor",
+            "almanac",
+            "lantern",
+            "meadow",
+            "quartz",
+            "rivulet",
+            "tundra",
+            "willow",
+            "zephyr",
+            "cipher",
+            "fjord",
+            "glyph",
+            "atlas",
+            "ember",
+            "ochre",
+            "saffron",
+            "meridian",
+            "trilobite",
+        ];
+        let words = [
+            "reading",
+            "room",
+            "knowledge",
+            "graph",
+            "passage",
+            "evidence",
+            "retrieval",
+            "library",
+            "chapter",
+            "protocol",
+            "notebook",
+            "margin",
+        ];
+        let tags_pool = [
+            "research",
+            "reading",
+            "project",
+            "archive",
+            "idea",
+            "reference",
+            "draft",
+        ];
+        let sentence = |i: usize, salt: usize| -> String {
+            format!(
+                "The {} {} studies {} in the quiet {} with deterministic evidence {}-{}.",
+                topics[(i + salt) % topics.len()],
+                words[(i * 3 + salt) % words.len()],
+                topics[(i * 5 + salt * 2) % topics.len()],
+                words[(i + salt) % words.len()],
+                i,
+                salt
+            )
+        };
+
+        let db = Db::open_in_memory().unwrap();
+        let seed_start = Instant::now();
+        {
+            let tx = db.conn.unchecked_transaction().unwrap();
+            for i in 0..DOCS {
+                let (id, format, title, content) = if i < NOTES {
+                    let id = format!("note-{i:05}");
+                    let title = format!("Field note {i}: {} protocols", topics[i % topics.len()]);
+                    let content = format!(
+                        "# {title}\n\n{}\n\n#{}\n\n## Connections\n\n{} See [[note-{:05}]] for the related {} thread.\n\n## Context\n\n{}\n",
+                        sentence(i, 1),
+                        tags_pool[i % tags_pool.len()],
+                        sentence(i, 2),
+                        (i + 37) % NOTES.max(1),
+                        topics[(i + 3) % topics.len()],
+                        sentence(i, 3)
+                    );
+                    (id, "markdown", title, Some(content))
+                } else if i < NOTES + TEXT_DOCS {
+                    let id = format!("text-{i:05}");
+                    let title = format!("Imported {i}: {} chronicle", topics[i % topics.len()]);
+                    let format = if i % 3 == 0 { "html" } else { "text" };
+                    (id, format, title, None)
+                } else {
+                    let id = format!("pdf-{:05}", i - NOTES - TEXT_DOCS);
+                    let title = format!(
+                        "Archived volume {}: {}",
+                        i - NOTES - TEXT_DOCS,
+                        topics[i % topics.len()]
+                    );
+                    (id, "pdf", title, None)
+                };
+                let document = json!({
+                    "id": id,
+                    "format": format,
+                    "title": title,
+                    "author": if i % 4 == 0 { "Ada Reader" } else { "Grace Writer" },
+                    "fileName": format!("{id}.bin"),
+                    "contentHash": format!("hash-{id}"),
+                    "pageCount": if format == "pdf" { 6 } else { 0 },
+                    "coverDataUrl": null,
+                    "description": format!("Synthetic {format} document about {}.", topics[i % topics.len()]),
+                    "tags": [tags_pool[i % tags_pool.len()], tags_pool[(i + 3) % tags_pool.len()]],
+                    "collection": null,
+                    "createdAt": 1_700_000_000_000i64 + (i as i64) * 1000,
+                    "updatedAt": 1_700_000_000_500i64 + (i as i64) * 1000,
+                    "lastOpenedAt": null,
+                    "listenedAt": null,
+                    "sizeBytes": content.as_ref().map(|c| c.len()).unwrap_or(1024),
+                    "toc": [],
+                    "progressPercent": 0,
+                    "progressChapterTitle": null,
+                    "sample": false,
+                    "hasLocalPdf": format == "pdf",
+                    "content": content,
+                });
+                put_document_conn(&tx, &document).unwrap();
+                if format != "markdown" {
+                    for chapter_index in 0..2 {
+                        let chapter_id = format!("{id}-c-{chapter_index}");
+                        let mut paragraphs = Vec::new();
+                        for paragraph_index in 0..if format == "pdf" { 3 } else { 2 } {
+                            paragraphs.push(json!({
+                                "id": format!("{id}-p-{chapter_index}-{paragraph_index}"),
+                                "documentId": id,
+                                "chapterId": chapter_id,
+                                "orderIndex": chapter_index * 3 + paragraph_index,
+                                "kind": if paragraph_index == 0 && chapter_index == 0 { "heading" } else { "body" },
+                                "text": if paragraph_index == 0 && chapter_index == 0 {
+                                    format!("{title} overview")
+                                } else {
+                                    format!("{} {}", sentence(i + chapter_index * 7, paragraph_index + 4), sentence(i + paragraph_index, chapter_index + 2))
+                                },
+                                "sourcePage": chapter_index + 1,
+                            }));
+                        }
+                        let chapter = json!({
+                            "id": chapter_id,
+                            "documentId": id,
+                            "title": format!("Chapter {}: {}", chapter_index + 1, topics[(i + chapter_index) % topics.len()]),
+                            "orderIndex": chapter_index,
+                            "startPage": chapter_index + 1,
+                            "paragraphs": paragraphs,
+                        });
+                        put_chapter_conn(&tx, &chapter).unwrap();
+                    }
+                }
+            }
+            tx.commit().unwrap();
+        }
+        let seed_ms = seed_start.elapsed().as_secs_f64() * 1000.0;
+
+        let rebuild_start = Instant::now();
+        db.search_rebuild_index().unwrap();
+        let rebuild_ms = rebuild_start.elapsed().as_secs_f64() * 1000.0;
+
+        let mut query_samples = Vec::with_capacity(QUERY_COUNT);
+        let mut total_hits = 0usize;
+        for i in 0..QUERY_COUNT {
+            let a = topics[i % topics.len()];
+            let b = topics[(i * 3 + 5) % topics.len()];
+            let query = if i % 5 == 0 {
+                format!("tag:{} {a}", tags_pool[i % tags_pool.len()])
+            } else if i % 7 == 0 {
+                format!("format:markdown {a}")
+            } else if i % 6 == 0 {
+                format!("{a} {b}")
+            } else {
+                format!("{a} {b} {}", words[i % words.len()])
+            };
+            let start = Instant::now();
+            let response = db.search_library(&query, None, Some(50)).unwrap();
+            query_samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            total_hits += response.items.len();
+        }
+        query_samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let percentile = |q: f64| -> f64 {
+            let index = ((query_samples.len() - 1) as f64 * q).floor() as usize;
+            query_samples[index]
+        };
+
+        let updated_doc = {
+            let raw: String = db
+                .conn
+                .query_row(
+                    "SELECT data FROM documents WHERE id = 'note-00042'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut document: Value = serde_json::from_str(&raw).unwrap();
+            let existing = document["content"].as_str().unwrap_or_default().to_string();
+            document["content"] = Value::String(format!(
+                "{existing}\n\n## Revision 0\n\n{}\n",
+                sentence(142, 9)
+            ));
+            document["updatedAt"] = json!(1_800_000_000_000i64);
+            document
+        };
+        let incremental_start = Instant::now();
+        put_document_conn(&db.conn, &updated_doc).unwrap();
+        db.search_index_document("note-00042").unwrap();
+        let incremental_ms = incremental_start.elapsed().as_secs_f64() * 1000.0;
+
+        let report = json!({
+            "documents": DOCS,
+            "notes": NOTES,
+            "textOrHtml": TEXT_DOCS,
+            "pdfLike": DOCS - NOTES - TEXT_DOCS,
+            "seedMs": (seed_ms * 100.0).round() / 100.0,
+            "ftsRebuildMs": (rebuild_ms * 100.0).round() / 100.0,
+            "queryCount": QUERY_COUNT,
+            "queryP50Ms": (percentile(0.5) * 100.0).round() / 100.0,
+            "queryP95Ms": (percentile(0.95) * 100.0).round() / 100.0,
+            "queryTotalHits": total_hits,
+            "incrementalIndexMs": (incremental_ms * 100.0).round() / 100.0,
+        });
+        println!("GOOSH_DESKTOP_FTS_BENCHMARK {}", report);
+    }
 }

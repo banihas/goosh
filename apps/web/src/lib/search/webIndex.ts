@@ -37,6 +37,7 @@ import {
   getDocument,
   listCollectionDocuments,
   listCollections,
+  listDocumentMetadata,
   listDocuments,
   openGooshDb,
 } from '../storage';
@@ -44,6 +45,8 @@ import type { Document, DocumentFormat, StoredChapter } from '../../types';
 
 const STORE_NAME = 'searchIndex';
 const RECORD_KEY = 'library';
+/** Coalesces full-index checkpoints after single-document edits. */
+const PERSIST_DELAY_MS = 500;
 
 interface IndexedParagraph {
   id: string;
@@ -425,6 +428,68 @@ async function persistUnlocked(): Promise<boolean> {
   }
 }
 
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let persistPending = false;
+let persistRun: Promise<boolean> | null = null;
+let persistGeneration = 0;
+
+function markPersistPending(): void {
+  persistPending = true;
+  if (persistTimer !== null) return;
+  const generation = persistGeneration;
+  const timer = setTimeout(() => {
+    persistTimer = null;
+    if (generation !== persistGeneration) return;
+    void flushWebSearchIndex();
+  }, PERSIST_DELAY_MS);
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
+    const unref = timer.unref;
+    if (typeof unref === 'function') unref.call(timer);
+  }
+  persistTimer = timer;
+}
+
+function cancelPendingPersist(): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  persistPending = false;
+  persistGeneration += 1;
+}
+
+/**
+ * Writes the current in-memory index to IndexedDB. Updates checkpoint on a
+ * short debounce instead of blocking each edit; next startup reconciles any
+ * edit that happened before the checkpoint from live document metadata.
+ */
+export async function flushWebSearchIndex(): Promise<boolean> {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (!persistPending) return persistRun ?? true;
+  persistPending = false;
+  const generation = persistGeneration;
+  const run = enqueue(async () => {
+    if (generation !== persistGeneration) return false;
+    return persistUnlocked();
+  });
+  persistRun = run;
+  try {
+    return await run;
+  } finally {
+    if (persistRun === run) persistRun = null;
+  }
+}
+
+async function documentForIndex(document: Document): Promise<Document> {
+  if (document.format !== 'markdown' || document.content !== undefined) {
+    return document;
+  }
+  return (await getDocument(document.id)) ?? document;
+}
+
 function publishReadyStatus(): void {
   const total = indexedDocuments.size + indexedSharedDocuments.size;
   setSearchIndexStatus({
@@ -457,7 +522,7 @@ function addDocumentToIndex(
 async function reconcileLiveDocumentsUnlocked(): Promise<boolean> {
   if (!mini) return false;
   const [liveDocuments, membership] = await Promise.all([
-    listDocuments(),
+    listDocumentMetadata(),
     collectionMembership(),
   ]);
   const liveById = new Map(liveDocuments.map((document) => [document.id, document]));
@@ -489,7 +554,10 @@ async function reconcileLiveDocumentsUnlocked(): Promise<boolean> {
       discardDocument(mini, document.id);
       indexedDocuments.delete(document.id);
     }
-    const built = await buildIndexedDocument(document, membership);
+    const built = await buildIndexedDocument(
+      await documentForIndex(document),
+      membership,
+    );
     addDocumentToIndex(mini, built);
     indexedDocuments.set(document.id, built);
     changed = true;
@@ -656,6 +724,8 @@ export function resetWebSearchIndexForTests(): void {
   indexedSharedDocuments = new Map();
   startup = null;
   operationChain = Promise.resolve();
+  cancelPendingPersist();
+  persistRun = null;
   setSearchIndexStatus({
     state: 'idle',
     indexedDocuments: 0,
@@ -692,8 +762,8 @@ export function webIndexDocument(documentId: string): Promise<void> {
           if (mini && indexedDocuments.has(documentId)) {
             discardDocument(mini, documentId);
             indexedDocuments.delete(documentId);
-            const persisted = await persistUnlocked();
-            if (persisted) publishReadyStatus();
+            markPersistPending();
+            publishReadyStatus();
           }
           return;
         }
@@ -705,8 +775,8 @@ export function webIndexDocument(documentId: string): Promise<void> {
         const built = await buildIndexedDocument(document, membership);
         addDocumentToIndex(mini, built);
         indexedDocuments.set(documentId, built);
-        const persisted = await persistUnlocked();
-        if (persisted) publishReadyStatus();
+        markPersistPending();
+        publishReadyStatus();
       } catch (error) {
         setSearchIndexStatus({
           state: 'error',
@@ -729,8 +799,8 @@ export function webRemoveDocument(documentId: string): Promise<void> {
         }
         discardDocument(mini, documentId);
         indexedDocuments.delete(documentId);
-        const persisted = await persistUnlocked();
-        if (persisted) publishReadyStatus();
+        markPersistPending();
+        publishReadyStatus();
       } catch (error) {
         setSearchIndexStatus({
           state: 'error',
@@ -754,8 +824,8 @@ export function webIndexSharedNote(note: SharedSearchNote): Promise<void> {
         const built = buildSharedIndexedDocument(note);
         addDocumentToIndex(mini, built);
         indexedSharedDocuments.set(note.id, built);
-        const persisted = await persistUnlocked();
-        if (persisted) publishReadyStatus();
+        markPersistPending();
+        publishReadyStatus();
       } catch (error) {
         setSearchIndexStatus({
           state: 'error',
@@ -778,8 +848,8 @@ export function webRemoveSharedNote(noteId: string): Promise<void> {
         } else {
           mini.discard(docRecordId(noteId, 'shared'));
         }
-        const persisted = await persistUnlocked();
-        if (persisted) publishReadyStatus();
+        markPersistPending();
+        publishReadyStatus();
       } catch (error) {
         setSearchIndexStatus({
           state: 'error',
@@ -801,13 +871,14 @@ export function webClearSharedNotes(): Promise<void> {
       discardDocument(mini, noteId, 'shared');
       indexedSharedDocuments.delete(noteId);
     }
-    const persisted = await persistUnlocked();
-    if (persisted) publishReadyStatus();
+    markPersistPending();
+    publishReadyStatus();
   });
 }
 
 export function webClearSearchIndex(): Promise<void> {
   return enqueue(async () => {
+    cancelPendingPersist();
     replaceInMemoryIndex(createMiniSearch(), new Map(), new Map());
     try {
       const db = await openGooshDb();

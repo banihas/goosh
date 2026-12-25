@@ -304,6 +304,8 @@ export interface Document {
   hasLocalPdf?: boolean;
   /** Markdown source for note documents. */
   content?: string;
+  /** Digest of Markdown source in metadata-only listings (never persisted as source). */
+  contentDigest?: string;
   wordCount?: number;
   /** Passage anchors attached by "Send to note". */
   sourceRefs?: NoteSourceRef[];

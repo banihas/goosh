@@ -7,6 +7,7 @@ import type {
 import type { Document } from '../../types';
 import {
   getChapters,
+  getDocument,
   getFigures,
   listCollectionDocuments,
   listCollections,
@@ -58,26 +59,37 @@ export async function loadStaticSiteInput(
 
   const chapters: Record<string, StoredChapter[]> = {};
   const figures: Record<string, Figure[]> = {};
+  const fullSelected = new Map<string, Document>();
   let loaded = 0;
   for (const document of selectedDocs) {
-    const [documentChapters, documentFigures] = await Promise.all([
+    const needsSource =
+      document.format === 'markdown' && document.content === undefined;
+    const [documentChapters, documentFigures, sourceDocument] = await Promise.all([
       document.format === 'markdown'
         ? Promise.resolve([] as StoredChapter[])
         : getChapters(document.id),
       getFigures(document.id),
+      needsSource ? getDocument(document.id) : Promise.resolve(undefined),
     ]);
     if (document.format !== 'markdown') chapters[document.id] = documentChapters;
     figures[document.id] = documentFigures;
+    if (sourceDocument) {
+      fullSelected.set(document.id, sourceDocument);
+    }
     loaded += 1;
     options.onProgress?.(loaded, selectedDocs.length);
   }
+
+  const mergedDocuments = fullSelected.size
+    ? documents.map((document) => fullSelected.get(document.id) ?? document)
+    : documents;
 
   return {
     selectedDocumentIds: options.selectedDocumentIds,
     selectedCollectionIds: options.selectedCollectionIds ?? [],
     selectedSharedNoteIds: options.selectedSharedNoteIds ?? [],
     sharedNotes: options.sharedNotes ?? [],
-    documents,
+    documents: mergedDocuments,
     chapters,
     figures,
     collections,

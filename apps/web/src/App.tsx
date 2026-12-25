@@ -39,6 +39,7 @@ import { chromeThemeFor, themeColorFor } from './lib/theme';
 import { updateDocumentKnowledge } from './lib/knowledge';
 import { updateRetrievalDocument } from './lib/retrieval/api';
 import { refreshSearchIndexStatus } from './lib/search/api';
+import { pageTitleFor } from './lib/pageTitle';
 
 export default function App() {
   const ready = useAppStore((s) => s.ready);
@@ -47,6 +48,7 @@ export default function App() {
   const sidebarCollapsed = useAppStore((s) => s.settings.sidebarCollapsed);
   const zenMode = useAppStore((s) => s.zenMode);
   const setZenMode = useAppStore((s) => s.setZenMode);
+  const documents = useAppStore((s) => s.documents);
   const init = useAppStore((s) => s.init);
   const initUpdates = useUpdatesStore((s) => s.init);
   const location = useLocation();
@@ -61,6 +63,10 @@ export default function App() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    document.title = pageTitleFor(location.pathname, documents);
+  }, [location.pathname, documents]);
 
   useEffect(() => {
     void initUpdates();

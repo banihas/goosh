@@ -5,7 +5,7 @@ import { BookCard, BookRow } from '../components/BookItems';
 import { Icon } from '../components/Icons';
 import { BookMetadataDialog } from '../components/BookMetadataDialog';
 import { BrandMark } from '../components/BookCover';
-import { Modal } from '../components/ui';
+import { Modal, ShowMore } from '../components/ui';
 import {
   CollectionsManagerDialog,
   QueueDialog,
@@ -17,6 +17,8 @@ import {
 import type { LibrarySortKey } from '../types';
 
 type FilterKey = 'all' | 'reading' | 'listening' | 'finished';
+
+const LIBRARY_PAGE_SIZE = 48;
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'all', label: 'All' },
@@ -48,6 +50,7 @@ export function LibraryPage() {
   >(null);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(LIBRARY_PAGE_SIZE);
 
   useEffect(() => {
     if (searchParams.get('collections') === '1') setCollectionsOpen(true);
@@ -101,6 +104,21 @@ export function LibraryPage() {
     }
     return list;
   }, [documents, libraryPrefs, filter, urlQuery, activeCollectionIds, activeTag]);
+
+  useEffect(() => {
+    setVisibleCount(LIBRARY_PAGE_SIZE);
+  }, [
+    documents.length,
+    libraryPrefs.sort,
+    libraryPrefs.filter,
+    libraryPrefs.collectionId,
+    activeTag,
+    filter,
+    urlQuery,
+    view,
+  ]);
+
+  const visiblePage = visibleBooks.slice(0, visibleCount);
 
   const hasActiveFilters =
     urlQuery.trim().length > 0 ||
@@ -297,7 +315,7 @@ export function LibraryPage() {
             </div>
           ) : null}
 
-          <div className="library-meta-line">
+          <div className="library-meta-line" aria-live="polite">
             <span>
               {hasActiveFilters
                 ? `${visibleBooks.length} of ${documents.length} documents`
@@ -332,29 +350,53 @@ export function LibraryPage() {
               </div>
             </div>
           ) : view === 'grid' ? (
-            <div className="book-grid">
-              {visibleBooks.map((book) => (
-                <BookCard
-                  key={book.id}
-                  book={book}
-                  onEdit={setEditingBook}
-                  onDelete={setDeletingDocument}
-                />
-              ))}
-            </div>
+            <>
+              <div className="book-grid">
+                {visiblePage.map((book) => (
+                  <BookCard
+                    key={book.id}
+                    book={book}
+                    onEdit={setEditingBook}
+                    onDelete={setDeletingDocument}
+                  />
+                ))}
+              </div>
+              <ShowMore
+                shown={visiblePage.length}
+                total={visibleBooks.length}
+                noun={visibleBooks.length === 1 ? 'document' : 'documents'}
+                onMore={() =>
+                  setVisibleCount((count) =>
+                    Math.min(visibleBooks.length, count + LIBRARY_PAGE_SIZE),
+                  )
+                }
+              />
+            </>
           ) : (
-            <div className="book-list library-list" role="list">
-              {visibleBooks.map((book, index) => (
-                <BookRow
-                  key={book.id}
-                  book={book}
-                  index={index}
-                  mode="library"
-                  onEdit={setEditingBook}
-                  onDelete={setDeletingDocument}
-                />
-              ))}
-            </div>
+            <>
+              <div className="book-list library-list" role="list">
+                {visiblePage.map((book, index) => (
+                  <BookRow
+                    key={book.id}
+                    book={book}
+                    index={index}
+                    mode="library"
+                    onEdit={setEditingBook}
+                    onDelete={setDeletingDocument}
+                  />
+                ))}
+              </div>
+              <ShowMore
+                shown={visiblePage.length}
+                total={visibleBooks.length}
+                noun={visibleBooks.length === 1 ? 'document' : 'documents'}
+                onMore={() =>
+                  setVisibleCount((count) =>
+                    Math.min(visibleBooks.length, count + LIBRARY_PAGE_SIZE),
+                  )
+                }
+              />
+            </>
           )}
         </>
       )}

@@ -14,6 +14,7 @@ import {
 } from './status';
 import {
   ensureWebSearchIndex,
+  flushWebSearchIndex,
   resetWebSearchIndexForTests,
   webClearSearchIndex,
   webIndexDocument,
@@ -154,6 +155,12 @@ export async function clearSearchIndex(): Promise<void> {
 /** Kick off a rebuild without blocking the current UI flow. */
 export function requestSearchIndexRebuild(): void {
   void rebuildIndex();
+}
+
+/** Waits for the debounced search-index checkpoint to reach storage. */
+export async function flushSearchIndex(): Promise<void> {
+  if (isTauriRuntime()) return;
+  await flushWebSearchIndex();
 }
 
 export function resetSearchIndexForTests(): void {

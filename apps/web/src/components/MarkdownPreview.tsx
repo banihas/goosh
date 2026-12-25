@@ -129,6 +129,9 @@ function anchorExists(
   if (!token.heading && !token.blockId) return true;
   if (!target) return false;
   if (target.format !== 'markdown') return true;
+  // Library state is metadata-only; without the target body we cannot verify
+  // the anchor, so avoid a false "missing anchor" warning.
+  if (target.content === undefined) return true;
   return resolveWikilinkAnchorInMarkdown(
     target.content ?? '',
     { heading: token.heading, blockId: token.blockId },

@@ -35,6 +35,7 @@ import {
   type StudyReviewCard,
   type StudyReviewEvent,
 } from './study/srs';
+import { documentMetadataFromDocument } from './documentMetadata';
 import type {
   RetrievalChunk,
   RetrievalMeta,
@@ -42,10 +43,13 @@ import type {
 } from './retrieval/types';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 8;
+export const DB_VERSION = 9;
+
+export { documentMetadataFromDocument } from './documentMetadata';
 
 interface GooshDbSchema extends DBSchema {
   documents: { key: string; value: Document };
+  documentMeta: { key: string; value: Document };
   chapters: {
     key: string;
     value: StoredChapter;
@@ -283,6 +287,28 @@ function createV8Stores(db: IDBPDatabase<GooshDbSchema>): void {
   }
 }
 
+/**
+ * v8 → v9: lightweight document metadata rows so library/sidebar/search/
+ * knowledge/retrieval startup never loads every note body or PDF byte buffer.
+ * The `documents` store stays the source of truth; rows are backfilled from it
+ * inside the same atomic upgrade transaction.
+ */
+function createV9Stores(db: IDBPDatabase<GooshDbSchema>): void {
+  if (!db.objectStoreNames.contains('documentMeta')) {
+    db.createObjectStore('documentMeta', { keyPath: 'id' });
+  }
+}
+
+async function backfillDocumentMeta(
+  tx: IDBPTransaction<GooshDbSchema, StoreNames<GooshDbSchema>[], 'versionchange'>,
+): Promise<void> {
+  const documents = await tx.objectStore('documents').getAll();
+  const metaStore = tx.objectStore('documentMeta');
+  for (const document of documents) {
+    void metaStore.put(documentMetadataFromDocument(document));
+  }
+}
+
 function migrateDocumentId(row: LegacyRow): LegacyRow {
   if (!('bookId' in row)) return row;
   const { bookId, ...rest } = row;
@@ -438,11 +464,15 @@ export function openGooshDb(): Promise<GooshDb> {
           await migrateToV5(db, tx);
           createV7Stores(db);
           createV8Stores(db);
-          return;
+        } else {
+          createV5Stores(db);
+          createV7Stores(db);
+          createV8Stores(db);
         }
-        createV5Stores(db);
-        createV7Stores(db);
-        createV8Stores(db);
+        createV9Stores(db);
+        if (oldVersion > 0 && oldVersion < 9) {
+          await backfillDocumentMeta(tx);
+        }
       },
     });
   }
@@ -474,6 +504,20 @@ export async function listDocuments(): Promise<Document[]> {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/**
+ * Lists live document metadata without reading note bodies or PDF bytes.
+ * Library, sidebar, and derived-index startup checks use this path; callers
+ * that need source content use `getDocument` or `listDocuments`.
+ */
+export async function listDocumentMetadata(): Promise<Document[]> {
+  if (isTauriRuntime()) { return tauriDb.listDocumentMetadata(); }
+  const db = await openGooshDb();
+  const documents = await db.getAll('documentMeta');
+  return documents
+    .filter((book) => (book.deletedAt ?? null) === null)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
 /** Includes tombstone rows waiting to be pushed to sync. */
 export async function listDocumentsIncludingDeleted(): Promise<Document[]> {
   if (isTauriRuntime()) { return tauriDb.listDocumentsIncludingDeleted(); }
@@ -491,7 +535,13 @@ export async function getDocument(id: string): Promise<Document | undefined> {
 export async function putDocument(book: Document): Promise<void> {
   if (isTauriRuntime()) { await tauriDb.putDocument(book); return; }
   const db = await openGooshDb();
-  await db.put('documents', book);
+  const tx = db.transaction(['documents', 'documentMeta'], 'readwrite');
+  const writes = [
+    tx.objectStore('documents').put(book),
+    tx.objectStore('documentMeta').put(documentMetadataFromDocument(book)),
+  ];
+  await Promise.all(writes);
+  await tx.done;
 }
 
 export async function putDocumentDetails(
@@ -501,8 +551,12 @@ export async function putDocumentDetails(
 ): Promise<void> {
   if (isTauriRuntime()) { await tauriDb.putDocumentDetails(book, chapters, figures); return; }
   const db = await openGooshDb();
-  const tx = db.transaction(['documents', 'chapters', 'figures'], 'readwrite');
+  const tx = db.transaction(
+    ['documents', 'documentMeta', 'chapters', 'figures'],
+    'readwrite',
+  );
   const bookStore = tx.objectStore('documents');
+  const metaStore = tx.objectStore('documentMeta');
   const chapterStore = tx.objectStore('chapters');
   const figureStore = tx.objectStore('figures');
   const existingChapters = await chapterStore
@@ -514,7 +568,10 @@ export async function putDocumentDetails(
   // Queue every write before awaiting so IndexedDB handles them in one
   // pipelined transaction instead of one microtask round-trip per row.
   // Old derived rows are deleted first so note edits do not leave stale chapters.
-  const writes: Array<Promise<unknown>> = [bookStore.put(book)];
+  const writes: Array<Promise<unknown>> = [
+    bookStore.put(book),
+    metaStore.put(documentMetadataFromDocument(book)),
+  ];
   for (const row of existingChapters) writes.push(chapterStore.delete(row.id));
   for (const row of existingFigures) writes.push(figureStore.delete(row.id));
   for (const chapter of chapters) writes.push(chapterStore.put(chapter));
@@ -658,6 +715,7 @@ export async function deleteDocumentCascade(
   const tx = db.transaction(
     [
       'documents',
+      'documentMeta',
       'chapters',
       'figures',
       'positions',
@@ -689,6 +747,7 @@ export async function deleteDocumentCascade(
     .index('byDocument')
     .getAll(documentId);
   await tx.objectStore('documents').delete(documentId);
+  await tx.objectStore('documentMeta').delete(documentId);
   for (const row of chapters) await tx.objectStore('chapters').delete(row.id);
   for (const row of figures) await tx.objectStore('figures').delete(row.id);
   for (const row of positions) await tx.objectStore('positions').delete(row.id);
@@ -727,6 +786,7 @@ export async function restoreDocumentSnapshot(
   const tx = db.transaction(
     [
       'documents',
+      'documentMeta',
       'chapters',
       'figures',
       'positions',
@@ -739,11 +799,15 @@ export async function restoreDocumentSnapshot(
     ],
     'readwrite',
   );
-  await tx.objectStore('documents').put({
+  const restoredDocument = {
     ...snapshot.document,
     deletedAt: null,
     dirty: true,
-  });
+  };
+  await tx.objectStore('documents').put(restoredDocument);
+  await tx
+    .objectStore('documentMeta')
+    .put(documentMetadataFromDocument(restoredDocument));
   for (const row of snapshot.chapters) await tx.objectStore('chapters').put(row);
   for (const row of snapshot.figures) await tx.objectStore('figures').put(row);
   for (const row of snapshot.positions) await tx.objectStore('positions').put(row);
@@ -1252,6 +1316,7 @@ export async function removeAllLocalData(): Promise<void> {
   const tx = db.transaction(
     [
       'documents',
+      'documentMeta',
       'chapters',
       'figures',
       'positions',
@@ -1281,6 +1346,7 @@ export async function removeAllLocalData(): Promise<void> {
   );
   for (const name of [
     'documents',
+    'documentMeta',
     'chapters',
     'figures',
     'positions',

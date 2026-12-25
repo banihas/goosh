@@ -350,12 +350,13 @@ python3 -m http.server -d site 8000
 - **Local by default:** no account is required and there is no telemetry. Fonts,
   icons, PDF.js workers, OCR assets, and the PWA shell are served locally.
 - **Local storage and compatibility:** the browser uses IndexedDB database
-  `goosh-web` (v6, migrating v4 libraries in place to the unified `documents`
-  store with `documentId` anchors and v5 libraries to add the persisted local
-  search index); the desktop app uses SQLite
-  `goosh.sqlite3` under the app data directory with versioned migrations. Storage
-  keys and database names are kept stable so existing saved libraries,
-  annotations, and notes keep working.
+  `goosh-web` (v9, migrating v4 libraries in place to the unified `documents`
+  store with `documentId` anchors, v5–v8 derived search/knowledge/retrieval
+  stores, and v9's lightweight `documentMeta` listing rows backfilled from
+  existing documents); the desktop app uses SQLite `goosh.sqlite3` under the
+  app data directory with versioned migrations. Storage keys and database names
+  are kept stable so existing saved libraries, annotations, and notes keep
+  working.
 - **Bring your own keys:** cloud TTS keys are entered in Settings → Narration and
   stored in the OS keychain on desktop, encrypted with AES-GCM using a per-device
   key in the browser (or an obfuscated local fallback where WebCrypto is
@@ -448,6 +449,12 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
   storage, native TTS contract, prerequisites, and macOS/Windows build steps.
 - [`crates/goosh-core/README.md`](crates/goosh-core/README.md) — core modules,
   parity fixtures, WASM build, and benchmarks.
+- [`docs/accessibility.md`](docs/accessibility.md) — WCAG 2.2 AA approach,
+  automated axe/contrast coverage, Phase 9c fixes, manual keyboard/200% zoom/
+  screen-reader checklist, and known limitations.
+- [`docs/performance.md`](docs/performance.md) — reproducible 10k-document scale
+  benchmark methodology, before/after measurements, targets, desktop FTS5
+  numbers, and known limits.
 - [`docs/extension.md`](docs/extension.md) — Goosh Web Clipper extension
   (permissions/privacy, clip modes, payload format, caps and bounded inflate,
   Save to Goosh fragment flow, Download/Copy fallbacks, `/import` review and

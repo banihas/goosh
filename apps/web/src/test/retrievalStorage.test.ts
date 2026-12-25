@@ -53,9 +53,9 @@ describe('retrieval index storage', () => {
     await v7.put('graphMeta', { key: 'meta', value: { version: 1 } });
     v7.close();
 
-    expect(DB_VERSION).toBe(8);
+    expect(DB_VERSION).toBe(9);
     const db = await openGooshDb();
-    expect(db.version).toBe(8);
+    expect(db.version).toBe(9);
     for (const store of [
       'documents',
       'chapters',

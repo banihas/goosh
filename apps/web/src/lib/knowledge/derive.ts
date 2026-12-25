@@ -13,6 +13,7 @@ import type {
   StoredChapter,
 } from '../../types';
 import { fnv1a32 } from '../hash';
+import { documentContentDigest } from '../documentMetadata';
 import {
   deriveNoteChapterLayout,
   type NoteBlockSpan,
@@ -356,6 +357,7 @@ export function documentSignature(
     Document,
     | 'title'
     | 'content'
+    | 'contentDigest'
     | 'contentHash'
     | 'updatedAt'
     | 'tags'
@@ -363,9 +365,11 @@ export function documentSignature(
     | 'sourceRefs'
   >,
 ): string {
+  const contentKey =
+    document.contentDigest ?? documentContentDigest(document.content);
   const base = [
     document.title,
-    document.content ?? '',
+    contentKey,
     (document.tags ?? []).join('\u0001'),
     (document.aliases ?? []).join('\u0001'),
     JSON.stringify(document.sourceRefs ?? []),

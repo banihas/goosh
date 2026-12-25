@@ -197,11 +197,18 @@ export const RoomReader = forwardRef<RoomReaderHandle, RoomReaderProps>(
     const scrollToPercent = useCallback((percent: number, smooth = true) => {
       const container = scrollRef.current;
       if (!container) return;
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
       const target = Math.round((Math.min(100, Math.max(0, percent)) / 100) * maxScroll);
       programmaticUntil.current = Date.now() + 700;
       if (typeof container.scrollTo === 'function') {
-        container.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' });
+        container.scrollTo({
+          top: target,
+          behavior: smooth && !reduced ? 'smooth' : 'auto',
+        });
       } else {
         container.scrollTop = target;
       }

@@ -319,6 +319,12 @@ browser (web/PWA), desktop (Tauri 2, macOS and Windows)
 - The note editor and Markdown preview follow the same commitments: labelled
   controls, focus rings, keyboard access, reduced motion, and responsive
   layouts at narrow and wide widths.
+- Conformance approach, automated axe/contrast coverage, manual checks and
+  known limitations are documented in [`docs/accessibility.md`](docs/accessibility.md).
+- Scale targets and measured 10k-document results (library/sidebar rendering,
+  search, knowledge/retrieval indexes, note save, desktop FTS5) are documented
+  in [`docs/performance.md`](docs/performance.md); this is local benchmark
+  evidence, not a claim about every device.
 
 ## Terminology
 

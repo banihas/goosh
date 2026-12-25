@@ -29,6 +29,7 @@ import {
   getFigures,
 } from './storage';
 import { isTauriRuntime, storeImportedBytes } from './platform';
+import { documentMetadataFromDocument } from './documentMetadata';
 import {
   MAX_REVIEW_EASE,
   MIN_REVIEW_EASE,
@@ -1881,6 +1882,7 @@ export async function restoreBackup(
   const tx = db.transaction(
     [
       'documents',
+      'documentMeta',
       'chapters',
       'figures',
       'positions',
@@ -1895,6 +1897,9 @@ export async function restoreBackup(
     'readwrite',
   );
   const booksStore = tx.objectStore('documents');
+  // The Tauri shim projects metadata from documents on read; only the web
+  // IndexedDB path maintains the separate metadata store.
+  const metaStore = isTauriRuntime() ? null : tx.objectStore('documentMeta');
   const chaptersStore = tx.objectStore('chapters');
   const figuresStore = tx.objectStore('figures');
   const positionsStore = tx.objectStore('positions');
@@ -1973,6 +1978,7 @@ export async function restoreBackup(
           : {}),
       };
       await booksStore.put(updated);
+      if (metaStore) await metaStore.put(documentMetadataFromDocument(updated));
       existingById.set(updated.id, updated);
       existingByHash.set(updated.contentHash, updated);
       localIdByBackupId.set(backupDocument.id, updated.id);
@@ -2035,6 +2041,7 @@ export async function restoreBackup(
           : {}),
       };
       await booksStore.put(created);
+      if (metaStore) await metaStore.put(documentMetadataFromDocument(created));
       existingById.set(created.id, created);
       existingByHash.set(created.contentHash, created);
       localIdByBackupId.set(backupDocument.id, created.id);

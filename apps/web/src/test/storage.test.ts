@@ -148,9 +148,10 @@ describe('versioned IndexedDB schema', () => {
   it('creates every object store with the current version', async () => {
     const db = await openGooshDb();
     expect(db.version).toBe(DB_VERSION);
-    expect(DB_VERSION).toBe(8);
+    expect(DB_VERSION).toBe(9);
     const stores = [
       'documents',
+      'documentMeta',
       'chapters',
       'figures',
       'positions',

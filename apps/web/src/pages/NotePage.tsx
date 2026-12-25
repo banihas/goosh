@@ -12,7 +12,7 @@ import {
   deriveNoteTitle,
   noteSourceHref,
 } from '../lib/notes';
-import { getChapters } from '../lib/storage';
+import { getChapters, getDocument } from '../lib/storage';
 import { normalizeKnowledgeKey } from '../lib/knowledge/normalize';
 import { inlineTagsForDocument } from '../lib/knowledge/tags';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -59,8 +59,44 @@ export function NotePage() {
   const previewPaneRef = useRef<HTMLElement>(null);
   const [anchorNotice, setAnchorNotice] = useState<string | null>(null);
   const noteDocument = documents.find((item) => item.id === documentId) ?? null;
+  const [loadedNote, setLoadedNote] = useState<Document | null>(null);
+  const metadataNoteId = noteDocument?.id;
+  const metadataNoteFormat = noteDocument?.format;
+  const metadataNoteUpdatedAt = noteDocument?.updatedAt;
+  const metadataNoteHasContent = noteDocument?.content !== undefined;
+
+  useEffect(() => {
+    if (!metadataNoteId || metadataNoteFormat !== 'markdown') {
+      setLoadedNote(null);
+      return;
+    }
+    if (metadataNoteHasContent && noteDocument) {
+      setLoadedNote(noteDocument);
+      return;
+    }
+    let cancelled = false;
+    void getDocument(metadataNoteId).then((full) => {
+      if (!cancelled) setLoadedNote(full ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    metadataNoteId,
+    metadataNoteFormat,
+    metadataNoteUpdatedAt,
+    metadataNoteHasContent,
+    noteDocument,
+  ]);
+
   const note: Document | null =
-    noteDocument && noteDocument.format === 'markdown' ? noteDocument : null;
+    noteDocument && noteDocument.format === 'markdown'
+      ? noteDocument.content !== undefined
+        ? noteDocument
+        : loadedNote && loadedNote.id === noteDocument.id
+          ? loadedNote
+          : null
+      : null;
 
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
@@ -350,6 +386,17 @@ export function NotePage() {
   }
 
   if (!note) {
+    if (noteDocument.format === 'markdown') {
+      return (
+        <div className="page note-page">
+          <div className="empty-state" role="status" aria-live="polite">
+            <Icon name="note" size={28} />
+            <h1>Opening note…</h1>
+            <p>Loading the note from this device.</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="page note-page">
         <div className="empty-state">

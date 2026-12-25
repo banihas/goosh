@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
 import type { Document } from '../types';
 import { useAppStore } from '../state/store';
@@ -181,7 +188,9 @@ function estimatedExport(selectedDocs: Document[]): { assets: number; bytes: num
   for (const document of selectedDocs) {
     if (document.format === 'markdown') {
       const content = document.content ?? '';
-      bytes += content.length * 2 + 700;
+      const contentLength =
+        document.content !== undefined ? content.length : Math.max(0, document.sizeBytes ?? 0);
+      bytes += contentLength * 2 + 700;
       const dataImages = content.match(/!\[[^\]]*\]\(data:image\/[^)]+\)/g) ?? [];
       assets += dataImages.length;
       for (const match of dataImages) bytes += Math.round(match.length * 0.75);
@@ -1047,13 +1056,34 @@ export function PublishPage() {
         </div>
       </section>
 
-      <div className="publish-tabs" role="tablist" aria-label="Publishing options">
+      <div
+        className="publish-tabs"
+        role="tablist"
+        aria-label="Publishing options"
+        onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+          const tabs = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+          );
+          const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
+          if (index < 0) return;
+          let nextIndex = index;
+          if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+          else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          tabs[nextIndex].focus();
+          tabs[nextIndex].click();
+        }}
+      >
         <button
           type="button"
           role="tab"
           id="publish-tab-static"
           aria-selected={tab === 'static'}
           aria-controls="publish-panel-content"
+          tabIndex={tab === 'static' ? 0 : -1}
           className={`publish-tab${tab === 'static' ? ' is-active' : ''}`}
           onClick={() => setTab('static')}
         >
@@ -1065,6 +1095,7 @@ export function PublishPage() {
           id="publish-tab-hosted"
           aria-selected={tab === 'hosted'}
           aria-controls="publish-panel-content"
+          tabIndex={tab === 'hosted' ? 0 : -1}
           className={`publish-tab${tab === 'hosted' ? ' is-active' : ''}`}
           onClick={() => setTab('hosted')}
         >

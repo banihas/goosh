@@ -31,7 +31,7 @@ import {
   type ReaderEntry,
 } from '../lib/readerLayout';
 import { pdfjsLib } from '../lib/pdf';
-import { positionId } from '../lib/storage';
+import { getDocument, positionId } from '../lib/storage';
 import { isTauriRuntime, loadStoredPdf } from '../lib/platform';
 import { ReaderParagraph } from '../components/ReaderParagraph';
 import { TextDocumentReader } from '../components/TextDocumentReader';
@@ -796,8 +796,9 @@ function PdfReaderPage() {
     };
     const openDocument = async () => {
       let data: Uint8Array;
+      let bytes = book.pdfBytes;
       const hasLocalBytes =
-        book.pdfBytes instanceof ArrayBuffer && book.pdfBytes.byteLength > 0;
+        bytes instanceof ArrayBuffer && bytes.byteLength > 0;
       if (isTauriRuntime() && !hasLocalBytes && book.hasLocalPdf !== false) {
         try {
           data = new Uint8Array(await loadStoredPdf(book.id));
@@ -805,8 +806,22 @@ function PdfReaderPage() {
           fail();
           return;
         }
+      } else if (!hasLocalBytes && !isTauriRuntime()) {
+        try {
+          const full = await getDocument(book.id);
+          if (full?.pdfBytes instanceof ArrayBuffer && full.pdfBytes.byteLength > 0) {
+            bytes = full.pdfBytes;
+          }
+        } catch {
+          // Fall through to the extracted-text-only state below.
+        }
+        if (cancelled) return;
+        data =
+          bytes instanceof ArrayBuffer && bytes.byteLength > 0
+            ? new Uint8Array(bytes.slice(0))
+            : new Uint8Array(0);
       } else if (hasLocalBytes) {
-        data = new Uint8Array(book.pdfBytes.slice(0));
+        data = new Uint8Array(bytes.slice(0));
       } else {
         data = new Uint8Array(0);
       }

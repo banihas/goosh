@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { Document } from '../types';
 import { useAppStore } from '../state/store';
 import { BookCover } from './BookCover';
 import { Icon, type IconName } from './Icons';
-import { ActionMenu, type MenuAction } from './ui';
+import { ActionMenu, ShowMore, type MenuAction } from './ui';
 import { BookMetadataDialog } from './BookMetadataDialog';
 import { askNavigationVisible } from '../lib/rag/citations';
 import { formatLabel, isNoteDocument } from '../lib/notes';
 import { Modal } from './ui';
+
+const SIDEBAR_PAGE_SIZE = 40;
 
 interface NavItem {
   to: string;
@@ -40,6 +42,7 @@ export function Sidebar({
 
   const [editingBook, setEditingBook] = useState<Document | null>(null);
   const [deletingDocument, setDeletingDocument] = useState<Document | null>(null);
+  const [visibleCount, setVisibleCount] = useState(SIDEBAR_PAGE_SIZE);
 
   const params = new URLSearchParams(location.search);
   const collectionsRoute =
@@ -148,6 +151,12 @@ export function Sidebar({
       ),
     [documents],
   );
+
+  useEffect(() => {
+    setVisibleCount(SIDEBAR_PAGE_SIZE);
+  }, [documents.length, activeDocumentId]);
+
+  const visibleBooksPage = visibleBooks.slice(0, visibleCount);
 
   const actionsFor = (book: Document): MenuAction[] => {
     const percent = Math.round(book.progressPercent);
@@ -379,17 +388,27 @@ export function Sidebar({
 
       <div
         className="sidebar-list"
-        role="list"
-        aria-label="Documents in your library"
+        role={visibleBooks.length > 0 ? 'list' : undefined}
+        aria-label={visibleBooks.length > 0 ? 'Documents in your library' : undefined}
       >
         {visibleBooks.length === 0 ? (
           <p className="sidebar-empty">
             Your library is empty. Import a file or create a note to start.
           </p>
         ) : (
-          visibleBooks.map(renderRow)
+          visibleBooksPage.map(renderRow)
         )}
       </div>
+      <ShowMore
+        shown={visibleBooksPage.length}
+        total={visibleBooks.length}
+        noun={visibleBooks.length === 1 ? 'document' : 'documents'}
+        onMore={() =>
+          setVisibleCount((count) =>
+            Math.min(visibleBooks.length, count + SIDEBAR_PAGE_SIZE),
+          )
+        }
+      />
 
       <BookMetadataDialog
         book={editingBook}

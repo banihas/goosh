@@ -59,29 +59,78 @@ export function Modal({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
+    if (open) {
+      if (!dialog.open) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute('open', '');
+        }
+      }
       const target =
         dialog.querySelector<HTMLElement>('[data-autofocus]') ??
-        dialog.querySelector<HTMLElement>(
-          'input, select, textarea, button',
-        );
+        dialog.querySelector<HTMLElement>('input, select, textarea') ??
+        dialog.querySelector<HTMLElement>('.modal-actions button') ??
+        dialog.querySelector<HTMLElement>('button');
       target?.focus();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (dialog.open) {
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
     }
+    if (!open) {
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous && previous.isConnected) previous.focus();
+    }
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.tabIndex >= 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   return (
     <dialog
       ref={ref}
       className="modal"
+      aria-modal="true"
       aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClose={() => {
         if (open) onClose();
       }}
@@ -89,7 +138,7 @@ export function Modal({
       {open ? (
         <div className="modal-card">
           <div className="modal-head">
-            <h1 id={titleId}>{title}</h1>
+            <h2 id={titleId}>{title}</h2>
             <button
               type="button"
               className="icon-btn"
@@ -103,6 +152,29 @@ export function Modal({
         </div>
       ) : null}
     </dialog>
+  );
+}
+
+/** "Load more" control shared by paginated document lists. */
+export function ShowMore({
+  shown,
+  total,
+  onMore,
+  noun = 'documents',
+}: {
+  shown: number;
+  total: number;
+  onMore: () => void;
+  noun?: string;
+}) {
+  if (shown >= total) return null;
+  const remaining = total - shown;
+  return (
+    <div className="show-more-row">
+      <button type="button" className="btn btn-tonal btn-sm" onClick={onMore}>
+        Show more {noun} ({remaining} remaining)
+      </button>
+    </div>
   );
 }
 

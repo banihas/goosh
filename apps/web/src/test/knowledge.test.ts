@@ -446,6 +446,7 @@ describe('links, backlinks, rename and extracts through the store', () => {
 
     // Rename the target: inbound links rewrite, labels/anchors and code stay intact.
     await store.saveNote(targetId, { title: 'Renamed Note' });
+    await flushKnowledgeUpdates();
     const sourceAfter = await getDocument(sourceId);
     expect(sourceAfter?.content).toContain('[[Renamed Note]]');
     expect(sourceAfter?.content).toContain('[[Renamed Note|Alias Label]]');
@@ -522,6 +523,7 @@ describe('links, backlinks, rename and extracts through the store', () => {
       'Source PDF',
     );
     await store.saveNote(mentionSourceId, { content: mentionContent.content });
+    await flushKnowledgeUpdates();
     expect(
       (await getLinks(mentionSourceId)).some(
         (link) => link.targetDocumentId === 'pdf-1' && link.kind === 'wikilink',
@@ -550,6 +552,7 @@ describe('links, backlinks, rename and extracts through the store', () => {
       targetNoteId: noteId,
     });
     expect(citation).toBe(noteId);
+    await flushKnowledgeUpdates();
     const backlinks = await getBacklinks('pdf-1');
     const extract = backlinks.find((link) => link.kind === 'extract');
     expect(extract).toMatchObject({
@@ -607,6 +610,7 @@ describe('inline tag indexing and search', () => {
     await store.saveNote(noteId, {
       content: '# Tagged Note\n\nRemoved the old tags.',
     });
+    await flushKnowledgeUpdates();
     await rebuildIndex();
     expect((await searchLibrary('tag:inline-research')).items).toHaveLength(0);
     expect((await listTags()).some((tag) => tag.id === 'inline-research')).toBe(false);
@@ -894,7 +898,7 @@ describe('storage migrations, parity and restore rebuild', () => {
     v6.close();
 
     const db = await openGooshDb();
-    expect(db.version).toBe(8);
+    expect(db.version).toBe(9);
     expect((await getDocument('legacy-v6'))?.title).toBe('Preserved v6 Note');
     expect((await getChapters('legacy-v6'))[0].title).toBe('Preserved chapter');
     for (const store of [

@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import {
@@ -91,6 +97,7 @@ export function CommandPalette({
   const [selected, setSelected] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -654,14 +661,26 @@ export function CommandPalette({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      if (typeof dialog.showModal === 'function') dialog.showModal();
-      else dialog.setAttribute('open', '');
+    if (open) {
+      if (!dialog) return;
+      if (!dialog.open) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+      }
       requestAnimationFrame(() => inputRef.current?.focus());
-    } else if (!open && dialog.open) {
-      dialog.close();
+      return;
     }
+    if (dialog?.open) {
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+    }
+    const previous = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (previous && previous.isConnected) previous.focus();
   }, [open]);
 
   useEffect(() => {
@@ -691,6 +710,36 @@ export function CommandPalette({
           event.preventDefault();
           onClose();
         }}
+        onKeyDown={(event: ReactKeyboardEvent<HTMLDialogElement>) => {
+          if (event.key !== 'Tab') return;
+          const dialog = dialogRef.current;
+          if (!dialog) return;
+          const focusable = Array.from(
+            dialog.querySelectorAll<HTMLElement>(
+              'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((element) => element.tabIndex >= 0);
+          if (focusable.length === 0) {
+            event.preventDefault();
+            return;
+          }
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          const active = document.activeElement;
+          if (
+            event.shiftKey &&
+            (active === first || !dialog.contains(active))
+          ) {
+            event.preventDefault();
+            last.focus();
+          } else if (
+            !event.shiftKey &&
+            (active === last || !dialog.contains(active))
+          ) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
         onClick={(event) => {
           if (event.target === dialogRef.current) onClose();
         }}
@@ -705,7 +754,14 @@ export function CommandPalette({
               className="palette-input"
               type="search"
               value={query}
+              role="combobox"
               aria-label="Search commands"
+              aria-expanded="true"
+              aria-controls="palette-listbox"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                filtered[selected] ? `palette-option-${selected}` : undefined
+              }
               placeholder="Go to, read, library, help…"
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -731,10 +787,16 @@ export function CommandPalette({
                 } else if (event.key === 'Enter') {
                   event.preventDefault();
                   runCommand(filtered[selected]);
-                } else if (event.key === 'Escape') {
-                  event.preventDefault();
-                  onClose();
-                }
+                 } else if (event.key === 'Home') {
+                   event.preventDefault();
+                   setSelected(0);
+                 } else if (event.key === 'End') {
+                   event.preventDefault();
+                   setSelected(filtered.length - 1);
+                 } else if (event.key === 'Escape') {
+                   event.preventDefault();
+                   onClose();
+                 }
               }}
             />
             <button
@@ -746,7 +808,14 @@ export function CommandPalette({
               <Icon name="close" size={18} />
             </button>
           </div>
-          <div className="palette-list" ref={listRef}>
+          <div
+            className="palette-list"
+            ref={listRef}
+            id="palette-listbox"
+            role={filtered.length > 0 ? 'listbox' : undefined}
+            aria-label={filtered.length > 0 ? 'Commands' : undefined}
+            tabIndex={-1}
+          >
             {filtered.length === 0 ? (
               <div className="palette-empty">
                 <strong>No commands match “{query}”</strong>
@@ -760,12 +829,17 @@ export function CommandPalette({
                 const showHeader = command.group !== lastGroup;
                 lastGroup = command.group;
                 return (
-                  <div key={command.id}>
+                  <div key={command.id} role="presentation">
                     {showHeader ? (
-                      <div className="palette-group-label">{command.group}</div>
+                      <div className="palette-group-label" role="presentation">
+                        {command.group}
+                      </div>
                     ) : null}
                     <button
                       type="button"
+                      id={`palette-option-${index}`}
+                      role="option"
+                      tabIndex={-1}
                       className={`palette-row ${index === selected ? 'is-selected' : ''}`}
                       aria-selected={index === selected}
                       onMouseEnter={() => setSelected(index)}

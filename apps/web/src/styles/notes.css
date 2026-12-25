@@ -678,7 +678,7 @@
 .backlink-match {
   padding: 0 2px;
   border-radius: 3px;
-  background: var(--highlight-amber);
+  background: color-mix(in srgb, var(--highlight-amber) 30%, var(--panel));
   color: var(--text);
 }
 

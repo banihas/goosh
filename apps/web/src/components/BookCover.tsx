@@ -29,7 +29,7 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-function monogram(title: string): string {
+export function coverMonogram(title: string): string {
   const words = title.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return 'G';
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
@@ -72,7 +72,7 @@ export function BookCover({
           aria-hidden="true"
         >
           <span className="bookplate-ribbon" />
-          <span className="bookplate-monogram">{monogram(title)}</span>
+          <span className="bookplate-monogram">{coverMonogram(title)}</span>
           <span className="bookplate-rule" />
           <span className="bookplate-title">{title}</span>
           <span className="bookplate-author">{author}</span>

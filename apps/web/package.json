@@ -10,10 +10,10 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "vendor:runtimes": "node scripts/vendor-study-runtimes.mjs"
+    "vendor:runtimes": "node scripts/vendor-study-runtimes.mjs",
+    "benchmark:scale": "node scripts/benchmark-scale.mjs"
   },
   "dependencies": {
-    "@goosh/clip-format": "workspace:*",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-go": "^6.0.1",
     "@codemirror/lang-javascript": "^6.2.5",
@@ -23,6 +23,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.4",
+    "@goosh/clip-format": "workspace:*",
     "@huggingface/transformers": "4.3.2",
     "@lezer/highlight": "^1.2.5",
     "@mozilla/readability": "^0.6.0",
@@ -58,6 +59,7 @@
     "@types/react-dom": "^18.3.1",
     "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "axe-core": "4.14.1",
     "fake-indexeddb": "^6.0.0",
     "jsdom": "^25.0.1",
     "pyodide": "314.0.8",

@@ -7,8 +7,10 @@ import type {
 } from '../../types';
 import {
   getChapters,
+  getDocument,
   listCollectionDocuments,
   listCollections,
+  listDocumentMetadata,
   listDocuments,
 } from '../storage';
 import { effectiveDocumentTags } from '../knowledge/tags';
@@ -54,6 +56,9 @@ import {
 
 export interface RetrievalDocumentSource {
   listDocuments(): Promise<Document[]>;
+  /** Lightweight metadata listing; falls back to `listDocuments`. */
+  listDocumentMetadata?(): Promise<Document[]>;
+  getDocument?(documentId: string): Promise<Document | undefined>;
   getChapters(documentId: string): Promise<StoredChapter[]>;
   listCollections(): Promise<Collection[]>;
   listCollectionDocuments(): Promise<CollectionDocument[]>;
@@ -61,6 +66,8 @@ export interface RetrievalDocumentSource {
 
 const DEFAULT_SOURCE: RetrievalDocumentSource = {
   listDocuments: () => listDocuments(),
+  listDocumentMetadata: () => listDocumentMetadata(),
+  getDocument: (documentId) => getDocument(documentId),
   getChapters: (documentId) => getChapters(documentId),
   listCollections: () => listCollections(),
   listCollectionDocuments: () => listCollectionDocuments(),
@@ -450,7 +457,7 @@ export class RetrievalIndexService {
   /** Fresh document metadata (tags, collections) for filters & titles. */
   async getDocumentsMeta(): Promise<RetrievalDocumentMeta[]> {
     const [documents, collections, members] = await Promise.all([
-      this.source.listDocuments(),
+      this.listMetadata(),
       this.source.listCollections().catch(() => [] as Collection[]),
       this.source.listCollectionDocuments().catch(() => [] as CollectionDocument[]),
     ]);
@@ -492,6 +499,20 @@ export class RetrievalIndexService {
   }
 
   /* ---------- Chunk helpers ---------- */
+
+  private async listMetadata(): Promise<Document[]> {
+    return this.source.listDocumentMetadata
+      ? this.source.listDocumentMetadata()
+      : this.source.listDocuments();
+  }
+
+  private async ensureFullDocument(document: Document): Promise<Document> {
+    if (document.format !== 'markdown' || document.content !== undefined) {
+      return document;
+    }
+    if (!this.source.getDocument) return document;
+    return (await this.source.getDocument(document.id)) ?? document;
+  }
 
   private async buildChunksFor(document: Document): Promise<RetrievalChunk[]> {
     const chapters =
@@ -590,9 +611,7 @@ export class RetrievalIndexService {
       );
     }
 
-    const liveDocuments = (
-      await this.source.listDocuments()
-    )
+    const liveDocuments = (await this.listMetadata())
       .filter((document) => (document.deletedAt ?? null) === null)
       .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -683,14 +702,15 @@ export class RetrievalIndexService {
         else changed = true;
       }
       const finalSignatures = new Map<string, string>();
-      for (const document of liveDocuments) {
-        const signature = retrievalDocumentSignature(document);
-        const known = this.docSignatures.get(document.id);
-        const existingChunks = finalChunksByDocument.get(document.id);
+      for (const metadataDocument of liveDocuments) {
+        const signature = retrievalDocumentSignature(metadataDocument);
+        const known = this.docSignatures.get(metadataDocument.id);
+        const existingChunks = finalChunksByDocument.get(metadataDocument.id);
         if (known === signature && existingChunks !== undefined) {
-          finalSignatures.set(document.id, signature);
+          finalSignatures.set(metadataDocument.id, signature);
           continue;
         }
+        const document = await this.ensureFullDocument(metadataDocument);
         const chunks = await this.buildChunksFor(document);
         finalChunksByDocument.set(document.id, chunks);
         finalSignatures.set(document.id, signature);
@@ -719,7 +739,8 @@ export class RetrievalIndexService {
       return;
     }
 
-    // Fresh install, corruption, or version/model mismatch: rebuild locally.
+    // Fresh install, corruption, or version/model mismatch: rebuild locally
+    // from full source documents (body content is needed to build chunks).
     const wasStored = Boolean(stored && (stored.chunks.length > 0 || stored.meta));
     this.chunksByDocument.clear();
     this.chunkById.clear();
@@ -728,7 +749,10 @@ export class RetrievalIndexService {
     this.embeddedCount = 0;
     this.vectorModel = null;
     this.invalidateAnchors();
-    await this.rebuildChunksInternal(liveDocuments, wasStored);
+    const fullDocuments = (await this.source.listDocuments())
+      .filter((document) => (document.deletedAt ?? null) === null)
+      .sort((a, b) => a.id.localeCompare(b.id));
+    await this.rebuildChunksInternal(fullDocuments, wasStored);
   }
 
   private commitChunkState(
@@ -887,14 +911,16 @@ export class RetrievalIndexService {
   async updateDocument(documentId: string): Promise<void> {
     await this.ensureReady();
     await this.enqueue(async () => {
-      const documents = await this.source.listDocuments();
-      const document = documents.find(
-        (item) => item.id === documentId && (item.deletedAt ?? null) === null,
-      );
-      if (!document) {
+      const fetched = this.source.getDocument
+        ? await this.source.getDocument(documentId)
+        : (await this.source.listDocuments()).find(
+            (item) => item.id === documentId,
+          );
+      if (!fetched || (fetched.deletedAt ?? null) !== null) {
         await this.removeDocumentInternal(documentId);
         return;
       }
+      const document = await this.ensureFullDocument(fetched);
       const signature = retrievalDocumentSignature(document);
       const chunks = await this.buildChunksFor(document);
       const existingChunks = this.chunksByDocument.get(documentId) ?? [];

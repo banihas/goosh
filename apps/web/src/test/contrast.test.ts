@@ -70,6 +70,94 @@ describe('WCAG 2.2 AA contrast audit', () => {
     }
   });
 
+  it('keeps semantic chrome CSS variables at WCAG AA contrast in every theme', () => {
+    const blocks = new Map<string, Record<string, string>>();
+    const pattern =
+      /(:root,\s*\[data-app-theme='rose-pine'\]|\[data-app-theme='rose-pine-moon'\]|\[data-app-theme='rose-pine-dawn'\])\s*\{([\s\S]*?)\n\}/g;
+    for (const match of tokensCss.matchAll(pattern)) {
+      const name = match[1].includes('dawn')
+        ? 'dawn'
+        : match[1].includes('moon')
+          ? 'moon'
+          : 'rose-pine';
+      const variables: Record<string, string> = {};
+      for (const variable of match[2].matchAll(
+        /--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g,
+      )) {
+        variables[variable[1]] = variable[2];
+      }
+      blocks.set(name, variables);
+    }
+    expect([...blocks.keys()].sort()).toEqual(['dawn', 'moon', 'rose-pine']);
+
+    const textPairs: Array<[string, string]> = [
+      ['text', 'bg'],
+      ['text', 'panel'],
+      ['text', 'panel-high'],
+      ['text', 'panel-hover'],
+      ['text', 'selected'],
+      ['muted', 'bg'],
+      ['muted', 'panel'],
+      ['muted', 'panel-high'],
+      ['muted', 'panel-hover'],
+      ['muted', 'selected'],
+      ['muted', 'chip-bg'],
+      ['muted', 'code-bg'],
+      ['accent-text', 'bg'],
+      ['accent-text', 'panel'],
+      ['accent-text', 'panel-high'],
+      ['accent-text', 'panel-hover'],
+      ['accent-text', 'selected'],
+      ['danger', 'panel'],
+      ['danger', 'panel-high'],
+      ['danger', 'selected'],
+      ['danger', 'danger-bg'],
+      ['on-accent', 'accent-fill'],
+      ['warning', 'panel'],
+      ['warning', 'bg'],
+      ['warning', 'panel-high'],
+      ['warning', 'selected'],
+      ['success', 'panel'],
+      ['success', 'bg'],
+      ['success', 'selected'],
+      ['info', 'panel'],
+    ];
+    const nonTextPairs: Array<[string, string]> = [
+      ['focus-ring', 'bg'],
+      ['focus-ring', 'panel'],
+      ['focus-ring', 'panel-high'],
+      ['focus-ring', 'selected'],
+      ['outline', 'bg'],
+      ['outline', 'panel'],
+      ['outline', 'panel-high'],
+      ['outline', 'selected'],
+    ];
+    for (const [theme, variables] of blocks) {
+      for (const [foreground, background] of textPairs) {
+        expect(variables[foreground], `${theme} --${foreground}`).toBeTruthy();
+        expect(variables[background], `${theme} --${background}`).toBeTruthy();
+        const ratio = contrastRatio(
+          variables[foreground],
+          variables[background],
+        );
+        expect(
+          ratio,
+          `${theme} --${foreground} on --${background} is ${ratio.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const [foreground, background] of nonTextPairs) {
+        const ratio = contrastRatio(
+          variables[foreground],
+          variables[background],
+        );
+        expect(
+          ratio,
+          `${theme} --${foreground} on --${background} is ${ratio.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it('parses hex and computes known ratios', () => {
     expect(parseHex('#fff')).toEqual({ r: 255, g: 255, b: 255 });
     expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 1);

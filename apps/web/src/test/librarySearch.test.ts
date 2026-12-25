@@ -29,6 +29,7 @@ vi.mock('../lib/storage', async (importOriginal) => {
   };
 });
 import {
+  flushSearchIndex,
   getSearchIndexStatus,
   indexDocument,
   rebuildIndex,
@@ -255,7 +256,7 @@ describe('web persisted search index', () => {
     await v5.put('documents', makeDoc('v5-doc', 'Preserved v5 Document'));
     v5.close();
     const db = await openGooshDb();
-    expect(db.version).toBe(8);
+    expect(db.version).toBe(9);
     expect(db.objectStoreNames.contains('searchIndex')).toBe(true);
     expect(db.objectStoreNames.contains('links')).toBe(true);
     expect(db.objectStoreNames.contains('graphEntities')).toBe(true);
@@ -540,6 +541,9 @@ describe('web persisted search index', () => {
         [],
       );
       await indexDocument('note-3');
+      // Persistence is debounced; the in-memory index updates immediately and
+      // the checkpoint surfaces the storage failure without throwing.
+      await flushSearchIndex();
       const status = getSearchIndexStatus();
       expect(status.state).toBe('error');
       expect(status.error).toContain('retry');

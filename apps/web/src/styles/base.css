@@ -111,6 +111,13 @@ textarea::placeholder {
   background-clip: content-box;
 }
 
+.show-more-row {
+  display: flex;
+  justify-content: center;
+  flex: none;
+  padding: var(--space-sm) var(--space-md);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -180,6 +187,15 @@ textarea::placeholder {
 }
 
 .btn-tonal:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.btn-secondary {
+  background: var(--panel-high);
+  color: var(--text);
+}
+
+.btn-secondary:hover:not(:disabled) {
   background: var(--panel-hover);
 }
 
@@ -576,7 +592,8 @@ dialog.modal:modal {
   margin-bottom: 16px;
 }
 
-.modal-head h1 {
+.modal-head h1,
+.modal-head h2 {
   font-size: 22px;
 }
 

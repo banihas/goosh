@@ -694,6 +694,14 @@ fn insert_fts_row(conn: &Connection, row: &FtsRow<'_>) -> Result<(), String> {
 /// derived chapter/paragraph content. Safe to call inside a transaction.
 pub fn reindex_document(conn: &Connection, document_id: &str) -> Result<(), String> {
     remove_document(conn, document_id)?;
+    insert_document_search_rows(conn, document_id)
+}
+
+/// Inserts search rows for one document without deleting existing rows first.
+/// Used by the full rebuild after clearing the FTS tables: deleting per
+/// document from the UNINDEXED `document_id` column would scan the growing FTS
+/// table on every step and turn a rebuild into O(n²).
+fn insert_document_search_rows(conn: &Connection, document_id: &str) -> Result<(), String> {
     let raw: Option<(String, Option<i64>)> = conn
         .query_row(
             "SELECT data, deleted_at FROM documents WHERE id = ?1",
@@ -828,7 +836,7 @@ pub fn rebuild_index(conn: &Connection) -> Result<(), String> {
         out
     };
     for id in ids {
-        reindex_document(conn, &id)?;
+        insert_document_search_rows(conn, &id)?;
     }
     write_meta_version(conn)?;
     Ok(())

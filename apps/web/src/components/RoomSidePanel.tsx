@@ -1,4 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import {
+  useMemo,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import type {
   RoomComment,
   RoomHighlight,
@@ -178,11 +183,34 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
 
   return (
     <aside className="room-side" aria-label="Room discussion and highlights">
-      <div className="room-side-tabs" role="tablist" aria-label="Room panels">
+      <div
+        className="room-side-tabs"
+        role="tablist"
+        aria-label="Room panels"
+        onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+          const tabs = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+          );
+          const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
+          if (index < 0) return;
+          let nextIndex = index;
+          if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+          else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          tabs[nextIndex].focus();
+          tabs[nextIndex].click();
+        }}
+      >
         <button
           type="button"
           role="tab"
+          id="room-tab-discussion"
           aria-selected={tab === 'discussion'}
+          aria-controls="room-panel-discussion"
+          tabIndex={tab === 'discussion' ? 0 : -1}
           className={`room-side-tab ${tab === 'discussion' ? 'is-active' : ''}`}
           onClick={() => setTab('discussion')}
         >
@@ -192,7 +220,10 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
         <button
           type="button"
           role="tab"
+          id="room-tab-highlights"
           aria-selected={tab === 'highlights'}
+          aria-controls="room-panel-highlights"
+          tabIndex={tab === 'highlights' ? 0 : -1}
           className={`room-side-tab ${tab === 'highlights' ? 'is-active' : ''}`}
           onClick={() => setTab('highlights')}
         >
@@ -202,7 +233,12 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
       </div>
 
       {tab === 'discussion' ? (
-        <div className="room-side-body" role="tabpanel" aria-label="Discussion">
+        <div
+          className="room-side-body"
+          id="room-panel-discussion"
+          role="tabpanel"
+          aria-labelledby="room-tab-discussion"
+        >
           <p className="room-side-context muted small">
             Discussing: <strong>{activeBlockLabel || 'General'}</strong>
             <button
@@ -371,7 +407,12 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
           </div>
         </div>
       ) : (
-        <div className="room-side-body" role="tabpanel" aria-label="Highlights">
+        <div
+          className="room-side-body"
+          id="room-panel-highlights"
+          role="tabpanel"
+          aria-labelledby="room-tab-highlights"
+        >
           {!canInteract ? (
             <p className="room-readonly-note" role="note">
               View-only access: highlights are visible but can’t be added or removed.

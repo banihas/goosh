@@ -754,13 +754,11 @@ export function ProgressPage() {
             className={`btn ${
               dueCount > 0 ? 'btn-primary' : 'btn-tonal'
             } progress-review-cta`}
-            aria-label={
+            aria-label={`Review due (${dueCount}) — ${
               dueCount > 0
-                ? `Review ${dueCount} due question${
-                    dueCount === 1 ? '' : 's'
-                  }`
+                ? `Review ${dueCount} due question${dueCount === 1 ? '' : 's'}`
                 : 'Open review queue'
-            }
+            }`}
           >
             <Icon name="repeat" size={18} />
             Review due ({dueCount})

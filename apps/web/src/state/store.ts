@@ -43,6 +43,7 @@ import {
   getSetting,
   listBookmarks,
   listDocuments,
+  listDocumentMetadata,
   listCollectionDocuments,
   listCollections,
   listHighlights,
@@ -1082,10 +1083,18 @@ async function rewriteInboundLinksForRename(
   const previous = oldTitle.trim();
   const next = newTitle.trim();
   if (!previous || !next || previous === next) return updated;
-  const candidates = documents.filter(
+  let candidates = documents.filter(
     (document) =>
       document.format === 'markdown' && (document.deletedAt ?? null) === null,
   );
+  if (candidates.some((document) => document.content === undefined)) {
+    // Store listings are metadata-only; wikilink rewrites need note bodies.
+    const fullDocuments = await listDocuments();
+    candidates = fullDocuments.filter(
+      (document) =>
+        document.format === 'markdown' && (document.deletedAt ?? null) === null,
+    );
+  }
   const rewrites = rewriteInboundWikilinks(candidates, previous, next);
   for (const rewrite of rewrites) {
     const existing = candidates.find((document) => document.id === rewrite.documentId);
@@ -1151,7 +1160,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ] = await Promise.all([
         getSetting<Partial<AppSettings> | undefined>('appSettings', undefined),
         getSetting<unknown>('libraryPrefs', undefined),
-        listDocuments(),
+        listDocumentMetadata(),
         listCollections(),
         listCollectionDocuments(),
         listReadingQueue(),
@@ -1949,7 +1958,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async refreshDocuments() {
-    const documents = await listDocuments();
+    const documents = await listDocumentMetadata();
     set({ documents });
     return documents;
   },
@@ -2892,9 +2901,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async saveNote(documentId, patch) {
-    const existing =
+    let existing =
       get().documents.find((item) => item.id === documentId) ??
       (await getDocument(documentId));
+    if (existing && existing.format === 'markdown' && existing.content === undefined) {
+      existing = (await getDocument(documentId)) ?? existing;
+    }
     if (!existing || existing.format !== 'markdown') return;
     const content = patch.content ?? existing.content ?? '';
     const title =
@@ -2920,7 +2932,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       deriveNoteChapters(updated.id, content, title),
       [],
     );
-    await indexDocument(updated.id);
+    // Source content is saved synchronously; derived indexes refresh in the
+    // background so a first edit on a 10k library never waits for index load.
+    void indexDocument(updated.id);
     let finalUpdated = updated;
     const rewrittenDocs = new Map<string, Document>();
     if (existing.title !== title) {
@@ -2936,7 +2950,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const rewrittenSelf = rewritten.get(updated.id);
       if (rewrittenSelf) finalUpdated = rewrittenSelf;
     }
-    await updateDocumentKnowledge(finalUpdated.id);
+    // Graph and retrieval are derived data; refresh them in the background.
+    void updateDocumentKnowledge(finalUpdated.id);
     void updateRetrievalDocument(finalUpdated.id);
     for (const rewrittenId of rewrittenDocs.keys()) {
       if (rewrittenId !== finalUpdated.id) {
@@ -2981,9 +2996,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
 
     if (input.targetNoteId) {
-      const target =
+      let target =
         get().documents.find((item) => item.id === input.targetNoteId) ??
         (await getDocument(input.targetNoteId));
+      if (target && target.format === 'markdown' && target.content === undefined) {
+        target = (await getDocument(target.id)) ?? target;
+      }
       if (target && target.format === 'markdown') {
         const existingRefs = target.sourceRefs ?? [];
         const alreadyLinked = existingRefs.some(
@@ -3022,18 +3040,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       const details = get().details?.documentId === position.documentId ? get().details : null;
       const chapterTitle =
         details?.chapters.find((c) => c.id === position.chapterId)?.title ?? null;
-      const updated: Document = {
-        ...book,
+      const changes: Partial<Document> = {
         progressPercent: stored.percent,
         progressChapterTitle: chapterTitle,
         finished,
         lastOpenedAt: Date.now(),
         dirty: true,
       };
-      await putDocument(updated);
+      const full = (await getDocument(book.id)) ?? book;
+      await putDocument({ ...full, ...changes });
       const currentDetails = get().details;
       set({
-        documents: get().documents.map((b) => (b.id === book.id ? updated : b)),
+        documents: get().documents.map((b) =>
+          b.id === book.id ? { ...b, ...changes } : b,
+        ),
         details:
           currentDetails && currentDetails.documentId === position.documentId
             ? { ...currentDetails, readingPosition: stored }
@@ -3064,11 +3084,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     await putPosition(position);
     if (book) {
-      const updated: Document = { ...book, listenedAt: Date.now() };
-      await putDocument(updated);
+      const changes: Partial<Document> = { listenedAt: Date.now() };
+      const full = (await getDocument(book.id)) ?? book;
+      await putDocument({ ...full, ...changes });
       const currentDetails = get().details;
       set({
-        documents: get().documents.map((b) => (b.id === book.id ? updated : b)),
+        documents: get().documents.map((b) =>
+          b.id === book.id ? { ...b, ...changes } : b,
+        ),
         details:
           currentDetails && currentDetails.documentId === location.documentId
             ? { ...currentDetails, listeningPosition: position }
@@ -4125,7 +4148,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().toast('Goosh Ask is not active for this account.', { tone: 'error' });
       return;
     }
-    const book = get().documents.find((item) => item.id === documentId) ?? (await getDocument(documentId));
+    const book =
+      (await getDocument(documentId)) ??
+      get().documents.find((item) => item.id === documentId);
     if (!book) return;
     const setBookState = async (state: RagBookIndexState) => {
       const documents = { ...get().ragUi.documents, [documentId]: state };
@@ -4388,8 +4413,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (ui.cloudUi.busyDocumentId) return;
     const document =
-      ui.documents.find((item) => item.id === documentId) ??
-      (await getDocument(documentId));
+      (await getDocument(documentId)) ??
+      ui.documents.find((item) => item.id === documentId);
     if (!document) return;
     const documentHash = cloudDocumentHash(document);
     const existing = ui.cloudUi.documents[documentHash];

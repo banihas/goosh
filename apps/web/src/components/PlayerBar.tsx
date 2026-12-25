@@ -18,7 +18,7 @@ import {
   formatNarrationContentProgress,
   narrationContentProgress,
 } from '../lib/tts/progress';
-import { BookCover } from './BookCover';
+import { BookCover, coverMonogram } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu, Modal, type MenuAction } from './ui';
 import { QueueDialog } from './CollectionsDialogs';
@@ -206,7 +206,7 @@ export function PlayerBar() {
             to={`/reader/${book.id}`}
             className="player-cover-btn has-tooltip"
             data-tooltip="Open book"
-            aria-label={`Open ${book.title}`}
+            aria-label={`${coverMonogram(book.title)}${book.title}${book.author ?? ''} — Open book`}
           >
             {cover}
           </Link>

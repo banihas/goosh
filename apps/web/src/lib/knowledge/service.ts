@@ -12,6 +12,8 @@ import type {
 } from '../../types';
 import {
   getChapters as getStoredChapters,
+  getDocument as getStoredDocument,
+  listDocumentMetadata as listStoredMetadata,
   listDocuments as listStoredDocuments,
 } from '../storage';
 import {
@@ -35,11 +37,16 @@ import { buildDocumentNameIndex } from './wikilinks';
 
 export interface KnowledgeDocumentSource {
   listDocuments(): Promise<Document[]>;
+  /** Lightweight metadata listing; falls back to `listDocuments`. */
+  listDocumentMetadata?(): Promise<Document[]>;
+  getDocument?(documentId: string): Promise<Document | undefined>;
   getChapters(documentId: string): Promise<StoredChapter[]>;
 }
 
 const DEFAULT_SOURCE: KnowledgeDocumentSource = {
   listDocuments: listStoredDocuments,
+  listDocumentMetadata: listStoredMetadata,
+  getDocument: getStoredDocument,
   getChapters: getStoredChapters,
 };
 
@@ -146,6 +153,24 @@ export class KnowledgeService {
 
   /* ---------- Derivation helpers ---------- */
 
+  private async listMetadata(): Promise<Document[]> {
+    return this.source.listDocumentMetadata
+      ? this.source.listDocumentMetadata()
+      : this.source.listDocuments();
+  }
+
+  private async ensureFullDocument(document: Document): Promise<Document> {
+    if (document.format !== 'markdown' || document.content !== undefined) {
+      return document;
+    }
+    if (this.source.getDocument) {
+      return (await this.source.getDocument(document.id)) ?? document;
+    }
+    // Custom sources may expose only a metadata listing backed by storage.
+    const stored = await getStoredDocument(document.id).catch(() => undefined);
+    return stored ?? document;
+  }
+
   private async prepareDocument(document: Document): Promise<PreparedDocument> {
     if (document.format === 'markdown') {
       const layout = deriveNoteChapterLayout(
@@ -163,7 +188,8 @@ export class KnowledgeService {
     const index = buildDocumentNameIndex(ordered);
     const links: Link[] = [];
     const snapshots: KnowledgeState['docs'] = [];
-    for (const document of ordered) {
+    for (const metadata of ordered) {
+      const document = await this.ensureFullDocument(metadata);
       const prepared = await this.prepareDocument(document);
       const documentLinks = deriveDocumentLinks(
         document,
@@ -191,11 +217,17 @@ export class KnowledgeService {
     });
   }
 
-  private async persistWithRetry(state: KnowledgeState): Promise<void> {
+  private async persistWithRetry(
+    state: KnowledgeState,
+    options?: {
+      previous?: KnowledgeState | null;
+      changedDocumentIds?: string[];
+    },
+  ): Promise<void> {
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        await this.storage.saveState(state);
+        await this.storage.saveState(state, options);
         return;
       } catch (error) {
         lastError = error;
@@ -319,7 +351,7 @@ export class KnowledgeService {
     return this.enqueue(async () => {
       let documents: Document[];
       try {
-        documents = sortDocuments(await this.source.listDocuments());
+        documents = sortDocuments(await this.listMetadata());
       } catch (error) {
         this.setStatus({ state: 'error', error: errorMessage(error) });
         return;
@@ -341,7 +373,7 @@ export class KnowledgeService {
         needsRebuild = true;
       }
       if (needsRebuild) {
-        await this.rebuildWithinTask(documents);
+        await this.rebuildWithinTask();
         return;
       }
       if (stored) {
@@ -372,23 +404,28 @@ export class KnowledgeService {
   }
 
   private async updateWithinTask(documentId: string): Promise<void> {
-    const documents = sortDocuments(await this.source.listDocuments());
-    const document = documents.find((item) => item.id === documentId);
-    if (!document || (document.deletedAt ?? null) !== null) {
-      await this.removeWithinTask(documentId, documents);
+    const metadata = sortDocuments(await this.listMetadata());
+    const metadataDocument = metadata.find((item) => item.id === documentId);
+    if (!metadataDocument || (metadataDocument.deletedAt ?? null) !== null) {
+      await this.removeWithinTask(documentId, metadata);
       return;
     }
+    const document = await this.ensureFullDocument(metadataDocument);
+    const documents = metadata.map((item) =>
+      item.id === documentId ? document : item,
+    );
     const previous = this.loaded ? this.state : await this.loadStateForMutation();
     const previousDocs = previous?.docs ?? [];
     const knownSnapshot = previousDocs.find(
       (snapshot) => snapshot.documentId === documentId,
     );
+    const previousSnapshotIds = new Set(
+      previousDocs.map((snapshot) => snapshot.documentId),
+    );
     const allSnapshotsPresent =
       previous !== null &&
       previousDocs.length === documents.length &&
-      documents.every((item) =>
-        previousDocs.some((snapshot) => snapshot.documentId === item.id),
-      );
+      documents.every((item) => previousSnapshotIds.has(item.id));
     if (!previous || !allSnapshotsPresent) {
       await this.rebuildWithinTask(documents);
       return;
@@ -481,8 +518,9 @@ export class KnowledgeService {
       .filter((id) => id !== documentId && liveIds.has(id))
       .sort();
     for (const extraId of orderedExtras) {
-      const extraDoc = documents.find((item) => item.id === extraId);
-      if (!extraDoc) continue;
+      const extraMeta = documents.find((item) => item.id === extraId);
+      if (!extraMeta) continue;
+      const extraDoc = await this.ensureFullDocument(extraMeta);
       const extraPrepared = await this.prepareDocument(extraDoc);
       const extraLinks = deriveDocumentLinks(
         extraDoc,
@@ -513,7 +551,10 @@ export class KnowledgeService {
       snapshots: [...snapshots.values()],
       links: resolveLinks([...links.values()], documents, index),
     });
-    await this.persistWithRetry(next);
+    await this.persistWithRetry(next, {
+      previous,
+      changedDocumentIds: [documentId, ...orderedExtras],
+    });
     this.state = next;
     this.loaded = true;
     this.publishReady(next);
@@ -542,9 +583,7 @@ export class KnowledgeService {
     documentId: string,
     documentsInput?: Document[],
   ): Promise<void> {
-    const documents = sortDocuments(
-      documentsInput ?? (await this.source.listDocuments()),
-    );
+    const documents = sortDocuments(documentsInput ?? (await this.listMetadata()));
     const previous = await this.loadStateForMutation();
     if (!previous) {
       await this.rebuildWithinTask(documents);
@@ -576,8 +615,9 @@ export class KnowledgeService {
     const index = buildDocumentNameIndex(documents);
     for (const affectedId of [...affected].sort()) {
       if (!liveIds.has(affectedId)) continue;
-      const doc = documents.find((item) => item.id === affectedId);
-      if (!doc) continue;
+      const docMeta = documents.find((item) => item.id === affectedId);
+      if (!docMeta) continue;
+      const doc = await this.ensureFullDocument(docMeta);
       const prepared = await this.prepareDocument(doc);
       const docLinks = deriveDocumentLinks(
         doc,
@@ -608,7 +648,10 @@ export class KnowledgeService {
       snapshots: [...snapshots.values()],
       links: resolved,
     });
-    await this.persistWithRetry(next);
+    await this.persistWithRetry(next, {
+      previous,
+      changedDocumentIds: [documentId, ...affected],
+    });
     this.state = next;
     this.loaded = true;
     this.publishReady(next);

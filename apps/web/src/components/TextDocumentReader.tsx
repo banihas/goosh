@@ -101,6 +101,7 @@ export function TextDocumentReader({ book }: { book: Document }) {
   const toast = useAppStore((s) => s.toast);
 
   const isNarrow = useMediaQuery('(max-width: 899px)');
+  const prefersReduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const reader = settings.reader;
   const bookDetails = details && details.documentId === book.id ? details : null;
   const chapters = bookDetails?.chapters ?? [];
@@ -259,9 +260,12 @@ export function TextDocumentReader({ book }: { book: Document }) {
       const target = container.querySelector<HTMLElement>(
         `[data-para-id="${escaped}"]`,
       );
-      target?.scrollIntoView?.({ block: 'start', behavior });
+      target?.scrollIntoView?.({
+        block: 'start',
+        behavior: prefersReduced ? 'auto' : behavior,
+      });
     },
-    [],
+    [prefersReduced],
   );
 
   const savePosition = useCallback(

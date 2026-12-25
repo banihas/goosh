@@ -346,7 +346,8 @@ describe('ProgressPage states', () => {
       'a[href="/review"]',
     );
     expect(review?.textContent).toContain('Review due (0)');
-    expect(review?.getAttribute('aria-label')).toBe('Open review queue');
+    expect(review?.getAttribute('aria-label')).toContain('Open review queue');
+    expect(review?.getAttribute('aria-label')).toContain('Review due (0)');
     expect(container.querySelector('.progress-heatmap-grid')).toBeNull();
     expect(container.querySelector('.progress-tiles')).toBeNull();
   });
@@ -398,9 +399,8 @@ describe('ProgressPage states', () => {
       'a[href="/review"].progress-review-cta',
     );
     expect(reviewCta?.textContent).toContain('Review due (1)');
-    expect(reviewCta?.getAttribute('aria-label')).toBe(
-      'Review 1 due question',
-    );
+    expect(reviewCta?.getAttribute('aria-label')).toContain('Review 1 due question');
+    expect(reviewCta?.getAttribute('aria-label')).toContain('Review due (1)');
 
     // Heatmap days have accessible labels and real intensity levels.
     const heatCells = [

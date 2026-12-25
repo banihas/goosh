@@ -675,19 +675,13 @@ dialog.palette-dialog::backdrop {
 /* ---------- Responsive ---------- */
 @media (max-width: 899px) {
   .settings-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 4px;
+    flex-wrap: wrap;
+    overflow-x: visible;
     margin-bottom: 14px;
-    scrollbar-width: none;
-  }
-
-  .settings-tabs::-webkit-scrollbar {
-    display: none;
   }
 
   .settings-tab {
-    flex: none;
+    flex: 0 1 auto;
   }
 
   .toast-region {

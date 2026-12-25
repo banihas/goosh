@@ -22,6 +22,7 @@ import type {
   SyncState,
 } from '../types';
 import type { DeletedDocumentSnapshot } from './storage';
+import { documentMetadataFromDocument } from './documentMetadata';
 import {
   sortReviewCardsByDue,
   sortReviewEvents,
@@ -81,6 +82,20 @@ function documentPayload(book: Document): Omit<Document, 'pdfBytes'> {
 export async function listDocuments(): Promise<Document[]> {
   const documents = await invoke<Document[]>('db_list_documents', { includeDeleted: false });
   return documents.map(normalizeDocument);
+}
+
+/**
+ * Desktop metadata listing. SQLite rows keep the Markdown source inline, so
+ * this projects bodies away after the command returns; the FTS index and
+ * startup checks then work from metadata only.
+ */
+export async function listDocumentMetadata(): Promise<Document[]> {
+  const documents = await invoke<Document[]>('db_list_documents', {
+    includeDeleted: false,
+  });
+  return documents.map((document) =>
+    documentMetadataFromDocument(normalizeDocument(document)),
+  );
 }
 
 export async function listDocumentsIncludingDeleted(): Promise<Document[]> {

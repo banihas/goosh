@@ -68,6 +68,7 @@ export function retrievalDocumentSignature(
     | 'format'
     | 'title'
     | 'content'
+    | 'contentDigest'
     | 'contentHash'
     | 'updatedAt'
     | 'tags'

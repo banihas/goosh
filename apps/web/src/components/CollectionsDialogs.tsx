@@ -1,7 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
-import { Modal } from './ui';
+import { Modal, ShowMore } from './ui';
 import { Icon } from './Icons';
 
 export function CollectionsManagerDialog({
@@ -27,6 +27,7 @@ export function CollectionsManagerDialog({
   const [renameValue, setRenameValue] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [manageId, setManageId] = useState<string | null>(null);
+  const [manageVisible, setManageVisible] = useState(50);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -38,6 +39,10 @@ export function CollectionsManagerDialog({
 
   const managedCollection =
     collections.find((collection) => collection.id === manageId) ?? null;
+
+  useEffect(() => {
+    setManageVisible(50);
+  }, [manageId, documents.length]);
 
   const submitCreate = async (event: FormEvent) => {
     event.preventDefault();
@@ -220,34 +225,45 @@ export function CollectionsManagerDialog({
             {documents.length === 0 ? (
               <p className="muted small">Your library is empty. Import a book first.</p>
             ) : (
-              <div className="collection-book-list">
-                {documents.map((book) => {
-                  const checked = collectionDocuments.some(
-                    (item) =>
-                      item.collectionId === managedCollection.id &&
-                      item.documentId === book.id,
-                  );
-                  return (
-                    <label className="checkbox-row" key={book.id}>
-                      <input
-                        type="checkbox"
-                        name={`collection-book-${book.id}`}
-                        checked={checked}
-                        onChange={() =>
-                          void toggleCollectionBook(managedCollection.id, book.id)
-                        }
-                      />
-                      <span>
-                        {book.title}
-                        <br />
-                        <span className="muted small">
-                          {book.author?.trim() || 'Unknown author'}
+              <>
+                <div className="collection-book-list">
+                  {documents.slice(0, manageVisible).map((book) => {
+                    const checked = collectionDocuments.some(
+                      (item) =>
+                        item.collectionId === managedCollection.id &&
+                        item.documentId === book.id,
+                    );
+                    return (
+                      <label className="checkbox-row" key={book.id}>
+                        <input
+                          type="checkbox"
+                          name={`collection-book-${book.id}`}
+                          checked={checked}
+                          onChange={() =>
+                            void toggleCollectionBook(managedCollection.id, book.id)
+                          }
+                        />
+                        <span>
+                          {book.title}
+                          <br />
+                          <span className="muted small">
+                            {book.author?.trim() || 'Unknown author'}
+                          </span>
                         </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
+                      </label>
+                    );
+                  })}
+                </div>
+                <ShowMore
+                  shown={Math.min(manageVisible, documents.length)}
+                  total={documents.length}
+                  onMore={() =>
+                    setManageVisible((count) =>
+                      Math.min(documents.length, count + 50),
+                    )
+                  }
+                />
+              </>
             )}
           </div>
         ) : null}
@@ -298,6 +314,7 @@ export function QueueDialog({
   const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [addVisible, setAddVisible] = useState(50);
 
   const bookById = useMemo(
     () => new Map(documents.map((book) => [book.id, book])),
@@ -318,6 +335,10 @@ export function QueueDialog({
       )
       .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
   }, [documents, search]);
+
+  useEffect(() => {
+    setAddVisible(50);
+  }, [search, addOpen]);
 
   const openBook = (documentId: string) => {
     const book = bookById.get(documentId);
@@ -374,25 +395,36 @@ export function QueueDialog({
             {documents.length === 0 ? (
               <p className="muted small">Your library is empty. Import a book first.</p>
             ) : (
-              <div className="collection-book-list">
-                {sortedBooks.map((book) => {
-                  const checked = queue.some((item) => item.documentId === book.id);
-                  return (
-                    <label className="checkbox-row" key={book.id}>
-                      <input
-                        type="checkbox"
-                        name={`queue-book-${book.id}`}
-                        checked={checked}
-                        onChange={() => {
-                          if (checked) void removeQueueItem(book.id);
-                          else void addQueueItem(book.id);
-                        }}
-                      />
-                      <span>{book.title}</span>
-                    </label>
-                  );
-                })}
-              </div>
+              <>
+                <div className="collection-book-list">
+                  {sortedBooks.slice(0, addVisible).map((book) => {
+                    const checked = queue.some((item) => item.documentId === book.id);
+                    return (
+                      <label className="checkbox-row" key={book.id}>
+                        <input
+                          type="checkbox"
+                          name={`queue-book-${book.id}`}
+                          checked={checked}
+                          onChange={() => {
+                            if (checked) void removeQueueItem(book.id);
+                            else void addQueueItem(book.id);
+                          }}
+                        />
+                        <span>{book.title}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <ShowMore
+                  shown={Math.min(addVisible, sortedBooks.length)}
+                  total={sortedBooks.length}
+                  onMore={() =>
+                    setAddVisible((count) =>
+                      Math.min(sortedBooks.length, count + 50),
+                    )
+                  }
+                />
+              </>
             )}
           </div>
         ) : null}

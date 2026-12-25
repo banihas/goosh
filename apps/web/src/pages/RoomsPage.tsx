@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import { Icon } from '../components/Icons';
+import { getDocument } from '../lib/storage';
 import {
   getWorkspacesGateway,
   workspacesErrorMessage,
@@ -34,7 +35,7 @@ interface SourceOption {
 }
 
 function formatLabelForDocument(document: Document): string {
-  if (document.content !== undefined) return 'Note';
+  if (document.format === 'markdown') return 'Note';
   return document.format.toUpperCase();
 }
 
@@ -42,10 +43,6 @@ function formatWords(document: Document): string {
   const words = document.wordCount;
   if (typeof words === 'number' && words > 0) {
     return `${words.toLocaleString()} words`;
-  }
-  if (document.content) {
-    const count = document.content.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
-    return `${count.toLocaleString()} words`;
   }
   return 'text extracted on open';
 }
@@ -194,9 +191,10 @@ export function RoomsPage() {
       });
     }
     if (source.document) {
-      if (source.document.format === 'image' && !source.document.content) {
+      const document = (await getDocument(source.document.id)) ?? source.document;
+      if (document.format === 'image' && !document.content) {
         try {
-          return await loadRoomSnapshotForDocument(source.document);
+          return await loadRoomSnapshotForDocument(document);
         } catch (error) {
           if (error instanceof RoomSnapshotError) {
             throw new Error(
@@ -206,7 +204,7 @@ export function RoomsPage() {
           throw error;
         }
       }
-      return loadRoomSnapshotForDocument(source.document);
+      return loadRoomSnapshotForDocument(document);
     }
     throw new Error('Choose a document, note, or shared note to share.');
   };
