@@ -894,7 +894,7 @@ describe('storage migrations, parity and restore rebuild', () => {
     v6.close();
 
     const db = await openGooshDb();
-    expect(db.version).toBe(7);
+    expect(db.version).toBe(8);
     expect((await getDocument('legacy-v6'))?.title).toBe('Preserved v6 Note');
     expect((await getChapters('legacy-v6'))[0].title).toBe('Preserved chapter');
     for (const store of [

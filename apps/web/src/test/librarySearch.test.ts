@@ -246,7 +246,7 @@ describe('shared query normalization and tokenizer', () => {
 });
 
 describe('web persisted search index', () => {
-  it('upgrades a v5 library to v7 with a search index store and knowledge tables, keeping existing documents', async () => {
+  it('upgrades a v5 library to v8 with a search index store, knowledge and retrieval tables, keeping existing documents', async () => {
     const v5 = await openDB(DB_NAME, 5, {
       upgrade(db) {
         db.createObjectStore('documents', { keyPath: 'id' });
@@ -255,7 +255,7 @@ describe('web persisted search index', () => {
     await v5.put('documents', makeDoc('v5-doc', 'Preserved v5 Document'));
     v5.close();
     const db = await openGooshDb();
-    expect(db.version).toBe(7);
+    expect(db.version).toBe(8);
     expect(db.objectStoreNames.contains('searchIndex')).toBe(true);
     expect(db.objectStoreNames.contains('links')).toBe(true);
     expect(db.objectStoreNames.contains('graphEntities')).toBe(true);

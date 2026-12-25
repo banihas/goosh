@@ -12,6 +12,7 @@ import './styles/parity.css';
 import './styles/notes.css';
 import './styles/search.css';
 import './styles/formats.css';
+import './styles/retrieve.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container missing');

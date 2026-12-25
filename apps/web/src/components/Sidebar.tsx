@@ -48,6 +48,7 @@ export function Sidebar({
   const queueActive = location.pathname === '/' && location.hash === '#queue';
   const libraryActive = location.pathname === '/library' && !collectionsRoute;
   const searchActive = location.pathname === '/search';
+  const retrieveActive = location.pathname === '/retrieve';
   const reviewActive = location.pathname === '/review';
   const progressActive = location.pathname === '/progress';
   const askActive = location.pathname === '/ask';
@@ -70,6 +71,12 @@ export function Sidebar({
       label: 'Search',
       icon: 'search',
       active: searchActive,
+    },
+    {
+      to: '/retrieve',
+      label: 'Retrieve',
+      icon: 'sparkle',
+      active: retrieveActive,
     },
     {
       to: '/#queue',

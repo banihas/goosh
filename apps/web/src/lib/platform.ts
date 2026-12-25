@@ -17,12 +17,19 @@ import {
   kbClearState as tauriKbClearState,
   kbLoadState as tauriKbLoadState,
   kbReplaceState as tauriKbReplaceState,
+  retrievalApplyDocument as tauriRetrievalApplyDocument,
+  retrievalClearIndex as tauriRetrievalClearIndex,
+  retrievalLoadIndex as tauriRetrievalLoadIndex,
+  retrievalRemoveDocument as tauriRetrievalRemoveDocument,
+  retrievalReplaceIndex as tauriRetrievalReplaceIndex,
   searchIndexDocument as tauriSearchIndexDocument,
   searchIndexStatus as tauriSearchIndexStatus,
   searchLibrary as tauriSearchLibrary,
   searchRebuildIndex as tauriSearchRebuildIndex,
   searchRemoveDocument as tauriSearchRemoveDocument,
 } from './storageTauri';
+import type { RetrievalChunk, RetrievalMeta } from './retrieval/types';
+import type { RetrievalWireIndex, RetrievalWireVector } from './retrieval/storage';
 
 export async function searchLibraryNative(
   query: string,
@@ -70,6 +77,48 @@ export async function knowledgeReplaceStateNative(
 export async function knowledgeClearStateNative(): Promise<void> {
   if (!isTauriRuntime()) return;
   await tauriKbClearState();
+}
+
+export async function retrievalLoadIndexNative(): Promise<{
+  meta: RetrievalMeta | null;
+  chunks: RetrievalChunk[];
+  vectors: RetrievalWireVector[];
+} | null> {
+  if (!isTauriRuntime()) return null;
+  return tauriRetrievalLoadIndex();
+}
+
+export async function retrievalReplaceIndexNative(
+  index: RetrievalWireIndex,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriRetrievalReplaceIndex(index);
+}
+
+export async function retrievalApplyDocumentNative(
+  documentId: string,
+  update: {
+    chunks?: RetrievalChunk[];
+    upsertVectors?: RetrievalWireVector[];
+    deleteVectorIds?: string[];
+    meta: RetrievalMeta;
+  },
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriRetrievalApplyDocument(documentId, update);
+}
+
+export async function retrievalRemoveDocumentNative(
+  documentId: string,
+  meta: RetrievalMeta,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriRetrievalRemoveDocument(documentId, meta);
+}
+
+export async function retrievalClearIndexNative(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriRetrievalClearIndex();
 }
 
 export type SaveTextOutcome = 'saved' | 'cancelled' | 'unsupported';

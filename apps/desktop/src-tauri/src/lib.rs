@@ -505,6 +505,45 @@ fn kb_clear_state(state: State<'_, AppState>) -> Result<(), String> {
     with_db(&state, |db| db.clear_knowledge_state())
 }
 
+/* ---------- Local retrieval index (derived, rebuildable) ---------- */
+
+#[tauri::command]
+fn retrieval_load_index(state: State<'_, AppState>) -> Result<Option<Value>, String> {
+    with_db(&state, |db| db.load_retrieval_index())
+}
+
+#[tauri::command]
+fn retrieval_replace_index(state: State<'_, AppState>, index: Value) -> Result<(), String> {
+    with_db(&state, |db| db.replace_retrieval_index(&index))
+}
+
+#[tauri::command]
+fn retrieval_apply_document(
+    state: State<'_, AppState>,
+    document_id: String,
+    update: Value,
+) -> Result<(), String> {
+    with_db(&state, |db| {
+        db.apply_retrieval_document(&document_id, &update)
+    })
+}
+
+#[tauri::command]
+fn retrieval_remove_document(
+    state: State<'_, AppState>,
+    document_id: String,
+    meta: Value,
+) -> Result<(), String> {
+    with_db(&state, |db| {
+        db.remove_retrieval_document(&document_id, &meta)
+    })
+}
+
+#[tauri::command]
+fn retrieval_clear_index(state: State<'_, AppState>) -> Result<(), String> {
+    with_db(&state, |db| db.clear_retrieval_index())
+}
+
 /* ---------- PDF file store ---------- */
 
 #[tauri::command]
@@ -817,6 +856,11 @@ pub fn run() {
             kb_load_state,
             kb_replace_state,
             kb_clear_state,
+            retrieval_load_index,
+            retrieval_replace_index,
+            retrieval_apply_document,
+            retrieval_remove_document,
+            retrieval_clear_index,
             pdf_store_from_path,
             pdf_store_bytes,
             pdf_load,

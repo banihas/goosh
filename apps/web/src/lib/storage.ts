@@ -35,9 +35,14 @@ import {
   type StudyReviewCard,
   type StudyReviewEvent,
 } from './study/srs';
+import type {
+  RetrievalChunk,
+  RetrievalMeta,
+  RetrievalVectorRow,
+} from './retrieval/types';
 
 export const DB_NAME = 'goosh-web';
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 interface GooshDbSchema extends DBSchema {
   documents: { key: string; value: Document };
@@ -128,6 +133,20 @@ interface GooshDbSchema extends DBSchema {
   graphTags: { key: string; value: DerivedTag };
   graphDocs: { key: string; value: KnowledgeDocSnapshot };
   graphMeta: { key: string; value: { key: string; value: KnowledgeMeta } };
+  retrievalChunks: {
+    key: string;
+    value: RetrievalChunk;
+    indexes: { byDocument: string };
+  };
+  retrievalVectors: {
+    key: string;
+    value: RetrievalVectorRow;
+    indexes: { byDocument: string };
+  };
+  retrievalMeta: {
+    key: string;
+    value: { key: string; value: RetrievalMeta };
+  };
 }
 
 export type GooshDb = IDBPDatabase<GooshDbSchema>;
@@ -241,6 +260,26 @@ function createV7Stores(db: IDBPDatabase<GooshDbSchema>): void {
   }
   if (!db.objectStoreNames.contains('graphMeta')) {
     db.createObjectStore('graphMeta', { keyPath: 'key' });
+  }
+}
+
+/**
+ * v7 → v8: derived local retrieval indexes. Existing v7 stores and rows stay
+ * untouched; the new stores are rebuilt locally from documents when needed.
+ */
+function createV8Stores(db: IDBPDatabase<GooshDbSchema>): void {
+  if (!db.objectStoreNames.contains('retrievalChunks')) {
+    const store = db.createObjectStore('retrievalChunks', { keyPath: 'id' });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('retrievalVectors')) {
+    const store = db.createObjectStore('retrievalVectors', {
+      keyPath: 'chunkId',
+    });
+    store.createIndex('byDocument', 'documentId');
+  }
+  if (!db.objectStoreNames.contains('retrievalMeta')) {
+    db.createObjectStore('retrievalMeta', { keyPath: 'key' });
   }
 }
 
@@ -398,10 +437,12 @@ export function openGooshDb(): Promise<GooshDb> {
         if (oldVersion > 0 && oldVersion < 5) {
           await migrateToV5(db, tx);
           createV7Stores(db);
+          createV8Stores(db);
           return;
         }
         createV5Stores(db);
         createV7Stores(db);
+        createV8Stores(db);
       },
     });
   }
@@ -1232,6 +1273,9 @@ export async function removeAllLocalData(): Promise<void> {
       'graphTags',
       'graphDocs',
       'graphMeta',
+      'retrievalChunks',
+      'retrievalVectors',
+      'retrievalMeta',
     ],
     'readwrite',
   );
@@ -1258,6 +1302,9 @@ export async function removeAllLocalData(): Promise<void> {
     'graphTags',
     'graphDocs',
     'graphMeta',
+    'retrievalChunks',
+    'retrievalVectors',
+    'retrievalMeta',
   ] as const) {
     await tx.objectStore(name).clear();
   }

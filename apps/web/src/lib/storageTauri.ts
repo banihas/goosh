@@ -33,6 +33,14 @@ import type {
   SearchIndexStatus,
   SearchResponse,
 } from './search/types';
+import type {
+  RetrievalChunk,
+  RetrievalMeta,
+} from './retrieval/types';
+import type {
+  RetrievalWireIndex,
+  RetrievalWireVector,
+} from './retrieval/storage';
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -533,6 +541,48 @@ export async function kbReplaceState(state: KnowledgeState): Promise<void> {
 
 export async function kbClearState(): Promise<void> {
   await invoke('kb_clear_state');
+}
+
+/* ---------- Local retrieval index (derived, rebuildable) ---------- */
+
+export async function retrievalLoadIndex(): Promise<{
+  meta: RetrievalMeta | null;
+  chunks: RetrievalChunk[];
+  vectors: RetrievalWireVector[];
+} | null> {
+  const index = await invoke<{
+    meta: RetrievalMeta | null;
+    chunks: RetrievalChunk[];
+    vectors: RetrievalWireVector[];
+  } | null>('retrieval_load_index');
+  return index ?? null;
+}
+
+export async function retrievalReplaceIndex(index: RetrievalWireIndex): Promise<void> {
+  await invoke('retrieval_replace_index', { index });
+}
+
+export async function retrievalApplyDocument(
+  documentId: string,
+  update: {
+    chunks?: RetrievalChunk[];
+    upsertVectors?: RetrievalWireVector[];
+    deleteVectorIds?: string[];
+    meta: RetrievalMeta;
+  },
+): Promise<void> {
+  await invoke('retrieval_apply_document', { documentId, update });
+}
+
+export async function retrievalRemoveDocument(
+  documentId: string,
+  meta: RetrievalMeta,
+): Promise<void> {
+  await invoke('retrieval_remove_document', { documentId, meta });
+}
+
+export async function retrievalClearIndex(): Promise<void> {
+  await invoke('retrieval_clear_index');
 }
 
 /* ---------- Transactional shim used by backup restore ---------- */

@@ -18,6 +18,7 @@ import { ReviewPage } from './pages/ReviewPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { NotePage } from './pages/NotePage';
 import { SearchPage } from './pages/SearchPage';
+import { RetrievePage } from './pages/RetrievePage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
@@ -219,6 +220,7 @@ export default function App() {
             <Route path="/reader/:documentId" element={<ReaderPage />} />
             <Route path="/note/:documentId" element={<NotePage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/retrieve" element={<RetrievePage />} />
             <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/review" element={<ReviewPage />} />
             <Route path="/progress" element={<ProgressPage />} />

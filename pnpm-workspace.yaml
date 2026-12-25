@@ -2,6 +2,8 @@ packages:
   - 'apps/*'
 allowBuilds:
   esbuild: true
+  onnxruntime-node: false
+  protobufjs: false
   tesseract.js: false
 minimumReleaseAgeExclude:
   - effect@4.2.2

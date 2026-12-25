@@ -70,6 +70,9 @@ export default defineConfig({
         globPatterns: [
           '**/*.{js,mjs,css,html,png,svg,ico,ttf,woff2,pdf,webmanifest,wasm,gz,zip,json}',
         ],
+        // The ONNX Runtime wasm for on-device embeddings is fetched lazily only
+        // after explicit semantic opt-in and cached in IndexedDB, not precached.
+        globIgnores: ['assets/ort-wasm-*'],
         navigateFallback: '/index.html',
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         cleanupOutdatedCaches: true,

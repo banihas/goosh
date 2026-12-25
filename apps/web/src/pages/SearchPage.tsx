@@ -5,7 +5,6 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -27,7 +26,7 @@ import {
   type SearchResponse,
   type SearchResultItem,
 } from '../lib/search/api';
-import type { SearchMatchRange } from '../lib/search/types';
+import { HighlightedSnippet } from '../components/HighlightedSnippet';
 import { Icon } from '../components/Icons';
 
 const DEBOUNCE_MS = 180;
@@ -39,45 +38,6 @@ interface FilterState {
 }
 
 const EMPTY_FILTERS: FilterState = { format: '', tag: '', collection: '' };
-
-function HighlightedSnippet({
-  snippet,
-  matches,
-}: {
-  snippet: string;
-  matches: SearchMatchRange[];
-}) {
-  const ranges = useMemo(() => {
-    const clamped = matches
-      .map((match) => ({
-        start: Math.max(0, Math.min(snippet.length, match.start)),
-        end: Math.max(0, Math.min(snippet.length, match.end)),
-      }))
-      .filter((match) => match.end > match.start)
-      .sort((a, b) => a.start - b.start || a.end - b.end);
-    const merged: SearchMatchRange[] = [];
-    for (const range of clamped) {
-      const last = merged[merged.length - 1];
-      if (last && range.start <= last.end) {
-        last.end = Math.max(last.end, range.end);
-      } else {
-        merged.push({ ...range });
-      }
-    }
-    return merged;
-  }, [snippet, matches]);
-
-  if (ranges.length === 0) return <>{snippet}</>;
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-  ranges.forEach((range, index) => {
-    if (range.start > cursor) nodes.push(snippet.slice(cursor, range.start));
-    nodes.push(<mark key={`mark-${index}`}>{snippet.slice(range.start, range.end)}</mark>);
-    cursor = range.end;
-  });
-  if (cursor < snippet.length) nodes.push(snippet.slice(cursor));
-  return <>{nodes}</>;
-}
 
 function resultKey(item: SearchResultItem, index: number): string {
   return [
@@ -267,6 +227,10 @@ export function SearchPage() {
           <p className="page-subtitle">
             Find notes and PDF passages offline. Search matches ignore case and
             accents, and words match by prefix.
+          </p>
+          <p className="search-head-link">
+            Want ranked passages fused with semantic and graph signals?{' '}
+            <Link to="/retrieve">Try Retrieve</Link>
           </p>
         </div>
       </header>

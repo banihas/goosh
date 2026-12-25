@@ -285,6 +285,39 @@ CREATE TABLE graph_meta (
 );
 "#,
     ),
+    (
+        7,
+        r#"
+CREATE TABLE retrieval_chunks (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL,
+  chapter_id TEXT NOT NULL,
+  paragraph_id TEXT NOT NULL,
+  order_index INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_retrieval_chunks_document ON retrieval_chunks(document_id, order_index);
+
+CREATE TABLE retrieval_vectors (
+  chunk_id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  model_version TEXT NOT NULL,
+  dim INTEGER NOT NULL,
+  scale REAL NOT NULL,
+  vector BLOB NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX idx_retrieval_vectors_document ON retrieval_vectors(document_id);
+
+CREATE TABLE retrieval_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+"#,
+    ),
 ];
 
 pub struct Db {
@@ -368,6 +401,133 @@ fn decode(data: String) -> Result<Value, String> {
 
 fn encode(value: &Value) -> Result<String, String> {
     serde_json::to_string(value).map_err(|e| format!("could not serialize row: {e}"))
+}
+
+struct ParsedRetrievalVector {
+    chunk_id: String,
+    document_id: String,
+    content_hash: String,
+    model_id: String,
+    model_version: String,
+    dim: i64,
+    scale: f64,
+    bytes: Vec<u8>,
+    data: String,
+}
+
+/// Validates a wire vector row (int8-quantized bytes as base64) before any
+/// existing index rows are touched.
+fn parse_retrieval_vector(row: &Value) -> Result<ParsedRetrievalVector, String> {
+    if !row.is_object() {
+        return Err("retrieval vector row must be an object".to_string());
+    }
+    let chunk_id = required_str(row, "chunkId", "retrieval_vectors")?;
+    let document_id = required_str(row, "documentId", "retrieval_vectors")?;
+    let content_hash = required_str(row, "contentHash", "retrieval_vectors")?;
+    let model_id = required_str(row, "modelId", "retrieval_vectors")?;
+    let model_version = required_str(row, "modelVersion", "retrieval_vectors")?;
+    let dim = jint(row, "dim").ok_or_else(|| "retrieval vector is missing `dim`".to_string())?;
+    if !(1..=4096).contains(&dim) {
+        return Err("retrieval vector dimension is out of range".to_string());
+    }
+    let scale = row
+        .get("scale")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| "retrieval vector is missing `scale`".to_string())?;
+    if !scale.is_finite() {
+        return Err("retrieval vector scale is not finite".to_string());
+    }
+    let encoded = required_str(row, "vector", "retrieval_vectors")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded.as_bytes())
+        .map_err(|_| "retrieval vector is not valid base64".to_string())?;
+    if bytes.len() as i64 != dim {
+        return Err(format!(
+            "retrieval vector has {} bytes for dimension {dim}",
+            bytes.len()
+        ));
+    }
+    let mut data = row.clone();
+    if let Some(obj) = data.as_object_mut() {
+        obj.remove("vector");
+    }
+    Ok(ParsedRetrievalVector {
+        chunk_id,
+        document_id,
+        content_hash,
+        model_id,
+        model_version,
+        dim,
+        scale,
+        bytes,
+        data: encode(&data)?,
+    })
+}
+
+fn insert_retrieval_chunk(
+    tx: &Transaction,
+    chunk: &Value,
+    document_id: &str,
+) -> Result<(), String> {
+    let id = required_str(chunk, "id", "retrieval_chunks")?;
+    let chunk_document_id = required_str(chunk, "documentId", "retrieval_chunks")?;
+    if chunk_document_id != document_id {
+        return Err("retrieval chunk belongs to another document".to_string());
+    }
+    let chapter_id = required_str(chunk, "chapterId", "retrieval_chunks")?;
+    let paragraph_id = required_str(chunk, "paragraphId", "retrieval_chunks")?;
+    let content_hash = required_str(chunk, "contentHash", "retrieval_chunks")?;
+    let order_index = jint(chunk, "orderIndex").unwrap_or(0);
+    tx.execute(
+        "INSERT OR REPLACE INTO retrieval_chunks
+           (id, document_id, chapter_id, paragraph_id, order_index, content_hash, data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            id,
+            chunk_document_id,
+            chapter_id,
+            paragraph_id,
+            order_index,
+            content_hash,
+            encode(chunk)?
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn insert_retrieval_vector(tx: &Transaction, row: &ParsedRetrievalVector) -> Result<(), String> {
+    tx.execute(
+        "INSERT OR REPLACE INTO retrieval_vectors
+           (chunk_id, document_id, content_hash, model_id, model_version, dim, scale, vector, data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            row.chunk_id,
+            row.document_id,
+            row.content_hash,
+            row.model_id,
+            row.model_version,
+            row.dim,
+            row.scale,
+            row.bytes,
+            row.data
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn write_retrieval_meta(tx: &Transaction, meta: &Value) -> Result<(), String> {
+    if !meta.is_object() {
+        return Err("retrieval meta must be an object".to_string());
+    }
+    tx.execute(
+        "INSERT INTO retrieval_meta (key, value) VALUES ('meta', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![encode(meta)?],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 // ---- Row upserts shared by commands and the transaction op layer ----
@@ -984,6 +1144,16 @@ impl Db {
         .map_err(|e| e.to_string())?;
         tx.execute(
             "DELETE FROM graph_docs WHERE document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM retrieval_chunks WHERE document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM retrieval_vectors WHERE document_id = ?1",
             params![document_id],
         )
         .map_err(|e| e.to_string())?;
@@ -1777,6 +1947,9 @@ impl Db {
             "graph_tags",
             "graph_docs",
             "graph_meta",
+            "retrieval_chunks",
+            "retrieval_vectors",
+            "retrieval_meta",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])
                 .map_err(|e| e.to_string())?;
@@ -2137,6 +2310,223 @@ impl Db {
         tx.commit().map_err(|e| e.to_string())
     }
 
+    /* ---------- Local retrieval index (derived, rebuildable) ---------- */
+
+    pub fn load_retrieval_index(&self) -> Result<Option<Value>, String> {
+        let meta_raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM retrieval_meta WHERE key = 'meta'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(meta_raw) = meta_raw else {
+            return Ok(None);
+        };
+        let meta: Value = serde_json::from_str(&meta_raw).map_err(|e| e.to_string())?;
+        let chunks = query_all_values(
+            &self.conn,
+            "SELECT data FROM retrieval_chunks
+             ORDER BY document_id ASC, order_index ASC, id ASC",
+        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT data, vector FROM retrieval_vectors ORDER BY chunk_id ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut vectors = Vec::new();
+        for row in rows {
+            let (data_raw, bytes) = row.map_err(|e| e.to_string())?;
+            let mut data = decode(data_raw)?;
+            if let Some(obj) = data.as_object_mut() {
+                obj.insert(
+                    "vector".to_string(),
+                    Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)),
+                );
+            }
+            vectors.push(data);
+        }
+        Ok(Some(json!({
+            "meta": meta,
+            "chunks": chunks,
+            "vectors": vectors,
+        })))
+    }
+
+    pub fn replace_retrieval_index(&self, index: &Value) -> Result<(), String> {
+        if !index.is_object() {
+            return Err("retrieval index payload must be an object".to_string());
+        }
+        let meta = index
+            .get("meta")
+            .ok_or_else(|| "retrieval index is missing `meta`".to_string())?;
+        if !meta.is_object() {
+            return Err("retrieval `meta` must be an object".to_string());
+        }
+        let chunks = index
+            .get("chunks")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "retrieval index is missing `chunks`".to_string())?;
+        let vectors = index
+            .get("vectors")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "retrieval index is missing `vectors`".to_string())?;
+        // Validate every row before clearing the current derived index.
+        let mut chunk_documents = Vec::with_capacity(chunks.len());
+        for chunk in chunks {
+            let document_id = required_str(chunk, "documentId", "retrieval_chunks")?;
+            required_str(chunk, "id", "retrieval_chunks")?;
+            required_str(chunk, "chapterId", "retrieval_chunks")?;
+            required_str(chunk, "paragraphId", "retrieval_chunks")?;
+            required_str(chunk, "contentHash", "retrieval_chunks")?;
+            chunk_documents.push(document_id);
+        }
+        let parsed_vectors = vectors
+            .iter()
+            .map(parse_retrieval_vector)
+            .collect::<Result<Vec<_>, _>>()?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        for table in ["retrieval_chunks", "retrieval_vectors", "retrieval_meta"] {
+            tx.execute(&format!("DELETE FROM {table}"), [])
+                .map_err(|e| e.to_string())?;
+        }
+        for (chunk, document_id) in chunks.iter().zip(chunk_documents.iter()) {
+            insert_retrieval_chunk(&tx, chunk, document_id)?;
+        }
+        for row in &parsed_vectors {
+            insert_retrieval_vector(&tx, row)?;
+        }
+        write_retrieval_meta(&tx, meta)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn apply_retrieval_document(
+        &self,
+        document_id: &str,
+        update: &Value,
+    ) -> Result<(), String> {
+        if !update.is_object() {
+            return Err("retrieval update must be an object".to_string());
+        }
+        let meta = update
+            .get("meta")
+            .ok_or_else(|| "retrieval update is missing `meta`".to_string())?;
+        if !meta.is_object() {
+            return Err("retrieval `meta` must be an object".to_string());
+        }
+        let chunks = match update.get("chunks") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(rows)) => Some(rows),
+            Some(_) => return Err("retrieval `chunks` must be an array".to_string()),
+        };
+        let upsert_vectors = match update.get("upsertVectors") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(rows)) => Some(
+                rows.iter()
+                    .map(parse_retrieval_vector)
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            Some(_) => return Err("retrieval `upsertVectors` must be an array".to_string()),
+        };
+        let delete_ids: Vec<String> = match update.get("deleteVectorIds") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(rows)) => rows
+                .iter()
+                .map(|row| {
+                    row.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| "vector ids must be strings".to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return Err("retrieval `deleteVectorIds` must be an array".to_string()),
+        };
+        if let Some(rows) = chunks {
+            for chunk in rows {
+                let chunk_document_id = required_str(chunk, "documentId", "retrieval_chunks")?;
+                if chunk_document_id != document_id {
+                    return Err("retrieval chunk belongs to another document".to_string());
+                }
+                required_str(chunk, "id", "retrieval_chunks")?;
+                required_str(chunk, "chapterId", "retrieval_chunks")?;
+                required_str(chunk, "paragraphId", "retrieval_chunks")?;
+                required_str(chunk, "contentHash", "retrieval_chunks")?;
+            }
+        }
+        if let Some(rows) = &upsert_vectors {
+            for row in rows {
+                if row.document_id != document_id {
+                    return Err("retrieval vector belongs to another document".to_string());
+                }
+            }
+        }
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        if let Some(rows) = chunks {
+            tx.execute(
+                "DELETE FROM retrieval_chunks WHERE document_id = ?1",
+                params![document_id],
+            )
+            .map_err(|e| e.to_string())?;
+            for chunk in rows {
+                insert_retrieval_chunk(&tx, chunk, document_id)?;
+            }
+        }
+        for chunk_id in &delete_ids {
+            tx.execute(
+                "DELETE FROM retrieval_vectors WHERE chunk_id = ?1",
+                params![chunk_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for row in upsert_vectors.unwrap_or_default() {
+            insert_retrieval_vector(&tx, &row)?;
+        }
+        write_retrieval_meta(&tx, meta)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn remove_retrieval_document(&self, document_id: &str, meta: &Value) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM retrieval_chunks WHERE document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM retrieval_vectors WHERE document_id = ?1",
+            params![document_id],
+        )
+        .map_err(|e| e.to_string())?;
+        write_retrieval_meta(&tx, meta)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn clear_retrieval_index(&self) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        for table in ["retrieval_chunks", "retrieval_vectors", "retrieval_meta"] {
+            tx.execute(&format!("DELETE FROM {table}"), [])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
     #[cfg(test)]
     pub fn knowledge_links_from(&self, document_id: &str) -> Result<Vec<Value>, String> {
         query_values(
@@ -2358,9 +2748,9 @@ mod tests {
     #[test]
     fn migration_sets_version_and_is_idempotent() {
         let mut db = Db::open_in_memory().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), 7);
         migrate(&mut db.conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), 7);
         let tables: Vec<String> = {
             let mut stmt = db
                 .conn
@@ -2396,6 +2786,9 @@ mod tests {
             "graph_tags",
             "graph_docs",
             "graph_meta",
+            "retrieval_chunks",
+            "retrieval_vectors",
+            "retrieval_meta",
             "schema_migrations",
         ] {
             assert!(tables.iter().any(|t| t == expected), "missing {expected}");
@@ -2491,7 +2884,7 @@ mod tests {
     #[test]
     fn knowledge_tables_migrate_replace_roundtrip_and_clear() {
         let db = Db::open_in_memory().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), 7);
         assert!(db.load_knowledge_state().unwrap().is_none());
         let state = sample_knowledge_state();
         db.replace_knowledge_state(&state).unwrap();
@@ -2555,7 +2948,7 @@ mod tests {
         .unwrap();
         migrate(&mut conn).unwrap();
         let db = Db { conn };
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), 7);
         assert_eq!(
             db.get_document("legacy-note").unwrap().unwrap()["title"],
             "Legacy Note"
@@ -2758,7 +3151,7 @@ mod tests {
         migrate(&mut conn).unwrap();
         let db = Db { conn };
 
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), 7);
         let table_exists = |name: &str| -> bool {
             db.conn
                 .query_row(
@@ -3981,7 +4374,7 @@ mod tests {
         .unwrap();
         migrate(&mut conn).unwrap();
         let db = Db { conn };
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), 7);
         let result = search(&db, "cafe migrated");
         assert_eq!(result.groups.passages.len(), 1);
         assert_eq!(result.groups.passages[0].document_id, "legacy-1");
@@ -4059,5 +4452,187 @@ mod tests {
             average_ms < 100.0,
             "warm search exceeded 100 ms target: {average_ms:.2} ms"
         );
+    }
+
+    fn sample_retrieval_meta(model: &str, dim: i64) -> Value {
+        json!({
+            "version": 1,
+            "chunkerVersion": 1,
+            "modelId": model,
+            "modelDim": dim,
+            "modelVersion": "v1",
+            "builtAt": 10,
+            "updatedAt": 20,
+            "counts": { "documents": 2, "chunks": 2, "embeddedChunks": 1 },
+            "docSignatures": { "doc-a": "sig-a", "doc-b": "sig-b" }
+        })
+    }
+
+    fn sample_retrieval_chunk(document_id: &str, id: &str, order_index: i64, hash: &str) -> Value {
+        json!({
+            "id": id,
+            "documentId": document_id,
+            "chapterId": "c1",
+            "chapterTitle": "Chapter 1",
+            "paragraphId": "p1",
+            "paragraphIds": ["p1"],
+            "orderIndex": order_index,
+            "pageStart": 1,
+            "pageEnd": 1,
+            "startOffset": 0,
+            "endOffset": 12,
+            "text": "Sample text.",
+            "contentHash": hash,
+            "tokenCount": 3,
+            "charCount": 12,
+            "chunkerVersion": 1
+        })
+    }
+
+    fn sample_retrieval_vector(
+        chunk_id: &str,
+        document_id: &str,
+        hash: &str,
+        values: &[u8],
+    ) -> Value {
+        json!({
+            "chunkId": chunk_id,
+            "documentId": document_id,
+            "contentHash": hash,
+            "modelId": "Xenova/all-MiniLM-L6-v2",
+            "modelVersion": "minilm-l6-v2-q8-384",
+            "dim": values.len(),
+            "scale": 0.0078,
+            "vector": base64::engine::general_purpose::STANDARD.encode(values)
+        })
+    }
+
+    #[test]
+    fn retrieval_index_migrates_apply_load_replace_and_clear() {
+        let db = Db::open_in_memory().unwrap();
+        assert_eq!(db.schema_version().unwrap(), 7);
+        assert!(db.load_retrieval_index().unwrap().is_none());
+        let meta = sample_retrieval_meta("Xenova/all-MiniLM-L6-v2", 4);
+        let chunk_a = sample_retrieval_chunk("doc-a", "chunk-a1", 0, "ha1");
+        db.apply_retrieval_document("doc-a", &json!({ "chunks": [chunk_a], "meta": meta }))
+            .unwrap();
+        // Metadata-only update keeps chunks and vectors untouched.
+        db.apply_retrieval_document("doc-a", &json!({ "meta": meta }))
+            .unwrap();
+        let loaded = db.load_retrieval_index().unwrap().unwrap();
+        assert_eq!(loaded["chunks"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["vectors"].as_array().unwrap().len(), 0);
+
+        let vector_a = sample_retrieval_vector("chunk-a1", "doc-a", "ha1", &[1, 2, 3, 4]);
+        db.apply_retrieval_document(
+            "doc-a",
+            &json!({ "upsertVectors": [vector_a], "meta": meta }),
+        )
+        .unwrap();
+        let loaded = db.load_retrieval_index().unwrap().unwrap();
+        assert_eq!(loaded["vectors"][0]["chunkId"], "chunk-a1");
+        assert_eq!(
+            loaded["vectors"][0]["vector"],
+            base64::engine::general_purpose::STANDARD.encode([1u8, 2, 3, 4])
+        );
+
+        // Edit: replace chunk with a new hash and drop the stale vector.
+        let chunk_a2 = sample_retrieval_chunk("doc-a", "chunk-a1", 0, "ha2");
+        db.apply_retrieval_document(
+            "doc-a",
+            &json!({ "chunks": [chunk_a2], "deleteVectorIds": ["chunk-a1"], "meta": meta }),
+        )
+        .unwrap();
+        let loaded = db.load_retrieval_index().unwrap().unwrap();
+        assert_eq!(loaded["chunks"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["vectors"].as_array().unwrap().len(), 0);
+        assert_eq!(loaded["chunks"][0]["contentHash"], "ha2");
+
+        // Invalid payload fails before touching existing rows.
+        let mut invalid = sample_retrieval_vector("bad", "doc-a", "ha2", &[1, 2, 3, 4]);
+        invalid["dim"] = json!(3);
+        assert!(db
+            .replace_retrieval_index(&json!({
+                "meta": meta,
+                "chunks": [chunk_a2],
+                "vectors": [invalid]
+            }))
+            .is_err());
+        assert_eq!(
+            db.load_retrieval_index().unwrap().unwrap()["chunks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(db
+            .apply_retrieval_document(
+                "doc-a",
+                &json!({ "chunks": [sample_retrieval_chunk("doc-b", "wrong", 0, "hx")], "meta": meta })
+            )
+            .is_err());
+
+        let chunk_b = sample_retrieval_chunk("doc-b", "chunk-b1", 0, "hb1");
+        let vector_b = sample_retrieval_vector("chunk-b1", "doc-b", "hb1", &[5, 6, 7, 8]);
+        db.replace_retrieval_index(&json!({
+            "meta": meta,
+            "chunks": [chunk_a2, chunk_b],
+            "vectors": [vector_b]
+        }))
+        .unwrap();
+        let loaded = db.load_retrieval_index().unwrap().unwrap();
+        assert_eq!(loaded["chunks"].as_array().unwrap().len(), 2);
+        assert_eq!(loaded["vectors"].as_array().unwrap().len(), 1);
+
+        db.remove_retrieval_document("doc-b", &meta).unwrap();
+        let loaded = db.load_retrieval_index().unwrap().unwrap();
+        assert_eq!(loaded["chunks"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["vectors"].as_array().unwrap().len(), 0);
+
+        db.clear_retrieval_index().unwrap();
+        assert!(db.load_retrieval_index().unwrap().is_none());
+    }
+
+    #[test]
+    fn v6_database_migrates_to_v7_preserving_rows_and_remove_all_clears_retrieval() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+        )
+        .unwrap();
+        for (version, sql) in SCHEMA_MIGRATIONS.iter().take(6) {
+            conn.execute_batch(sql).unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 1)",
+                params![version],
+            )
+            .unwrap();
+        }
+        let document = search_doc("legacy-doc", "Legacy Doc", "pdf", &[], None, None);
+        conn.execute(
+            "INSERT INTO documents (id, created_at, updated_at, deleted_at, content_hash, dirty, data)
+             VALUES ('legacy-doc', 1, 2, NULL, 'h', 0, ?1)",
+            params![encode(&document).unwrap()],
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let db = Db { conn };
+        assert_eq!(db.schema_version().unwrap(), 7);
+        assert_eq!(
+            db.get_document("legacy-doc").unwrap().unwrap()["title"],
+            "Legacy Doc"
+        );
+        let meta = sample_retrieval_meta("m", 4);
+        db.apply_retrieval_document(
+            "legacy-doc",
+            &json!({
+                "chunks": [sample_retrieval_chunk("legacy-doc", "legacy-chunk", 0, "hc")],
+                "meta": meta
+            }),
+        )
+        .unwrap();
+        assert!(db.load_retrieval_index().unwrap().is_some());
+        db.remove_all().unwrap();
+        assert!(db.load_retrieval_index().unwrap().is_none());
     }
 }

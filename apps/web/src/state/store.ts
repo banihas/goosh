@@ -94,6 +94,13 @@ import {
   rewriteInboundWikilinks,
   updateDocumentKnowledge,
 } from '../lib/knowledge';
+import {
+  clearRetrievalData,
+  ensureRetrievalIndex,
+  rebuildRetrievalIndex,
+  removeDocumentRetrieval,
+  updateRetrievalDocument,
+} from '../lib/retrieval/api';
 import { extractPdfDocument, ImportError, isAbortError } from '../lib/pdfExtract';
 import { extractPdfWithOcr, disposeOcrWorker } from '../lib/ocrExtract';
 import { ImportError as ImportPipelineError } from '../lib/importErrors';
@@ -914,6 +921,7 @@ async function saveParsedImport(
     console.warn('Could not index imported document', error);
   });
   await updateDocumentKnowledge(document.id);
+  void updateRetrievalDocument(document.id);
   await state.refreshDocuments();
   return { documentId: document.id, summary: summaryForParsed(parsed) };
 }
@@ -958,6 +966,7 @@ async function rewriteInboundLinksForRename(
     );
     await indexDocument(updatedDocument.id);
     await updateDocumentKnowledge(updatedDocument.id);
+    void updateRetrievalDocument(updatedDocument.id);
     updated.set(updatedDocument.id, updatedDocument);
   }
   return updated;
@@ -1098,6 +1107,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       void ensureGraphReady();
       void ensureSearchIndex();
+      void ensureRetrievalIndex();
       void get().initSync();
     } catch (error) {
       console.error('Failed to initialise Goosh', error);
@@ -2050,6 +2060,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().refreshDocuments();
       void indexDocument(importedBookId);
       await updateDocumentKnowledge(importedBookId);
+      void updateRetrievalDocument(importedBookId);
       await get().setActiveDocument(importedBookId);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
@@ -2555,6 +2566,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().refreshDocuments();
       void indexDocument(remapped.book.id);
       await updateDocumentKnowledge(remapped.book.id);
+      void updateRetrievalDocument(remapped.book.id);
       await get().setActiveDocument(remapped.book.id);
       set({ importUi: EMPTY_IMPORT_UI });
       get().noteLocalMutation();
@@ -2613,6 +2625,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!snapshot) return;
     await removeDocumentFromSearch(documentId);
     await removeDocumentKnowledge(documentId);
+    void removeDocumentRetrieval(documentId);
     if (get().ragUi.documents[documentId]) {
       void get().removeDocumentFromAsk(documentId, { silent: true });
     }
@@ -2673,6 +2686,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().refreshDocuments();
     await indexDocument(snapshot.document.id);
     await updateDocumentKnowledge(snapshot.document.id);
+    void updateRetrievalDocument(snapshot.document.id);
     await get().setActiveDocument(snapshot.document.id);
     get().noteLocalMutation();
     get().toast(`Restored “${snapshot.document.title}”`, { tone: 'success' });
@@ -2708,6 +2722,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().refreshDocuments();
     await indexDocument(documentId);
     await updateDocumentKnowledge(documentId);
+    void updateRetrievalDocument(documentId);
     get().noteLocalMutation();
     get().toast('Details saved', { tone: 'success' });
   },
@@ -2721,6 +2736,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     await indexDocument(document.id);
     await updateDocumentKnowledge(document.id);
+    void updateRetrievalDocument(document.id);
     set({
       documents: [
         document,
@@ -2777,6 +2793,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (rewrittenSelf) finalUpdated = rewrittenSelf;
     }
     await updateDocumentKnowledge(finalUpdated.id);
+    void updateRetrievalDocument(finalUpdated.id);
+    for (const rewrittenId of rewrittenDocs.keys()) {
+      if (rewrittenId !== finalUpdated.id) {
+        void updateRetrievalDocument(rewrittenId);
+      }
+    }
     set({
       documents: get().documents.map((item) => {
         if (item.id === finalUpdated.id) return finalUpdated;
@@ -3157,6 +3179,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await refreshLibraryData();
     void rebuildIndex();
     requestKnowledgeRebuild();
+    void rebuildRetrievalIndex();
     const activeId = nextSettings.activeDocumentId;
     if (activeId && documents.some((b) => b.id === activeId)) {
       await get().loadDocumentDetails(activeId);
@@ -3179,6 +3202,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await removeAllLocalData();
     await clearSearchIndex();
     await clearKnowledge();
+    await clearRetrievalData();
     const fresh: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       sampleSeeded: true,
