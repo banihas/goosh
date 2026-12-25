@@ -117,6 +117,23 @@ async function wait(ms: number) {
   await promise;
 }
 
+async function waitFor<T>(
+  check: () => T | null | undefined | false,
+  timeout = 2000,
+): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() - start > timeout) {
+      throw new Error('Timed out waiting for note navigation');
+    }
+    await act(async () => {
+      await wait(10);
+    });
+  }
+}
+
 function setNativeValue(
   element: HTMLInputElement | HTMLTextAreaElement,
   value: string,
@@ -361,8 +378,9 @@ describe('LibraryPage notes', () => {
     expect(newNoteButton).toBeTruthy();
     await act(async () => {
       newNoteButton!.click();
-      await wait(40);
+      await Promise.resolve();
     });
+    await waitFor(() => container.textContent?.includes('Note route'));
     expect(container.textContent).toContain('Note route');
     expect(useAppStore.getState().documents.some((item) => item.format === 'markdown' && item.id !== 'note-1')).toBe(true);
   });

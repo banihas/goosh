@@ -44,6 +44,21 @@ async function wait(ms = 20) {
   });
 }
 
+async function waitFor<T>(
+  check: () => T | null | undefined | false,
+  timeout = 2000,
+): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() - start > timeout) {
+      throw new Error('Timed out waiting for import navigation');
+    }
+    await wait(10);
+  }
+}
+
 const initial = useAppStore.getState();
 
 function resetStore(): void {
@@ -195,7 +210,11 @@ describe('ImportPage capture surface', () => {
     await act(async () => {
       submit!.click();
     });
-    await wait(60);
+    await waitFor(() =>
+      /^\/note\/note_/.test(
+        view.querySelector('[data-testid="location"]')?.textContent ?? '',
+      ),
+    );
     expect(view.querySelector('[data-testid="location"]')?.textContent).toMatch(
       /^\/note\/note_/,
     );
@@ -224,7 +243,11 @@ describe('ImportPage capture surface', () => {
     await act(async () => {
       submit!.click();
     });
-    await wait(60);
+    await waitFor(() =>
+      /^\/reader\/bk_/.test(
+        view.querySelector('[data-testid="location"]')?.textContent ?? '',
+      ),
+    );
     expect(view.querySelector('[data-testid="location"]')?.textContent).toMatch(
       /^\/reader\/bk_/,
     );

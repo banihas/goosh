@@ -414,7 +414,11 @@ describe('reflowed text document reader', () => {
       createNote!.click();
       await Promise.resolve();
     });
-    await wait(60);
+    await waitFor(() =>
+      /^\/note\/note_/.test(
+        view.querySelector('[data-testid="location"]')?.textContent ?? '',
+      ),
+    );
     expect(view.querySelector('[data-testid="location"]')?.textContent).toMatch(
       /^\/note\/note_/,
     );
