@@ -36,17 +36,30 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   `publication-sites` Storage bucket with restrictive policy, `pub_*` RPCs,
   sync dirty triggers, storage cleanup triggers, and extended retention purge.
   See [`docs/publishing.md`](../docs/publishing.md).
+- `migrations/20261226000001_shared_workspaces.sql` — Phase 8a shared
+  workspaces: `workspaces.kind`/`created_by` + one-personal-per-owner index,
+  role expansion (`owner`/`editor`/`commenter`/`viewer`),
+  `workspace_invitations` (SHA-256 token hashes only, no client policies),
+  `profiles` display names, collab rate limits, `has_collab_access()` /
+  `workspace_host_active()` helpers, service-role atomic workspace RPCs, and
+  tightened RLS. See [`docs/collaboration.md`](../docs/collaboration.md).
 - `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, Cloud
-  Graph RAG, and hosted publishing: `paddle-webhook` (signature-verified Paddle
-  subscription events), `create-checkout`, `customer-portal`, `delete-account`,
-  `rag-ingest`, `rag-query`, `rag-ask`, `kg-ingest`, `kg-retrieve`, `kg-ask`,
-  `pub-publish`, `pub-rebuild`, `pub-update`, `pub-rollback`, `pub-list`,
-  `pub-unpublish`, `pub-member-link`, and public `pub-site` (deployed with
-  `--no-verify-jwt`), plus shared modules in `_shared/` (`rag.ts`,
-  `rag_handlers.ts`, `kg.ts`, `kg_handlers.ts`, `publish.ts`,
-  `publish_handlers.ts`, `publish_entry.ts`). `functions/.env.example` lists
-  placeholder billing, AI-provider, and `GOOSH_PUBLISH_*` env vars; real keys
-  are never committed.
+  Graph RAG, hosted publishing, and shared workspaces: `paddle-webhook`
+  (signature-verified Paddle subscription events), `create-checkout`,
+  `customer-portal`, `delete-account`, `rag-ingest`, `rag-query`, `rag-ask`,
+  `kg-ingest`, `kg-retrieve`, `kg-ask`, `pub-publish`, `pub-rebuild`,
+  `pub-update`, `pub-rollback`, `pub-list`, `pub-unpublish`, `pub-member-link`,
+  public `pub-site` (deployed with `--no-verify-jwt`), and the Phase 8a
+  `workspace-create`, `workspace-list`, `workspace-detail`,
+  `workspace-members-list`, `workspace-invite-create`, `workspace-invite-list`,
+  `workspace-invite-revoke`, `workspace-invite-accept`,
+  `workspace-member-role`, `workspace-member-remove`, `workspace-update`,
+  `workspace-delete`, and `profile-update` functions, plus shared modules in
+  `_shared/` (`rag.ts`, `rag_handlers.ts`, `kg.ts`, `kg_handlers.ts`,
+  `publish.ts`, `publish_handlers.ts`, `publish_entry.ts`, `workspace.ts`,
+  `workspace_handlers.ts`, `workspace_entry.ts`). `functions/.env.example`
+  lists placeholder billing, AI-provider, `GOOSH_PUBLISH_*`, and
+  `GOOSH_COLLAB_*` env vars; real keys are never committed.
 - `tests/rls.sql` — RLS and entitlement verification script for local
   self-hosted and hosted modes (free, paid Sync, trialing Ask, past-due grace,
   grace-expired, cancelled, expired, cross-user isolation, storage gating,
@@ -59,12 +72,18 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   consent/removal/prune/tombstone cleanup, quota/rate RPC permissions,
   retention purge, account cascade, and client write-blocking verification
   (runs after `db reset --no-seed`; rolls back).
-- `tests/publications.sql` — publication/slug/version constraints, self-host
-  and hosted entitlement metadata RLS, cross-workspace isolation, client write
-  and secrets/attempts blocking, private bucket policy, password hash/verify +
-  5-failures/15-min rate-limit RPCs, atomic activation, sync dirty triggers,
-  storage cleanup/cascade, retention purge, and account deletion verification
-  (runs after `db reset --no-seed`; rolls back).
+ - `tests/publications.sql` — publication/slug/version constraints, self-host
+   and hosted entitlement metadata RLS, cross-workspace isolation, client write
+   and secrets/attempts blocking, private bucket policy, password hash/verify +
+   5-failures/15-min rate-limit RPCs, atomic activation, sync dirty triggers,
+   storage cleanup/cascade, retention purge, and account deletion verification
+   (runs after `db reset --no-seed`; rolls back).
+- `tests/workspaces.sql` — shared workspace kind/role migration, self-host
+   and hosted host-active entitlement matrix, free invited-member reads vs
+   non-member isolation, direct client write blocking, invitation hash/single-
+   use/expiry/email/cap/rate lifecycle, owner-only role/remove/rename/delete,
+   last-owner and primary-owner rules, profiles, host-lapse pause/recovery, and
+   account-deletion cascade (runs after `db reset --no-seed`; rolls back).
 - `templates/magic_link.html` — email OTP template containing `{{ .Token }}`.
 - `config.jsonc` — local Supabase CLI configuration (keeps the historical
   local `project_id: pagevoice` so local volumes stay stable).
@@ -80,9 +99,11 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
-psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
-  -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
-supabase status
+ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+   -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
+ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+   -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
+ supabase status
 ```
 
 For open-source self-hosting, email OTP/redirect setup, build-time env vars,
@@ -97,8 +118,10 @@ Goosh Ask (RAG) has its own API/operator guide in
 provider env, ingestion lifecycle, deletion/retention, self-hosting, and the
 edge-function API boundary. Cloud knowledge sync + server Graph RAG (workspaces,
 synced notes/links/annotations, `kg_*` schema/RPCs/functions, consent UI and
-self-host parity) is documented in
-[`docs/cloud-knowledge.md`](../docs/cloud-knowledge.md).
+ self-host parity) is documented in
+[`docs/cloud-knowledge.md`](../docs/cloud-knowledge.md). Shared workspaces,
+roles, invite links, and member management (Phase 8a) are documented in
+[`docs/collaboration.md`](../docs/collaboration.md).
 
 Mock billing and RAG-provider tests run without production keys:
 `pnpm install --frozen-lockfile && pnpm -C apps/web test`

@@ -46,10 +46,12 @@ highlight-to-note passage links, multi-format import, wikilinks/backlinks,
 local Graph RAG/hybrid retrieval, cloud knowledge sync, local static site
 export (`/publish`) of selected notes, documents and collections as a ZIP or
 desktop folder with offline search, backlinks and images, and hosted web
-publishing of selected snapshots (public, unlisted, password-protected, or
+ publishing of selected snapshots (public, unlisted, password-protected, or
 workspace members only, with versions/rollback, auto-rebuild, and unpublish
-purge; subscription on hosted cloud, free on self-hosted backends).
-Multiplayer and further sync upgrades are planned, not shipped.
+purge; subscription on hosted cloud, free on self-hosted backends), and shared
+workspaces with owner/editor/commenter/viewer roles, expiring single-use
+invite links, and member management. Shared-note co-editing, comments, and
+live co-reading rooms are the next Phase 8 slices, not yet shipped.
 
 ## Local-first product truth
 
@@ -80,7 +82,16 @@ Multiplayer and further sync upgrades are planned, not shipped.
   `synced_annotations`; narration state/caches stay device-local. An existing
   reading bookmark seeds listening once on first open without moving or losing
   reading progress.
-- Hosted web publishing is explicit selection only: publishing uploads the
+ - Shared workspaces (Phase 8a) are explicit membership only: a hosted host
+  needs an active Sync/Ask entitlement (free on self-hosted backends), while
+  invited accounts can join on the free tier. Invite links are 256-bit random
+  tokens shown once and stored only as SHA-256 hashes; they expire by default
+  after 7 days, are single-use, optionally email-bound, and owner-revocable.
+  Member lists show sanitized display names and never expose emails or other
+  users' personal workspaces. If a hosted host's entitlement lapses, shared
+  access pauses for everyone (local libraries remain intact). Co-editing and
+  live rooms are deferred to the next Phase 8 slices.
+ - Hosted web publishing is explicit selection only: publishing uploads the
   rendered static-site files for the selected notes/documents/collections
   (plus selection ids for rebuilds) to the workspace's private publication
   bucket, served through `pub-site` with strict CSP/security headers and

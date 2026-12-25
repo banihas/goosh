@@ -113,6 +113,14 @@ export function CommandPalette({
         onRun: () => navigate('/library'),
       },
       {
+        id: 'go-workspaces',
+        group: 'Go to',
+        label: 'Shared workspaces',
+        keywords: ['workspaces', 'collaborate', 'share', 'invite', 'members', 'roles'],
+        icon: 'user',
+        onRun: () => navigate('/workspaces'),
+      },
+      {
         id: 'go-review',
         group: 'Go to',
         label: 'Review due questions',

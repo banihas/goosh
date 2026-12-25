@@ -87,6 +87,13 @@ documented in [`self-hosting.md`](self-hosting.md).
      `publication-sites` Storage bucket, `pub_*` RPCs, sync dirty triggers,
      storage-cleanup triggers, and extended retention purge). See
      [`publishing.md`](publishing.md).
+   - `20261226000001_shared_workspaces.sql` — shared workspaces (Phase 8a):
+     workspace `kind`/`created_by` and one-personal-per-owner index, role
+     expansion (`owner`/`editor`/`commenter`/`viewer`), `workspace_invitations`
+     (SHA-256 token hashes only, no client policies), `profiles` display names,
+     collab entitlement/host helpers (`has_collab_access`,
+     `workspace_host_active`), rate limits, service-role atomic workspace RPCs,
+     and tightened RLS. See [`collaboration.md`](collaboration.md).
    ```sh
    supabase db push
    ```
@@ -104,6 +111,8 @@ documented in [`self-hosting.md`](self-hosting.md).
      -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
    psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
+   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
    ```
    `rls.sql` proves self-hosted free sync, hosted free/cancelled/expired/
    grace-expired denial, past-due grace access, paid Sync and trialing Ask
@@ -123,6 +132,12 @@ documented in [`self-hosting.md`](self-hosting.md).
    RPCs plus the 5-failures/15-minute gate rate limit, atomic activation,
    sync dirty triggers across all `synced_*` tables, storage cleanup triggers,
    cascade unpublish, account deletion, and the extended retention purge.
+   `workspaces.sql` proves shared workspace kind/role migration, self-host and
+   hosted host-active gating, free invited-member reads, invitation lifecycle
+   (hashed tokens, expiry, revoke, single use, email binding, caps, rate
+   limits), owner-only membership management with last-owner protection,
+   host-lapse pause/recovery, profile display names, direct client write
+   blocking, and account-deletion cascade.
 5. Turn on hosted mode **only** on the Goosh Cloud project, after functions
    and webhooks are deployed:
    ```sql
@@ -304,7 +319,8 @@ Server code lives in `supabase/functions/`:
 | `rag-ingest` | Indexes/deletes one opted-in book's chunk text with server-side embeddings and idempotency | Supabase user JWT; Ask entitlement (or self-host flag) |
 | `rag-query` | Hybrid pgvector + full-text search returning ranked snippets, anchors, and usage | Supabase user JWT; Ask entitlement (or self-host flag) |
 | `rag-ask` | Grounded cited answer over retrieved chunks with monthly quota check/increment | Supabase user JWT; Ask entitlement (or self-host flag) |
-| `pub-publish` / `pub-rebuild` / `pub-update` / `pub-rollback` / `pub-list` / `pub-unpublish` | Hosted publication snapshots, immutable versions/rollback, safe metadata listing, password/visibility edits, member links, and full unpublish purge | Supabase user JWT; hosted Sync/Ask entitlement or self-host; workspace membership enforced server-side |
+ | `pub-publish` / `pub-rebuild` / `pub-update` / `pub-rollback` / `pub-list` / `pub-unpublish` | Hosted publication snapshots, immutable versions/rollback, safe metadata listing, password/visibility edits, member links, and full unpublish purge | Supabase user JWT; hosted Sync/Ask entitlement or self-host; workspace membership enforced server-side |
+| `workspace-create` / `workspace-list` / `workspace-detail` / `workspace-members-list` / `workspace-invite-create` / `workspace-invite-list` / `workspace-invite-revoke` / `workspace-invite-accept` / `workspace-member-role` / `workspace-member-remove` / `workspace-update` / `workspace-delete` / `profile-update` | Shared workspaces, roles, expiring single-use invite links, and display names (Phase 8a) | Supabase user JWT; hosted create/manage requires Sync/Ask entitlement (`collab_required`) and host-active; free invited accounts can accept; owner-only management enforced server-side |
 | `pub-site` | Public serving of manifest-listed active-version files with strict CSP/security headers, password gate, and signed member-link/cookie access | No Supabase JWT (`--no-verify-jwt`); visibility, HMAC tokens, and password rate limits enforced in handler |
 | `kg-ingest` / `kg-retrieve` / `kg-ask` | Workspace Graph RAG indexing/removal, hybrid retrieval, and cited answers | Supabase user JWT; Ask entitlement (or self-host flag) |
 
@@ -328,6 +344,10 @@ Deploy:
  supabase functions deploy pub-publish pub-rebuild pub-update pub-rollback \
    pub-list pub-unpublish pub-member-link
  supabase functions deploy pub-site --no-verify-jwt
+ supabase functions deploy workspace-create workspace-list workspace-detail \
+   workspace-members-list workspace-invite-create workspace-invite-list \
+   workspace-invite-revoke workspace-invite-accept workspace-member-role \
+   workspace-member-remove workspace-update workspace-delete profile-update
  ```
 
 Set secrets from [`supabase/functions/.env.example`](../supabase/functions/.env.example):
@@ -362,7 +382,8 @@ tooling.
 | `GOOSH_PUBLISH_TOKEN_SECRET` | For password/members publishing | HMAC-SHA256 secret signing member links and password-gate cookies; use ≥32 random bytes. Missing/empty fails closed. |
 | `GOOSH_PUBLISH_MEMBER_LINK_TTL_SECONDS` / `GOOSH_PUBLISH_GATE_TTL_SECONDS` | No | Member link lifetime (default 24h) and gate cookie lifetime (default 12h). |
 | `GOOSH_PUBLISH_GATE_MAX_FAILURES` / `GOOSH_PUBLISH_GATE_WINDOW_SECONDS` | No | Password gate failure limit/window (defaults 5 / 900s). |
-| `GOOSH_PUBLISH_MAX_FILES` / `GOOSH_PUBLISH_MAX_FILE_BYTES` / `GOOSH_PUBLISH_MAX_TOTAL_BYTES` / `GOOSH_PUBLISH_MAX_BODY_BYTES` / `GOOSH_PUBLISH_MAX_VERSIONS` | No | Snapshot/version limits listed in [`publishing.md`](publishing.md#configuration-edge-function-envsecrets). |
+ | `GOOSH_PUBLISH_MAX_FILES` / `GOOSH_PUBLISH_MAX_FILE_BYTES` / `GOOSH_PUBLISH_MAX_TOTAL_BYTES` / `GOOSH_PUBLISH_MAX_BODY_BYTES` / `GOOSH_PUBLISH_MAX_VERSIONS` | No | Snapshot/version limits listed in [`publishing.md`](publishing.md#configuration-edge-function-envsecrets). |
+| `GOOSH_COLLAB_MAX_BODY_BYTES` / `GOOSH_COLLAB_DEFAULT_INVITE_EXPIRY_HOURS` / `GOOSH_COLLAB_MIN_INVITE_EXPIRY_HOURS` / `GOOSH_COLLAB_MAX_INVITE_EXPIRY_HOURS` | No | Shared-workspace request bound (default 16 KiB) and invite expiry bounds (default 168h / 1h..720h). No new secrets: invite tokens are random and stored only as SHA-256 hashes. |
 | `GOOSH_KG_*` models/limits/rates | For Graph RAG | `kg.ts` provider/limit/rate env listed in [`cloud-knowledge.md`](cloud-knowledge.md#configuration-edge-function-envsecrets) |
 
 ### Client build env (`apps/web`)
@@ -545,11 +566,25 @@ entitlement checks.
    and account deletion purge all version files/rows; `publications.sql`,
    `publishFunctions.test.ts`, and `publishHostedUi.test.tsx` cover the
    boundary. See [`publishing.md`](publishing.md).
-- **Open-source boundary:** no paid-plan code gates local reading, PDF import,
-  OCR, TTS BYO keys, exports, or self-hosted sync. Static site export stays
-  free; hosted publishing is free on self-hosted backends and included with
-  hosted Sync/Ask without a new billing tier. The AGPL license text and
-  source distribution obligations are unchanged.
+ - **Shared workspace isolation:** `workspace_invitations` has RLS with no
+   client policies and no client grants; raw 256-bit tokens are returned once
+   by `workspace-invite-create` and stored only as SHA-256 hex hashes. Member
+   lists never include emails; profiles are fetched server-side only for the
+   caller's workspace members. Direct client writes to memberships, invites,
+   shared workspace metadata, and other users' profiles are blocked; all
+   membership/role/invite mutations run through service-role RPCs that
+   re-check ownership, host-active entitlement, caps, rate limits, and
+   last-owner protection. Hosted shared workspaces pause for everyone when
+   the host's entitlement lapses (personal workspaces and local libraries are
+   unaffected); self-host parity is free. See
+   [`collaboration.md`](collaboration.md).
+ - **Open-source boundary:** no paid-plan code gates local reading, PDF import,
+   OCR, TTS BYO keys, exports, or self-hosted sync. Static site export stays
+   free; hosted publishing is free on self-hosted backends and included with
+   hosted Sync/Ask without a new billing tier. Shared workspaces are included
+   with hosted Sync/Ask and free on self-hosted backends; there is no new
+   pricing tier. The AGPL license text and source distribution obligations are
+   unchanged.
 
 ### Local verification commands
 
@@ -563,10 +598,12 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
+ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+   -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
-  -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
+  -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
 
-# Mock Paddle billing, RAG provider, KG, and publishing handler tests (no production keys)
+# Mock Paddle billing, RAG provider, KG, publishing, and workspace handler tests (no production keys)
 pnpm install --frozen-lockfile
 pnpm -C apps/web test
 

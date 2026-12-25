@@ -185,12 +185,21 @@ signing status of each build, and signing setup is documented in
   security headers, server-side manifest/path validation, and unpublish that
   purges all versions/files. Free local static export stays unchanged. See
   [`docs/publishing.md`](docs/publishing.md).
-- **Cloud knowledge sync + server Graph RAG (phase 6, opt-in):** per-user
-  workspaces sync notes/links/annotations/collections; explicit per-document
-  consent indexes extracted text for server pgvector + tsvector + graph +
-  community hybrid retrieval and cited cloud Ask (`kg-ingest`, `kg-retrieve`,
-  `kg-ask`). Original files never upload; local retrieval stays default and
-  offline. See [`docs/cloud-knowledge.md`](docs/cloud-knowledge.md).
+ - **Cloud knowledge sync + server Graph RAG (phase 6, opt-in):** per-user
+   workspaces sync notes/links/annotations/collections; explicit per-document
+   consent indexes extracted text for server pgvector + tsvector + graph +
+   community hybrid retrieval and cited cloud Ask (`kg-ingest`, `kg-retrieve`,
+   `kg-ask`). Original files never upload; local retrieval stays default and
+   offline. See [`docs/cloud-knowledge.md`](docs/cloud-knowledge.md).
+- **Shared workspaces (`/workspaces`; Phase 8a):** a cloud-subscribed host (or
+  any authenticated user on a self-hosted backend) can create shared
+  workspaces separate from their personal library, invite people with
+  expiring single-use links bound to an optional email, manage owner/editor/
+  commenter/viewer roles, rename, and delete. Invite links are shown once and
+  stored only as SHA-256 hashes; invited free accounts can join. Hosted shared
+  workspaces pause for everyone if the host's entitlement lapses, while local
+  libraries stay intact. Co-editing and live rooms follow in the next Phase 8
+  slice. See [`docs/collaboration.md`](docs/collaboration.md).
 - **Desktop integration** (Tauri): native file dialogs and drag-drop, SQLite
   storage, OS keychain for API keys/sessions, native macOS/Windows text-to-speech,
   and native save dialogs for backups/exports.
@@ -362,9 +371,12 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
   parity fixtures, WASM build, and benchmarks.
 - [`docs/self-hosting.md`](docs/self-hosting.md) — self-hosting the optional
   Supabase sync backend and static builds.
-- [`docs/hosted-cloud.md`](docs/hosted-cloud.md) — operator guide for the paid
-  Goosh hosted cloud: Supabase Pro, entitlements, Paddle products/webhooks/env,
-  edge functions, email OTP, grace/cancellation/deletion policy, and security.
+ - [`docs/hosted-cloud.md`](docs/hosted-cloud.md) — operator guide for the paid
+   Goosh hosted cloud: Supabase Pro, entitlements, Paddle products/webhooks/env,
+   edge functions, email OTP, grace/cancellation/deletion policy, and security.
+- [`docs/collaboration.md`](docs/collaboration.md) — shared workspaces (Phase
+  8a): roles, invite-link security/lifecycle, hosting entitlement/self-host
+  parity, caps/rate limits, edge API, and what remains for co-editing/rooms.
 - [`docs/rag-ask.md`](docs/rag-ask.md) — Goosh Ask (RAG) plans/quota, privacy
   and data flow, ingestion lifecycle, deletion/retention, provider setup, edge
   function API boundary, self-hosting, and testing commands.

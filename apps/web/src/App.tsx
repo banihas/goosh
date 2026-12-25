@@ -20,6 +20,9 @@ import { NotePage } from './pages/NotePage';
 import { SearchPage } from './pages/SearchPage';
 import { RetrievePage } from './pages/RetrievePage';
 import { PublishPage } from './pages/PublishPage';
+import { WorkspacesPage } from './pages/WorkspacesPage';
+import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage';
+import { JoinWorkspacePage } from './pages/JoinWorkspacePage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
@@ -223,6 +226,9 @@ export default function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/retrieve" element={<RetrievePage />} />
             <Route path="/publish" element={<PublishPage />} />
+            <Route path="/workspaces" element={<WorkspacesPage />} />
+            <Route path="/workspaces/:workspaceId" element={<WorkspaceDetailPage />} />
+            <Route path="/join/:token" element={<JoinWorkspacePage />} />
             <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/review" element={<ReviewPage />} />
             <Route path="/progress" element={<ProgressPage />} />

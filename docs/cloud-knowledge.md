@@ -50,9 +50,11 @@ Two additive migrations follow the existing sync/entitlement/RAG migrations;
 old migrations are never edited:
 
 - [`supabase/migrations/20261224000001_cloud_knowledge_workspaces.sql`](../supabase/migrations/20261224000001_cloud_knowledge_workspaces.sql)
-  - `workspaces` and `workspace_members` (minimal foundation for Phase 6; no
-    sharing/invites UI yet). Each auth user gets a personal workspace via an
-    `auth.users` insert trigger and an idempotent
+  - `workspaces` and `workspace_members` (Phase 6 foundation, extended by
+    Phase 8a shared workspaces/roles/invites in
+    [`20261226000001_shared_workspaces.sql`](../supabase/migrations/20261226000001_shared_workspaces.sql);
+    see [`collaboration.md`](collaboration.md)). Each auth user gets a
+    personal workspace via an `auth.users` insert trigger and an idempotent
     `public.ensure_personal_workspace()` RPC; existing users are backfilled.
   - `synced_documents`, `synced_links`, `synced_annotations` (highlights,
     bookmarks, reading/listening positions), `synced_collections`,
@@ -60,8 +62,11 @@ old migrations are never edited:
     workspace-scoped with `updated_at`, `deleted_at` tombstones, membership +
     `has_sync_access()` RLS, `user_id = auth.uid()` write checks, and service
     role admin access.
-  - Workspace RLS: members can read their workspaces and members; only the
-    owner can manage membership; clients cannot create/delete workspaces.
+  - Workspace RLS (Phase 6 baseline; Phase 8a tightens this):
+    `workspace_members` writes, shared workspace metadata, invitations, and
+    shared access are now owner/host-gated through service-role RPCs as
+    described in [`collaboration.md`](collaboration.md). Personal workspaces
+    keep their existing per-user sync gating on `synced_*` tables.
 - [`supabase/migrations/20261224000002_kg_graph_rag.sql`](../supabase/migrations/20261224000002_kg_graph_rag.sql)
   - `kg_documents`, `kg_chunks` (tsvector GIN + `vector(1536)` HNSW aligned with
     `GOOSH_EMBEDDING_DIM`; changing dimensions requires a new migration),

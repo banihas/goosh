@@ -50,6 +50,9 @@ export function Sidebar({
   const searchActive = location.pathname === '/search';
   const retrieveActive = location.pathname === '/retrieve';
   const publishActive = location.pathname === '/publish';
+  const workspacesActive =
+    location.pathname.startsWith('/workspaces') ||
+    location.pathname.startsWith('/join/');
   const reviewActive = location.pathname === '/review';
   const progressActive = location.pathname === '/progress';
   const askActive = location.pathname === '/ask';
@@ -84,6 +87,12 @@ export function Sidebar({
       label: 'Publish',
       icon: 'upload',
       active: publishActive,
+    },
+    {
+      to: '/workspaces',
+      label: 'Workspaces',
+      icon: 'user',
+      active: workspacesActive,
     },
     {
       to: '/#queue',

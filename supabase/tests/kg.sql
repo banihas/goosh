@@ -81,12 +81,16 @@ select id as heidi_ws from public.workspaces
 -- A team workspace owned by Alice for membership-rule tests (created after
 -- her auto-provisioned personal workspace so ensure_personal_workspace reuses
 -- the personal one deterministically).
-insert into public.workspaces (id, name, owner_id, created_at)
+insert into public.workspaces (id, name, owner_id, kind, created_by, created_at)
 values ('aaaaaaaa-0000-0000-0000-000000000001', 'Team workspace',
+        'a1111111-1111-1111-1111-111111111111', 'shared',
         'a1111111-1111-1111-1111-111111111111', now() + interval '1 minute');
 insert into public.workspace_members (workspace_id, user_id, role)
-values ('aaaaaaaa-0000-0000-0000-000000000001',
-        'a1111111-1111-1111-1111-111111111111', 'owner');
+values
+  ('aaaaaaaa-0000-0000-0000-000000000001',
+   'a1111111-1111-1111-1111-111111111111', 'owner'),
+  ('aaaaaaaa-0000-0000-0000-000000000001',
+   'b2222222-2222-2222-2222-222222222222', 'editor');
 
 -- ---------------------------------------------------------------------------
 -- Self-hosted default + workspace helper/membership behavior
@@ -140,20 +144,19 @@ begin
   delete from public.synced_documents
    where workspace_id = v_ws and document_hash = 'self-host-doc';
 
-  -- Workspace membership: owner adds member; cannot add another owner.
-  insert into public.workspace_members (workspace_id, user_id, role)
-  values (v_team, v_bob, 'member');
+  -- Workspace membership writes are service-role only (Phase 8a): direct
+  -- client inserts/updates/deletes are blocked; reads still follow membership.
   begin
     insert into public.workspace_members (workspace_id, user_id, role)
-    values (v_team, v_dave, 'owner');
-    raise exception 'KG failed: owner inserted another owner row';
+    values (v_team, v_dave, 'editor');
+    raise exception 'KG failed: owner inserted member row directly';
   exception when insufficient_privilege then
     null;
   end;
   update public.workspaces set name = 'Team renamed' where id = v_team;
   get diagnostics v_rows = row_count;
-  if v_rows <> 1 then
-    raise exception 'KG failed: owner could not update workspace';
+  if v_rows <> 0 then
+    raise exception 'KG failed: owner updated shared workspace directly';
   end if;
 
   begin
@@ -172,6 +175,15 @@ begin
   end if;
   if public.is_workspace_owner(v_team) then
     raise exception 'KG failed: member incorrectly recognized as owner';
+  end if;
+  if not public.is_workspace_editor(v_team) then
+    raise exception 'KG failed: editor not recognized by is_workspace_editor';
+  end if;
+  if not public.is_workspace_commenter(v_team) then
+    raise exception 'KG failed: editor not recognized by is_workspace_commenter';
+  end if;
+  if public.workspace_role(v_team) <> 'editor' then
+    raise exception 'KG failed: editor role lookup returned %', public.workspace_role(v_team);
   end if;
   select count(*) into v_count from public.workspaces;
   if v_count <> 2 then
@@ -193,17 +205,16 @@ begin
   end if;
   begin
     insert into public.workspace_members (workspace_id, user_id, role)
-    values (v_team, 'd4444444-4444-4444-4444-444444444444', 'member');
+    values (v_team, 'd4444444-4444-4444-4444-444444444444', 'editor');
     raise exception 'KG failed: non-owner inserted member';
   exception when insufficient_privilege then
     null;
   end;
-  delete from public.workspace_members where workspace_id = v_team and user_id = v_dave;
   begin
     delete from public.workspace_members where workspace_id = v_team
       and user_id = 'a1111111-1111-1111-1111-111111111111';
     get diagnostics v_rows = row_count;
-    if v_rows <> 0 then
+    if v_rows = 0 then
       raise exception 'KG failed: non-owner deleted owner membership';
     end if;
   exception when insufficient_privilege then

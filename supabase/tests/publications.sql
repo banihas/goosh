@@ -48,13 +48,14 @@ select id as erin_ws from public.workspaces
 select id as frank_ws from public.workspaces
  where owner_id = 'f0000006-0000-4000-8000-000000000006' \gset
 
-insert into public.workspaces (id, name, owner_id)
+insert into public.workspaces (id, name, owner_id, kind, created_by)
 values ('11110000-0000-4000-8000-000000000001', 'Team Publishing',
+        'a0000001-0000-4000-8000-000000000001', 'shared',
         'a0000001-0000-4000-8000-000000000001');
 insert into public.workspace_members (workspace_id, user_id, role)
 values
   ('11110000-0000-4000-8000-000000000001', 'a0000001-0000-4000-8000-000000000001', 'owner'),
-  ('11110000-0000-4000-8000-000000000001', 'b0000002-0000-4000-8000-000000000002', 'member');
+  ('11110000-0000-4000-8000-000000000001', 'b0000002-0000-4000-8000-000000000002', 'editor');
 
 insert into public.publications
   (id, workspace_id, created_by, title, description, slug, visibility,
