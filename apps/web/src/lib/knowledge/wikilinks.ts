@@ -118,6 +118,8 @@ export function parseWikilinks(markdown: string): ParsedWikilink[] {
 export type DocumentNameSource = Pick<Document, 'id' | 'title'> & {
   aliases?: string[];
   createdAt?: number;
+  /** Source filename/path; Obsidian links can target the filename stem. */
+  fileName?: string;
 };
 
 export interface DocumentNameIndex {
@@ -142,6 +144,18 @@ export function buildDocumentNameIndex(
     for (const alias of document.aliases ?? []) {
       const aliasKey = normalizeKnowledgeKey(alias);
       if (aliasKey) keys.add(aliasKey);
+    }
+    const fileName = (document.fileName ?? '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^\.\//, '');
+    if (fileName) {
+      const withoutExtension = fileName.replace(/\.(md|markdown)$/i, '');
+      const baseStem = withoutExtension.split('/').pop() ?? '';
+      for (const candidate of [withoutExtension, baseStem]) {
+        const key = normalizeKnowledgeKey(candidate);
+        if (key) keys.add(key);
+      }
     }
     for (const key of keys) {
       const list = buckets.get(key);

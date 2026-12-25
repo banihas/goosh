@@ -99,6 +99,16 @@ export const SHORTCUT_HELP_ENTRIES: ShortcutHelpEntry[] = [
   },
   {
     group: 'General',
+    keys: ['Ctrl/Cmd', 'Enter'],
+    description: 'Save the quick-capture note',
+  },
+  {
+    group: 'General',
+    keys: ['Esc'],
+    description: 'Hide Quick capture and keep its draft',
+  },
+  {
+    group: 'General',
     keys: ['Enter', 'Space'],
     description: 'Activate the focused button or control',
   },

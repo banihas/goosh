@@ -1,0 +1,405 @@
+/* Quick capture and Obsidian vault interop surfaces. */
+
+.quick-capture-dialog {
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-capture-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.quick-capture-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.quick-capture-optional {
+  margin-left: 6px;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.quick-capture-input,
+.quick-capture-textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  color: var(--text);
+}
+
+.quick-capture-input {
+  min-height: var(--target);
+}
+
+.quick-capture-textarea {
+  min-height: 150px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.quick-capture-input:focus-visible,
+.quick-capture-textarea:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.quick-capture-hint,
+.quick-capture-keys {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.quick-capture-feedback {
+  min-height: 20px;
+}
+
+.quick-capture-saved {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.quick-capture-error {
+  color: var(--danger);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.quick-capture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.quick-capture-actions .quick-capture-keys {
+  margin-right: auto;
+}
+
+.quick-capture-standalone {
+  width: min(640px, 100%);
+  height: 100vh;
+  margin: 0 auto;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.quick-capture-head h1 {
+  font-size: 24px;
+}
+
+.quick-capture-head p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.quick-capture-form.is-standalone .quick-capture-textarea {
+  min-height: 180px;
+}
+
+.quick-capture-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px) auto;
+  align-items: end;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.quick-capture-settings-row .field {
+  min-width: 0;
+}
+
+.quick-capture-settings-row input,
+.quick-capture-settings-row select {
+  width: 100%;
+  min-height: var(--target);
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  color: var(--text);
+}
+
+.quick-capture-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quick-capture-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.quick-capture-status.is-error {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--hairline));
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.quick-capture-settings-message {
+  margin-top: 8px;
+  color: var(--success);
+  font-weight: 600;
+}
+
+.quick-capture-settings-error,
+.vault-error {
+  margin-top: 8px;
+  color: var(--danger);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.vault-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  font-size: 13px;
+}
+
+.vault-progress progress {
+  width: min(220px, 100%);
+  accent-color: var(--accent);
+}
+
+.vault-summary {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--panel-low);
+  overflow-wrap: anywhere;
+}
+
+.vault-summary h3 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+
+.vault-summary-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.vault-summary details,
+.vault-error details {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.vault-summary summary,
+.vault-error summary,
+.vault-plan summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.vault-summary details ul,
+.vault-error details ul,
+.vault-plan details ul {
+  margin-top: 6px;
+  padding-left: 18px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vault-export-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: end;
+  margin: 10px 0;
+}
+
+.vault-export-toolbar .field-label {
+  grid-column: 1 / -1;
+}
+
+.vault-export-toolbar input {
+  min-height: var(--target);
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  color: var(--text);
+  min-width: 0;
+}
+
+.vault-export-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+}
+
+.vault-export-list li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.vault-export-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.vault-export-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.vault-export-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vault-export-skip-note,
+.vault-export-tags {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.vault-export-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.vault-export-footer p {
+  flex: 1 1 240px;
+}
+
+.vault-plan-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.vault-conflict-block h3 {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.vault-conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel-low);
+  font-size: 13px;
+}
+
+.vault-conflict-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.vault-conflict-title {
+  font-weight: 700;
+}
+
+.vault-conflict-reason {
+  color: var(--muted);
+}
+
+.vault-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+
+.vault-policy legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+.vault-policy label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.vault-policy input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .quick-capture-settings-row,
+  .vault-export-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .vault-export-toolbar .field-label {
+    grid-column: auto;
+  }
+
+  .quick-capture-actions {
+    justify-content: flex-start;
+  }
+
+  .quick-capture-actions .quick-capture-keys {
+    width: 100%;
+  }
+}

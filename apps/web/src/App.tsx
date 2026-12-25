@@ -27,13 +27,18 @@ import { JoinWorkspacePage } from './pages/JoinWorkspacePage';
 import { RoomsPage } from './pages/RoomsPage';
 import { RoomPage } from './pages/RoomPage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
+import { QuickCaptureDialog } from './components/QuickCapture';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
   isTauriRuntime,
   onNativePdfDrop,
+  onQuickCaptureSaved,
   stashPendingPdfDrop,
 } from './lib/platform';
 import { chromeThemeFor, themeColorFor } from './lib/theme';
+import { updateDocumentKnowledge } from './lib/knowledge';
+import { updateRetrievalDocument } from './lib/retrieval/api';
+import { refreshSearchIndexStatus } from './lib/search/api';
 
 export default function App() {
   const ready = useAppStore((s) => s.ready);
@@ -51,6 +56,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
 
   useEffect(() => {
     void init();
@@ -95,6 +101,24 @@ export default function App() {
       dialog.close();
     }
   }, [drawerOpen]);
+
+  useEffect(() => {
+    const openQuickCapture = () => setQuickCaptureOpen(true);
+    window.addEventListener('goosh:quick-capture', openQuickCapture);
+    return () => window.removeEventListener('goosh:quick-capture', openQuickCapture);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    return onQuickCaptureSaved((documentId) => {
+      void (async () => {
+        await useAppStore.getState().refreshDocuments().catch(() => undefined);
+        await updateDocumentKnowledge(documentId).catch(() => undefined);
+        void updateRetrievalDocument(documentId).catch(() => undefined);
+        void refreshSearchIndexStatus().catch(() => undefined);
+      })();
+    });
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -257,6 +281,17 @@ export default function App() {
         onOpenShortcuts={() => {
           setPaletteOpen(false);
           setShortcutsOpen(true);
+        }}
+      />
+      <QuickCaptureDialog
+        open={quickCaptureOpen}
+        onClose={() => setQuickCaptureOpen(false)}
+        onSave={async (prepared) => {
+          await useAppStore.getState().createNote({
+            title: prepared.title,
+            content: prepared.content,
+            tags: prepared.tags,
+          });
         }}
       />
       <ShortcutsDialog

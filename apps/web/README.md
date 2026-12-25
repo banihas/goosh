@@ -51,6 +51,14 @@ API keys in env — TTS keys are entered in Settings → Narration and stored
 encrypted per device (AES-GCM with a random browser device key where WebCrypto
 is available), never synced, logged, or exported.
 
+Quick capture (desktop global shortcut, standalone `quick-capture.html` entry
+and in-app `QuickCaptureDialog`) and Obsidian vault import/export live in
+`src/lib/quickCapture.ts`, `src/lib/interop/`, and
+`src/components/InteropSettings.tsx`; they add no environment variables or
+network calls. On the web, import reads a chosen vault ZIP with JSZip and
+export downloads `goosh-vault.zip`; desktop delegates to guarded Tauri commands.
+See [`docs/interop.md`](../../docs/interop.md).
+
 ### Local Supabase
 
 The migration and RLS tests live in the repository root `supabase/`:

@@ -7,6 +7,7 @@
  * false and callers keep their existing web behavior.
  */
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { emit, listen } from '@tauri-apps/api/event';
 import type { KnowledgeState, TtsVoice } from '../types';
 import type {
   SearchFilters,
@@ -545,4 +546,137 @@ export async function nativeSpeakText(
 export async function appDataPaths(): Promise<Record<string, string> | null> {
   if (!isTauriRuntime()) return null;
   return invoke<Record<string, string>>('app_data_paths');
+}
+
+/* ---------- Obsidian vault folder interop (desktop) ---------- */
+
+export interface VaultFolderEntry {
+  path: string;
+  size: number;
+}
+
+export interface VaultFolderListing {
+  files: VaultFolderEntry[];
+  skipped: Array<{ path: string; reason: string }>;
+}
+
+export interface VaultExportFilePayload {
+  path: string;
+  encoding: 'utf8' | 'base64';
+  data: string;
+}
+
+export interface VaultFolderWriteOutcome {
+  status: 'saved';
+  directory: string;
+  folderName: string;
+  fileCount: number;
+  totalBytes: number;
+  files: string[];
+}
+
+export async function pickVaultFolderNative(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>('dialog_pick_vault_folder');
+}
+
+export async function listVaultFilesNative(root: string): Promise<VaultFolderListing> {
+  if (!isTauriRuntime()) {
+    throw new Error('Vault folder reading is only available in the desktop app.');
+  }
+  return invoke<VaultFolderListing>('vault_list_files', { root });
+}
+
+export async function readVaultFileNative(
+  root: string,
+  path: string,
+): Promise<Uint8Array> {
+  if (!isTauriRuntime()) {
+    throw new Error('Vault folder reading is only available in the desktop app.');
+  }
+  const buffer = await invokeBytes('vault_read_file', { root, path });
+  return new Uint8Array(buffer);
+}
+
+export async function exportVaultToFolderNative(
+  files: VaultExportFilePayload[],
+): Promise<VaultFolderWriteOutcome | { status: 'cancelled' } | { status: 'unsupported' }> {
+  if (!isTauriRuntime()) return { status: 'unsupported' };
+  const result = await invoke<{
+    directory: string;
+    folderName: string;
+    fileCount: number;
+    totalBytes: number;
+    files: string[];
+  } | null>('export_vault_folder', { filesInput: files });
+  if (!result) return { status: 'cancelled' };
+  return { status: 'saved', ...result };
+}
+
+/* ---------- Desktop quick capture bridge ---------- */
+
+export interface QuickCaptureNativeStatus {
+  accelerator: string;
+  defaultAccelerator: string;
+  registered: boolean;
+  error: string | null;
+  platform: string;
+  available: boolean;
+}
+
+export async function quickCaptureStatusNative(): Promise<QuickCaptureNativeStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<QuickCaptureNativeStatus>('quick_capture_status');
+}
+
+export async function quickCaptureSetShortcutNative(
+  accelerator: string,
+): Promise<QuickCaptureNativeStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('Global shortcuts are only available in the desktop app.');
+  }
+  return invoke<QuickCaptureNativeStatus>('quick_capture_set_shortcut', { accelerator });
+}
+
+export async function quickCaptureResetShortcutNative(): Promise<QuickCaptureNativeStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('Global shortcuts are only available in the desktop app.');
+  }
+  return invoke<QuickCaptureNativeStatus>('quick_capture_reset_shortcut');
+}
+
+export async function quickCaptureShowNative(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('quick_capture_show');
+}
+
+export async function quickCaptureHideNative(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('quick_capture_hide');
+}
+
+export function emitQuickCaptureSaved(documentId: string): void {
+  if (!isTauriRuntime()) return;
+  void emit('quick-capture:saved', { documentId }).catch(() => undefined);
+}
+
+export function onQuickCaptureSaved(
+  listener: (documentId: string) => void,
+): () => void {
+  if (!isTauriRuntime()) return () => undefined;
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen<{ documentId?: string }>('quick-capture:saved', (event) => {
+    const id = event.payload?.documentId;
+    if (typeof id === 'string' && id) listener(id);
+  })
+    .then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    })
+    .catch(() => undefined);
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
 }

@@ -16,7 +16,7 @@ export type MarkdownInline =
       anchor?: string;
       raw: string;
     }
-  | { type: 'image'; src: string | null; alt: string }
+  | { type: 'image'; src: string | null; alt: string; title?: string }
   | { type: 'break' };
 
 export type MarkdownListItem = {
@@ -80,7 +80,7 @@ function findClosing(input: string, marker: string, from: number): number {
 function parseLinkTarget(
   input: string,
   start: number,
-): { url: string; end: number } | null {
+): { url: string; end: number; title?: string } | null {
   if (input[start] !== '(') return null;
   let index = start + 1;
   while (index < input.length && /\s/.test(input[index])) index += 1;
@@ -110,15 +110,21 @@ function parseLinkTarget(
     url = input.slice(begin, index);
   }
   while (index < input.length && /\s/.test(input[index])) index += 1;
+  let title: string | undefined;
   if (input[index] === '"' || input[index] === "'") {
     const quote = input[index];
     const close = input.indexOf(quote, index + 1);
     if (close < 0) return null;
+    title = input.slice(index + 1, close);
     index = close + 1;
     while (index < input.length && /\s/.test(input[index])) index += 1;
   }
   if (input[index] !== ')') return null;
-  return { url: url.trim(), end: index + 1 };
+  return {
+    url: url.trim(),
+    end: index + 1,
+    ...(title !== undefined ? { title } : {}),
+  };
 }
 
 /** Parses inline Markdown (emphasis, code, links, images, hard breaks). */
@@ -196,6 +202,7 @@ export function parseMarkdownInline(input: string): MarkdownInline[] {
             type: 'image',
             alt,
             src: isSafeImageSrc(target.url) ? target.url : null,
+            ...(target.title !== undefined ? { title: target.title } : {}),
           });
           index = target.end;
           continue;

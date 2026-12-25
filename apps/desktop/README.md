@@ -11,13 +11,14 @@ stay unchanged when `window.__TAURI_INTERNALS__` is absent.
 - `apps/desktop/package.json` — `@tauri-apps/cli` and `tauri build`/`dev` scripts.
 - `apps/desktop/src-tauri/Cargo.toml` — `goosh-desktop` crate (`goosh_desktop_lib` + binary).
 - `apps/desktop/src-tauri/tauri.conf.json` — identifier `com.goosh.app`, product `Goosh`, bundle targets `all` (macOS `.app` + `.dmg`; Windows `.msi` + NSIS `.exe`), asset protocol scope for cached TTS clips, window/bundle metadata.
-- `apps/desktop/src-tauri/capabilities/default.json` — `core:default` for the main window.
+- `apps/desktop/src-tauri/capabilities/default.json` — `core:default` and `global-shortcut:default` for the main window; `capabilities/quick-capture.json` grants only `core:default` to the standalone quick-capture window.
 - `apps/desktop/src-tauri/icons/` — `.icns`, `.ico` and PNG icons generated from the Goosh app icon.
 - `apps/desktop/src-tauri/src/`:
   - `db.rs` — SQLite schema (versioned in `schema_migrations`), CRUD commands and a transactional JSON op layer (`db_apply_ops`). Unit tests cover every store.
   - `state.rs` — app data/cache paths and the shared `Arc`-managed `Db` mutex.
   - `keychain.rs` — `keyring` wrapper (`com.goosh.app` service) with account validation; `#[ignore]` real keychain roundtrip test.
-  - `files.rs` — native open/save dialogs via `tauri-plugin-dialog`, file reads/writes, PDF app-data store (`pdf_store_from_path`, `pdf_store_bytes`, `pdf_load`, `pdf_delete`) and drag-drop path helpers.
+  - `files.rs` — native open/save dialogs via `tauri-plugin-dialog`, file reads/writes, PDF app-data store (`pdf_store_from_path`, `pdf_store_bytes`, `pdf_load`, `pdf_delete`), drag-drop path helpers, and guarded Obsidian vault folder reads/writes (`vault_list_files`, `vault_read_file`, `export_vault_folder`) that reject traversal, symlinks, hidden config folders and unsafe names.
+  - `quick_capture.rs` — global quick-capture shortcut via `tauri-plugin-global-shortcut`, persisted accelerator config (`quick-capture.json` in app data), non-blocking registration status, and the always-on-top `quick-capture` window lifecycle (`quick_capture_*` commands).
   - `tts.rs` — native TTS bridge: macOS `say` WAVE clips, Windows `System.Speech` SAPI WAVE clips, identical `tts_list_voices` / `tts_synthesize` command surface.
   - `coding.rs` — restricted local Go/Rust runner for Chapter Check coding exercises: `coding_detect_toolchains`, `coding_run`, and `coding_cancel`.
   - `core_bridge.rs` — calls into the shared `crates/goosh-core` crate for text filtering, speech chunking, narration cache keys, SHA-256 content hashes, search, annotation export and backup validation.
@@ -34,6 +35,8 @@ One new adapter plus small call-site edits:
 - `src/lib/tts/systemSpeech.ts` + `src/lib/tts/engine.ts` — device narration uses the native TTS bridge in Tauri (cached WAV clips played through an `HTMLAudioElement`; sentence boundaries come from the engine's sentence/chunk loop and word progress from playback-time boundary callbacks). If `tts_list_voices` fails, the app falls back to Web Speech when the webview provides it.
 - `src/pages/ImportPage.tsx` + `src/App.tsx` — "Choose a PDF" and OS drag-drop (anywhere in the window) read the file through Rust and feed the existing pdf.js import path; imported PDF bytes are copied into app data `pdfs/<bookId>.pdf` with a SHA-256 index row.
 - `src/components/DataSettings.tsx`, `src/components/AnnotationExportDialog.tsx`, `src/components/CommandPalette.tsx`, `src/lib/annotations.ts` — backup restore uses the native open dialog; backup and annotation exports use the native save dialog + `fs_write_text_file` (browser keeps anchor downloads).
+- `src/pages/SettingsPage.tsx` → `src/components/InteropSettings.tsx` + `QuickCaptureSettings.tsx` — Settings → Vault & Capture configures the global shortcut (validated before re-registering, reset to default, non-blocking failure notice) and runs Obsidian vault ZIP/folder interop. Desktop uses `dialog_pick_vault_folder` / `vault_list_files` / `vault_read_file` / `export_vault_folder`; web uses JSZip and a ZIP download. `apps/web/quick-capture.html` is a separate Vite entry for the standalone quick-capture window (`QuickCaptureStandalone` in `src/components/QuickCapture.tsx`).
+- No new environment variables or plugins beyond `tauri-plugin-global-shortcut`; vault interop and quick capture stay offline and local.
 
 ## Storage decision
 

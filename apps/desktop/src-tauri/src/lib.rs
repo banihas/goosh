@@ -12,6 +12,7 @@ mod fetch;
 mod files;
 mod keychain;
 mod library_search;
+mod quick_capture;
 mod state;
 mod tts;
 
@@ -653,6 +654,52 @@ async fn export_static_site(
     Ok(Some(result))
 }
 
+/* ---------- Obsidian vault folder interop ---------- */
+
+#[tauri::command]
+async fn dialog_pick_vault_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    files::pick_vault_folder(app).await
+}
+
+#[tauri::command]
+async fn vault_list_files(root: String) -> Result<files::VaultListing, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files::list_vault_files(std::path::Path::new(&root))
+    })
+    .await
+    .map_err(|e| format!("Vault scan task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn vault_read_file(root: String, path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        files::read_vault_file(std::path::Path::new(&root), &path)
+    })
+    .await
+    .map_err(|e| format!("Vault read task failed: {e}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn export_vault_folder(
+    app: tauri::AppHandle,
+    files_input: Vec<files::VaultFileInput>,
+) -> Result<Option<files::VaultWriteResult>, String> {
+    let Some(destination) = files::pick_vault_destination(app).await? else {
+        return Ok(None);
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        files::write_vault_folder(
+            std::path::Path::new(&destination),
+            files::DEFAULT_VAULT_FOLDER_NAME,
+            &files_input,
+        )
+    })
+    .await
+    .map_err(|e| format!("Vault export task failed: {e}"))??;
+    Ok(Some(result))
+}
+
 /* ---------- OS keychain ---------- */
 
 #[tauri::command]
@@ -799,10 +846,33 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    quick_capture::on_shortcut(app, event);
+                })
+                .build(),
+        )
         .setup(|app| {
             let state = AppState::from_app(app.handle()).map_err(std::io::Error::other)?;
             app.manage(state);
+            quick_capture::init(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == quick_capture::QUICK_CAPTURE_WINDOW_LABEL {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if window.label() == "main" {
+                    if let Some(quick) = window
+                        .app_handle()
+                        .get_webview_window(quick_capture::QUICK_CAPTURE_WINDOW_LABEL)
+                    {
+                        let _ = quick.destroy();
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             db_list_documents,
@@ -893,6 +963,15 @@ pub fn run() {
             fs_write_text_file,
             fs_file_name,
             export_static_site,
+            dialog_pick_vault_folder,
+            vault_list_files,
+            vault_read_file,
+            export_vault_folder,
+            quick_capture::quick_capture_status,
+            quick_capture::quick_capture_set_shortcut,
+            quick_capture::quick_capture_reset_shortcut,
+            quick_capture::quick_capture_show,
+            quick_capture::quick_capture_hide,
             keychain_set,
             keychain_get,
             keychain_delete,

@@ -120,6 +120,25 @@ signing status of each build, and signing setup is documented in
   tables, tag notes, and list/open/delete them alongside books in the Library.
   Notes are stored in the same local document store as books and are included
   in backups.
+- **Quick capture:** desktop registers a configurable system-wide shortcut
+  (default `Cmd+Shift+Space` on macOS, `Ctrl+Shift+Space` on Windows/Linux) that
+  opens a small standalone always-on-top window to capture a title, Markdown
+  body, and tags offline into the personal library with the `quick-capture`
+  tag. Drafts survive dismissal, `Ctrl/Cmd+Enter` saves, and shortcut
+  registration failures never block launch; configure or reset the shortcut in
+  **Settings → Vault & Capture**. The in-app **Quick capture** command works on
+  web and desktop without the global shortcut.
+- **Obsidian-compatible vault import/export** in **Settings → Vault & Capture**
+  (also command palette): import a vault ZIP on web or a folder on desktop with
+  YAML frontmatter (`title`, `aliases`, `tags`, dates), folders, wikilinks,
+  inline `#tags`, and referenced raster images; conflict handling offers skip
+  (default), import as copy, or explicit overwrite of personal Markdown notes
+  (shared/cloud data is never overwritten). Export selected personal Markdown
+  notes and referenced images as a portable Markdown vault (ZIP on web, a new
+  `Goosh Vault` folder on desktop) that re-imports into Goosh. Hidden vault
+  config (`.obsidian/`, `.trash/`), OS junk, traversal/symlink escapes,
+  decompression bombs, unselected/private data, highlights/annotations/study
+  data, settings, and keys are excluded. See [`docs/interop.md`](docs/interop.md).
 - **Send to note / Open source:** send a highlighted passage from the reader
   into a new note or append it to an existing note as a blockquote with a
   stable source reference, then jump back to the passage from the note.
@@ -216,7 +235,9 @@ signing status of each build, and signing setup is documented in
   [`docs/collaboration.md`](docs/collaboration.md).
 - **Desktop integration** (Tauri): native file dialogs and drag-drop, SQLite
   storage, OS keychain for API keys/sessions, native macOS/Windows text-to-speech,
-  and native save dialogs for backups/exports.
+  native save dialogs for backups/exports, a configurable global quick-capture
+  shortcut with a standalone capture window, and guarded native vault folder
+  reads/writes with symlink and traversal checks.
 
 ![Goosh Home on a narrow screen](docs/images/home-narrow.png)
 

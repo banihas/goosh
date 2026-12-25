@@ -9,6 +9,7 @@ import {
 import { getReaderCommandHandlers } from '../lib/readerCommands';
 import { askNavigationVisible } from '../lib/rag/citations';
 import { downloadTextFile } from '../lib/annotations';
+import { isTauriRuntime, quickCaptureShowNative } from '../lib/platform';
 import { LIBRARY_FILTER_LABELS, LIBRARY_SORT_LABELS } from '../lib/library';
 import { READER_THEMES } from '../lib/theme';
 import type { LibraryFilterKey, LibrarySortKey, ReaderLayout } from '../types';
@@ -410,17 +411,62 @@ export function CommandPalette({
       });
 
     items.push(
-      {
-        id: 'library-new-note',
-        group: 'Library',
-        label: 'New note',
-        subtitle: 'Create a Markdown note stored on this device',
-        keywords: ['markdown', 'note', 'write', 'knowledge'],
-        icon: 'note',
-        onRun: () => {
-          void createNote({}).then((id) => navigate(`/note/${id}`));
-        },
-      },
+       {
+         id: 'library-new-note',
+         group: 'Library',
+         label: 'New note',
+         subtitle: 'Create a Markdown note stored on this device',
+         keywords: ['markdown', 'note', 'write', 'knowledge'],
+         icon: 'note',
+         onRun: () => {
+           void createNote({}).then((id) => navigate(`/note/${id}`));
+         },
+       },
+       {
+         id: 'quick-capture',
+         group: 'Library',
+         label: 'Quick capture',
+         subtitle: isTauriRuntime()
+           ? 'Open the desktop quick-capture window'
+           : 'Capture a note without leaving this page',
+         keywords: ['capture', 'quick', 'inbox', 'scratch', 'note', 'shortcut'],
+         icon: 'note',
+         onRun: () => {
+           if (isTauriRuntime()) {
+             void quickCaptureShowNative().catch(() =>
+               toast('Could not open the Quick capture window.', { tone: 'error' }),
+             );
+           } else {
+             window.dispatchEvent(new Event('goosh:quick-capture'));
+           }
+         },
+       },
+       {
+         id: 'vault-import',
+         group: 'Library',
+         label: 'Import Obsidian vault',
+         subtitle: 'Import a Markdown vault ZIP (web) or folder (desktop)',
+         keywords: [
+           'obsidian',
+           'vault',
+           'markdown',
+           'frontmatter',
+           'wikilinks',
+           'import',
+           'zip',
+         ],
+         icon: 'upload',
+         onRun: () => navigate('/settings?section=interop'),
+       },
+       {
+         id: 'vault-export',
+         group: 'Library',
+         label: 'Export Obsidian vault',
+         subtitle: 'Export selected personal notes as a portable Markdown vault',
+         keywords: ['obsidian', 'vault', 'markdown', 'export', 'zip', 'folder'],
+         icon: 'upload',
+         onRun: () => navigate('/settings?section=interop'),
+       },
       {
         id: 'library-import',
         group: 'Library',

@@ -61,7 +61,13 @@ members join by room link and anyone with the guest link joins anonymously
 with a display name. Presence, host-followed reading/listening position, and
 shared highlights/comments live only while the room is open; rotating or
 revoking the guest link, removing guests, or closing the room immediately
-revokes access, and closing/expiry purges all room data.
+revokes access, and closing/expiry purges all room data. Phase 9a adds desktop
+quick capture (a configurable system-wide shortcut opening a small offline
+capture window with draft recovery and a `quick-capture` tag) and
+Obsidian-compatible vault import/export (web ZIP, desktop guarded folder
+read/write; explicit selection, conflict policy, attachments, frontmatter,
+wikilinks, and folder paths; hidden config, unsafe paths, symlinks, and
+unselected/private data excluded).
 
 ## Local-first product truth
 
@@ -150,6 +156,20 @@ revokes access, and closing/expiry purges all room data.
   included. Exported pages escape untrusted source text, use a strict CSP and
   load no remote scripts, fonts, analytics or images, so the folder works
   offline and on ordinary static hosts.
+- Quick capture is desktop-first but local and offline on both surfaces:
+  captures write only to personal notes, never to shared/cloud/room caches,
+  settings, or keys, and add the visible `quick-capture` tag (the note model
+  has no separate source field). A failed global-shortcut registration is a
+  non-blocking status message; the in-app command palette Quick capture keeps
+  working. Vault interop is explicit user action only: import reads just the
+  chosen ZIP/folder (skipping `.obsidian/`, `.trash/`, dotfiles, OS junk, and
+  symlinks, with entry/size expansion caps and per-item errors); export writes
+  only selected personal Markdown notes and images they reference (no
+  highlights, annotations, positions, study data, settings, backups, API keys,
+  shared/workspace/room data, or unselected notes). Unknown frontmatter fields
+  are dropped with a warning; non-image attachments stay as references with a
+  warning; import never fetches remote image URLs (they stay as references with
+  a warning). See `docs/interop.md`.
 - Narration shows word-level progress inside the active sentence when the
   engine supplies alignment timings or platform boundary events, and falls
   back to the existing sentence-range highlight when timings are absent,
@@ -209,8 +229,11 @@ browser (web/PWA), desktop (Tauri 2, macOS and Windows)
   production `apps/web` build, with a Rust backend for local SQLite storage,
   OS keychain secrets, native file dialogs/drag-drop, original PDF storage in
   app data, and native text-to-speech (macOS `say`, Windows SAPI) through the
-  shared `crates/goosh-core` crate. macOS build is verified; Windows bundles
-  are configured and covered by CI.
+  shared `crates/goosh-core` crate. It also hosts the configurable global
+  quick-capture shortcut (Tauri global-shortcut plugin, persisted local config,
+  non-blocking failure status) and guarded native Obsidian vault folder
+  import/export. macOS build is verified; Windows bundles are configured and
+  covered by CI.
 - **Shared core:** `crates/goosh-core` provides deterministic text filtering,
   code detection, layout extraction, narration chunking, search, hashing, sync
   diffing, and export formatting for the WASM browser client and native desktop.

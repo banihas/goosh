@@ -278,6 +278,7 @@ function renderInline(
             key={key}
             src={token.src}
             alt={token.alt}
+            title={token.title}
             loading="lazy"
             referrerPolicy="no-referrer"
           />

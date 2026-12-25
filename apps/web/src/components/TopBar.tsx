@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../state/store';
 import { useUpdatesStore } from '../state/updates';
-import { isTauriRuntime } from '../lib/platform';
+import { isTauriRuntime, quickCaptureShowNative } from '../lib/platform';
 import { BrandMark } from './BookCover';
 import { Icon } from './Icons';
 import { ActionMenu } from './ui';
@@ -137,12 +137,26 @@ export function TopBar({
           },
         ]
       : []),
-    {
-      key: 'settings',
-      label: 'Settings',
-      icon: 'settings' as const,
-      onSelect: () => navigate('/settings'),
-    },
+     {
+       key: 'quick-capture',
+       label: 'Quick capture',
+       icon: 'note' as const,
+       onSelect: () => {
+         if (desktopRuntime) {
+           void quickCaptureShowNative().catch(() =>
+             toast('Could not open the Quick capture window.', { tone: 'error' }),
+           );
+         } else {
+           window.dispatchEvent(new Event('goosh:quick-capture'));
+         }
+       },
+     },
+     {
+       key: 'settings',
+       label: 'Settings',
+       icon: 'settings' as const,
+       onSelect: () => navigate('/settings'),
+     },
     {
       key: 'import',
       label: 'Import PDF',

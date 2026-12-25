@@ -9,6 +9,7 @@ import { AccountBilling } from '../components/AccountBilling';
 import { DataSettings } from '../components/DataSettings';
 import { TextFilterControls } from '../components/TextFilterControls';
 import { UpdatesSettings } from '../components/UpdatesSettings';
+import { InteropSettings } from '../components/InteropSettings';
 import { Icon, type IconName } from '../components/Icons';
 import { bundledAppVersion } from '../lib/updates';
 import { isTauriRuntime } from '../lib/platform';
@@ -21,6 +22,7 @@ type SectionKey =
   | 'appearance'
   | 'filter'
   | 'data'
+  | 'interop'
   | 'about';
 
 const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }> = [
@@ -29,9 +31,10 @@ const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }> = [
   { key: 'narration', label: 'Narration', icon: 'headphones' },
   { key: 'study', label: 'Study', icon: 'check' },
   { key: 'appearance', label: 'Appearance', icon: 'type' },
-  { key: 'filter', label: 'Text Filter & Margins', icon: 'filter' },
-  { key: 'data', label: 'Data', icon: 'file-text' },
-  { key: 'about', label: 'About', icon: 'info' },
+   { key: 'filter', label: 'Text Filter & Margins', icon: 'filter' },
+   { key: 'data', label: 'Data', icon: 'file-text' },
+   { key: 'interop', label: 'Vault & Capture', icon: 'upload' },
+   { key: 'about', label: 'About', icon: 'info' },
 ];
 
 function isSection(value: string | null): value is SectionKey {
@@ -159,7 +162,9 @@ export function SettingsPage() {
           </section>
         ) : null}
 
-        {section === 'data' ? <DataSettings /> : null}
+         {section === 'data' ? <DataSettings /> : null}
+
+         {section === 'interop' ? <InteropSettings /> : null}
 
         {section === 'about' ? (
           <div className="settings-grid">
