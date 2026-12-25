@@ -667,7 +667,12 @@ export function ImportPage() {
                 works on both web and desktop.
               </p>
               <p className="muted small">
-                Browser-extension clipping is planned for a later phase.
+                Use the Goosh Web Clipper extension to clip the current page or
+                selection, or{" "}
+                <Link to="/import/clip" className="link-btn">
+                  paste a sent clip manually
+                </Link>
+                .
               </p>
             </div>
           )}

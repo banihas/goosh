@@ -13,6 +13,7 @@
     "vendor:runtimes": "node scripts/vendor-study-runtimes.mjs"
   },
   "dependencies": {
+    "@goosh/clip-format": "workspace:*",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-go": "^6.0.1",
     "@codemirror/lang-javascript": "^6.2.5",

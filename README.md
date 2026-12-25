@@ -18,6 +18,9 @@ built, tested in CI, or documented as supported.
 
 - **Browser / web (lead):** React + TypeScript + Vite PWA in [`apps/web`](apps/web/README.md)
 - **Desktop app (macOS, Windows):** Tauri 2 shell in [`apps/desktop`](apps/desktop/README.md)
+- **Browser extension (Chrome/Chromium/Edge MV3):** Goosh Web Clipper in
+  [`apps/extension`](apps/extension) (built locally, loaded unpacked; see
+  [`docs/extension.md`](docs/extension.md))
 - **Shared Rust core:** deterministic text filter, extraction, narration
   chunking, search, hash, sync diffing, and export logic in
   [`crates/goosh-core`](crates/goosh-core/README.md) (WASM in the browser, native
@@ -139,6 +142,24 @@ signing status of each build, and signing setup is documented in
   config (`.obsidian/`, `.trash/`), OS junk, traversal/symlink escapes,
   decompression bombs, unselected/private data, highlights/annotations/study
   data, settings, and keys are excluded. See [`docs/interop.md`](docs/interop.md).
+- **Web clipping extension and `/import` receiver:** the **Goosh Web Clipper**
+  Manifest V3 extension (`apps/extension`) clips the current page selection or
+  a clean article view into conservative Markdown with safe frontmatter
+  (title, source URL, clipped date, tags, optional author/published date). One
+  click **Save to Goosh** opens `<your Goosh app>/import#clip=…` with a
+  self-contained gzip+base64url payload in the URL fragment (no server;
+  uncompressed `&z=0` fallback; 500k-character Markdown / 1M-character payload
+  caps); **Download .md** and **Copy Markdown** are offline fallbacks. The
+  extension requests only `activeTab`, `scripting`, and `storage`—no host
+  permissions, content scripts, remote code, analytics, or network requests—
+  and injects its extractor only when you click. `/import` reviews the clip
+  (editable title/tags, inert safe preview with remote images not fetched,
+  source hostname link), never overwrites a duplicate title (offers a `(2)`
+  copy), clears the fragment from the address bar after reading, and imports a
+  normal personal Markdown note through the existing store path so it is
+  searchable, linked, backed up, and available offline. `/import/clip` and
+  error states offer a manual paste-Markdown fallback. See
+  [`docs/extension.md`](docs/extension.md).
 - **Send to note / Open source:** send a highlighted passage from the reader
   into a new note or append it to an existing note as a blockquote with a
   stable source reference, then jump back to the passage from the note.
@@ -264,6 +285,18 @@ The build is fully static and can be hosted anywhere over HTTPS. Copy
 [`apps/web/.env.example`](apps/web/.env.example) to `apps/web/.env.local` only
 if you want optional Supabase sync; leave it out for a fully local install.
 
+### Web clipping extension
+
+```sh
+pnpm -C apps/extension typecheck
+pnpm -C apps/extension test
+pnpm -C apps/extension build     # loadable unpacked extension in apps/extension/dist
+```
+
+Load `apps/extension/dist` unpacked from `chrome://extensions` (Developer mode)
+and set your Goosh app URL in the extension options. See
+[`docs/extension.md`](docs/extension.md).
+
 ### Desktop app (Tauri 2)
 
 macOS build (verified on macOS with Xcode Command Line Tools and Rust 1.92+):
@@ -344,6 +377,15 @@ python3 -m http.server -d site 8000
   RAG tables; removing a book deletes its chunks. Hosted Ask requires an active
   Ask entitlement; self-hosters configure their own provider key server-side
   and enable the client with `VITE_GOOSH_ASK_ENABLED=true`.
+- **Web clipping stays local:** the Goosh Web Clipper extension reads only the
+  active tab when you click, requests only `activeTab`, `scripting`, and
+  `storage`, and bundles no remote code, analytics, or telemetry. Clip
+  payloads travel in the URL fragment (`/import#clip=…`) or as
+  downloaded/pasted Markdown; the receiver decodes and previews locally, never
+  executes or fetches clip content (remote images stay placeholders/links),
+  clears the fragment from the address bar after reading, and stores normal
+  personal notes in the existing local document store. See
+  [`docs/extension.md`](docs/extension.md).
 
 See [`docs/self-hosting.md`](docs/self-hosting.md) for the full self-hosting
 guide (Supabase project setup, migrations, email OTP, env vars, hosting, and
@@ -384,6 +426,8 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 | --- | --- |
 | `apps/web/` | React + TypeScript + Vite web app / PWA (lead surface) |
 | `apps/desktop/` | Tauri 2 desktop shell (`src-tauri/` Rust backend) and build docs |
+| `apps/extension/` | Goosh Web Clipper Manifest V3 extension (load unpacked from `dist/`) |
+| `packages/clip-format/` | Shared clip payload encode/decode + safe frontmatter module |
 | `crates/goosh-core/` | Shared pure Rust core (WASM + native) with parity fixtures |
 | `lib/`, `android/`, `test/`, `integration_test/`, `web/`, `pubspec.yaml` | Frozen Flutter/Android sources (not in current scope; kept until a separate archive decision) |
 | `site/` | Static Goosh docs/marketing site |
@@ -404,6 +448,10 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
   storage, native TTS contract, prerequisites, and macOS/Windows build steps.
 - [`crates/goosh-core/README.md`](crates/goosh-core/README.md) — core modules,
   parity fixtures, WASM build, and benchmarks.
+- [`docs/extension.md`](docs/extension.md) — Goosh Web Clipper extension
+  (permissions/privacy, clip modes, payload format, caps and bounded inflate,
+  Save to Goosh fragment flow, Download/Copy fallbacks, `/import` review and
+  duplicate handling, manual paste fallback, limitations) and build/load steps.
 - [`docs/self-hosting.md`](docs/self-hosting.md) — self-hosting the optional
   Supabase sync backend and static builds.
  - [`docs/hosted-cloud.md`](docs/hosted-cloud.md) — operator guide for the paid

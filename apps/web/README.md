@@ -59,6 +59,15 @@ network calls. On the web, import reads a chosen vault ZIP with JSZip and
 export downloads `goosh-vault.zip`; desktop delegates to guarded Tauri commands.
 See [`docs/interop.md`](../../docs/interop.md).
 
+Web clipping: the shared clip payload module is re-exported at
+`src/lib/clip/payload.ts` from `packages/clip-format`, and the `/import` clip
+receiver (`src/pages/ClipImportPage.tsx`, plus `/import/clip` for manual paste)
+decodes `#clip=…` fragments locally, previews Markdown with images disabled
+(no network fetch), clears the fragment from the address bar, and imports a
+normal personal note. Existing `/import` file/paste/desktop-URL capture stays
+available when there is no clip fragment. See
+[`docs/extension.md`](../../docs/extension.md).
+
 ### Local Supabase
 
 The migration and RLS tests live in the repository root `supabase/`:

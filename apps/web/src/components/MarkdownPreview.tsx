@@ -36,6 +36,7 @@ interface RenderContext {
   nameIndex: DocumentNameIndex;
   anchors: Map<string, string[]>;
   sharedMode?: boolean;
+  disableImages?: boolean;
   onCreateWikilink?: (
     target: string,
     token: { label?: string; anchor?: string },
@@ -266,6 +267,17 @@ function renderInline(
         );
       }
       case 'image':
+        if (ctx.disableImages) {
+          return (
+            <span
+              key={key}
+              className="md-image-blocked md-image-placeholder"
+              data-image-placeholder="true"
+            >
+              {token.alt ? `[image: ${token.alt}]` : '[image]'}
+            </span>
+          );
+        }
         if (!token.src) {
           return (
             <span key={key} className="md-image-blocked">
@@ -446,6 +458,7 @@ export function MarkdownPreview({
   onCreateWikilink,
   onOpenWikilink,
   sharedBlockIds = false,
+  disableImages = false,
 }: {
   markdown: string;
   emptyLabel?: string;
@@ -457,6 +470,8 @@ export function MarkdownPreview({
   onOpenWikilink?: (event: WikilinkOpenEvent) => void;
   /** Use deterministic shared-note anchors for every block (comments). */
   sharedBlockIds?: boolean;
+  /** Render remote images as inert alt-text placeholders (never fetches). */
+  disableImages?: boolean;
 }) {
   const blocks = parseMarkdownBlocks(markdown);
   if (blocks.length === 0) {
@@ -469,6 +484,7 @@ export function MarkdownPreview({
     nameIndex: buildDocumentNameIndex(liveDocuments),
     anchors: buildAnchorMap(markdown, sharedBlockIds),
     sharedMode: sharedBlockIds,
+    disableImages,
     onCreateWikilink,
     onOpenWikilink,
   };

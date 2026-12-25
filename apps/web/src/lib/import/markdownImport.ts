@@ -28,14 +28,16 @@ function scalar(value: unknown): string | undefined {
   return undefined;
 }
 
+export interface ParsedMarkdownFrontmatter {
+  body: string;
+  frontmatter: MarkdownFrontmatter;
+}
+
 /**
  * Splits optional YAML frontmatter from Markdown body. Throws a fail-closed
  * ImportError when frontmatter exists but is not valid YAML.
  */
-export function parseMarkdownFrontmatter(source: string): {
-  body: string;
-  frontmatter: MarkdownFrontmatter;
-} {
+export function parseMarkdownFrontmatter(source: string): ParsedMarkdownFrontmatter {
   const normalized = source.replace(/^\uFEFF/, '');
   if (!FRONTMATTER_OPEN.test(normalized)) {
     return {

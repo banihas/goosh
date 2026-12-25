@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Goosh Web Clipper settings</title>
+    <link rel="stylesheet" href="./src/options.css" />
+  </head>
+  <body>
+    <main class="options">
+      <header class="options-header">
+        <img
+          class="brand-icon"
+          src="./icons/icon-48.png"
+          width="48"
+          height="48"
+          alt=""
+        />
+        <div>
+          <h1>Goosh Web Clipper settings</h1>
+          <p class="muted">
+            Choose where clips open in Goosh and what defaults each new clip
+            starts with. Settings stay in this browser profile.
+          </p>
+        </div>
+      </header>
+
+      <form id="settings-form" class="options-form" novalidate>
+        <label class="field" for="app-url">
+          <span>Goosh app URL</span>
+          <input
+            id="app-url"
+            name="app-url"
+            type="text"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="http://localhost:5173"
+            required
+          />
+          <small>
+            The address where you use Goosh (http:// or https://). Use
+            <code>http://localhost:5173</code> for local development or your
+            own self-hosted URL. Clips open at
+            <code>&lt;your URL&gt;/import#clip=…</code>; the payload travels in
+            the URL fragment and is never sent to a server.
+          </small>
+        </label>
+
+        <label class="field" for="default-tags">
+          <span>Default tags <em>comma-separated, optional</em></span>
+          <input
+            id="default-tags"
+            name="default-tags"
+            type="text"
+            autocomplete="off"
+            placeholder="clipping, reading"
+          />
+          <small>
+            Added to every clip you send or download. You can edit the tags for
+            an individual clip in the popup.
+          </small>
+        </label>
+
+        <fieldset class="field mode-fieldset">
+          <legend>Default clip mode</legend>
+          <label class="mode-option">
+            <input
+              type="radio"
+              name="default-mode"
+              value="selection"
+              id="default-mode-selection"
+            />
+            <span>
+              Selection
+              <small>Clip selected text; falls back to Article when nothing is selected.</small>
+            </span>
+          </label>
+          <label class="mode-option">
+            <input
+              type="radio"
+              name="default-mode"
+              value="article"
+              id="default-mode-article"
+            />
+            <span>
+              Article
+              <small>Clip the clean article view of the page.</small>
+            </span>
+          </label>
+        </fieldset>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary">Save settings</button>
+          <button type="button" id="reset-btn" class="btn btn-tonal">
+            Reset to defaults
+          </button>
+        </div>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </form>
+
+      <section class="privacy-card" aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Permissions and privacy</h2>
+        <p>
+          The extension requests only <code>activeTab</code>,
+          <code>scripting</code> and <code>storage</code>. It reads the page
+          only when you click the extension button, injects its bundled
+          extractor into that tab on demand, and never runs content scripts on
+          every page. It has no host permissions, no remote scripts, no
+          analytics and no network requests. Clip payloads open in your Goosh
+          app through the URL fragment (or travel as a downloaded/pasted
+          Markdown file), so nothing is sent to a server.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="./src/options.ts"></script>
+  </body>
+</html>

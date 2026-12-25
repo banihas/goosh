@@ -1,0 +1,240 @@
+/* Web clipping: extension payload review and manual paste fallback. */
+
+.clip-import-page {
+  max-width: 1180px;
+}
+
+.clip-import-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.clip-import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--panel-low);
+}
+
+.clip-import-card h2 {
+  font-size: var(--text-lg);
+  line-height: 1.25;
+}
+
+.clip-import-card p {
+  margin: 0;
+}
+
+.clip-import-card-head,
+.clip-import-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.clip-import-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+}
+
+.clip-import-card code {
+  font-family: var(--font-code);
+  font-size: 12px;
+}
+
+.clip-import-loading {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.clip-import-spinner {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 2px solid var(--hairline);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: clip-spin 700ms linear infinite;
+}
+
+@keyframes clip-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip-import-spinner {
+    animation: none;
+  }
+}
+
+.clip-import-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+}
+
+.clip-import-error h2 {
+  font-size: var(--text-lg);
+}
+
+.clip-import-error p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.clip-import-inline-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--danger);
+  border-radius: 6px;
+  background: var(--danger-bg);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.clip-import-duplicate {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warning);
+  border-radius: 6px;
+  background: var(--panel-high);
+  font-size: var(--text-sm);
+}
+
+.clip-import-source {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+.clip-import-source a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.clip-import-byline {
+  margin: 0;
+}
+
+.clip-import-suggested {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.clip-import-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.clip-import-chip-row .chip {
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+.clip-import-privacy {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.clip-import-preview-card {
+  min-width: 0;
+}
+
+.clip-import-preview {
+  min-width: 0;
+  max-height: 560px;
+  overflow: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.clip-import-preview .markdown-preview {
+  font-size: 16px;
+}
+
+.clip-import-preview-note {
+  line-height: 1.5;
+}
+
+.clip-import-success {
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 680px;
+}
+
+.clip-import-success h2 {
+  font-size: var(--text-xl);
+}
+
+.clip-import-success-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--panel-high);
+  color: var(--accent);
+}
+
+.clip-import-success .capture-actions {
+  margin-top: 4px;
+}
+
+.clip-import-fields .capture-actions .btn {
+  min-height: var(--target);
+}
+
+.clip-import-fields .capture-field textarea {
+  min-height: 180px;
+}
+
+@media (max-width: 900px) {
+  .clip-import-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clip-import-preview {
+    max-height: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .clip-import-card {
+    padding: 14px;
+  }
+
+  .clip-import-fields .capture-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .clip-import-chip-row .chip {
+    white-space: normal;
+  }
+}

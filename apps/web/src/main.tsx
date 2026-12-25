@@ -20,6 +20,7 @@ import './styles/workspaces.css';
 import './styles/collab.css';
 import './styles/rooms.css';
 import './styles/interop.css';
+import './styles/clip.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container missing');

@@ -412,6 +412,10 @@ interface AppState {
     content?: string;
     tags?: string[];
     aliases?: string[];
+    author?: string;
+    description?: string;
+    sourceUrl?: string;
+    language?: string;
     sourceRefs?: NoteSourceRef[];
   }) => Promise<string>;
   saveNote: (

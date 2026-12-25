@@ -57,7 +57,7 @@
         <div class="hero-copy">
           <h1 id="hero-title">A private knowledge workspace for what you read and write</h1>
           <p class="lead">Goosh turns text-based PDFs into reflowed chapters you can read, highlight, annotate, and hear read aloud, and keeps first-class Markdown notes beside your books — stored locally on your own device. Send a highlight into a note with a source link and jump back to the passage. Scanned PDFs can join the same pipeline through on-device OCR.</p>
-          <p class="lead">Goosh is becoming a local-first knowledge workspace: store documents and notes locally, then search and retrieve across them. Today that means a unified local library, Markdown notes, in-book search, and highlighted passages linked to notes; library-wide lexical search, more import formats, links/backlinks, and graph retrieval are later phases, not shipped yet.</p>
+          <p class="lead">Goosh is becoming a local-first knowledge workspace: store documents and notes locally, then search and retrieve across them. Today that includes a unified local library, Markdown notes, multi-format import, wikilinks/backlinks, local search and retrieval, sharing and co-reading, and a browser extension for clipping the web into Markdown notes.</p>
           <div class="actions">
             <a class="button-primary" href="#download">Download Goosh</a>
             <a class="text-link" href="#features">See what it does</a>
@@ -214,6 +214,11 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
             <p class="feature-meta">Local-first · CommonMark/GFM essentials · not narrated or chapter-checked</p>
           </li>
           <li class="feature">
+            <h3>Web clipping extension and /import receiver</h3>
+            <p>Clip the current page selection or a clean article view into conservative Markdown with safe frontmatter (title, source URL, clipped date, tags, optional author and published date) using the Goosh Web Clipper Manifest V3 extension. <strong>Save to Goosh</strong> opens your Goosh app at <code>/import#clip=…</code> with the payload in the URL fragment (no server); <strong>Download .md</strong> and <strong>Copy Markdown</strong> work offline. The receiver previews safely with remote images not fetched, clears the fragment from the address bar, warns on duplicate titles and imports as a copy, and creates a normal personal note in search, links, graph, and backups.</p>
+            <p class="feature-meta">Chrome/Chromium/Edge · activeTab, scripting, storage only · no telemetry</p>
+          </li>
+          <li class="feature">
             <h3>Send to note and Open source</h3>
             <p>Send a highlighted passage from the reader into a new Markdown note or append it to an existing one as a blockquote with a stable source reference. From the note, Open source jumps back to the exact passage when the source document is in your library.</p>
             <p class="feature-meta">Forward-compatible anchors ready for later link/backlink phases</p>
@@ -276,7 +281,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
     <section class="section privacy" id="privacy">
       <div class="wrap">
         <h2 id="privacy-title">Local first, by default</h2>
-        <p class="section-intro">Goosh works without an account. PDFs, Markdown notes, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage. Optional self-hosted sync and Ask are off in downloadable test builds; if you build with a self-hosted backend, only text of books you explicitly index is sent to the configured AI provider, and removing a book deletes its index chunks.</p>
+        <p class="section-intro">Goosh works without an account. PDFs, Markdown notes, extractions, annotations, and caches live in local storage on the device, and the app makes no network request for fonts or brand assets. Cloud narration is opt-in: only the text being narrated is sent to the provider whose key you entered, and keys stay in platform secure storage. Optional self-hosted sync and Ask are off in downloadable test builds; if you build with a self-hosted backend, only text of books you explicitly index is sent to the configured AI provider, and removing a book deletes its index chunks. Web clipping is local too: the browser extension reads the active tab only when you click, requests no host permissions or telemetry, and sends clips to Goosh through the URL fragment or a downloaded/pasted Markdown file — never to a server.</p>
 
         <div class="privacy-grid">
           <div class="privacy-col">
@@ -290,6 +295,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
               <li>Listening position and device-local layout preferences</li>
               <li>API keys, kept only in platform secure storage</li>
               <li>Markdown and JSON annotation exports</li>
+              <li>Web clips and their source metadata, imported as ordinary personal notes</li>
             </ul>
           </div>
           <div class="privacy-col">
@@ -337,6 +343,12 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
                <span class="doc-desc">Operator guide for the paid Goosh hosted cloud: Supabase Pro, entitlements, Paddle billing and webhooks, edge functions, email sender, and grace/deletion policy.</span>
              </a>
            </li>
+          <li>
+            <a href="../docs/extension.md">
+              <span class="doc-name">docs/extension.md</span>
+              <span class="doc-desc">Goosh Web Clipper: install/load unpacked, permissions and privacy, clip modes, payload format and caps, Save to Goosh fragment flow, Download/Copy fallbacks, /import review and manual paste fallback, and limitations.</span>
+            </a>
+          </li>
           <li>
             <a href="../docs/rag-ask.md">
               <span class="doc-name">docs/rag-ask.md</span>

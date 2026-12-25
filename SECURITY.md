@@ -39,6 +39,10 @@ In scope includes, for example:
 - Path traversal or command injection in Tauri commands (`apps/desktop/src-tauri`).
 - XSS/HTML injection, CSP/service-worker issues, or unsafe import handling in the
   web app.
+- Unsafe HTML/Markdown handling, over-broad permissions, remote code, or
+  payload handling issues in the Goosh Web Clipper extension
+  (`apps/extension`, `packages/clip-format`) or the `/import` clip receiver
+  (`apps/web/src/pages/ClipImportPage.tsx`).
 - Supply-chain or CI issues in `.github/workflows/`.
 
 ## No secrets in the repository

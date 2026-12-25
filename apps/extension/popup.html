@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Goosh Web Clipper</title>
+    <link rel="stylesheet" href="./src/popup.css" />
+  </head>
+  <body>
+    <main class="popup" id="app">
+      <header class="popup-header">
+        <div class="brand">
+          <img
+            class="brand-icon"
+            src="./icons/icon-32.png"
+            width="32"
+            height="32"
+            alt=""
+          />
+          <div class="brand-text">
+            <h1>Goosh Web Clipper</h1>
+            <p id="source-line" class="source-line">Reading this tab…</p>
+          </div>
+        </div>
+        <button type="button" id="open-options" class="link-btn">
+          Goosh settings
+        </button>
+      </header>
+
+      <section
+        id="loading-state"
+        class="state-card"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="spinner" aria-hidden="true"></span>
+        <p>Reading this page…</p>
+      </section>
+
+      <section id="error-state" class="state-card" role="alert" hidden>
+        <h2>Couldn't clip this page</h2>
+        <p id="error-message"></p>
+        <div class="actions">
+          <button type="button" id="retry-btn" class="btn btn-primary">
+            Retry
+          </button>
+          <button type="button" id="error-settings-btn" class="btn btn-tonal">
+            Goosh settings
+          </button>
+        </div>
+      </section>
+
+      <section id="clip-state" hidden>
+        <p id="notice" class="notice" role="status" hidden></p>
+        <div class="mode-row" role="radiogroup" aria-label="Clip mode">
+          <label class="mode-option">
+            <input
+              type="radio"
+              name="mode"
+              value="selection"
+              id="mode-selection"
+            />
+            <span>Selection</span>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="mode" value="article" id="mode-article" />
+            <span>Article</span>
+          </label>
+        </div>
+        <p id="selection-hint" class="hint" hidden>
+          No text is selected on this page — Article mode is used.
+        </p>
+
+        <label class="field" for="title">
+          <span>Title</span>
+          <input
+            id="title"
+            name="title"
+            type="text"
+            maxlength="300"
+            autocomplete="off"
+            spellcheck="true"
+          />
+        </label>
+        <label class="field" for="tags">
+          <span>Tags <em>comma-separated, optional</em></span>
+          <input
+            id="tags"
+            name="tags"
+            type="text"
+            maxlength="400"
+            autocomplete="off"
+            placeholder="clipping, reading"
+          />
+        </label>
+
+        <details id="preview-details" class="preview">
+          <summary>
+            <span>Markdown preview</span>
+            <span id="preview-meta" class="preview-meta"></span>
+          </summary>
+          <pre id="preview" tabindex="0"></pre>
+        </details>
+
+        <div class="actions">
+          <button type="button" id="save-btn" class="btn btn-primary">
+            Save to Goosh
+          </button>
+          <div class="actions-secondary">
+            <button type="button" id="download-btn" class="btn btn-tonal">
+              Download .md
+            </button>
+            <button type="button" id="copy-btn" class="btn btn-tonal">
+              Copy Markdown
+            </button>
+          </div>
+        </div>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <footer class="privacy-note">
+        Reads only this tab when you click; sends nothing to a server.
+      </footer>
+    </main>
+    <script type="module" src="./src/popup.ts"></script>
+  </body>
+</html>

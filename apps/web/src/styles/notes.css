@@ -353,6 +353,16 @@
   color: var(--muted);
 }
 
+.markdown-preview .md-image-placeholder {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px dashed var(--hairline);
+  border-radius: 6px;
+  background: var(--panel-low);
+  font-family: var(--font-ui);
+  font-size: 0.8em;
+}
+
 .md-empty {
   color: var(--muted);
 }

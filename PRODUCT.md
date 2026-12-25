@@ -67,7 +67,13 @@ capture window with draft recovery and a `quick-capture` tag) and
 Obsidian-compatible vault import/export (web ZIP, desktop guarded folder
 read/write; explicit selection, conflict policy, attachments, frontmatter,
 wikilinks, and folder paths; hidden config, unsafe paths, symlinks, and
-unselected/private data excluded).
+unselected/private data excluded). Phase 9b adds web clipping: a separate
+Manifest V3 Chrome/Chromium/Edge extension (Goosh Web Clipper) that clips the
+current selection or clean article view to conservative Markdown with safe
+frontmatter, and a local `/import` clip review receiver in the web/desktop app
+that decodes fragment payloads, previews safely without fetching images,
+warns on duplicate titles, and imports a normal personal Markdown note. See
+`docs/extension.md`.
 
 ## Local-first product truth
 
@@ -156,6 +162,31 @@ unselected/private data excluded).
   included. Exported pages escape untrusted source text, use a strict CSP and
   load no remote scripts, fonts, analytics or images, so the folder works
   offline and on ordinary static hosts.
+- Web clipping (Phase 9b) is local-first and account-free: the separate
+  Chrome/Chromium/Edge Manifest V3 **Goosh Web Clipper** extension
+  (`apps/extension`, sharing `packages/clip-format`) requests only
+  `activeTab`, `scripting`, and `storage`—no host permissions, no content
+  scripts, no remote code, no telemetry—and reads the active tab only on an
+  explicit click. Extraction converts the selection or clean article view to
+  conservative Markdown/metadata, strips scripts/styles/iframes/forms/hidden
+  and sensitive elements, resolves links/images to http(s) only, escapes
+  Markdown control syntax, and caps clips at 500,000 Markdown characters /
+  1,000,000 encoded payload characters (truncating with a notice or directing
+  users to Download `.md` / Copy Markdown). **Save to Goosh** opens
+  `<gooshAppUrl>/import#clip=…` with a gzip+base64url payload in the URL
+  fragment (uncompressed `&z=0` fallback), never sent to a server; the
+  extension has no network calls and its options persist in
+  `chrome.storage.sync`/`local`. The `/import` clip receiver decodes locally
+  with a bounded inflate/decompression-bomb cap, clears the fragment from the
+  address bar after reading, previews through the existing safe Markdown
+  renderer with remote images left as inert placeholders (no automatic
+  fetch), warns on duplicate personal-note titles and imports as a `(2)` copy
+  instead of overwriting, and creates a normal personal Markdown note through
+  the existing store path (search, tags, links/graph, retrieval indexes, and
+  backups included; clean body + `sourceUrl`/`author`/tags on the model).
+  Malformed, oversized, or missing payloads show clear errors and a manual
+  paste-Markdown fallback (`/import/clip`); no backend, schema, sync, or edge
+  function changes are involved. See `docs/extension.md`.
 - Quick capture is desktop-first but local and offline on both surfaces:
   captures write only to personal notes, never to shared/cloud/room caches,
   settings, or keys, and add the visible `quick-capture` tag (the note model

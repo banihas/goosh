@@ -9,7 +9,7 @@ import { Toasts, ImportBanner } from './components/Overlays';
 import { BrandMark } from './components/BookCover';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
-import { ImportPage } from './pages/ImportPage';
+import { ClipImportPage, ImportRoute } from './pages/ClipImportPage';
 import { ReaderPage } from './pages/ReaderPage';
 import { AskPage } from './pages/AskPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -247,7 +247,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/library" element={<LibraryPage />} />
-            <Route path="/import" element={<ImportPage />} />
+            <Route path="/import" element={<ImportRoute />} />
+            <Route path="/import/clip" element={<ClipImportPage />} />
             <Route path="/reader/:documentId" element={<ReaderPage />} />
             <Route path="/note/:documentId" element={<NotePage />} />
             <Route path="/search" element={<SearchPage />} />

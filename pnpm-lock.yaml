@@ -12,6 +12,28 @@ importers:
         specifier: ^2.8.4
         version: 2.13.1
 
+  apps/extension:
+    dependencies:
+      '@goosh/clip-format':
+        specifier: workspace:*
+        version: link:../../packages/clip-format
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      jsdom:
+        specifier: ^25.0.1
+        version: 25.0.1
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.5
+        version: 6.4.6(@types/node@26.6.12)(terser@5.51.4)(yaml@2.9.1)
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@26.6.12)(jsdom@25.0.1)(terser@5.51.4)
+
   apps/web:
     dependencies:
       '@codemirror/commands':
@@ -41,6 +63,9 @@ importers:
       '@codemirror/view':
         specifier: ^6.44.4
         version: 6.44.4
+      '@goosh/clip-format':
+        specifier: workspace:*
+        version: link:../../packages/clip-format
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@26.6.12)
@@ -162,6 +187,8 @@ importers:
       vitest:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@26.6.12)(jsdom@25.0.1)(terser@5.51.4)
+
+  packages/clip-format: {}
 
 packages:
 
