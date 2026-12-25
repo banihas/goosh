@@ -8,6 +8,10 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Local static site publishing (`/publish`):** select notes, documents, and collections and export a self-contained static website with rendered pages for every supported format, resolved wikilinks/backlinks, tags, collection pages, copied image assets, client-side offline search, strict CSP and no remote resources. Preview the generated site in a sandboxed frame; download a ZIP on web and desktop or save directly to a folder on desktop. Only explicitly selected content is included — annotations, reading positions, study data, settings, backups and keys never are.
+
 ## [0.64.0] - 2026-12-24
 
 ### Changed

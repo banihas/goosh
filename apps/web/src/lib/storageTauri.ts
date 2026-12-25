@@ -585,6 +585,30 @@ export async function retrievalClearIndex(): Promise<void> {
   await invoke('retrieval_clear_index');
 }
 
+/* ---------- Static site folder export (desktop only) ---------- */
+
+export interface StaticSiteFilePayload {
+  path: string;
+  encoding: 'utf8' | 'base64';
+  data: string;
+}
+
+export interface StaticSiteWriteResult {
+  directory: string;
+  fileCount: number;
+  totalBytes: number;
+  files: string[];
+}
+
+/** Prompts for a folder and writes the exported site; null means cancelled. */
+export async function exportStaticSiteFiles(
+  files: StaticSiteFilePayload[],
+): Promise<StaticSiteWriteResult | null> {
+  return invoke<StaticSiteWriteResult | null>('export_static_site', {
+    filesInput: files,
+  });
+}
+
 /* ---------- Transactional shim used by backup restore ---------- */
 
 type StoreName =

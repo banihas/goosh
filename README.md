@@ -170,6 +170,13 @@ signing status of each build, and signing setup is documented in
   text goes to the configured OpenAI-compatible AI provider; PDFs are never
   uploaded by Ask. Includes a monthly question quota (default 500 grounded
   questions) and explicit per-book consent/removal.
+- **Local static site publishing (`/publish`):** select notes, documents and
+  collections, preview the generated site in a sandboxed frame, then download
+  a ZIP or (on desktop) write a folder. The self-contained site includes
+  static pages for every selected format, resolved wikilinks/backlinks, tags,
+  collection pages, local images, client-side search and strict CSP — no
+  server, account or network connection is required, and unselected content,
+  highlights, annotations, settings and keys are never included.
 - **Cloud knowledge sync + server Graph RAG (phase 6, opt-in):** per-user
   workspaces sync notes/links/annotations/collections; explicit per-document
   consent indexes extracted text for server pgvector + tsvector + graph +

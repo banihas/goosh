@@ -140,6 +140,10 @@ export function LibraryPage() {
             <Icon name="note" size={16} />
             New note
           </button>
+          <Link to="/publish" className="btn btn-tonal btn-sm">
+            <Icon name="upload" size={16} />
+            Publish
+          </Link>
           <Link to="/import" className="btn btn-primary btn-sm">
             <Icon name="plus" size={16} />
             Import &amp; capture

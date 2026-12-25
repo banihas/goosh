@@ -635,6 +635,24 @@ fn fs_file_name(path: String) -> String {
     files::file_name_from_path(&path)
 }
 
+/* ---------- Static site folder export (local sharing) ---------- */
+
+#[tauri::command]
+async fn export_static_site(
+    app: tauri::AppHandle,
+    files_input: Vec<files::StaticSiteFileInput>,
+) -> Result<Option<files::StaticSiteWriteResult>, String> {
+    let Some(directory) = files::pick_export_directory(app).await? else {
+        return Ok(None);
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        files::write_static_site(std::path::Path::new(&directory), &files_input)
+    })
+    .await
+    .map_err(|e| format!("Static site export task failed: {e}"))??;
+    Ok(Some(result))
+}
+
 /* ---------- OS keychain ---------- */
 
 #[tauri::command]
@@ -874,6 +892,7 @@ pub fn run() {
             fs_read_text_file,
             fs_write_text_file,
             fs_file_name,
+            export_static_site,
             keychain_set,
             keychain_get,
             keychain_delete,

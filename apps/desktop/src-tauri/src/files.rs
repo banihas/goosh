@@ -1,8 +1,10 @@
 //! Native file dialogs, filesystem helpers and drag-drop file reading.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -11,6 +13,9 @@ use crate::state::AppState;
 
 pub const MAX_TEXT_FILE_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_PDF_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_STATIC_SITE_FILES: usize = 5000;
+pub const MAX_STATIC_SITE_FILE_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_STATIC_SITE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -284,6 +289,220 @@ pub fn load_stored_pdf(state: &AppState, document_id: &str) -> Result<Vec<u8>, S
     std::fs::read(&path).map_err(|e| format!("Could not read stored PDF: {e}"))
 }
 
+/* ---------- Static site folder export ---------- */
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaticSiteFileInput {
+    pub path: String,
+    pub encoding: String,
+    pub data: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaticSiteWriteResult {
+    pub directory: String,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub files: Vec<String>,
+}
+
+/// Validates a site-relative output path. Only clean forward-slash paths made
+/// of `[A-Za-z0-9._-]` segments are accepted; absolute paths, drive prefixes,
+/// backslashes, hidden segments, `.`/`..`, empty segments and control
+/// characters are refused.
+pub fn validate_export_relative_path(path: &str) -> Result<Vec<&str>, String> {
+    if path.is_empty() || path.len() > 240 {
+        return Err("Export file path is empty or too long.".to_string());
+    }
+    if path.starts_with('/') || path.contains('\\') {
+        return Err(format!("Refusing unsafe export path: {path}"));
+    }
+    if path.chars().any(|ch| ch.is_control()) {
+        return Err(format!(
+            "Refusing export path with control characters: {path}"
+        ));
+    }
+    let segments: Vec<&str> = path.split('/').collect();
+    if segments.is_empty() || segments.len() > 8 {
+        return Err(format!(
+            "Refusing export path with too many segments: {path}"
+        ));
+    }
+    for segment in &segments {
+        if segment.is_empty() || *segment == "." || *segment == ".." {
+            return Err(format!("Refusing unsafe export path: {path}"));
+        }
+        if segment.len() > 128 {
+            return Err(format!(
+                "Refusing export path with an overlong segment: {path}"
+            ));
+        }
+        let mut chars = segment.chars();
+        let Some(first) = chars.next() else {
+            return Err(format!("Refusing unsafe export path: {path}"));
+        };
+        if !first.is_ascii_alphanumeric() {
+            return Err(format!("Refusing unsafe export path: {path}"));
+        }
+        if !chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')) {
+            return Err(format!("Refusing unsafe export path: {path}"));
+        }
+    }
+    Ok(segments)
+}
+
+fn decode_static_site_file(input: &StaticSiteFileInput) -> Result<Vec<u8>, String> {
+    let bytes = match input.encoding.as_str() {
+        "utf8" => input.data.as_bytes().to_vec(),
+        "base64" => {
+            if input.data.len() > MAX_STATIC_SITE_FILE_BYTES / 3 * 4 + 8 {
+                return Err(format!("Export file is too large: {}", input.path));
+            }
+            base64::engine::general_purpose::STANDARD
+                .decode(input.data.as_bytes())
+                .map_err(|_| format!("Invalid base64 data for export file: {}", input.path))?
+        }
+        other => {
+            return Err(format!(
+                "Unsupported export encoding “{other}” for {}",
+                input.path
+            ))
+        }
+    };
+    if bytes.len() > MAX_STATIC_SITE_FILE_BYTES {
+        return Err(format!("Export file is too large: {}", input.path));
+    }
+    Ok(bytes)
+}
+
+/// Writes a static-site file map under an explicitly chosen directory.
+///
+/// Every path is re-validated here (never trusting the web layer), existing
+/// files inside the folder may be replaced only when they are regular files,
+/// directories are created one segment at a time, and any symlink anywhere on
+/// the path aborts the write so nothing can escape the chosen folder.
+pub fn write_static_site(
+    root: &Path,
+    files: &[StaticSiteFileInput],
+) -> Result<StaticSiteWriteResult, String> {
+    if files.is_empty() {
+        return Err("No files to export.".to_string());
+    }
+    if files.len() > MAX_STATIC_SITE_FILES {
+        return Err(format!(
+            "This site has more than {MAX_STATIC_SITE_FILES} files to write."
+        ));
+    }
+    let root_meta = std::fs::metadata(root)
+        .map_err(|e| format!("Could not open the chosen export folder: {e}"))?;
+    if !root_meta.is_dir() {
+        return Err("The chosen export path is not a folder.".to_string());
+    }
+    let root_canonical = root
+        .canonicalize()
+        .map_err(|e| format!("Could not resolve the chosen export folder: {e}"))?;
+
+    let mut seen = HashSet::new();
+    let mut written_paths = Vec::with_capacity(files.len());
+    let mut total_bytes: u64 = 0;
+
+    for input in files {
+        let segments = validate_export_relative_path(&input.path)?;
+        if !seen.insert(input.path.clone()) {
+            return Err(format!("Duplicate export file path: {}", input.path));
+        }
+        let bytes = decode_static_site_file(input)?;
+        total_bytes = total_bytes
+            .checked_add(bytes.len() as u64)
+            .ok_or_else(|| "Export is too large to write.".to_string())?;
+        if total_bytes > MAX_STATIC_SITE_TOTAL_BYTES {
+            return Err("Export is too large to write.".to_string());
+        }
+
+        let mut current = root_canonical.clone();
+        for (index, segment) in segments.iter().enumerate() {
+            let is_last = index + 1 == segments.len();
+            let candidate = current.join(segment);
+            let display_path = segments.join("/");
+            if is_last {
+                if let Ok(meta) = std::fs::symlink_metadata(&candidate) {
+                    if meta.file_type().is_symlink() {
+                        return Err(format!(
+                            "Refusing to write through a symbolic link: {display_path}"
+                        ));
+                    }
+                    if !meta.is_file() {
+                        return Err(format!(
+                            "Export target exists and is not a regular file: {display_path}"
+                        ));
+                    }
+                }
+                if !current.starts_with(&root_canonical) {
+                    return Err(format!(
+                        "Refusing to write outside the chosen folder: {display_path}"
+                    ));
+                }
+                std::fs::write(&candidate, &bytes)
+                    .map_err(|e| format!("Could not write {display_path}: {e}"))?;
+            } else {
+                match std::fs::symlink_metadata(&candidate) {
+                    Ok(meta) => {
+                        if meta.file_type().is_symlink() {
+                            return Err(format!(
+                                "Refusing to write through a symbolic link: {display_path}"
+                            ));
+                        }
+                        if !meta.is_dir() {
+                            return Err(format!(
+                                "Export folder path is blocked by a file: {display_path}"
+                            ));
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                        std::fs::create_dir(&candidate)
+                            .map_err(|e| format!("Could not create export folder: {e}"))?;
+                    }
+                    Err(err) => {
+                        return Err(format!("Could not inspect export folder: {err}"));
+                    }
+                }
+                let next = candidate
+                    .canonicalize()
+                    .map_err(|e| format!("Could not resolve export folder: {e}"))?;
+                if !next.starts_with(&root_canonical) {
+                    return Err(format!(
+                        "Refusing to write outside the chosen folder: {display_path}"
+                    ));
+                }
+                current = next;
+            }
+        }
+        written_paths.push(input.path.clone());
+    }
+
+    Ok(StaticSiteWriteResult {
+        directory: root_canonical.to_string_lossy().into_owned(),
+        file_count: written_paths.len(),
+        total_bytes,
+        files: written_paths,
+    })
+}
+
+pub async fn pick_export_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let builder = app
+        .dialog()
+        .file()
+        .set_title("Choose a folder for the exported site");
+    let picked = tauri::async_runtime::spawn_blocking(move || builder.blocking_pick_folder())
+        .await
+        .map_err(|e| format!("Folder dialog failed: {e}"))?;
+    Ok(picked
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned()))
+}
+
 pub fn delete_stored_pdf(state: &AppState, document_id: &str) -> Result<(), String> {
     let document_id = sanitize_document_id(document_id)?;
     let path = state.paths.pdfs_dir.join(format!("{document_id}.pdf"));
@@ -363,6 +582,176 @@ mod tests {
         assert!(read_text_file(&dir.to_string_lossy()).is_err());
         assert!(read_text_file("/definitely/missing/file.txt").is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn validates_static_site_export_paths() {
+        assert_eq!(
+            validate_export_relative_path("index.html").unwrap(),
+            vec!["index.html"]
+        );
+        assert_eq!(
+            validate_export_relative_path("assets/media/abc123.png").unwrap(),
+            vec!["assets", "media", "abc123.png"]
+        );
+        for bad in [
+            "",
+            "../outside.txt",
+            "pages/../../outside.txt",
+            "/tmp/outside.txt",
+            "C:/outside.txt",
+            "C:\\outside.txt",
+            "pages\\note.html",
+            "pages//note.html",
+            "pages/./note.html",
+            "pages/..",
+            ".hidden/file",
+            "pages/.secret",
+            "pages/note.html\u{0}",
+            "pages/note.html\n",
+            "pages/with space.html",
+            "pages/colon:name.html",
+        ] {
+            assert!(
+                validate_export_relative_path(bad).is_err(),
+                "expected unsafe path to fail: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn writes_static_site_text_and_binary_files_under_chosen_folder() {
+        let dir = temp_dir("static-site-write");
+        let binary = [0u8, 159, 146, 150, 255, 1, 2, 3];
+        let encoded = base64::engine::general_purpose::STANDARD.encode(binary);
+        let files = vec![
+            StaticSiteFileInput {
+                path: "index.html".to_string(),
+                encoding: "utf8".to_string(),
+                data: "<!doctype html><title>Hi</title>".to_string(),
+            },
+            StaticSiteFileInput {
+                path: "pages/note.html".to_string(),
+                encoding: "utf8".to_string(),
+                data: "<p>café</p>".to_string(),
+            },
+            StaticSiteFileInput {
+                path: "assets/media/pixel.png".to_string(),
+                encoding: "base64".to_string(),
+                data: encoded,
+            },
+        ];
+        let result = write_static_site(&dir, &files).unwrap();
+        assert_eq!(result.file_count, 3);
+        assert_eq!(result.files.len(), 3);
+        assert!(result
+            .directory
+            .ends_with(dir.file_name().unwrap().to_str().unwrap()));
+        assert_eq!(
+            std::fs::read(dir.join("index.html")).unwrap(),
+            b"<!doctype html><title>Hi</title>"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("pages/note.html")).unwrap(),
+            "<p>café</p>"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("assets/media/pixel.png")).unwrap(),
+            binary
+        );
+        let expected_total = (files[0].data.len() + files[1].data.len() + binary.len()) as u64;
+        assert_eq!(result.total_bytes, expected_total);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn refuses_traversal_absolute_duplicate_and_malformed_exports() {
+        let dir = temp_dir("static-site-refuse");
+        let outside = dir.with_extension("outside.html");
+        let _ = std::fs::remove_file(&outside);
+
+        let bad_path = vec![StaticSiteFileInput {
+            path: "../outside.html".to_string(),
+            encoding: "utf8".to_string(),
+            data: "escaped".to_string(),
+        }];
+        assert!(write_static_site(&dir, &bad_path).is_err());
+
+        let absolute_target = outside.to_string_lossy().into_owned();
+        let absolute = vec![StaticSiteFileInput {
+            path: absolute_target,
+            encoding: "utf8".to_string(),
+            data: "escaped".to_string(),
+        }];
+        assert!(write_static_site(&dir, &absolute).is_err());
+        assert!(!outside.exists());
+
+        let duplicate = vec![
+            StaticSiteFileInput {
+                path: "index.html".to_string(),
+                encoding: "utf8".to_string(),
+                data: "one".to_string(),
+            },
+            StaticSiteFileInput {
+                path: "index.html".to_string(),
+                encoding: "utf8".to_string(),
+                data: "two".to_string(),
+            },
+        ];
+        assert!(write_static_site(&dir, &duplicate).is_err());
+
+        let bad_encoding = vec![StaticSiteFileInput {
+            path: "index.html".to_string(),
+            encoding: "utf16".to_string(),
+            data: "x".to_string(),
+        }];
+        assert!(write_static_site(&dir, &bad_encoding).is_err());
+
+        let bad_base64 = vec![StaticSiteFileInput {
+            path: "assets/media/x.png".to_string(),
+            encoding: "base64".to_string(),
+            data: "not base64!!".to_string(),
+        }];
+        assert!(write_static_site(&dir, &bad_base64).is_err());
+
+        let empty: Vec<StaticSiteFileInput> = Vec::new();
+        assert!(write_static_site(&dir, &empty).is_err());
+        assert!(!outside.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlink_escapes_inside_the_chosen_folder() {
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_dir("static-site-symlink");
+        let outside = temp_dir("static-site-symlink-outside");
+        let target = outside.join("escaped.txt");
+        let _ = std::fs::remove_file(&target);
+
+        symlink(&outside, dir.join("assets")).unwrap();
+        let via_dir_link = vec![StaticSiteFileInput {
+            path: "assets/escaped.txt".to_string(),
+            encoding: "utf8".to_string(),
+            data: "escape".to_string(),
+        }];
+        assert!(write_static_site(&dir, &via_dir_link).is_err());
+        assert!(!target.exists());
+
+        let file_target = outside.join("real.txt");
+        std::fs::write(&file_target, b"outside").unwrap();
+        symlink(&file_target, dir.join("index.html")).unwrap();
+        let via_file_link = vec![StaticSiteFileInput {
+            path: "index.html".to_string(),
+            encoding: "utf8".to_string(),
+            data: "overwrite".to_string(),
+        }];
+        assert!(write_static_site(&dir, &via_file_link).is_err());
+        assert_eq!(std::fs::read(&file_target).unwrap(), b"outside");
+
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(outside);
     }
 
     #[test]

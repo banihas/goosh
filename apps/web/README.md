@@ -121,6 +121,20 @@ states fall back to local retrieval. Tests live in
 `src/test/syncKnowledge.test.ts`; schema/API/self-host docs are in
 [`docs/cloud-knowledge.md`](../../docs/cloud-knowledge.md).
 
+**Static site publishing (`/publish`):** select notes, documents and
+collections, optionally set a site title/description, preview the exact
+generated site in a sandboxed iframe, then **Download ZIP** (web and desktop)
+or **Save to folder** (desktop). The generator in `src/lib/publish/` renders
+Markdown and every stored document format (PDF, EPUB, HTML, DOCX, text, image
+OCR), resolves selected-document wikilinks/aliases/anchors and backlinks,
+derives document + inline tags, generates tag/collection/index/404 pages, copies
+content-addressed image assets, and embeds a client-side search index.
+Unselected content and private local data (annotations, positions, settings,
+keys) are never read into the export. Exported pages carry a strict CSP, escape
+all source text, use relative links, and load no remote resources. Tests live in
+`src/test/publish.test.ts` and `src/test/publishPage.test.tsx`; desktop folder
+writing is guarded and tested in `apps/desktop/src-tauri/src/files.rs`.
+
 ## What is inside
 
 - `src/styles/tokens.css` — Margin tokens ported from `DESIGN.md` and

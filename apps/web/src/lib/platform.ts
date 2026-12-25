@@ -14,6 +14,7 @@ import type {
   SearchResponse,
 } from './search/types';
 import {
+  exportStaticSiteFiles as tauriExportStaticSiteFiles,
   kbClearState as tauriKbClearState,
   kbLoadState as tauriKbLoadState,
   kbReplaceState as tauriKbReplaceState,
@@ -27,6 +28,7 @@ import {
   searchLibrary as tauriSearchLibrary,
   searchRebuildIndex as tauriSearchRebuildIndex,
   searchRemoveDocument as tauriSearchRemoveDocument,
+  type StaticSiteFilePayload,
 } from './storageTauri';
 import type { RetrievalChunk, RetrievalMeta } from './retrieval/types';
 import type { RetrievalWireIndex, RetrievalWireVector } from './retrieval/storage';
@@ -122,6 +124,36 @@ export async function retrievalClearIndexNative(): Promise<void> {
 }
 
 export type SaveTextOutcome = 'saved' | 'cancelled' | 'unsupported';
+
+export type StaticSiteFolderOutcome =
+  | {
+      status: 'saved';
+      directory: string;
+      fileCount: number;
+      totalBytes: number;
+      files: string[];
+    }
+  | { status: 'cancelled' }
+  | { status: 'unsupported' };
+
+/**
+ * Desktop-only: asks for an output folder and writes the static site's file
+ * map there through the guarded Rust command. Web returns `unsupported`.
+ */
+export async function exportStaticSiteToFolderNative(
+  files: StaticSiteFilePayload[],
+): Promise<StaticSiteFolderOutcome> {
+  if (!isTauriRuntime()) return { status: 'unsupported' };
+  const result = await tauriExportStaticSiteFiles(files);
+  if (!result) return { status: 'cancelled' };
+  return {
+    status: 'saved',
+    directory: result.directory,
+    fileCount: result.fileCount,
+    totalBytes: result.totalBytes,
+    files: result.files,
+  };
+}
 
 export function isTauriRuntime(): boolean {
   if (typeof window === 'undefined') return false;

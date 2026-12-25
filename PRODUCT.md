@@ -42,11 +42,11 @@ Goosh is moving from a PDF reading room to a local-first knowledge workspace:
 store documents and Markdown notes on device, then search and retrieve across
 them. Current releases deliver the unified `Document` model (PDF and other
 formats), first-class Markdown notes with local storage and backup,
-highlight-to-note passage links, and fully local library-wide lexical search
-across notes and PDF passages (persisted browser index, desktop SQLite FTS5,
-filters, safe snippets, and passage deep links). Later phases — additional
-import formats, wikilinks/backlinks, Graph RAG/hybrid retrieval, cloud sync
-upgrades, publishing, and multiplayer — are planned, not shipped.
+highlight-to-note passage links, multi-format import, wikilinks/backlinks,
+local Graph RAG/hybrid retrieval, cloud knowledge sync, and local static site
+export (`/publish`) of selected notes, documents and collections as a ZIP or
+desktop folder with offline search, backlinks and images. Cloud-hosted
+publishing, multiplayer and further sync upgrades are planned, not shipped.
 
 ## Local-first product truth
 
@@ -88,6 +88,12 @@ upgrades, publishing, and multiplayer — are planned, not shipped.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
   Goosh voice, no account requirement, and no runtime network fetch for fonts or
   brand assets.
+- Static site export runs entirely on device. Only explicitly selected notes,
+  documents and collections are rendered; highlights, annotations, reading
+  positions, study data, settings, backups, API keys and local paths are never
+  included. Exported pages escape untrusted source text, use a strict CSP and
+  load no remote scripts, fonts, analytics or images, so the folder works
+  offline and on ordinary static hosts.
 - Narration shows word-level progress inside the active sentence when the
   engine supplies alignment timings or platform boundary events, and falls
   back to the existing sentence-range highlight when timings are absent,

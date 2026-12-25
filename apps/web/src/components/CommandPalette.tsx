@@ -437,6 +437,16 @@ export function CommandPalette({
         onRun: () => navigate('/search'),
       },
       {
+        id: 'publish-site',
+        group: 'Library',
+        label: 'Publish a static site',
+        subtitle:
+          'Export selected notes and documents as a self-contained website or ZIP',
+        keywords: ['publish', 'export', 'static site', 'zip', 'share', 'offline', 'html'],
+        icon: 'upload',
+        onRun: () => navigate('/publish'),
+      },
+      {
         id: 'retrieve-library',
         group: 'Library',
         label: 'Retrieve from library',
