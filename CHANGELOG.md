@@ -8,9 +8,136 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-25
+
 ### Added
 
-- **Local static site publishing (`/publish`):** select notes, documents, and collections and export a self-contained static website with rendered pages for every supported format, resolved wikilinks/backlinks, tags, collection pages, copied image assets, client-side offline search, strict CSP and no remote resources. Preview the generated site in a sandboxed frame; download a ZIP on web and desktop or save directly to a folder on desktop. Only explicitly selected content is included — annotations, reading positions, study data, settings, backups and keys never are.
+- **Unified knowledge workspace (browser and desktop):** the library now
+  stores one document model across PDFs, notes, and imported formats, with
+  local storage migrations that preserve existing libraries, highlights,
+  bookmarks, reading positions, and settings. Portable backups (version 3)
+  include notes and imported documents while still restoring version 1 and 2
+  backups.
+- **Markdown notes:** create and edit notes with a Markdown editor and safe
+  rendered preview, autosave, tags, and library and command-palette entry
+  points. Use **Send to note** from a highlighted passage to capture a quote
+  with a source reference, and **Open source** to jump back to the cited
+  paragraph.
+- **Library-wide search (`/search`):** offline search across notes and PDFs
+  with desktop SQLite FTS5 and a persisted browser index, grouped results,
+  highlighted snippets, exact-paragraph deep links, keyboard navigation, and
+  query operators (`"phrase"`, `tag:`, `format:`, `collection:`) plus filter
+  controls. Shared notes appear with a Shared badge and workspace link.
+- **Multi-format import and capture:** import Markdown (with frontmatter),
+  plain text, HTML, EPUB, DOCX, images with on-device OCR, PDFs, and pasted
+  Markdown/HTML; clip a web page on desktop with readable article extraction
+  and a stored source URL. Imports run as a cancellable queue with per-item
+  errors, and imported documents open in the reflowed reader with contents,
+  narration controls, highlights, bookmarks, and reading-position restore.
+- **Links, tags, and knowledge graph:** `[[wikilinks]]` with autocomplete,
+  preview, unresolved-link note creation, and rename-aware resolution;
+  backlinks with context; unlinked mentions; inline `#tags`; and a local
+  entity/relation graph built with evidence links back to the source text.
+- **Local Graph RAG retrieval (`/retrieve`):** hybrid results combine
+  lexical, on-device semantic, and knowledge-graph candidates with reciprocal
+  rank fusion, filters, signal ranks, related entities/notes, and graph paths.
+  Semantic search uses an opt-in on-device embedding model cached locally for
+  offline use (removable in settings). Optional grounded answers can use a
+  user-configured local or bring-your-own OpenAI-compatible endpoint with an
+  explicit Generate action, citation mapping, and device-only key storage;
+  retrieval works without generating an answer.
+- **Cloud knowledge sync and server Graph RAG (subscription or self-host):**
+  optional workspace-scoped sync for notes, links, annotations, collections,
+  and index status; separate per-document consent before any text chunks are
+  sent for cloud indexing; server-side hybrid retrieval; and cited cloud Ask
+  answers with quota/usage display. Unavailable, unentitled, or offline cloud
+  paths fall back to local retrieval, and self-hosted deployments have parity.
+- **Static site export (`/publish`):** select notes, documents, and
+  collections and export a self-contained static website with rendered pages
+  for every supported format, resolved wikilinks/backlinks, tags, collection
+  pages, copied image assets, client-side offline search, strict CSP, and no
+  remote resources. Preview in a sandboxed frame; download a ZIP on web and
+  desktop or save directly to a folder on desktop. Only explicitly selected
+  content is included — annotations, reading positions, study data, settings,
+  backups, and keys never are.
+- **Hosted web publishing:** publish the same explicit selection to a hosted
+  Goosh URL with public, unlisted, password-protected, or workspace-members
+  visibility; immutable versions with rollback; automatic rebuilds after sync
+  changes; and unpublish that removes the published files. Password and
+  members-only gates run server-side, and published payloads contain only
+  generated site files.
+- **Shared workspaces (`/workspaces`):** create shared workspaces, invite
+  people with expiring single-use links, and manage members with owner,
+  editor, commenter, and viewer roles; invitees join at `/join/:token` and
+  can set a display name. Shared-workspace access requires an active host
+  subscription on hosted deployments and is included for authenticated users
+  when self-hosted; invited members do not need a paid plan.
+- **Collaborative shared notes:** edit shared notes together with Yjs CRDTs,
+  local offline persistence and merge-on-reconnect, live presence and remote
+  cursors, save/connection status, and role-gated read-only editing. Comments
+  support block anchors, replies, resolve/reopen, and role-based deletion.
+  Materialized shared notes are searchable and can be included in static
+  export.
+- **Live co-reading rooms (`/rooms`):** a host starts a room from one
+  document, note, or shared note with an explicit reading snapshot. Signed-in
+  members and guests using a capability link and display name see presence,
+  can follow the host's reading or listening position, and can share
+  highlights and comments with moderation controls. Closing or expiry removes
+  the room and its shared data.
+- **Desktop quick capture:** a configurable system-wide shortcut
+  (`Command+Shift+Space` on macOS, `Ctrl+Shift+Space` on Windows/Linux by
+  default) opens a small standalone capture window with title, Markdown body,
+  and tags; drafts autosave, and in-app capture is also in the command
+  palette. Saved captures go into the personal library through the normal
+  note, search, graph, and retrieval paths.
+- **Obsidian vault interop:** from Settings → Vault & Capture, import an
+  Obsidian vault (ZIP on web, folder on desktop) and export selected Markdown
+  notes (ZIP on web, folder on desktop). Imports preserve frontmatter,
+  aliases, tags, wikilinks, and images inlined as attachments, with skip,
+  import-as-copy, or overwrite conflict policies; exports write compatible
+  Markdown, frontmatter, wikilinks, and referenced images.
+- **Goosh Web Clipper extension and `/import` receiver:** a Manifest V3
+  extension built and loaded unpacked from `apps/extension` clips the page
+  selection or a clean article to Markdown with safe frontmatter. It requests
+  only `activeTab`, `scripting`, and `storage` permissions, has no host
+  permissions, content scripts, background worker, or telemetry, and reads
+  the active tab only when you open the popup. Save to Goosh opens
+  `/import#clip=...` for an inert preview with editable title and tags,
+  duplicate-as-copy protection, and import as a normal personal note; download
+  `.md` and copy fallbacks are included, and `/import/clip` accepts pasted
+  Markdown. Clip data stays in the URL fragment and is removed from the
+  address bar after reading.
+- **Release verification tooling:** release preflight now checks tag/version
+  agreement across every surface, a non-empty changelog section, Tauri and
+  updater configuration, workspace cleanliness, and required credentials.
+  Signed release jobs verify macOS code signatures, notarization, and
+  stapling, Windows Authenticode signatures, updater signature/manifest
+  pairing, deterministic web-bundle contents, and `SHA256SUMS.txt` before and
+  after publishing. Missing Apple/Windows signing or updater secrets fail
+  closed instead of publishing unsigned artifacts; unsigned local preview
+  builds remain documented separately.
+
+### Changed
+
+- Goosh now targets the browser/PWA and desktop (macOS/Windows) surfaces;
+  Flutter/Android sources and their legacy CI path are frozen and out of
+  current scope.
+- Cloud features remain opt-in and entitlement-gated, and local-first use
+  requires no account, backend, or network connection.
+
+### Fixed
+
+- At 10,000-document scale, startup and list views no longer load every
+  document body; libraries and sidebar lists page with a Show more control,
+  search and knowledge persistence update incrementally in the background,
+  and desktop FTS5 full rebuilds no longer rescan the index per document.
+  10,000-document benchmark and regression coverage were added.
+- Accessibility pass for WCAG 2.2 AA targets: route titles, skip link and
+  landmark structure, labelled dialogs with focus trap/restore, keyboard
+  tabs and command palette semantics, visible focus rings, reduced-motion
+  scrolling, accessible names for icon controls, bounded list rows, and
+  contrast fixes across Rosé Pine themes. Automated axe/contrast checks and
+  manual keyboard, zoom/reflow, and screen-reader checklists were added.
 
 ## [0.64.0] - 2026-12-24
 
