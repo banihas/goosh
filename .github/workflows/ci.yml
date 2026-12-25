@@ -36,6 +36,8 @@ jobs:
         run: pnpm -C apps/web test
       - name: Production build
         run: pnpm -C apps/web build
+      - name: Release script tests
+        run: bash scripts/tests/release-tests.sh
 
   rust:
     name: Rust workspace

@@ -53,6 +53,33 @@ for file in "$NOTES_FILE" "$MACOS_SIG" "$WINDOWS_SIG"; do
   fi
 done
 
+if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "Version must be MAJOR.MINOR.PATCH (got: ${VERSION})." >&2
+  exit 1
+fi
+if [ "$TAG" != "v${VERSION}" ]; then
+  echo "Tag (${TAG}) must be v${VERSION} to match the manifest version." >&2
+  exit 1
+fi
+if ! printf '%s' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+  echo "Repo must look like owner/name (got: ${REPO})." >&2
+  exit 1
+fi
+case "$WINDOWS_ASSET" in
+  */*|*..*)
+    echo "Windows updater asset must be a plain file name (got: ${WINDOWS_ASSET})." >&2
+    exit 1
+    ;;
+esac
+if [ "$(basename "$MACOS_SIG")" != "Goosh-macOS-arm64.app.tar.gz.sig" ]; then
+  echo "macOS signature must be for Goosh-macOS-arm64.app.tar.gz (got: ${MACOS_SIG})." >&2
+  exit 1
+fi
+if [ "$(basename "$WINDOWS_SIG")" != "${WINDOWS_ASSET}.sig" ]; then
+  echo "Windows signature file name must be ${WINDOWS_ASSET}.sig (got: ${WINDOWS_SIG})." >&2
+  exit 1
+fi
+
 if ! command -v jq >/dev/null 2>&1; then
   echo "jq is required to generate latest.json." >&2
   exit 1
@@ -61,9 +88,20 @@ fi
 if [ -z "$PUB_DATE" ]; then
   PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
+if ! printf '%s' "$PUB_DATE" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+  echo "Publication date must be UTC RFC3339 (YYYY-MM-DDTHH:MM:SSZ), got: ${PUB_DATE}." >&2
+  exit 1
+fi
 
 MACOS_SIG_VALUE="$(tr -d '\r\n' < "$MACOS_SIG")"
 WINDOWS_SIG_VALUE="$(tr -d '\r\n' < "$WINDOWS_SIG")"
+for sig_label in "macOS:${MACOS_SIG_VALUE}" "Windows:${WINDOWS_SIG_VALUE}"; do
+  sig_value="${sig_label#*:}"
+  if ! printf '%s' "$sig_value" | grep -Eq '^[A-Za-z0-9+/]+={0,2}$'; then
+    echo "The ${sig_label%%:*} updater signature is not a single base64 line." >&2
+    exit 1
+  fi
+done
 MACOS_URL="https://github.com/${REPO}/releases/download/${TAG}/Goosh-macOS-arm64.app.tar.gz"
 WINDOWS_URL="https://github.com/${REPO}/releases/download/${TAG}/${WINDOWS_ASSET}"
 
@@ -93,13 +131,15 @@ jq -n \
   }' > "$OUT"
 
 # Fail early if the manifest is missing the keys the Tauri v2 updater requires.
-jq -e '
-  (.version | type == "string" and length > 0) and
+jq -e --arg version "$VERSION" --arg mac_sig "$MACOS_SIG_VALUE" --arg win_sig "$WINDOWS_SIG_VALUE" \
+  --arg mac_url "$MACOS_URL" --arg win_url "$WINDOWS_URL" '
+  (.version == $version) and
   (.pub_date | type == "string" and length > 0) and
-  (.platforms["darwin-aarch64"].signature | type == "string" and length > 0) and
-  (.platforms["darwin-aarch64"].url | type == "string" and length > 0) and
-  (.platforms["windows-x86_64"].signature | type == "string" and length > 0) and
-  (.platforms["windows-x86_64"].url | type == "string" and length > 0)
+  (.platforms | keys | sort) == ["darwin-aarch64", "windows-x86_64"] and
+  (.platforms["darwin-aarch64"].signature == $mac_sig) and
+  (.platforms["darwin-aarch64"].url == $mac_url) and
+  (.platforms["windows-x86_64"].signature == $win_sig) and
+  (.platforms["windows-x86_64"].url == $win_url)
 ' "$OUT" >/dev/null
 
 echo "Wrote ${OUT}"

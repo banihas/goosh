@@ -7,7 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish a GitHub Release (only valid when dispatched from a v* tag ref)'
+        description: 'Publish a GitHub Release (only valid from a v* tag ref and with all signing secrets)'
+        type: boolean
+        default: false
+      allow_unsigned:
+        description: 'Allow an explicitly unsigned build-only dry run when signing secrets are missing (never publishes)'
         type: boolean
         default: false
 
@@ -19,10 +23,67 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Release preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.gate.outputs.mode }}
+      signed: ${{ steps.gate.outputs.signed }}
+      tag: ${{ steps.gate.outputs.tag }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate release gate
+        id: gate
+        shell: bash
+        env:
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mode="preview"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] || [ "${INPUT_PUBLISH:-false}" = "true" ]; then
+            mode="release"
+          fi
+          if [ "${INPUT_ALLOW_UNSIGNED:-false}" = "true" ] && [ "$mode" = "release" ]; then
+            echo "::error::allow_unsigned=true is only valid for build-only workflow_dispatch runs (publish=false); a release tag can never publish unsigned artifacts."
+            exit 1
+          fi
+          if [ "$mode" = "release" ]; then
+            if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
+              echo "::error::Publishing a release requires a v* tag ref (got ${GITHUB_REF}). Use workflow_dispatch with publish=false for a build-only dry run."
+              exit 1
+            fi
+            scripts/release-preflight.sh --release --tag "${GITHUB_REF_NAME}" --require-clean --github-output
+          elif [ "${INPUT_ALLOW_UNSIGNED:-false}" = "true" ]; then
+            echo "::warning::allow_unsigned=true: this build-only dry run may produce unsigned artifacts and will NOT publish a GitHub Release."
+            scripts/release-preflight.sh --dry-run --github-output
+          else
+            echo "::notice::Dry run without allow_unsigned=true requires the full signing secret set. Set allow_unsigned=true for an explicitly unsigned build-only preview."
+            scripts/release-preflight.sh --dry-run --require-secrets --github-output
+          fi
+
   macos:
-    name: macOS arm64
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    name: macOS arm64 (signed release)
+    needs: preflight
+    runs-on: macos-15
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
@@ -33,28 +94,18 @@ jobs:
           node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-      - name: Detect Apple signing secrets
-        id: signing
+      - name: Build, sign, notarize, staple, verify, and collect macOS artifacts
         shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-        run: |
-          if [ -n "${APPLE_CERTIFICATE:-}" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Build Tauri bundle (signed; notarizes when Apple ID secrets are set)
-        if: steps.signing.outputs.enabled == 'true'
-        env:
-          CI: true
+          SIGNED: ${{ needs.preflight.outputs.signed }}
+          MODE: ${{ needs.preflight.outputs.mode }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -63,48 +114,17 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm -C apps/desktop tauri build --target aarch64-apple-darwin
-      - name: Build Tauri bundle (unsigned)
-        if: steps.signing.outputs.enabled != 'true'
-        env:
-          CI: true
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm -C apps/desktop tauri build --target aarch64-apple-darwin
-      - name: Collect macOS artifacts
-        shell: bash
-        env:
-          SIGNED: ${{ steps.signing.outputs.enabled }}
         run: |
           set -euo pipefail
-          mkdir -p release/macos
-          dmg="$(find target apps/desktop/src-tauri/target -type f -path '*/bundle/dmg/*.dmg' 2>/dev/null | head -n 1 || true)"
-          app_dir="$(find target apps/desktop/src-tauri/target -type d -path '*/bundle/macos/*.app' 2>/dev/null | head -n 1 || true)"
-          if [ -z "$dmg" ]; then
-            echo "No macOS .dmg bundle found under target" >&2
-            exit 1
-          fi
-          cp "$dmg" release/macos/
-          if [ -n "$app_dir" ]; then
-            (cd "$(dirname "$app_dir")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$app_dir")" "$GITHUB_WORKSPACE/release/macos/Goosh.app.zip")
-          fi
-          updater_tar="$(find target apps/desktop/src-tauri/target -type f -path '*/bundle/macos/*.app.tar.gz' 2>/dev/null | head -n 1 || true)"
-          if [ -z "$updater_tar" ]; then
-            echo "No macOS updater artifact (*.app.tar.gz) found under target" >&2
-            exit 1
-          fi
-          if [ ! -s "${updater_tar}.sig" ]; then
-            echo "No macOS updater signature found at ${updater_tar}.sig" >&2
-            exit 1
-          fi
-          cp "$updater_tar" release/macos/
-          cp "${updater_tar}.sig" release/macos/
-          if [ "$SIGNED" = "true" ]; then
-            echo "signed" > release/macos/signing-status.txt
+          if [ "${SIGNED}" = "true" ]; then
+            scripts/macos-release.sh --signed --out release/macos --tag "${TAG}" --version "${VERSION}"
           else
-            echo "unsigned" > release/macos/signing-status.txt
+            if [ "${MODE}" = "release" ]; then
+              echo "::error::Refusing to build an unsigned macOS artifact for a tagged release."
+              exit 1
+            fi
+            scripts/macos-release.sh --unsigned-preview --out release/macos --tag "${TAG}" --version "${VERSION}"
           fi
-          ls -la release/macos
       - uses: actions/upload-artifact@v4
         with:
           name: goosh-macos-raw
@@ -113,9 +133,10 @@ jobs:
           retention-days: 7
 
   windows:
-    name: Windows x64
+    name: Windows x64 (signed release)
+    needs: preflight
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
@@ -131,46 +152,48 @@ jobs:
           workspaces: '. -> target'
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-      - name: Detect Windows signing secrets
-        id: signing
-        shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-        run: |
-          if ($env:WINDOWS_CERTIFICATE) {
-            Add-Content -Path $env:GITHUB_OUTPUT -Value 'enabled=true'
-          } else {
-            Add-Content -Path $env:GITHUB_OUTPUT -Value 'enabled=false'
-          }
       - name: Import Windows signing certificate
         id: winsign
-        if: steps.signing.outputs.enabled == 'true'
+        if: needs.preflight.outputs.signed == 'true'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE_PASSWORD)) {
-            throw 'WINDOWS_CERTIFICATE_PASSWORD is required when WINDOWS_CERTIFICATE is set.'
-          }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) { throw 'WINDOWS_CERTIFICATE is empty.' }
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE_PASSWORD)) { throw 'WINDOWS_CERTIFICATE_PASSWORD is required when WINDOWS_CERTIFICATE is set.' }
           $pfx = Join-Path $env:RUNNER_TEMP 'goosh-signing.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
-          $secure = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
-          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure
-          Remove-Item -Force $pfx
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $secure = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+            $imported = @(Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure)
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
+          }
+          $cert = $imported |
+            Where-Object { $_.HasPrivateKey -and ($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq '1.3.6.1.5.5.7.3.3' }) } |
+            Sort-Object NotAfter -Descending |
+            Select-Object -First 1
+          if (-not $cert) {
+            $cert = $imported | Where-Object { $_.HasPrivateKey } | Sort-Object NotAfter -Descending | Select-Object -First 1
+          }
+          if (-not $cert) { throw 'No code-signing certificate with a private key was found in WINDOWS_CERTIFICATE.' }
           Add-Content -Path $env:GITHUB_OUTPUT -Value "thumbprint=$($cert.Thumbprint)"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "subject=$($cert.Subject)"
+          Write-Host "Imported Windows signing certificate thumbprint $($cert.Thumbprint)"
       - name: Build Tauri bundle (signed)
-        if: steps.signing.outputs.enabled == 'true'
+        if: needs.preflight.outputs.signed == 'true'
         shell: pwsh
         env:
           CI: true
-          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
           SIGNING_THUMBPRINT: ${{ steps.winsign.outputs.thumbprint }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:SIGNING_THUMBPRINT)) { throw 'Signing thumbprint is missing.' }
           $timestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
           $configPath = Join-Path $env:RUNNER_TEMP 'tauri-windows-signing.json'
           $config = @{
@@ -183,18 +206,34 @@ jobs:
             }
           }
           [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 6))
-          pnpm -C apps/desktop tauri build --config $configPath
-      - name: Build Tauri bundle (unsigned)
-        if: steps.signing.outputs.enabled != 'true'
+          try {
+            pnpm -C apps/desktop tauri build --config $configPath
+            if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $configPath
+          }
+      - name: Build Tauri bundle (unsigned preview)
+        if: needs.preflight.outputs.signed != 'true'
+        shell: pwsh
         env:
           CI: true
+          MODE: ${{ needs.preflight.outputs.mode }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm -C apps/desktop tauri build
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MODE -eq 'release') { throw 'Refusing to build unsigned Windows artifacts for a tagged release.' }
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            pnpm -C apps/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          } else {
+            pnpm -C apps/desktop tauri build
+          }
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
       - name: Collect Windows artifacts
         shell: pwsh
         env:
-          SIGNED: ${{ steps.signing.outputs.enabled }}
+          MODE: ${{ needs.preflight.outputs.mode }}
+          SIGNED: ${{ needs.preflight.outputs.signed }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path release/windows | Out-Null
@@ -207,7 +246,7 @@ jobs:
           if (-not $exe) { throw 'No Windows NSIS .exe installer found under target' }
           Copy-Item $msi.FullName release/windows/
           Copy-Item $exe.FullName release/windows/
-          $updater = Get-ChildItem -Path $roots -Recurse -File -ErrorAction SilentlyContinue |
+          $updater = @(Get-ChildItem -Path $roots -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object {
               $_.FullName -like '*\bundle\*' -and (
                 $_.Name -like '*-setup.exe.sig' -or
@@ -217,15 +256,48 @@ jobs:
                 $_.Name -like '*.msi.zip' -or
                 $_.Name -like '*.msi.zip.sig'
               )
-            }
-          if (-not $updater) { throw 'No Windows updater artifacts (.exe.sig / .msi.sig / .zip.sig) found under target' }
-          foreach ($file in $updater) { Copy-Item $file.FullName release/windows/ }
-          if ($env:SIGNED -eq 'true') {
-            Set-Content -Path release/windows/signing-status.txt -Value 'signed' -NoNewline
-          } else {
-            Set-Content -Path release/windows/signing-status.txt -Value 'unsigned' -NoNewline
+            })
+          $requireUpdater = ($env:SIGNED -eq 'true') -or ($env:MODE -eq 'release')
+          if ($requireUpdater -and $updater.Count -eq 0) {
+            throw 'No Windows updater artifacts (.exe.sig / .msi.sig / .zip.sig) found under target'
           }
+          foreach ($file in $updater) { Copy-Item $file.FullName release/windows/ }
+          $verifyFiles = @()
+          $verifyFiles += (Get-ChildItem -Path release/windows -Filter '*.msi' -File).FullName
+          $verifyFiles += (Get-ChildItem -Path release/windows -Filter '*-setup.exe' -File).FullName
+          if ($verifyFiles.Count -lt 2) { throw 'Expected both .msi and *-setup.exe artifacts to collect and verify.' }
           Get-ChildItem release/windows
+      - name: Verify Windows Authenticode signatures
+        if: needs.preflight.outputs.signed == 'true'
+        shell: pwsh
+        env:
+          SIGNING_THUMBPRINT: ${{ steps.winsign.outputs.thumbprint }}
+          SIGNING_SUBJECT: ${{ steps.winsign.outputs.subject }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @()
+          $files += (Get-ChildItem -Path release/windows -Filter '*.msi' -File).FullName
+          $files += (Get-ChildItem -Path release/windows -Filter '*-setup.exe' -File).FullName
+          if ($files.Count -lt 2) { throw 'Expected both an .msi and a *-setup.exe installer to verify.' }
+          & ./scripts/verify-windows-release.ps1 -Path $files -ExpectedThumbprint $env:SIGNING_THUMBPRINT -ExpectedSubject $env:SIGNING_SUBJECT
+          if (-not $?) { throw 'Windows Authenticode verification failed.' }
+          Set-Content -Path release/windows/signing-status.txt -Value 'signed' -NoNewline
+      - name: Mark unsigned preview artifacts
+        if: needs.preflight.outputs.signed != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MODE -eq 'release') { throw 'Refusing to mark tagged release artifacts as unsigned.' }
+          Set-Content -Path release/windows/signing-status.txt -Value 'unsigned-preview' -NoNewline
+        env:
+          MODE: ${{ needs.preflight.outputs.mode }}
+      - name: Remove imported signing certificate
+        if: always() && steps.winsign.outputs.thumbprint != ''
+        shell: pwsh
+        env:
+          SIGNING_THUMBPRINT: ${{ steps.winsign.outputs.thumbprint }}
+        run: |
+          Remove-Item -Path "Cert:\CurrentUser\My\$env:SIGNING_THUMBPRINT" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: goosh-windows-raw
@@ -234,7 +306,8 @@ jobs:
           retention-days: 7
 
   android:
-    name: Android APK
+    name: Android APK (frozen legacy, unsupported)
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -317,6 +390,7 @@ jobs:
 
   web:
     name: Static web bundle
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -330,15 +404,22 @@ jobs:
           cache: pnpm
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build web app
-        run: pnpm -C apps/web build
-      - name: Package static web bundle
+      - name: Build local-first web app
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p release/web
-          (cd apps/web/dist && zip -qr "$GITHUB_WORKSPACE/release/web/web-dist.zip" .)
-          ls -lh release/web/web-dist.zip
+          # Release web builds must stay local-first: no hosted/Supabase/Ask flags baked in.
+          while IFS= read -r var; do
+            [ -n "$var" ] && unset "$var"
+          done < <(env | awk -F= '/^VITE_/ { print $1 }')
+          rm -f apps/web/.env.local apps/web/.env.production.local
+          pnpm -C apps/web build
+      - name: Package static web bundle (reproducible)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e apps/web/.env.local
+          python3 scripts/package-web-bundle.py --dist apps/web/dist --out release/web/web-dist.zip
       - uses: actions/upload-artifact@v4
         with:
           name: goosh-web-raw
@@ -348,10 +429,10 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [macos, windows, android, web]
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == true) }}
+    needs: [preflight, macos, windows, android, web]
+    if: needs.preflight.outputs.mode == 'release'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
     env:
@@ -360,6 +441,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           path: incoming
@@ -369,7 +453,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
-            echo "::error::Publishing a release requires a v* tag ref (got ${GITHUB_REF}). Run workflow_dispatch with publish=false for a dry run."
+            echo "::error::Publishing a release requires a v* tag ref (got ${GITHUB_REF})."
             exit 1
           fi
           tag="${GITHUB_REF_NAME}"
@@ -408,7 +492,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
+          mkdir -p dist status
           copy_one() {
             local dest="$1" pattern="$2" src
             src="$(find incoming -type f -path "$pattern" | head -n 1 || true)"
@@ -420,10 +504,7 @@ jobs:
             cp "$src" "dist/${dest}"
           }
           copy_one "Goosh-macOS-arm64.dmg" '*/goosh-macos-raw/*.dmg'
-          app_zip="$(find incoming -type f -path '*/goosh-macos-raw/*.app.zip' | head -n 1 || true)"
-          if [ -n "$app_zip" ] && [ -s "$app_zip" ]; then
-            cp "$app_zip" dist/Goosh-macOS-arm64.app.zip
-          fi
+          copy_one "Goosh-macOS-arm64.app.zip" '*/goosh-macos-raw/*.app.zip'
           copy_one "Goosh-macOS-arm64.app.tar.gz" '*/goosh-macos-raw/*.app.tar.gz'
           copy_one "Goosh-macOS-arm64.app.tar.gz.sig" '*/goosh-macos-raw/*.app.tar.gz.sig'
           copy_one "Goosh-Windows-x64.msi" '*/goosh-windows-raw/*.msi'
@@ -472,12 +553,25 @@ jobs:
               printf '%s' "$default"
             fi
           }
+          macos_status="$(read_status '*/goosh-macos-raw/signing-status.txt' 'unsigned-preview')"
+          windows_status="$(read_status '*/goosh-windows-raw/signing-status.txt' 'unsigned-preview')"
+          android_status="$(read_status '*/goosh-android-raw/signing-status.txt' 'preview-unsigned')"
+          printf '%s\n' "$macos_status" > status/macos-signing-status.txt
+          printf '%s\n' "$windows_status" > status/windows-signing-status.txt
+          printf '%s\n' "$android_status" > status/android-signing-status.txt
           {
-            echo "MACOS_SIGNING=$(read_status '*/goosh-macos-raw/signing-status.txt' 'unsigned')"
-            echo "WINDOWS_SIGNING=$(read_status '*/goosh-windows-raw/signing-status.txt' 'unsigned')"
-            echo "ANDROID_SIGNING=$(read_status '*/goosh-android-raw/signing-status.txt' 'preview-unsigned')"
+            echo "MACOS_SIGNING=${macos_status}"
+            echo "WINDOWS_SIGNING=${windows_status}"
+            echo "ANDROID_SIGNING=${android_status}"
           } >> "$GITHUB_ENV"
-          (cd dist && sha256sum -- * > SHA256SUMS.txt && LC_ALL=C sort -k2 -o SHA256SUMS.txt SHA256SUMS.txt)
+          if [ "$macos_status" != "signed" ]; then
+            echo "::error::Refusing to publish: macOS signing status is '${macos_status}' (expected signed, verified, notarized, stapled)." >&2
+            exit 1
+          fi
+          if [ "$windows_status" != "signed" ]; then
+            echo "::error::Refusing to publish: Windows signing status is '${windows_status}' (expected signed and Authenticode-verified)." >&2
+            exit 1
+          fi
           ls -lh dist
       - name: Build release notes
         shell: bash
@@ -511,29 +605,23 @@ jobs:
             echo "| --- | --- |"
             echo "| macOS (Apple Silicon, macOS 13+) | \`Goosh-macOS-arm64.dmg\` · \`Goosh-macOS-arm64.app.zip\` |"
             echo "| Windows (x64) | \`Goosh-Windows-x64.msi\` · \`Goosh-Windows-x64-setup.exe\` |"
-            echo "| Android | \`Goosh-Android.apk\` |"
+            echo "| Android (frozen legacy, unsupported) | \`Goosh-Android.apk\` (legacy job output only) |"
             echo "| Web / self-host | \`Goosh-web.zip\` |"
-            echo "| In-app updates | \`latest.json\` · \`Goosh-macOS-arm64.app.tar.gz\` · \`Goosh-Windows-x64-setup.exe.sig\` |"
+            echo "| In-app updates | \`latest.json\` · \`Goosh-macOS-arm64.app.tar.gz\` (+ \`.sig\`) · \`${WINDOWS_UPDATER_ASSET}\` (+ \`.sig\`) |"
             echo
             echo "Stable links: \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/<asset>\`. Verify downloads with \`SHA256SUMS.txt\`. Desktop apps read \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json\` for in-app updates."
             echo
             echo "## Build signing status"
             echo
-            if [ "${MACOS_SIGNING:-}" = "signed" ]; then
-              echo "- **macOS:** signed and notarized."
-            else
-              echo "- **macOS (unsigned):** this build is not code-signed or notarized. Control-click \`Goosh.app\` and choose **Open**, or allow it in **System Settings → Privacy & Security → Open Anyway**."
-            fi
-            if [ "${WINDOWS_SIGNING:-}" = "signed" ]; then
-              echo "- **Windows:** signed installer."
-            else
-              echo "- **Windows (unsigned):** SmartScreen may warn on first launch. Choose **More info → Run anyway**."
-            fi
+            echo "- **macOS:** signed with a Developer ID Application certificate, notarized, and stapled; \`codesign\`, Gatekeeper (\`spctl\`), and \`stapler\` verification passed for the app and DMG."
+            echo "- **Windows:** MSI and NSIS installers Authenticode-signed and timestamped; \`Get-AuthenticodeSignature\` verification passed."
             if [ "${ANDROID_SIGNING:-}" = "signed" ]; then
-              echo "- **Android:** signed with the repository preview/release test keystore (not Play App Signing) so each new APK installs in place over the previous release."
+              echo "- **Android (frozen legacy, unsupported):** emitted by the retained legacy job and signed with the repository preview/release test keystore (not Play App Signing). Android is not a supported surface and is not part of the signed desktop release gate."
             else
-              echo "- **Android (preview / unsigned build):** this APK is signed with the Android debug key because release signing secrets are not configured. Testers who installed v0.1.0 (signed with an ephemeral CI key) must install manually once; releases signed with the configured keystore update in place."
+              echo "- **Android (frozen legacy, unsupported; unsigned build):** emitted by the retained legacy job and signed with the Android debug key because Android signing secrets are not configured. Android is not a supported surface and is not part of the signed desktop release gate."
             fi
+            echo
+            echo "Updater archives and \`latest.json\` signatures were verified with the configured Tauri minisign public key before publishing, and all assets (including \`latest.json\`) are listed in \`SHA256SUMS.txt\`."
           } >> "$notes"
           cat "$notes"
       - name: Generate updater manifest (latest.json)
@@ -552,8 +640,22 @@ jobs:
             --windows-sig "dist/${WINDOWS_UPDATER_SIG}" \
             --out dist/latest.json \
             --repo "${GITHUB_REPOSITORY}"
-          (cd dist && sha256sum latest.json >> SHA256SUMS.txt && LC_ALL=C sort -k2 -o SHA256SUMS.txt SHA256SUMS.txt)
           cat dist/latest.json
+      - name: Generate checksums
+        shell: bash
+        run: scripts/generate-sha256sums.sh dist
+      - name: Verify release assets before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/verify-release-assets.sh \
+            --dist dist \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --config apps/desktop/src-tauri/tauri.conf.json \
+            --macos-signing-status status/macos-signing-status.txt \
+            --windows-signing-status status/windows-signing-status.txt
       - name: Create or update GitHub Release
         shell: bash
         env:
@@ -576,3 +678,18 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" dist/* --clobber
+      - name: Verify published release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf verify-download
+          mkdir -p verify-download
+          gh release download "${{ steps.meta.outputs.tag }}" --dir verify-download --clobber
+          scripts/verify-release-assets.sh \
+            --dist verify-download \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --config apps/desktop/src-tauri/tauri.conf.json \
+            --macos-signing-status status/macos-signing-status.txt \
+            --windows-signing-status status/windows-signing-status.txt

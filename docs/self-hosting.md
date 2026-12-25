@@ -36,7 +36,11 @@ must offer those users the corresponding modified source under the AGPL.
 
 Prebuilt static bundles are attached to each GitHub Release as
 `Goosh-web.zip` (`https://github.com/banihas/goosh/releases/latest/download/Goosh-web.zip`);
-extract it and serve the files over HTTPS. To build from source instead:
+extract it and serve the files over HTTPS. The release workflow builds it from
+`apps/web/dist` with no hosted/Supabase/Ask `VITE_*` flags baked in and packages
+it deterministically with `scripts/package-web-bundle.py`. Browser/PWA clients do
+not self-update from GitHub Releases; they pick up a new build when you redeploy
+over HTTPS (subject to service-worker caching). To build from source instead:
 
 ```sh
 pnpm install --frozen-lockfile

@@ -107,6 +107,9 @@ for required in \
   fi
 done
 
+# Flutter/Android is frozen and unsupported, but the release workflow retains
+# its legacy APK job and release preflight/publish verify pubspec.yaml and
+# lib/config/app_info.dart against the tag. Keep these surfaces in sync.
 CURRENT_BUILD="$(sed -n 's/^version:[[:space:]]*[^+]*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml | head -n 1)"
 if [ -z "$CURRENT_BUILD" ]; then
   echo "Could not read the build number from pubspec.yaml." >&2

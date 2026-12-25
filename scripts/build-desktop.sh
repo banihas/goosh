@@ -10,13 +10,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pnpm --dir "$ROOT" install --frozen-lockfile
 pnpm --dir "$ROOT/apps/web" build
 
-MODE=()
+BUILD_ARGS=(build)
 if [[ "${1:-}" == "--debug" ]]; then
-  MODE=(--debug)
+  BUILD_ARGS+=(--debug)
+fi
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  # Local unsigned development builds must work without updater credentials.
+  echo "No TAURI_SIGNING_PRIVATE_KEY set: building unsigned without updater artifacts." >&2
+  BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
 fi
 
 if command -v cargo-tauri >/dev/null 2>&1; then
-  ( cd "$ROOT/apps/desktop" && cargo tauri build "${MODE[@]}" )
+  ( cd "$ROOT/apps/desktop" && cargo tauri "${BUILD_ARGS[@]}" )
 else
-  pnpm --dir "$ROOT/apps/desktop" tauri build "${MODE[@]}"
+  pnpm --dir "$ROOT/apps/desktop" tauri "${BUILD_ARGS[@]}"
 fi

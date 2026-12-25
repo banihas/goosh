@@ -99,20 +99,32 @@ Scripts from a clone support `--version vX.Y.Z` and `--dry-run` (macOS) or
 `-Version vX.Y.Z` and `-DryRun` (Windows). Browser users install the PWA from
 the web build or serve `Goosh-web.zip`.
 
-**macOS unsigned-build caveat:** Tauri's updater always verifies a minisign
-signature on the update package (separate from Apple Developer ID signing and
-notarization, and it cannot be disabled). Unsigned/unnotarized test builds can
-still check, download, and install updates, but macOS Gatekeeper may warn when
-the updated app launches; use **System Settings → Privacy & Security → Open
-Anyway** if prompted. Configuring the Apple signing/notarization secrets makes
-this warning disappear.
+**macOS signed releases:** Tauri's updater always verifies a minisign signature
+on the update package (separate from Apple Developer ID signing and
+notarization, and it cannot be disabled). Tagged releases are gated on a
+Developer ID Application signature, notarization, stapling, and Gatekeeper
+verification for both the app and DMG; if the required Apple secrets are
+missing, the release fails closed instead of publishing an unsigned installer.
+Locally built unsigned development apps can still check, download, and install
+updates, but macOS Gatekeeper may warn when they launch; use **System Settings
+→ Privacy & Security → Open Anyway** if prompted.
 
-**Unsigned build warnings:** until the optional signing secrets are configured,
-desktop artifacts are unsigned previews. On **macOS**, control-click `Goosh.app`
-(or the app in Applications) and choose **Open**, or allow it under **System Settings → Privacy & Security → Open Anyway**. On **Windows**, if
-SmartScreen appears choose **More info → Run anyway**. Release notes report the
-signing status of each build, and signing setup is documented in
-[`docs/releasing.md`](docs/releasing.md).
+**Signing and verification policy:** tagged `v*` releases require macOS
+Developer ID signing + notarization + stapling, Windows Authenticode signing,
+and Tauri updater minisign signatures. The release workflow verifies signatures,
+the updater manifest (`latest.json`), and `SHA256SUMS.txt` before publishing and
+fails fast with a list of missing repository secrets if credentials are absent.
+Release notes report the signing status of each build. Unsigned local/CI
+development builds still work (see [`apps/desktop/README.md`](apps/desktop/README.md));
+a manual build-only dry run dispatched with `allow_unsigned=true` attaches
+clearly marked unsigned preview artifacts to the workflow run and never creates
+a GitHub Release. Android/Flutter remains a frozen legacy source tree and the
+existing legacy release job, if it still emits `Goosh-Android.apk`, is
+unsupported and not part of the signed desktop release gate. Signing setup,
+required secrets, rotation, and verification commands are documented in
+[`docs/releasing.md`](docs/releasing.md). Release assets published before this
+signing gate may be unsigned; check the release notes or verify locally with
+the commands in `docs/releasing.md`.
 
 ## Features
 
@@ -304,7 +316,7 @@ macOS build (verified on macOS with Xcode Command Line Tools and Rust 1.92+):
 ```sh
 pnpm install --frozen-lockfile
 pnpm -C apps/desktop tauri build    # runs the web build, then bundles Goosh.app/.dmg
-scripts/build-desktop.sh            # equivalent helper script
+scripts/build-desktop.sh            # local unsigned helper (disables updater artifacts without a key)
 ```
 
 Windows builds use the same Tauri project with MSVC Build Tools, Rust
@@ -434,7 +446,7 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 | `site/` | Static Goosh docs/marketing site |
 | `supabase/` | Optional sync + knowledge + RAG migrations, RLS/entitlement/RAG/KG tests, billing + RAG + KG edge functions, local config, email template |
 | `docs/` | Self-hosting guide, hosted-cloud, Goosh Ask (RAG), and Cloud Knowledge (sync + Graph RAG) operator/API guides, and README screenshots |
-| `scripts/` | Desktop build helper, terminal update installers (`install-macos.sh`, `install-windows.ps1`), release version helper (`release.sh`), updater manifest generator, and secret scan |
+| `scripts/` | Desktop build helper, release preflight and version helper (`release-preflight.sh`, `release.sh`), macOS release signing/notarization/verification (`macos-release.sh`, `verify-macos-release.sh`), Windows Authenticode verification (`verify-windows-release.ps1`, `verify-windows-signatures.mjs`), release asset/updater signature verification (`verify-release-assets.sh`, `verify-updater-signatures.mjs`), updater manifest/checksum generation, deterministic web packager, terminal update installers (`install-macos.sh`, `install-windows.ps1`), release script tests (`scripts/tests/`), and secret scan |
 | `.github/workflows/` | CI for web, Rust, and desktop bundles |
 
 ## Documentation
@@ -475,9 +487,11 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
   and data flow, ingestion lifecycle, deletion/retention, provider setup, edge
   function API boundary, self-hosting, and testing commands.
 - [`docs/releasing.md`](docs/releasing.md) — operator release procedure:
-  version bumps (`scripts/release.sh`), changelog, tagging, the release
-  workflow, updater feed (`latest.json`), checksum verification, terminal
-  update scripts, and Apple/Windows/updater signing secrets.
+  version bumps (`scripts/release.sh`), changelog, tagging, the fail-closed
+  signed release workflow, required Apple/Windows/updater secrets and how to
+  obtain/rotate them, verification commands, updater feed (`latest.json`),
+  checksum verification, terminal update scripts, troubleshooting, and current
+  verification status.
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes and notable changes
   (Keep a Changelog format).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, branch/commit/PR flow, and
@@ -492,16 +506,22 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 Workflows run on pull requests and pushes without any secrets or env files:
 
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — web (frozen install,
-  typecheck, test, build) and Rust (`fmt --check`, `clippy -D warnings`,
-  workspace tests) with pinned stable toolchains and caches. Flutter/Android
-  jobs are not part of CI while those sources are frozen.
+  typecheck, test, build, release script tests) and Rust (`fmt --check`,
+  `clippy -D warnings`, workspace tests) with pinned stable toolchains and
+  caches. Flutter/Android jobs are not part of CI while those sources are frozen.
 - [`.github/workflows/desktop-build.yml`](.github/workflows/desktop-build.yml) —
   Tauri bundles for macOS (arm64) and Windows (x64), uploading `.app`/`.dmg` and
   `.msi`/`.exe` artifacts.
 - [`.github/workflows/release.yml`](.github/workflows/release.yml) — tag-driven
-  release pipeline (`v*`) that builds macOS, Windows, and web artifacts,
-  publishes stable versionless download names with `SHA256SUMS.txt`, and creates
-  or updates the GitHub Release. See
+  fail-closed release pipeline (`v*`) building macOS, Windows, and web artifacts
+  (plus the unsupported frozen legacy Android job): preflight requires signing
+  secrets, version/tag agreement, a non-empty changelog section, and valid
+  Tauri/updater config; macOS builds are signed, notarized, stapled, and
+  verified; Windows installers are Authenticode-signed and verified; updater
+  signatures, `latest.json`, and `SHA256SUMS.txt` are verified before publishing
+  and the uploaded release is re-verified; stable versionless asset names are
+  preserved. Manual build-only dry runs may attach marked unsigned preview
+  artifacts with `allow_unsigned=true` and never publish. See
   [`docs/releasing.md`](docs/releasing.md) for the operator procedure.
 
 ## Technical identity

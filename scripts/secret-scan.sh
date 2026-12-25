@@ -22,7 +22,7 @@ while IFS= read -r path; do
     .env.example|*/.env.example|env/example.json|supabase/templates/*)
       continue
       ;;
-    .env|*/.env|.env.*|*/.env.*|env/*.json|*.pem|*.p12|*.keystore|*.jks)
+    .env|*/.env|.env.*|*/.env.*|env/*.json|*.pem|*.p12|*.pfx|*.keystore|*.jks)
       report "local-secret-file" "$path"
       ;;
     .supabase/*|supabase/.temp/*|supabase/.branches/*|node_modules/*|*/node_modules/*|target/*|*/target/*|apps/web/dist/*|apps/web/dev-dist/*)

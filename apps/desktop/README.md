@@ -144,10 +144,18 @@ pnpm install --frozen-lockfile
 pnpm -C apps/web build
 pnpm -C apps/desktop tauri build
 # or if cargo-tauri is installed globally: (cd apps/desktop && cargo tauri build)
-# helper: scripts/build-desktop.sh
+# local unsigned helper (disables updater artifacts when no signing key is set):
+scripts/build-desktop.sh
 ```
 
 The Tauri CLI runs `pnpm -C ../web build` automatically before building.
+Signing is optional for local development. Without `TAURI_SIGNING_PRIVATE_KEY`,
+`pnpm -C apps/desktop tauri build` compiles and bundles the app and DMG, then
+fails at the final updater-artifact signing step; pass
+`--config '{"bundle":{"createUpdaterArtifacts":false}}'` or use
+`scripts/build-desktop.sh` for an unsigned local build. Tagged releases are
+built by `.github/workflows/release.yml`, which fails closed unless signing
+credentials are configured.
 
 Artifacts:
 
@@ -165,6 +173,34 @@ open target/release/bundle/macos/Goosh.app
 
 The app loads the bundled `apps/web/dist` with no dev server. The service
 worker/PWA registration still runs inside the webview but all assets are local.
+
+### Release signing and verification
+
+- **macOS:** `bundle.macOS.hardenedRuntime` is enabled and
+  `bundle.macOS.minimumSystemVersion` is `13.0`. The release workflow runs
+  `scripts/macos-release.sh --signed`, which imports the Developer ID
+  Application `.p12` into a temporary keychain, lets Tauri sign the app (with
+  the identity, notarizing and stapling the app before creating the updater
+  archive), explicitly notarizes and staples the DMG with
+  `xcrun notarytool`/`stapler` (Tauri signs the DMG but does not staple it),
+  verifies both with `codesign`, `spctl`, and `stapler`
+  (`scripts/verify-macos-release.sh`), and removes the keychain on exit.
+- **Windows:** the workflow imports the PFX into `Cert:\CurrentUser\My`, reads
+  its code-signing certificate thumbprint, and builds with a temporary Tauri
+  `--config` setting `bundle.windows.certificateThumbprint`,
+  `digestAlgorithm: "sha256"`, and `timestampUrl` (default
+  `http://timestamp.digicert.com`) so signtool signs the app, MSI, and NSIS
+  setup `.exe`. `scripts/verify-windows-release.ps1` then requires
+  `Get-AuthenticodeSignature` status `Valid` with the imported signer
+  thumbprint/subject, a timestamp certificate, and a trusted signer chain. A
+  hardware-token/HSM or cloud signing key requires a custom
+  `bundle.windows.signCommand` instead of the PFX/thumbprint flow.
+- **Local checks:** `scripts/release-preflight.sh --dry-run` validates the
+  version/changelog/Tauri/updater configuration without secrets;
+  `bash scripts/tests/release-tests.sh` runs the signing/verification script
+  fixtures. Exact required GitHub secrets, rotation guidance, and what still
+  needs real CI credentials are documented in
+  [`docs/releasing.md`](../../docs/releasing.md).
 
 ### Windows host steps
 
