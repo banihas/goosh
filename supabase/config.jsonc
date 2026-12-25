@@ -9,8 +9,37 @@
   // Hosted publishing serves public/member/password-gated pages to guests
   // without a Supabase JWT; the function verifies signed member/gate tokens
   // and publication visibility itself. All other pub-* functions verify JWTs.
+  //
+  // Co-reading rooms (Phase 8c): guest-facing room functions accept anonymous
+  // capability links and HMAC guest tokens, so the handlers resolve identity
+  // manually (Supabase JWT via Auth or X-Room-Guest-Token). Host/member-only
+  // room functions keep the default JWT verification and also re-validate.
   "functions": {
     "pub-site": {
+      "enabled": true,
+      "verify_jwt": false
+    },
+    "room-join": {
+      "enabled": true,
+      "verify_jwt": false
+    },
+    "room-state": {
+      "enabled": true,
+      "verify_jwt": false
+    },
+    "room-highlight-create": {
+      "enabled": true,
+      "verify_jwt": false
+    },
+    "room-highlight-delete": {
+      "enabled": true,
+      "verify_jwt": false
+    },
+    "room-comment-create": {
+      "enabled": true,
+      "verify_jwt": false
+    },
+    "room-comment-delete": {
       "enabled": true,
       "verify_jwt": false
     }

@@ -55,8 +55,13 @@ invite links, and member management. Phase 8b adds shared-note co-editing
 block-anchored comments with replies/resolve/tombstones, and materialized
 shared notes in local lexical search and static export. Shared notes stay out
 of personal libraries/backups/sync/hosted publishing, and cached shared data is
-cleared on sign-out or access loss. Live co-reading rooms and guest links are
-deferred to the next Phase 8 slice.
+cleared on sign-out or access loss. Phase 8c adds live co-reading rooms: an
+entitled host explicitly shares one text-only reading snapshot; workspace
+members join by room link and anyone with the guest link joins anonymously
+with a display name. Presence, host-followed reading/listening position, and
+shared highlights/comments live only while the room is open; rotating or
+revoking the guest link, removing guests, or closing the room immediately
+revokes access, and closing/expiry purges all room data.
 
 ## Local-first product truth
 
@@ -105,8 +110,20 @@ deferred to the next Phase 8 slice.
   export includes only explicitly selected shared notes in isolated read-only
   pages. Removing a member, lapsing a host, signing out, or deleting a note
   clears local shared caches, pending queues, Yjs IndexedDB state, and search
-  entries. Live co-reading rooms and guest links are deferred to the next
-  Phase 8 slice.
+  entries.
+ - Hosted live co-reading rooms (Phase 8c) share only an explicitly selected,
+  server-validated plain-text snapshot (headings/paragraphs/quotes/lists/code/
+  page markers; no original files, images, annotations, or settings). Guest
+  access is capability-only: 256-bit link tokens stored as SHA-256 hashes and
+  HMAC-signed guest sessions bound to one room/guest/expiry, revocable by the
+  host or on close. All room reads/writes go through service-role edge
+  handlers with caps, rate limits, and moderation; realtime uses a public
+  capability-keyed channel carrying only ephemeral presence/positions/pings
+  (never durable content or tokens). Hosted hosting/joining requires the
+  host's Sync/Ask entitlement and pauses with clear notices when it lapses
+  (host close still works); self-host backends include rooms. Closing or
+  expiring a room deletes the snapshot and all room rows. Voice/video,
+  recording, and persistent room chat are out of scope.
  - Hosted web publishing is explicit selection only: publishing uploads the
   rendered static-site files for the selected notes/documents/collections
   (plus selection ids for rebuilds) to the workspace's private publication

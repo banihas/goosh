@@ -121,6 +121,14 @@ export function CommandPalette({
         onRun: () => navigate('/workspaces'),
       },
       {
+        id: 'go-rooms',
+        group: 'Go to',
+        label: 'Live rooms',
+        keywords: ['rooms', 'read together', 'co-reading', 'live', 'guest', 'host'],
+        icon: 'book-open',
+        onRun: () => navigate('/rooms'),
+      },
+      {
         id: 'go-review',
         group: 'Go to',
         label: 'Review due questions',

@@ -53,6 +53,9 @@ export function Sidebar({
   const workspacesActive =
     location.pathname.startsWith('/workspaces') ||
     location.pathname.startsWith('/join/');
+  const roomsActive =
+    location.pathname.startsWith('/rooms') ||
+    location.pathname.startsWith('/room/');
   const reviewActive = location.pathname === '/review';
   const progressActive = location.pathname === '/progress';
   const askActive = location.pathname === '/ask';
@@ -93,6 +96,12 @@ export function Sidebar({
       label: 'Workspaces',
       icon: 'user',
       active: workspacesActive,
+    },
+    {
+      to: '/rooms',
+      label: 'Rooms',
+      icon: 'book-open',
+      active: roomsActive,
     },
     {
       to: '/#queue',

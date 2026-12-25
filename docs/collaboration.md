@@ -1,4 +1,4 @@
-# Goosh shared workspaces (Phase 8a–8b)
+# Goosh shared workspaces (Phase 8a–8c)
 
 Shared workspaces are the permission and membership foundation for Goosh
 collaboration: a cloud-subscription host (or any authenticated user on a
@@ -10,10 +10,17 @@ Phase 8b adds **shared-note co-editing** on top of those roles: Yjs CRDT
 edits with offline persistence and merge-on-reconnect, live presence and
 cursors over private Supabase Realtime channels, block-anchored comments
 (create/reply/resolve/delete), and materialized Markdown that feeds local
-search and static export. Co-reading rooms / guest links, voice/video, custom
-domains, hosted publishing of shared notes, and Flutter/Android remain
-deferred. Personal libraries, sync, Goosh Ask / Cloud Graph RAG, hosted
-publishing, and local-only use are unchanged.
+search and static export.
+
+Phase 8c adds **live co-reading rooms**: an entitled host explicitly starts a
+room from one selected document, note, or shared note; signed-in workspace
+members join by room link and anyone with the guest link joins anonymously in
+the browser with a display name. Everyone sees presence, can follow the host’s
+live reading/listening position, and can share highlights and comments while
+the room is open. Voice/video, recording/transcription of rooms, persistent
+chat beyond room lifetime, custom domains, hosted publishing of shared notes,
+and Flutter/Android remain deferred. Personal libraries, sync, Goosh Ask /
+Cloud Graph RAG, hosted publishing, and local-only use are unchanged.
 
 ## Hosting and entitlement boundary
 
@@ -481,10 +488,164 @@ Self-host realtime remains optional.
   server-side. A deleted note shows a clear tombstone state; access loss or a
   lapsed host shows a denied state; signed-out routes show a sign-in prompt.
 
+## Live co-reading rooms (Phase 8c)
+
+### Lifecycle and explicit content boundary
+
+- **Explicit, minimal sharing.** Creating a room (`POST /functions/v1/room-create`,
+  member JWT + owner/editor in the workspace, personal workspace owner only)
+  requires the host to select exactly one source and submit a validated
+  **reading snapshot**: `{ version: 1, title, chapters: [{ id, title, blocks:
+  [{ id, kind, text, page? }] }], blockCount, wordCount }` built client-side
+  from a local document/note or a materialized shared note. Block kinds are
+  limited to `heading | paragraph | quote | list | code | page`; text is
+  stored as plain text and rendered through React escaping. Server validation
+  rejects unknown fields, duplicate chapter/block IDs, empty text, control
+  characters, titles over 200 chars, source labels containing path separators
+  or `..`, more than 5,000 blocks / 100,000 words / 2 MB JSON, or chapters over
+  500. No original PDF/EPUB/DOCX bytes, figures/images (image documents use
+  OCR text only or report “not available for rooms”), private annotations,
+  highlights, bookmarks, settings, or secrets are uploaded or stored. The
+  room privacy copy in `/rooms` and the reader footnote disclose exactly this
+  to the host and guests. Shared note snapshots are built from the shared
+  note’s current Yjs state (compacted markdown fallback); the host never
+  uploads another member’s private library item.
+- **Room record.** `reading_rooms` stores metadata, `snapshot jsonb`,
+  `snapshot_hash`, `block_count`, `status ('open'|'closed')`,
+  `follow_default`, `guest_access_enabled`, `max_guests` (default 25),
+  `expires_at` (default 12 h, capped), and timestamps. Tables:
+  `reading_rooms`, `room_invites` (SHA-256 `token_hash`, at most one active
+  invite per room via partial unique index), `room_guests`, `room_highlights`,
+  `room_comments`, and `room_rate_limits`. A room host can keep at most 5 open
+  rooms; expired rooms are purged before the cap is counted.
+- **Closing and expiry purge everything.** `room-close` deletes the room row;
+  `on delete cascade` removes invites, guests, highlights, and comments,
+  including the snapshot. Expired/closed rooms encountered by `room-join`,
+  `room-state`, host actions, or `room-list` are purged immediately and
+  answered with `room_closed` / `room_expired`. The host client also
+  broadcasts an ephemeral `room-closed` ping so participants see “ended”
+  immediately; clients that miss it learn on the next `room-state` refresh or
+  poll. `room_purge_expired(p_now)` exists for scheduled cleanup.
+
+### Guest capability links and HMAC sessions
+
+- **Capability URLs.** `room-create` and `room-invite-rotate` generate a
+  256-bit random invite token, return it once (`inviteToken` + `/room/<token>`),
+  and store only its SHA-256 hex hash in `room_invites`. Rotating revokes the
+  previous invite and creates a fresh one; existing guests stay connected.
+  Revoking (`room-invite-revoke`) disables guest access, revokes the invite,
+  and revokes every active guest session (kicking all guests); workspace
+  members keep using the room.
+- **Guest sessions.** Guests have no Supabase account or JWT. `room-join` with
+  an invite token validates the invite (not revoked/expired, room open,
+  guest access enabled, host entitlement active, invite not expired), checks
+  the active guest cap and invite-scoped join rate limit, requires a
+  sanitized plain-text display name (1–40 chars, no control characters),
+  inserts a `room_guests` row, and issues an HMAC-SHA256 token
+  (`base64url(payload).base64url(sig)`) carrying `roomId`, `guestId`, `iat`,
+  and `exp` (bounded by the earlier of room expiry and 4 h). The token is
+  verified on every guest call together with the live guest row (not revoked,
+  not expired), room state, and `guest_access_enabled`. Guest tokens are
+  kept only in tab `sessionStorage` keyed by room/hashed invite (never
+  `localStorage`, never logged, never rendered) and cleared on close, leave,
+  revocation, or fatal state errors.
+- **Server-side identity.** Guest-facing functions are deployed with
+  `verify_jwt = false` (`room-join`, `room-state`, `room-highlight-create`,
+  `room-highlight-delete`, `room-comment-create`, `room-comment-delete`) and
+  resolve identity manually: a valid `Authorization: Bearer <Supabase JWT>`
+  wins (member/host path), otherwise an `X-Room-Guest-Token` header or body
+  `guestToken` is verified. Host/member-only functions (`room-create`,
+  `room-invite-rotate`, `room-invite-revoke`, `room-guest-remove`,
+  `room-close`, `room-list`) validate the Supabase JWT manually. All durable
+  reads/writes go through the service-role edge handlers; guests and anon have
+  no direct table grants or policies.
+- **Capability channel vs private note channels.** Shared-note co-editing
+  (Phase 8b) uses private `realtime.messages` channels authorized by
+  `can_access_realtime_topic` for exact `workspace:<uuid>:note:<uuid>` topics.
+  Guests in rooms have no Supabase JWT, so room realtime uses a public
+  Supabase channel whose topic embeds a server-derived unguessable key:
+  `room:<roomId>:<channelKey>` where `channelKey =
+  base64url(HMAC-SHA256(GOOSH_ROOM_CHANNEL_SECRET, 'room.channel.<roomId>'))`
+  is returned only after an authorized join/state. Only ephemeral presence,
+  positions, follow state, and change pings travel over this channel — never
+  the snapshot, highlight/comment bodies, notes, or tokens. Change pings
+  (`highlights-changed`, `comments-changed`) and `guest-removed` trigger a
+  `room-state` refetch; the channel key is capability-equivalent to room
+  participation while the room is open and expiring with the room. Phase 8b
+  private-note RLS/policies are untouched.
+- **Required secrets.** `GOOSH_ROOM_TOKEN_SECRET` (guest HMAC) and
+  `GOOSH_ROOM_CHANNEL_SECRET` (channel key derivation) are required; missing
+  or empty secrets fail closed with `not_configured`.
+
+### Position, follow, and listening model
+
+- Guests/members join with `role` (`host`, `participant`, `viewer`, `guest`),
+  `canInteract` (`false` for workspace `viewer`), the snapshot, the channel
+  key, and initial highlights/comments (guests get only safe fields and never
+  the guest roster or other tokens). `room-state` returns the same bundle plus
+  `hostActive`, `followDefault`, `canInteract`, and the host-only guest list;
+  `404`/`410` map closed/expired rooms.
+- Presence tracks `{ sessionId, role, displayName, color, position: { mode:
+  'reading'|'listening', blockId, percent, page? }, following }` on the room
+  channel. Colors are existing design tokens, never literals.
+- The host client throttles reading-position broadcasts (~200 ms, trailing
+  flush) from the visible block/offset in the reader. With **Listen** the host
+  reads snapshot blocks sequentially through browser system speech
+  (`speechSynthesis`, same engine family as `systemSpeech.ts`) and broadcasts
+  `mode: 'listening'` with per-block percent progress; unsupported speech
+  shows a clear message and reading-position sharing continues to work.
+- New joiners follow when `follow_default` is set. Followers scroll to the
+  host’s block/percent with smooth scrolling unless `prefers-reduced-motion`
+  is set, display a distinct host/listening highlight, and show “Following
+  host” vs “Follow paused — you’re reading on your own.” Manual follower
+  scrolling pauses follow and reveals **Resume following**; a **Jump to host**
+  action is offered while paused. Reconnecting re-subscribes, re-announces
+  position, and refetches `room-state`; when realtime is unavailable the
+  session falls back to polling `room-state` every 15 s.
+
+### Highlights, comments, and moderation
+
+- Members (`owner`/`editor`/`commenter`) and guests can create/delete
+  highlights (`amber|rose|teal|violet`, quote 1–2,000 chars, optional
+  offsets that must match the block text, optional note ≤1,000 chars) and
+  comments/replies (body 1–2,000 chars, optional blockId that must exist in
+  the snapshot, optional quote ≤1,000 chars, single-level replies enforced in
+  the handler and by a database trigger). Viewers get `view_only`.
+- Caps: 500 live highlights and 500 live comments per room; 20 highlights/min
+  and 10 comments/min per actor; 40 joins/10 min per invite; 240 state
+  refreshes/min per actor; all via the service-role `room_actor_check_rate`
+  window table plus active-guest (min of room `max_guests` and configured
+  max) and room-count caps.
+- Attribution is exactly one of `author_user_id` / `author_guest_id` plus a
+  denormalized `author_name`; views expose `authorRole` (`host`/`member`/
+  `guest`), `isYou`, and `canDelete` instead of raw ids/tokens. Deletion is
+  allowed for the author, the host, or a member workspace owner/editor (for
+  member-authored rows); it is a soft delete (`deleted_at`) excluded from
+  member RLS and state. Comment tombstones keep a deleted root visible as
+  `[deleted]` (author hidden) only while live replies remain, and replies to
+  deleted or nested parents are rejected. Highlight/comment bodies never
+  appear in realtime broadcasts or logs.
+
+### Hosting entitlement, lapse, and exclusions
+
+- Creating a room requires workspace membership with host permission
+  (personal workspace owner; shared workspace owner/editor), `has_collab_access`
+  for the host (`collab_entitlement_active`, hosted paid tiers incl. grace;
+  self-host true), and an active workspace host. Joins, state, reads, and
+  writes require the same host entitlement; if it lapses, new joins and
+  mutations/reads are denied with `host_inactive`, existing clients show a
+  clear paused notice, workspace rooms are hidden from `room-list`, and
+  `room-close` still works for cleanup. Free signed-in users can join as
+  members/guests; viewers stay read-only. No Paddle/tier changes were made.
+- Out of scope: voice/video, recording/transcription of rooms, persistent
+  chat history beyond room lifetime, guest accounts, per-document permissions
+  beyond workspace roles, custom domains, analytics, Obsidian interop, and
+  Flutter.
+
 ## Deferred to later Phase 8 slices
 
-Co-reading rooms and anonymous guest links, custom domains, analytics,
-voice/video, hosted publishing of shared notes (static export only here),
-semantic/Graph RAG indexing of shared notes, Obsidian vault interop, and
-Flutter/Android remain out of scope. The Phase 8a role helpers and membership/
-RLS foundation are reused by this slice and remain ready for rooms.
+Custom domains, analytics, voice/video, hosted publishing of shared notes
+(static export only here), semantic/Graph RAG indexing of shared notes,
+Obsidian vault interop, and Flutter/Android remain out of scope. Phase 8c
+completes Phase 8 multiplayer: shared workspaces, co-edited shared notes, and
+live co-reading rooms all reuse the Phase 8a membership/RLS foundation.

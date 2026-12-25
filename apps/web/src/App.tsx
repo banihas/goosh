@@ -24,6 +24,8 @@ import { WorkspacesPage } from './pages/WorkspacesPage';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage';
 import { SharedNotePage } from './pages/SharedNotePage';
 import { JoinWorkspacePage } from './pages/JoinWorkspacePage';
+import { RoomsPage } from './pages/RoomsPage';
+import { RoomPage } from './pages/RoomPage';
 import { CommandPalette, ShortcutsDialog } from './components/CommandPalette';
 import { MediaSessionController } from './lib/tts/mediaSession';
 import {
@@ -234,6 +236,9 @@ export default function App() {
               element={<SharedNotePage />}
             />
             <Route path="/join/:token" element={<JoinWorkspacePage />} />
+            <Route path="/rooms" element={<RoomsPage />} />
+            <Route path="/rooms/:roomId" element={<RoomPage mode="member" />} />
+            <Route path="/room/:token" element={<RoomPage mode="invite" />} />
             <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/review" element={<ReviewPage />} />
             <Route path="/progress" element={<ProgressPage />} />

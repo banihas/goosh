@@ -506,9 +506,14 @@ export function WorkspaceDetailPage() {
             {workspace.memberCount === 1 ? '' : 's'}
           </p>
         </div>
-        <span className={`role-badge role-${workspace.role}`}>
-          Your role: {ROLE_LABELS[workspace.role]}
-        </span>
+        <div className="workspace-head-actions">
+          <Link className="btn btn-tonal btn-sm" to="/rooms">
+            <Icon name="book-open" size={14} /> Live rooms
+          </Link>
+          <span className={`role-badge role-${workspace.role}`}>
+            Your role: {ROLE_LABELS[workspace.role]}
+          </span>
+        </div>
       </div>
 
       <div className="workspaces-privacy" role="note">

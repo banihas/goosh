@@ -158,8 +158,8 @@ export function WorkspacesPage() {
           <strong>Only people you invite can open a shared workspace.</strong>
           <p>
             Invite links are shown once, can be revoked, and expire. Members
-            keep their own local library; shared co-editing and live rooms are
-            the next Phase 8 step.
+            keep their own local library; shared co-editing and live rooms live
+            in shared workspaces.
           </p>
         </div>
       </div>

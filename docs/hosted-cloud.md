@@ -102,6 +102,16 @@ documented in [`self-hosting.md`](self-hosting.md).
      new edge functions or secrets are required: signed-in clients call the
      RPCs with their own JWT and `p_actor_id = auth.uid()`. See
      [`collaboration.md`](collaboration.md).
+   - `20261228000001_co_reading_rooms.sql` — live co-reading rooms (Phase 8c):
+     `reading_rooms` (text-only reading snapshot, size/block/word checks),
+     `room_invites` (SHA-256 token hashes, one active invite per room),
+     `room_guests`, `room_highlights`, `room_comments` (single-level reply
+     trigger, author exclusivity), `room_rate_limits`, service-role helpers
+     (`room_actor_check_rate`, `room_active_guest_count`,
+     `room_purge_expired`, `room_snapshot_has_block`), read-only member RLS for
+     open non-expired rooms/highlights/comments while the host is active, and
+     no client grants on invites/guests. Requires the two room secrets below
+     and the `room-*` edge functions. See [`collaboration.md`](collaboration.md).
    ```sh
    supabase db push
    ```
@@ -147,7 +157,12 @@ documented in [`self-hosting.md`](self-hosting.md).
    (hashed tokens, expiry, revoke, single use, email binding, caps, rate
    limits), owner-only membership management with last-owner protection,
    host-lapse pause/recovery, profile display names, direct client write
-   blocking, and account-deletion cascade. `shared_notes.sql` proves the
+   blocking, and account-deletion cascade. `rooms.sql` proves the Phase 8c
+   room schema constraints/snapshot size limits, active-invite uniqueness,
+   author exclusivity, highlight/comment/reply rules, read-only member RLS
+   (open, non-expired rooms/highlights/comments, host-active), non-member/lapsed
+   and anon/guest denial, no direct client writes, expiry/closed exclusion,
+   cascade purge, rate-limit/cap helpers, and account deletion. `shared_notes.sql` proves the
    Phase 8b role matrix (owner/editor edit, commenter comment-only, viewer
    read-only, non-member/lapsed-host denial), CRDT append idempotency/paging/
    caps, compaction conflict and no-data-loss, comment threads/anchor
@@ -340,6 +355,9 @@ Server code lives in `supabase/functions/`:
 | `workspace-create` / `workspace-list` / `workspace-detail` / `workspace-members-list` / `workspace-invite-create` / `workspace-invite-list` / `workspace-invite-revoke` / `workspace-invite-accept` / `workspace-member-role` / `workspace-member-remove` / `workspace-update` / `workspace-delete` / `profile-update` | Shared workspaces, roles, expiring single-use invite links, and display names (Phase 8a) | Supabase user JWT; hosted create/manage requires Sync/Ask entitlement (`collab_required`) and host-active; free invited accounts can accept; owner-only management enforced server-side |
 | `pub-site` | Public serving of manifest-listed active-version files with strict CSP/security headers, password gate, and signed member-link/cookie access | No Supabase JWT (`--no-verify-jwt`); visibility, HMAC tokens, and password rate limits enforced in handler |
 | `kg-ingest` / `kg-retrieve` / `kg-ask` | Workspace Graph RAG indexing/removal, hybrid retrieval, and cited answers | Supabase user JWT; Ask entitlement (or self-host flag) |
+| `room-create` / `room-list` / `room-invite-rotate` / `room-invite-revoke` / `room-guest-remove` / `room-close` | Live co-reading room lifecycle, active-room listing, guest link rotation/revocation, guest removal, and close/purge (Phase 8c) | Supabase user JWT (verified in handler); workspace host permission + host Sync/Ask entitlement (self-host true); `room-close` always works for host cleanup even after lapse |
+| `room-join` / `room-state` | Join a room by room id (workspace members) or capability invite (guests with display name), and fetch/poll safe room state (Phase 8c) | `verify_jwt = false`: handler resolves Supabase user JWT or signed `X-Room-Guest-Token`/body guest token, then re-checks membership, live `room_guests` row, room open, and host entitlement |
+| `room-highlight-create` / `room-highlight-delete` / `room-comment-create` / `room-comment-delete` | Shared highlights and single-level comments with attribution, moderation, caps, and rate limits (Phase 8c) | `verify_jwt = false`: member JWT or HMAC guest session; viewers read-only; all writes service-role via handler |
 
 Phase 8b shared-note co-editing adds **no new edge functions**: the
 `shared_*` RPCs are security-definer functions granted to `authenticated` and
@@ -349,9 +367,39 @@ guard rejects spoofed ids), and each RPC re-checks membership, role, and
 policies on `realtime.messages` rather than an edge function. Existing
 `workspace-*` functions remain the only shared-workspace metadata endpoints.
 
+Phase 8c live rooms add the `room-*` functions above. Deploy the guest-facing
+six (`room-join`, `room-state`, `room-highlight-create`,
+`room-highlight-delete`, `room-comment-create`, `room-comment-delete`) with
+`verify_jwt = false` (already configured in `supabase/config.toml`); the other
+six are host/member-only and validate the Supabase JWT in the handler.
+Required function secrets (placeholders in
+`supabase/functions/.env.example`; never commit real values):
+
+- `GOOSH_ROOM_TOKEN_SECRET` — HMAC-SHA256 key for guest session tokens; at
+  least 32 random bytes.
+- `GOOSH_ROOM_CHANNEL_SECRET` — HMAC-SHA256 key deriving the public room
+  realtime channel key from the room id; use a different 32+ byte value.
+- Optional limits/expiry overrides: `GOOSH_ROOM_MAX_BODY_BYTES`,
+  `GOOSH_ROOM_MAX_SNAPSHOT_BYTES`, `GOOSH_ROOM_MAX_BLOCKS`,
+  `GOOSH_ROOM_MAX_WORDS`, `GOOSH_ROOM_MAX_GUESTS`,
+  `GOOSH_ROOM_MAX_OPEN_PER_HOST`, `GOOSH_ROOM_MAX_HIGHLIGHTS`,
+  `GOOSH_ROOM_MAX_COMMENTS`, `GOOSH_ROOM_DEFAULT_TTL_HOURS`,
+  `GOOSH_ROOM_MAX_TTL_HOURS`, `GOOSH_ROOM_GUEST_TOKEN_TTL_HOURS`,
+  `GOOSH_ROOM_HIGHLIGHT_RATE_LIMIT`, `GOOSH_ROOM_COMMENT_RATE_LIMIT`,
+  `GOOSH_ROOM_JOIN_RATE_LIMIT`, `GOOSH_ROOM_STATE_RATE_LIMIT`.
+
+Missing/empty secrets fail closed with `not_configured`. Room realtime uses
+**public** Supabase channels with topic `room:<roomId>:<channelKey>` (the key
+is returned only after an authorized join/state) and carries only ephemeral
+positions, presence, follow state, and change pings — never snapshots,
+highlight/comment bodies, or tokens. Shared-note private channel policies and
+`can_access_realtime_topic` are unchanged.
+
 Shared logic lives in `supabase/functions/_shared/` (`paddle.ts`,
 `supabase_rest.ts`, `handlers.ts`, `rag.ts`, `rag_handlers.ts`, `kg.ts`,
-`kg_handlers.ts`, `publish.ts`, `publish_handlers.ts`, `publish_entry.ts`) and
+`kg_handlers.ts`, `publish.ts`, `publish_handlers.ts`, `publish_entry.ts`,
+`room.ts`, `room_crypto.ts`, `room_snapshot.ts`, `room_rest.ts`,
+`room_handlers.ts`, `room_entry.ts`) and
 is covered by the Vitest mock suites in `apps/web/src/test/billing.test.ts`
 (mock Paddle API, signed webhook payloads, checkout/portal/delete flows),
 `apps/web/src/test/rag.test.ts` and `kgFunctions.test.ts` (mock
@@ -603,6 +651,17 @@ entitlement checks.
    the host's entitlement lapses (personal workspaces and local libraries are
    unaffected); self-host parity is free. See
    [`collaboration.md`](collaboration.md).
+ - **Room isolation (Phase 8c):** `reading_rooms`, `room_invites`,
+   `room_guests`, `room_highlights`, `room_comments`, and `room_rate_limits`
+   have RLS enabled. Only authenticated workspace members can `select` open,
+   non-expired rooms and non-deleted highlights/comments while the host is
+   active; there are no client insert/update/delete policies and no grants on
+   invites/guests. Guests and anon have zero direct table access: every guest
+   and write path runs through the service-role `room-*` handlers, which
+   verify HMAC guest tokens against live guest rows, check membership/roles,
+   enforce caps/rate limits, and purge expired or closed rooms. Snapshots are
+   text-only and purged with the room row (`on delete cascade`). Required
+   secrets are server-side only; no token or secret is logged or stored raw.
  - **Shared note isolation (Phase 8b):** `shared_notes`,
    `shared_note_updates`, and `shared_note_comments` are select-only for
    `authenticated` members while the host is active (live rows only); all

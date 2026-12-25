@@ -17,6 +17,7 @@ import './styles/cloudKnowledge.css';
 import './styles/publish.css';
 import './styles/workspaces.css';
 import './styles/collab.css';
+import './styles/rooms.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container missing');
