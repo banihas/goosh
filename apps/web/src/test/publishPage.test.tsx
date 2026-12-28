@@ -633,11 +633,17 @@ describe('PublishPage', () => {
         ),
       );
     });
-    const sidebarPublish = container.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Primary"] a[href="/publish"]',
+    const moreDestinations = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="More destinations"]',
     );
-    expect(sidebarPublish?.textContent).toContain('Publish');
-    expect(sidebarPublish?.getAttribute('aria-label')).toBe('Publish');
+    expect(moreDestinations).toBeTruthy();
+    act(() => moreDestinations?.click());
+    const sidebarPublish = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '[role="menu"][aria-label="More destinations"] [role="menuitem"]',
+      ),
+    ).find((item) => item.textContent?.includes('Publish'));
+    expect(sidebarPublish).toBeTruthy();
 
     if (root) {
       act(() => root!.unmount());

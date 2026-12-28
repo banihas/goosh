@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
@@ -79,21 +80,92 @@ describe('App shell without the right-hand Document drawer', () => {
     expect(view.querySelector('.app')?.getAttribute('data-zen')).toBe('true');
   });
 
-  it('adds a Progress entry to the sidebar navigation', () => {
-    const view = mount(true, false, '/library');
-    const link = view.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Primary"] a[href="/progress"]',
-    );
-    expect(link?.textContent).toContain('Progress');
-    expect(link?.getAttribute('aria-label')).toBe('Progress');
-  });
-
-  it('adds a Search entry to the sidebar navigation', () => {
+  it('keeps Search in the primary sidebar navigation', () => {
     const view = mount(true, false, '/library');
     const link = view.querySelector<HTMLAnchorElement>(
       'nav[aria-label="Primary"] a[href="/search"]',
     );
     expect(link?.textContent).toContain('Search');
     expect(link?.getAttribute('aria-label')).toBe('Search');
+  });
+
+  it('keeps only Home, Library and Search in the primary sidebar navigation', () => {
+    const view = mount(true, false, '/library');
+    const links = Array.from(
+      view.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Primary"] a'),
+    );
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/',
+      '/library',
+      '/search',
+    ]);
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+      'Home',
+      'Library',
+      'Search',
+    ]);
+  });
+
+  it('puts secondary destinations under the More destinations menu', () => {
+    const view = mount(true, false, '/library');
+    const more = view.querySelector<HTMLButtonElement>(
+      'button[aria-label="More destinations"]',
+    );
+    expect(more).toBeTruthy();
+    expect(more?.getAttribute('aria-haspopup')).toBe('menu');
+    act(() => more?.click());
+    const items = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '[role="menu"][aria-label="More destinations"] [role="menuitem"]',
+      ),
+    );
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Retrieve',
+      'Publish',
+      'Workspaces',
+      'Rooms',
+      'Reading queue',
+      'Collections',
+      'Review',
+    ]);
+  });
+
+  it('renders Progress as a tab within Home and keeps /progress working', async () => {
+    const view = mount(true, false, '/progress');
+    const tabs = Array.from(
+      view.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]'),
+    );
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Home', 'Progress']);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(view.textContent).toContain('Progress');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  });
+
+  it('renders the collapse toggle first in the header for expanded and collapsed states', () => {
+    const view = mount(true, false, '/library');
+    const expanded = Array.from(
+      view.querySelectorAll('.sidebar-header-actions > *'),
+    );
+    expect(expanded.map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Collapse sidebar',
+      'New note',
+      'Import & capture',
+    ]);
+    act(() => {
+      useAppStore.setState({
+        settings: { ...DEFAULT_APP_SETTINGS, sidebarCollapsed: true },
+      });
+    });
+    const collapsed = Array.from(
+      view.querySelectorAll('.sidebar-header-actions > *'),
+    );
+    expect(collapsed.map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Expand sidebar',
+      'New note',
+      'Import & capture',
+    ]);
   });
 });

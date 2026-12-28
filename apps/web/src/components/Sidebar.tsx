@@ -47,7 +47,8 @@ export function Sidebar({
   const params = new URLSearchParams(location.search);
   const collectionsRoute =
     location.pathname === '/library' && params.get('collections') === '1';
-  const homeActive = location.pathname === '/' && location.hash !== '#queue';
+  const homeActive =
+    location.pathname === '/' || location.pathname === '/progress';
   const queueActive = location.pathname === '/' && location.hash === '#queue';
   const libraryActive = location.pathname === '/library' && !collectionsRoute;
   const searchActive = location.pathname === '/search';
@@ -60,7 +61,6 @@ export function Sidebar({
     location.pathname.startsWith('/rooms') ||
     location.pathname.startsWith('/room/');
   const reviewActive = location.pathname === '/review';
-  const progressActive = location.pathname === '/progress';
   const askActive = location.pathname === '/ask';
   const showAsk = askNavigationVisible({
     configured: syncUi.configured,
@@ -82,61 +82,73 @@ export function Sidebar({
       icon: 'search',
       active: searchActive,
     },
+  ];
+
+  const navigateTo = (to: string) => {
+    onNavigate?.();
+    navigate(to);
+  };
+
+  const secondaryActive =
+    retrieveActive ||
+    publishActive ||
+    workspacesActive ||
+    roomsActive ||
+    queueActive ||
+    collectionsRoute ||
+    reviewActive ||
+    askActive;
+
+  const secondaryActions: MenuAction[] = [
     {
-      to: '/retrieve',
+      key: 'retrieve',
       label: 'Retrieve',
       icon: 'sparkle',
-      active: retrieveActive,
+      onSelect: () => navigateTo('/retrieve'),
     },
     {
-      to: '/publish',
+      key: 'publish',
       label: 'Publish',
       icon: 'upload',
-      active: publishActive,
+      onSelect: () => navigateTo('/publish'),
     },
     {
-      to: '/workspaces',
+      key: 'workspaces',
       label: 'Workspaces',
       icon: 'user',
-      active: workspacesActive,
+      onSelect: () => navigateTo('/workspaces'),
     },
     {
-      to: '/rooms',
+      key: 'rooms',
       label: 'Rooms',
       icon: 'book-open',
-      active: roomsActive,
+      onSelect: () => navigateTo('/rooms'),
     },
     {
-      to: '/#queue',
+      key: 'queue',
       label: 'Reading queue',
       icon: 'queue',
-      active: queueActive,
+      onSelect: () => navigateTo('/#queue'),
     },
     {
-      to: '/library?collections=1',
+      key: 'collections',
       label: 'Collections',
       icon: 'collections',
-      active: collectionsRoute,
+      onSelect: () => navigateTo('/library?collections=1'),
     },
     {
-      to: '/review',
+      key: 'review',
       label: 'Review',
       icon: 'repeat',
-      active: reviewActive,
-    },
-    {
-      to: '/progress',
-      label: 'Progress',
-      icon: 'grid',
-      active: progressActive,
+      onSelect: () => navigateTo('/review'),
     },
     ...(showAsk
       ? [
           {
-            to: '/ask',
+            key: 'ask',
             label: 'Ask',
             icon: 'search' as const,
-            active: askActive,
+            onSelect: () => navigateTo('/ask'),
           },
         ]
       : []),
@@ -322,6 +334,24 @@ export function Sidebar({
         ) : null}
         <div className="sidebar-header-actions" key="actions">
           <button
+            key="toggle"
+            type="button"
+            className="icon-btn sidebar-toggle has-tooltip"
+            data-tooltip={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            aria-controls="library-sidebar"
+            onClick={() => {
+              if (variant === 'drawer') {
+                onNavigate?.();
+              } else {
+                void toggleSidebar();
+              }
+            }}
+          >
+            <Icon name={collapsed ? 'panel-open' : 'panel-close'} />
+          </button>
+          <button
             type="button"
             key="new-note"
             className="icon-btn has-tooltip"
@@ -346,24 +376,6 @@ export function Sidebar({
           >
             <Icon name="plus" />
           </Link>
-          <button
-            key="toggle"
-            type="button"
-            className="icon-btn sidebar-toggle has-tooltip"
-            data-tooltip={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
-            aria-controls="library-sidebar"
-            onClick={() => {
-              if (variant === 'drawer') {
-                onNavigate?.();
-              } else {
-                void toggleSidebar();
-              }
-            }}
-          >
-            <Icon name={collapsed ? 'panel-open' : 'panel-close'} />
-          </button>
         </div>
       </div>
 
@@ -409,6 +421,18 @@ export function Sidebar({
           )
         }
       />
+
+      <div className="sidebar-footer">
+        <ActionMenu
+          actions={secondaryActions}
+          label="More destinations"
+          tooltip="More"
+          className={`nav-link sidebar-more-trigger ${secondaryActive ? 'active' : ''} ${collapsed ? 'has-tooltip' : ''}`}
+        >
+          <Icon name="more" />
+          <span className="nav-label">More</span>
+        </ActionMenu>
+      </div>
 
       <BookMetadataDialog
         book={editingBook}

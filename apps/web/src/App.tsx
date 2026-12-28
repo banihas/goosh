@@ -15,7 +15,6 @@ import { AskPage } from './pages/AskPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StudyPage } from './pages/StudyPage';
 import { ReviewPage } from './pages/ReviewPage';
-import { ProgressPage } from './pages/ProgressPage';
 import { NotePage } from './pages/NotePage';
 import { SearchPage } from './pages/SearchPage';
 import { RetrievePage } from './pages/RetrievePage';
@@ -272,7 +271,7 @@ export default function App() {
             <Route path="/room/:token" element={<RoomPage mode="invite" />} />
             <Route path="/study/:assessmentId" element={<StudyPage />} />
             <Route path="/review" element={<ReviewPage />} />
-            <Route path="/progress" element={<ProgressPage />} />
+            <Route path="/progress" element={<HomePage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

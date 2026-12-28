@@ -459,6 +459,22 @@
   padding: 0 0 12px;
 }
 
+.sidebar-footer {
+  flex: none;
+  padding: 4px 8px 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.sidebar-more-trigger {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: start;
+}
+
 .sidebar-empty {
   padding: 16px;
   color: var(--muted);
@@ -790,6 +806,10 @@
 
 .app[data-sidebar='collapsed'] .sidebar-list {
   padding-top: 4px;
+}
+
+.app[data-sidebar='collapsed'] .sidebar-footer {
+  padding-inline: 10px;
 }
 
 .app[data-sidebar='collapsed'] .book-row {

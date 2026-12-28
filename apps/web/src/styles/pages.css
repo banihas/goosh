@@ -954,6 +954,10 @@
   margin-top: 4px;
 }
 
+.home-page.is-progress {
+  max-width: 1120px;
+}
+
 .listening-now-empty {
   display: flex;
   flex-wrap: wrap;

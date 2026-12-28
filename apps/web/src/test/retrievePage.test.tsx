@@ -885,11 +885,17 @@ describe('RetrievePage', () => {
         ),
       );
     });
-    const navLink = container.querySelector<HTMLAnchorElement>(
-      '.sidebar-nav a[href="/retrieve"]',
+    const moreDestinations = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="More destinations"]',
     );
-    expect(navLink?.textContent).toContain('Retrieve');
-    expect(navLink?.getAttribute('aria-current')).toBe('page');
+    expect(moreDestinations?.classList.contains('active')).toBe(true);
+    act(() => moreDestinations?.click());
+    const navItem = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '[role="menu"][aria-label="More destinations"] [role="menuitem"]',
+      ),
+    ).find((item) => item.textContent?.includes('Retrieve'));
+    expect(navItem).toBeTruthy();
 
     // Command palette entry navigates to /retrieve.
     act(() => root!.unmount());

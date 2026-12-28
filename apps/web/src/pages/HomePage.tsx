@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { Document, DocumentDetails, StoredChapter } from '../types';
 import { useAppStore } from '../state/store';
@@ -10,6 +10,7 @@ import { ActionMenu, type MenuAction } from '../components/ui';
 import { BookMetadataDialog } from '../components/BookMetadataDialog';
 import { CollectionsManagerDialog, QueueDialog } from '../components/CollectionsDialogs';
 import { ReviewDueCard } from '../components/ReviewDueCard';
+import { ProgressPage } from './ProgressPage';
 import {
   bookReadingMinutes,
   chapterReadingMinutes,
@@ -151,6 +152,99 @@ function ChapterRow({
   );
 }
 
+type HomeTab = 'home' | 'progress';
+
+function HomeTabs({ active }: { active: HomeTab }) {
+  const navigate = useNavigate();
+  const selectTab = (tab: HomeTab) => {
+    navigate(tab === 'progress' ? '/progress' : '/');
+  };
+
+  return (
+    <div
+      className="settings-tabs home-tabs"
+      role="tablist"
+      aria-label="Home sections"
+      onKeyDown={(event) => {
+        const tabs = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+        );
+        const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
+        if (index < 0) return;
+        let nextIndex = index;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') {
+          nextIndex = (index - 1 + tabs.length) % tabs.length;
+        } else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        tabs[nextIndex].focus();
+        tabs[nextIndex].click();
+      }}
+    >
+      <button
+        type="button"
+        role="tab"
+        id="home-tab-home"
+        aria-selected={active === 'home'}
+        aria-controls="home-panel-home"
+        tabIndex={active === 'home' ? 0 : -1}
+        className={`settings-tab${active === 'home' ? ' is-active' : ''}`}
+        onClick={() => selectTab('home')}
+      >
+        <Icon name="home" size={16} />
+        <span>Home</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="home-tab-progress"
+        aria-selected={active === 'progress'}
+        aria-controls="home-panel-progress"
+        tabIndex={active === 'progress' ? 0 : -1}
+        className={`settings-tab${active === 'progress' ? ' is-active' : ''}`}
+        onClick={() => selectTab('progress')}
+      >
+        <Icon name="grid" size={16} />
+        <span>Progress</span>
+      </button>
+    </div>
+  );
+}
+
+function HomeFrame({
+  active,
+  home,
+}: {
+  active: HomeTab;
+  home: ReactNode;
+}) {
+  return (
+    <div
+      className={`page home-page${active === 'progress' ? ' is-progress' : ''}`}
+    >
+      <HomeTabs active={active} />
+      <div
+        id="home-panel-home"
+        role="tabpanel"
+        aria-labelledby="home-tab-home"
+        hidden={active !== 'home'}
+      >
+        {active === 'home' ? home : null}
+      </div>
+      <div
+        id="home-panel-progress"
+        role="tabpanel"
+        aria-labelledby="home-tab-progress"
+        hidden={active !== 'progress'}
+      >
+        {active === 'progress' ? <ProgressPage embedded /> : null}
+      </div>
+    </div>
+  );
+}
+
 export function HomePage() {
   const documents = useAppStore((s) => s.documents);
   const details = useAppStore((s) => s.details);
@@ -168,6 +262,8 @@ export function HomePage() {
   const [editingBook, setEditingBook] = useState<Document | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const activeTab: HomeTab =
+    location.pathname === '/progress' ? 'progress' : 'home';
 
   useEffect(() => {
     if (location.hash === '#queue') {
@@ -199,36 +295,43 @@ export function HomePage() {
       .filter((book): book is Document => Boolean(book));
   }, [documents, queue]);
 
+  if (activeTab === 'progress') {
+    return <HomeFrame active="progress" home={null} />;
+  }
+
   if (documents.length === 0) {
     return (
-      <div className="page">
-        <div className="empty-state">
-          <BrandMark className="brand-mark" />
-          <h1 className="page-title">
-            {importUi.active ? 'Preparing your sample book' : 'Your reading room is quiet'}
-          </h1>
-          <p>
-            {importUi.active
-              ? 'Goosh is extracting reflowed chapters from the bundled sample PDF on this device.'
-              : 'Import a text-based PDF to reflow chapters, highlight passages, and listen with your device voice. Everything stays on this device.'}
-          </p>
-          {!importUi.active ? (
-            <div className="empty-actions">
-              <Link to="/import" className="btn btn-primary">
-                <Icon name="upload" size={18} />
-                Import or capture
-              </Link>
-              <button
-                type="button"
-                className="btn btn-tonal"
-                onClick={() => void importSample()}
-              >
-                Try sample PDF
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <HomeFrame
+        active="home"
+        home={
+          <div className="empty-state">
+            <BrandMark className="brand-mark" />
+            <h1 className="page-title">
+              {importUi.active ? 'Preparing your sample book' : 'Your reading room is quiet'}
+            </h1>
+            <p>
+              {importUi.active
+                ? 'Goosh is extracting reflowed chapters from the bundled sample PDF on this device.'
+                : 'Import a text-based PDF to reflow chapters, highlight passages, and listen with your device voice. Everything stays on this device.'}
+            </p>
+            {!importUi.active ? (
+              <div className="empty-actions">
+                <Link to="/import" className="btn btn-primary">
+                  <Icon name="upload" size={18} />
+                  Import or capture
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-tonal"
+                  onClick={() => void importSample()}
+                >
+                  Try sample PDF
+                </button>
+              </div>
+            ) : null}
+          </div>
+        }
+      />
     );
   }
 
@@ -239,35 +342,38 @@ export function HomePage() {
     activeReadingDocument ?? sortedBooks[0] ?? null;
   if (!currentBook) {
     return (
-      <div className="page">
-        <div className="empty-state">
-          <BrandMark className="brand-mark" />
-          <h1 className="page-title">Your reading room is quiet</h1>
-          <p>
-            You have {documents.length} note{documents.length === 1 ? '' : 's'} in
-            your Library. Import or capture to feature a book here, or keep writing.
-          </p>
-          <div className="empty-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                void createNote({}).then((id) => navigate(`/note/${id}`));
-              }}
-            >
-              <Icon name="note" size={18} />
-              New note
-            </button>
-            <Link to="/import" className="btn btn-tonal">
-              <Icon name="upload" size={18} />
-              Import or capture
-            </Link>
-            <Link to="/library" className="link-btn">
-              Open Library
-            </Link>
+      <HomeFrame
+        active="home"
+        home={
+          <div className="empty-state">
+            <BrandMark className="brand-mark" />
+            <h1 className="page-title">Your reading room is quiet</h1>
+            <p>
+              You have {documents.length} note{documents.length === 1 ? '' : 's'} in
+              your Library. Import or capture to feature a book here, or keep writing.
+            </p>
+            <div className="empty-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  void createNote({}).then((id) => navigate(`/note/${id}`));
+                }}
+              >
+                <Icon name="note" size={18} />
+                New note
+              </button>
+              <Link to="/import" className="btn btn-tonal">
+                <Icon name="upload" size={18} />
+                Import or capture
+              </Link>
+              <Link to="/library" className="link-btn">
+                Open Library
+              </Link>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
     );
   }
 
@@ -325,16 +431,19 @@ export function HomePage() {
   ];
 
   return (
-    <div className="page home-page">
-      <div className="home-greeting">
-        <div>
-          <h1>Your reading room</h1>
-          <p>
-            {documents.length} document{documents.length === 1 ? '' : 's'} · saved on this
-            device
-          </p>
-        </div>
-      </div>
+    <HomeFrame
+      active="home"
+      home={
+        <>
+          <div className="home-greeting">
+            <div>
+              <h1>Your reading room</h1>
+              <p>
+                {documents.length} document{documents.length === 1 ? '' : 's'} · saved on this
+                device
+              </p>
+            </div>
+          </div>
 
       <section className="hero" aria-label="Featured book">
         <div className="hero-cover">
@@ -505,16 +614,18 @@ export function HomePage() {
         </section>
       ) : null}
 
-      <BookMetadataDialog
-        book={editingBook}
-        open={editingBook !== null}
-        onClose={() => setEditingBook(null)}
-      />
-      <QueueDialog open={queueOpen} onClose={() => setQueueOpen(false)} />
-      <CollectionsManagerDialog
-        open={collectionsOpen}
-        onClose={() => setCollectionsOpen(false)}
-      />
-    </div>
+          <BookMetadataDialog
+            book={editingBook}
+            open={editingBook !== null}
+            onClose={() => setEditingBook(null)}
+          />
+          <QueueDialog open={queueOpen} onClose={() => setQueueOpen(false)} />
+          <CollectionsManagerDialog
+            open={collectionsOpen}
+            onClose={() => setCollectionsOpen(false)}
+          />
+        </>
+      }
+    />
   );
 }

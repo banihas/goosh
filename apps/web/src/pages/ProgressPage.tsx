@@ -686,7 +686,7 @@ function ProfileHeader({ progress }: { progress: StudyProgress }) {
   );
 }
 
-export function ProgressPage() {
+export function ProgressPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [progress, setProgress] = useState<StudyProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -737,7 +737,7 @@ export function ProgressPage() {
   const dueCount = progress?.dueCount ?? 0;
 
   return (
-    <div className="page progress-page">
+    <div className={embedded ? 'progress-page' : 'page progress-page'}>
       <div className="page-head progress-head">
         <div>
           <p className="study-eyebrow">Study profile</p>
