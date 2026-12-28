@@ -8,6 +8,23 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-28
+
+### Changed
+
+- **Primary sidebar decluttered:** the sidebar now lists only Home, Library,
+  and Search; Retrieve, Publish, Workspaces, Rooms, Reading queue, Collections,
+  Review, and Ask moved into a compact More menu in the sidebar footer, which
+  shows an active state when one of those destinations is open.
+- **Progress folded into Home:** Home now has a Progress tab alongside the
+  reading workspace, while `/progress` remains directly reachable from the
+  command palette and existing links.
+
+### Fixed
+
+- **Collapsed-rail toggle:** the sidebar collapse/expand button now sits first
+  in the sidebar header, keeping it at the top of the collapsed rail.
+
 ## [0.65.0] - 2026-12-25
 
 ### Added
