@@ -1,0 +1,11 @@
+.git
+.vercel
+node_modules
+**/node_modules
+target
+**/target
+build
+**/build
+apps/web/dist
+*.log
+.DS_Store

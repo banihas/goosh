@@ -72,3 +72,5 @@ crates/goosh-core/pkg/
 
 # Tauri generated capability schemas
 apps/desktop/src-tauri/gen/
+.vercel
+.env*
