@@ -28,6 +28,17 @@ describe('App shell without the right-hand Document drawer', () => {
       documents: [],
       details: null,
       settings: { ...DEFAULT_APP_SETTINGS },
+      syncUi: {
+        ...initial.syncUi,
+        configured: false,
+        hostedCloud: false,
+        askSelfHosted: false,
+        signedIn: false,
+        loading: false,
+        entitlementLoading: false,
+        email: null,
+        entitlement: null,
+      },
     });
     container = document.createElement('div');
     document.body.appendChild(container);

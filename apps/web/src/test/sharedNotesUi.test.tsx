@@ -22,7 +22,10 @@ import {
   resetSharedNotesGatewayForTests,
   setSharedNotesGatewayForTests,
 } from '../lib/collab/rpc';
-import { setSharedRealtimeProviderForTests } from '../lib/collab/realtime';
+import {
+  setSharedRealtimeProviderForTests,
+  type SharedRealtimeProvider,
+} from '../lib/collab/realtime';
 import { deriveSharedNoteBlocks } from '../lib/collab/blocks';
 import { SharedNoteSession } from '../lib/collab/session';
 import {
@@ -97,6 +100,9 @@ const WS = '11111111-1111-4111-8111-111111111111';
 const ALICE = 'alice';
 const BOB = 'bob';
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
+const NO_REALTIME_PROVIDER: SharedRealtimeProvider = {
+  createChannel: () => null,
+};
 const SYNC_ENTITLEMENT: EntitlementSummary = {
   hosted: true,
   tier: 'sync',
@@ -202,6 +208,8 @@ function setupStore(signedIn = true, email = 'alice@example.com'): void {
       configured: true,
       hostedCloud: true,
       signedIn,
+      loading: false,
+      entitlementLoading: false,
       email,
       entitlement: SYNC_ENTITLEMENT,
     },
@@ -323,7 +331,7 @@ beforeEach(async () => {
   resetWebSearchIndexForTests();
   resetSharedNotesGatewayForTests();
   resetWorkspacesGatewayForTests();
-  setSharedRealtimeProviderForTests(null);
+  setSharedRealtimeProviderForTests(NO_REALTIME_PROVIDER);
   await deleteSharedCollabDbForTests();
   await resetGooshDb();
   setupStore();
@@ -353,7 +361,7 @@ afterEach(async () => {
     await session.dispose().catch(() => undefined);
   }
   sessions = [];
-  setSharedRealtimeProviderForTests(null);
+  setSharedRealtimeProviderForTests(NO_REALTIME_PROVIDER);
   resetSharedNotesGatewayForTests();
   resetWorkspacesGatewayForTests();
   setSharedClientIdForTests(null);

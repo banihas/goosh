@@ -477,6 +477,8 @@ function syncUiFor(mode: 'available' | 'free' | 'signed-out' | 'self-host') {
     configured: true,
     hostedCloud: true,
     signedIn: true,
+    loading: false,
+    entitlementLoading: false,
     email: 'alice@example.com',
     entitlement: SYNC_ENTITLEMENT,
   };

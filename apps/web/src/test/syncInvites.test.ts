@@ -233,9 +233,11 @@ describe('sync invite edge handlers', () => {
     expect(revoke.body).toEqual({ error: 'admin_required' });
     const rpcCalls = calls.filter((call) => call.url.includes('/rest/v1/rpc/'));
     expect(rpcCalls).toHaveLength(3);
-    expect(rpcCalls.every((call) => 
-      (call.body as Record<string, unknown>).p_actor_id === READER,
-    )).toBe(true);
+    expect(
+      rpcCalls.every(
+        (call) => (call.body as Record<string, unknown>).p_actor_id === READER,
+      ),
+    ).toBe(true);
   });
 
   it('normalizes invited emails and validates payloads', async () => {
