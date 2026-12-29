@@ -8,6 +8,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-28
+
 ### Added
 
 - **Invite-only cloud sync:** server-enforced email allowlist and admin concept
