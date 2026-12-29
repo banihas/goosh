@@ -8,6 +8,19 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-29
+
+### Fixed
+
+- **Desktop cloud sync config:** desktop and signed release builds now require
+  `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (environment,
+  `apps/web/.env.local`, or `--env-file`) and fail with an actionable error
+  naming missing variables instead of shipping a sync-less bundle; explicit
+  `scripts/build-desktop.sh --local-only` builds remain available. Release
+  preflight and `scripts/macos-release.sh --signed` enforce the same gate, and
+  `.github/workflows/release.yml` passes repository `vars`/`secrets` into the
+  preflight, macOS, and Windows build steps.
+
 ## [0.68.0] - 2026-12-29
 
 ### Fixed

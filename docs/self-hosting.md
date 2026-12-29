@@ -296,8 +296,11 @@ The desktop build embeds the same Vite web build, so it picks up
 `apps/web/.env.local` automatically. `scripts/build-desktop.sh --env-file
 apps/web/.env.local` also works (it safely exports only public `VITE_*` keys),
 and shell-exported `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` values are
-inherited by `pnpm -C apps/desktop tauri build`. Never commit `.env.local` or
-put server secrets in `VITE_*`.
+inherited by `pnpm -C apps/desktop tauri build`. `scripts/build-desktop.sh`
+and signed desktop release builds require both Supabase values and fail rather
+than producing a sync-less release bundle; pass `--local-only` to
+`scripts/build-desktop.sh` for an explicit offline build. Never commit
+`.env.local` or put server secrets in `VITE_*`.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |

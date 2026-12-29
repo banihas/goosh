@@ -51,14 +51,18 @@ Replace `latest` with the tag (for example
 1. **`preflight`** (ubuntu-latest, `contents: read`) — decides whether the run is
    a release gate or a build-only preview, checks the tag against every version
    surface, checks the matching `CHANGELOG.md` section is non-empty, validates
-   the Tauri bundle/updater config, requires all signing secrets for release
-   runs, and requires a clean git tree for tagged releases. Failures happen
-   before any build job starts and name the missing secrets/checks.
+   the Tauri bundle/updater config, requires all signing secrets and the
+   desktop cloud sync config (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`)
+   for release runs, and requires a clean git tree for tagged releases.
+   Failures happen before any build job starts and name the missing
+   secrets/checks without printing values.
 2. **`macos`** (`macos-15`, Apple Silicon arm64) — signed release mode runs
    [`scripts/macos-release.sh`](../scripts/macos-release.sh):
    - imports `APPLE_CERTIFICATE` into a temporary keychain and deletes/restores
      it on exit (`security create-keychain`/`import`/`delete-keychain`);
-   - runs `pnpm -C apps/desktop tauri build` with
+   - requires `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (otherwise it
+     fails before building rather than shipping a sync-less bundle) and runs
+     `pnpm -C apps/desktop tauri build` with
      `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`,
      `TAURI_SIGNING_PRIVATE_KEY` (Tauri signs with the Developer ID identity
      using hardened runtime, notarizes and staples the `.app`, then creates the
@@ -146,6 +150,8 @@ checks the tracked tree (including `*.p12`, `*.pfx`, `*.pem`, `*.jks`,
 | `WINDOWS_TIMESTAMP_URL` | No | Optional RFC 3161/Authenticode timestamp URL; defaults to `http://timestamp.digicert.com` |
 | `TAURI_SIGNING_PRIVATE_KEY` | Yes | Tauri minisign updater private key content (or a path to the key file) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | No | Only needed if the updater key was generated with a password; omit/empty for a passwordless key |
+| `VITE_SUPABASE_URL` | Yes (desktop release; repository variable or secret) | Public Supabase project URL embedded in desktop builds so account sign-in and cloud sync work |
+| `VITE_SUPABASE_ANON_KEY` | Yes (desktop release; repository variable or secret) | Public Supabase anon/publishable key embedded in desktop builds (protected by RLS; never the service-role key) |
 | `ANDROID_KEYSTORE_BASE64` | No (frozen legacy, not supported) | Base64 encoded preview/release test `.jks` for the legacy job; when absent the APK is debug-signed `preview-unsigned` |
 | `ANDROID_KEYSTORE_PASSWORD` | No | Keystore password |
 | `ANDROID_KEY_ALIAS` | No | Key alias (e.g. `goosh`) |
@@ -153,6 +159,14 @@ checks the tracked tree (including `*.p12`, `*.pfx`, `*.pem`, `*.jks`,
 
 `KEYCHAIN_PASSWORD` is not needed: `macos-release.sh` generates a random
 password for the temporary keychain and removes it after the job.
+
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are public build-time values
+(not signing credentials). Configure them as repository **Variables** or
+**Secrets** under **Settings → Secrets and variables → Actions**;
+`release.yml` forwards `vars.* || secrets.*` to the preflight, macOS, and
+Windows build steps. Release preflight and `scripts/macos-release.sh --signed`
+fail closed when either is missing, and `scripts/build-desktop.sh` requires
+both unless `--local-only` is passed. Values are never printed by the scripts.
 
 The exact missing-secret list can be checked locally without exposing values:
 
@@ -346,7 +360,17 @@ pnpm -C apps/web build
 pnpm -C apps/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 # Or use the helper, which adds that override automatically when the key is absent:
 scripts/build-desktop.sh
+# Explicit local-only build with no cloud sync configuration:
+scripts/build-desktop.sh --local-only
 ```
+
+`scripts/build-desktop.sh` requires `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY` in the environment or `apps/web/.env.local` and fails
+naming missing variables otherwise; pass `--local-only` for an explicit
+offline/dev bundle without cloud sync. Direct `pnpm -C apps/desktop tauri
+build` embeds shell-exported or `apps/web/.env.local` values; desktop release
+builds go through `release.yml`, which forwards them from repository
+`vars`/`secrets` and enforces them in preflight and `macos-release.sh`.
 
 `pnpm -C apps/desktop tauri build` without the override is still the canonical
 signed-capable command; with no `TAURI_SIGNING_PRIVATE_KEY` the known behavior
@@ -356,9 +380,12 @@ with updater artifacts disabled when no key is present.
 
 `scripts/release-preflight.sh --dry-run` and `--unsigned-check` run the
 version/changelog/Tauri/updater config checks and list missing signing secrets
-without failing. `scripts/macos-release.sh --unsigned-preview --out <dir>` can
-also be used on macOS to exercise the artifact collection path and label the
-result `unsigned-preview`; it never notarizes or claims a signed release.
+and sync config without failing. `--dry-run --require-secrets` and `--release`
+also require `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+`scripts/macos-release.sh --unsigned-preview --out <dir>` can also be used on
+macOS to exercise the artifact collection path and label the result
+`unsigned-preview`; it warns when sync config is absent and never notarizes or
+claims a signed release.
 
 ### Local verification and test commands
 

@@ -10,6 +10,7 @@ VERSION="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(p
 
 unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+unset VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY
 
 SHIMS="$TEST_TMP/macos-bin"
 SHIM_LOG="$TEST_TMP/macos-shim.log"
@@ -76,6 +77,8 @@ echo "pnpm $*" >> "$SHIM_LOG"
 echo "APPLE_CERTIFICATE=${APPLE_CERTIFICATE:-unset}" >> "$SHIM_LOG"
 echo "APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-unset}" >> "$SHIM_LOG"
 echo "APPLE_ID=${APPLE_ID:-unset}" >> "$SHIM_LOG"
+echo "VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-unset}" >> "$SHIM_LOG"
+echo "VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY:-unset}" >> "$SHIM_LOG"
 if [ "${SHIM_PNPM_FAIL:-0}" = "1" ]; then
   exit 1
 fi
@@ -372,6 +375,21 @@ run_signed() {
     APPLE_PASSWORD=app-specific-password \
     APPLE_TEAM_ID=TEAM123456 \
     TAURI_SIGNING_PRIVATE_KEY='dummy-updater-key' \
+    VITE_SUPABASE_URL='https://macos-test.supabase.co' \
+    VITE_SUPABASE_ANON_KEY='macos-test-anon-key' \
+    SHIM_EXPECTED_P12_PASSWORD=p12pass \
+    "$@"
+}
+
+run_signing_only() {
+  env \
+    APPLE_CERTIFICATE="$P12_B64" \
+    APPLE_CERTIFICATE_PASSWORD=p12pass \
+    APPLE_SIGNING_IDENTITY='Developer ID Application: Test Signer (TEAM123456)' \
+    APPLE_ID=test@example.com \
+    APPLE_PASSWORD=app-specific-password \
+    APPLE_TEAM_ID=TEAM123456 \
+    TAURI_SIGNING_PRIVATE_KEY='dummy-updater-key' \
     SHIM_EXPECTED_P12_PASSWORD=p12pass \
     "$@"
 }
@@ -391,9 +409,34 @@ expect_file_contains "temporary keychain was deleted" "$SHIM_LOG" "security dele
 expect_file_contains "keychain search list was restored" "$SHIM_LOG" "security list-keychains-set"
 expect_file_contains "Tauri did not receive APPLE_CERTIFICATE" "$SHIM_LOG" "APPLE_CERTIFICATE=unset"
 expect_file_contains "Tauri received APPLE_SIGNING_IDENTITY" "$SHIM_LOG" "APPLE_SIGNING_IDENTITY=Developer ID Application: Test Signer"
+expect_file_contains "Tauri received sync URL" "$SHIM_LOG" "VITE_SUPABASE_URL=https://macos-test.supabase.co"
+expect_file_contains "Tauri received sync anon key" "$SHIM_LOG" "VITE_SUPABASE_ANON_KEY=macos-test-anon-key"
 expect_file_contains "DMG was submitted for notarization" "$SHIM_LOG" "notarytool submit"
 expect_file_contains "DMG was stapled" "$SHIM_LOG" "stapler staple"
 expect_file_contains "DMG was validated after stapling" "$SHIM_LOG" "stapler validate"
+
+# Signed release without cloud sync config must fail before any signing/build work.
+reset_shims
+OUT_NO_SYNC="$TEST_TMP/macos-out-no-sync"
+expect_fail "signed macOS release without sync config fails before build" "missing required cloud sync configuration: VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY" \
+  run_signing_only "$RELEASE_MAC" --signed --out "$OUT_NO_SYNC" --root "$ROOT_FIXTURE" --version "$VERSION"
+expect_file_not_contains "sync failure does not invoke pnpm" "$SHIM_LOG" "pnpm "
+expect_file_not_contains "sync failure does not create a signing keychain" "$SHIM_LOG" "security create-keychain"
+
+# Signed release accepts sync config from apps/web/.env.local.
+SYNC_ROOT_FIXTURE="$TEST_TMP/macos-sync-root"
+mkdir -p "$SYNC_ROOT_FIXTURE/apps/desktop/src-tauri" "$SYNC_ROOT_FIXTURE/apps/web"
+cp "$TESTS_ROOT/apps/desktop/src-tauri/tauri.conf.json" "$SYNC_ROOT_FIXTURE/apps/desktop/src-tauri/tauri.conf.json"
+cat > "$SYNC_ROOT_FIXTURE/apps/web/.env.local" <<'ENV'
+VITE_SUPABASE_URL="https://local-file.supabase.co"
+VITE_SUPABASE_ANON_KEY='local-file-anon-key'
+ENV
+reset_shims
+OUT_SYNC_FILE="$TEST_TMP/macos-out-sync-file"
+expect_ok "signed macOS release accepts sync config from apps/web/.env.local" \
+  run_signing_only "$RELEASE_MAC" --signed --out "$OUT_SYNC_FILE" --root "$SYNC_ROOT_FIXTURE" --version "$VERSION"
+expect_file_contains "Tauri received sync URL from .env.local" "$SHIM_LOG" "VITE_SUPABASE_URL=https://local-file.supabase.co"
+expect_file_contains "Tauri received sync anon key from .env.local" "$SHIM_LOG" "VITE_SUPABASE_ANON_KEY=local-file-anon-key"
 
 # Rejected notarization must fail and still clean up the keychain.
 reset_shims
@@ -433,8 +476,9 @@ expect_fail "signed macOS release without credentials fails" "missing required s
 reset_shims
 OUT_PREVIEW="$TEST_TMP/macos-out-preview"
 expect_ok "unsigned preview builds and collects without credentials" \
-  env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u TAURI_SIGNING_PRIVATE_KEY \
+  env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u TAURI_SIGNING_PRIVATE_KEY -u VITE_SUPABASE_URL -u VITE_SUPABASE_ANON_KEY \
   "$RELEASE_MAC" --unsigned-preview --out "$OUT_PREVIEW" --root "$ROOT_FIXTURE" --version "$VERSION"
+assert_last_out_contains "unsigned preview warns when sync config is missing" "unsigned preview without cloud sync config"
 expect_file_contains "unsigned preview status file" "$OUT_PREVIEW/signing-status.txt" "unsigned-preview"
 expect_file_exists "unsigned preview collects dmg" "$OUT_PREVIEW/Goosh-macOS-arm64.dmg"
 expect_file_exists "unsigned preview collects app zip" "$OUT_PREVIEW/Goosh-macOS-arm64.app.zip"

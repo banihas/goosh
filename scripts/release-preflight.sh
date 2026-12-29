@@ -14,6 +14,8 @@
 #   --tag vX.Y.Z            Verify the tag matches every version surface.
 #   --root DIR              Repository root to check (default: this script's parent).
 #   --require-secrets       Require all release signing secrets even in dry-run mode.
+#                           Release mode and --require-secrets also require
+#                           VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.
 #   --require-clean         Require a clean git working tree (used by tag releases).
 #   --github-output         Append mode/signed/tag/version to $GITHUB_OUTPUT.
 #
@@ -21,10 +23,15 @@
 # releases: APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
 # APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID, WINDOWS_CERTIFICATE,
 # WINDOWS_CERTIFICATE_PASSWORD, TAURI_SIGNING_PRIVATE_KEY.
+# Release mode and --dry-run --require-secrets also require the desktop cloud
+# sync config VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (environment or
+# apps/web/.env.local); values are never printed.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/sync-config.sh
+. "$SCRIPT_DIR/lib/sync-config.sh"
 
 MODE=""
 TAG=""
@@ -125,6 +132,8 @@ info() {
 
 [ -d "$ROOT" ] || fail "root directory does not exist: $ROOT"
 ROOT="$(cd "$ROOT" && pwd)"
+
+load_sync_config_from_env_or_file "$ROOT"
 
 for required_file in \
   apps/web/package.json \
@@ -352,6 +361,19 @@ fi
 
 if [ "$MODE" = "release" ] && [ "$SIGNED" != "true" ]; then
   fail "release mode requires all signing secrets"
+fi
+
+if [ "$MODE" = "release" ] || [ "$REQUIRE_SECRETS" = "1" ]; then
+  MISSING_SYNC="$(missing_sync_config_keys)"
+  if [ -n "$MISSING_SYNC" ]; then
+    print_sync_config_error "release-preflight" "$MISSING_SYNC"
+    exit 1
+  fi
+else
+  MISSING_SYNC="$(missing_sync_config_keys)"
+  if [ -n "$MISSING_SYNC" ]; then
+    info "desktop cloud sync config is not set (${MISSING_SYNC}); this local-only build will not offer account sign-in or sync"
+  fi
 fi
 
 if [ "$REQUIRE_CLEAN" = "1" ]; then

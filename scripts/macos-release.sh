@@ -14,10 +14,16 @@
 # Usage:
 #   scripts/macos-release.sh (--signed | --unsigned-preview) --out DIR [--root DIR]
 #     [--tag vX.Y.Z] [--version X.Y.Z] [--skip-build]
+#
+# Signed releases require VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the
+# environment or apps/web/.env.local so the bundle embeds cloud sync config.
+# Unsigned previews warn when they are absent.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/sync-config.sh
+. "$SCRIPT_DIR/lib/sync-config.sh"
 MODE=""
 OUT=""
 TAG=""
@@ -110,6 +116,8 @@ if [ "${TAG#v}" != "$VERSION" ]; then
   fail "tag ${TAG} does not match version ${VERSION}"
 fi
 
+load_sync_config_from_env_or_file "$ROOT"
+
 if [ "$MODE" = "signed" ]; then
   REQUIRED_VARS="APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY"
   MISSING_VARS=""
@@ -122,6 +130,11 @@ if [ "$MODE" = "signed" ]; then
   if [ -n "$MISSING_VARS" ]; then
     fail "missing required signing environment variables:${MISSING_VARS}"
   fi
+  MISSING_SYNC="$(missing_sync_config_keys)"
+  if [ -n "$MISSING_SYNC" ]; then
+    print_sync_config_error "macos-release" "$MISSING_SYNC"
+    exit 1
+  fi
   for tool in security codesign spctl xcrun ditto pnpm node; do
     command -v "$tool" >/dev/null 2>&1 || fail "required tool not found on PATH: ${tool}"
   done
@@ -129,6 +142,10 @@ if [ "$MODE" = "signed" ]; then
     fail "openssl is required to generate the temporary keychain password"
   fi
 else
+  MISSING_SYNC="$(missing_sync_config_keys)"
+  if [ -n "$MISSING_SYNC" ]; then
+    echo "macos-release: warning: unsigned preview without cloud sync config (${MISSING_SYNC}); account sign-in and cloud sync will be unavailable in this preview bundle." >&2
+  fi
   for tool in ditto pnpm node; do
     command -v "$tool" >/dev/null 2>&1 || fail "required tool not found on PATH: ${tool}"
   done

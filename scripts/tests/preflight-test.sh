@@ -6,11 +6,12 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 PREFLIGHT="$TESTS_ROOT/scripts/release-preflight.sh"
 unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
 unset WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+unset VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY
 
 VERSION="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version)' "$TESTS_ROOT/apps/web/package.json")"
 TAG="v${VERSION}"
 
-with_secrets() {
+with_signing_secrets() {
   env \
     APPLE_CERTIFICATE=ZHVtbXk= \
     APPLE_CERTIFICATE_PASSWORD=p12-password \
@@ -21,6 +22,13 @@ with_secrets() {
     WINDOWS_CERTIFICATE=ZHVtbXk= \
     WINDOWS_CERTIFICATE_PASSWORD=pfx-password \
     TAURI_SIGNING_PRIVATE_KEY=dummy-updater-key \
+    "$@"
+}
+
+with_secrets() {
+  with_signing_secrets \
+    VITE_SUPABASE_URL="https://preflight.supabase.co" \
+    VITE_SUPABASE_ANON_KEY="preflight-anon-key" \
     "$@"
 }
 
@@ -86,6 +94,35 @@ assert_last_out_contains "missing secret error points to docs/releasing.md" "doc
 
 expect_fail "release mode without secrets fails closed" "missing required release signing secrets" "$PREFLIGHT" --release --tag "$TAG" --root "$BASE"
 assert_last_out_contains "release failure explains where to configure secrets" "Settings -> Secrets and variables -> Actions"
+
+# ---- Desktop cloud sync config gate ----
+expect_ok "dry-run with signing secrets passes without sync config" with_signing_secrets "$PREFLIGHT" --dry-run --root "$BASE"
+assert_last_out_contains "dry-run notes missing desktop sync config" "desktop cloud sync config is not set"
+
+expect_fail "dry-run --require-secrets fails without sync config" "missing required cloud sync configuration: VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY" with_signing_secrets "$PREFLIGHT" --dry-run --require-secrets --root "$BASE"
+assert_last_out_contains "sync failure names VITE_SUPABASE_URL" "VITE_SUPABASE_URL"
+assert_last_out_contains "sync failure names VITE_SUPABASE_ANON_KEY" "VITE_SUPABASE_ANON_KEY"
+
+expect_fail "release mode fails without sync config" "missing required cloud sync configuration" with_signing_secrets "$PREFLIGHT" --release --tag "$TAG" --root "$BASE"
+
+SYNC_URL_VALUE="https://sync-secret-marker.supabase.co"
+expect_fail "release mode fails when only the sync URL is provided" "missing required cloud sync configuration: VITE_SUPABASE_ANON_KEY" \
+  with_signing_secrets env VITE_SUPABASE_URL="$SYNC_URL_VALUE" "$PREFLIGHT" --release --tag "$TAG" --root "$BASE"
+if printf '%s\n' "$LAST_OUT" | grep -Fq -- "$SYNC_URL_VALUE"; then
+  fail "sync failure never prints configured values" "output leaked URL value"
+else
+  pass "sync failure never prints configured values"
+fi
+
+SYNC_FILE_CASE="$TEST_TMP/preflight-sync-env-file"
+make_repo "$SYNC_FILE_CASE"
+mkdir -p "$SYNC_FILE_CASE/apps/web"
+cat > "$SYNC_FILE_CASE/apps/web/.env.local" <<'ENV'
+VITE_SUPABASE_URL="https://local-file.supabase.co"
+VITE_SUPABASE_ANON_KEY='local-file-anon-key'
+ENV
+expect_ok "release mode accepts sync config from apps/web/.env.local" \
+  with_signing_secrets "$PREFLIGHT" --release --tag "$TAG" --root "$SYNC_FILE_CASE"
 
 expect_ok "release mode passes with all secrets and matching tag" with_secrets "$PREFLIGHT" --release --tag "$TAG" --root "$BASE"
 assert_last_out_contains "release preflight reports signed=true" "signed=true"

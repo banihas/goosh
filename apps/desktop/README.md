@@ -145,17 +145,28 @@ pnpm -C apps/web build
 pnpm -C apps/desktop tauri build
 # or if cargo-tauri is installed globally: (cd apps/desktop && cargo tauri build)
 # local unsigned helper (disables updater artifacts when no signing key is set):
-scripts/build-desktop.sh
-# build with the same optional cloud sync env as the web app (public VITE_* only):
 scripts/build-desktop.sh --env-file apps/web/.env.local
+# explicit local-only build without cloud sync (Settings shows Sync isn't configured):
+scripts/build-desktop.sh --local-only
 ```
 
 The desktop app embeds `apps/web/dist`, so it uses the same
 `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` values as the browser build.
-Put them in `apps/web/.env.local` (git-ignored; omit for a fully local build) or
-pass a public env file with `--env-file`. Shell-exported `VITE_*` values are
-also inherited. Never commit the env file or put the Supabase service-role key
-in `VITE_*`: Vite embeds these values in the bundle. The Supabase session is
+Release-capable desktop builds require both values: `scripts/build-desktop.sh`,
+`scripts/macos-release.sh --signed`, and `scripts/release-preflight.sh --release`
+(plus `--dry-run --require-secrets`) fail with an actionable error naming the
+missing variables rather than silently producing a sync-less bundle. Values are
+never printed. Provide them through shell environment, `apps/web/.env.local`
+(git-ignored and picked up automatically), or `--env-file` with a public env
+file. Explicit local-only builds remain possible with
+`scripts/build-desktop.sh --local-only`; unsigned macOS previews
+(`scripts/macos-release.sh --unsigned-preview`) warn instead of failing.
+
+Tagged releases get both values from repository `vars` or `secrets`
+(`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`), which
+`.github/workflows/release.yml` forwards to preflight, macOS, and Windows build
+steps. Never commit the env file or put the Supabase service-role key in
+`VITE_*`: Vite embeds these values in the bundle. The Supabase session is
 stored in the OS keychain on desktop; cloud sync is invite-only and invited
 accounts sync free.
 
@@ -259,11 +270,13 @@ cargo test -p goosh-desktop keychain_roundtrip -- --ignored
 
 ## Self-hosting and license
 
-Set optional `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in
 `apps/web/.env.local` (or use `scripts/build-desktop.sh --env-file
-apps/web/.env.local`) before building to enable invite-only cloud sync; see
-[`docs/self-hosting.md`](../../docs/self-hosting.md) and
-[`docs/hosted-cloud.md`](../../docs/hosted-cloud.md). Never commit the env
-file or put server secrets in `VITE_*`.
+apps/web/.env.local`) before a release-capable build to enable invite-only
+cloud sync; see [`docs/self-hosting.md`](../../docs/self-hosting.md) and
+[`docs/hosted-cloud.md`](../../docs/hosted-cloud.md). Self-hosted or local-only
+development builds can opt out of the requirement with
+`scripts/build-desktop.sh --local-only`. Never commit the env file or put
+server secrets in `VITE_*`.
 The bundle declares `license: AGPL-3.0-only` and includes the root `LICENSE`
 via `bundle.licenseFile`; see [`LICENSE`](../../LICENSE).
