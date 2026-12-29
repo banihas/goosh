@@ -14,13 +14,14 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import {
   HIGHLIGHT_COLORS,
+  type Document,
   type Figure,
   type Highlight,
   type HighlightColor,
   type StoredChapter,
   type TocEntry,
 } from '../types';
-import { useAppStore } from '../state/store';
+import { useAppStore, type DocumentHydrationState } from '../state/store';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { EMPTY_SEARCH_RESULT, searchParagraphs } from '../lib/bookSearch';
 import {
@@ -119,15 +120,98 @@ function closestParagraphElement(node: Node): HTMLElement | null {
   return element?.closest<HTMLElement>('[data-para-id]') ?? null;
 }
 
+function HydrationLoadingState({ title, stage }: { title: string; stage: string | null }) {
+  return (
+    <div className="reader-page">
+      <div className="reader-loading" role="status">
+        Preparing “{title}”… {stage ?? 'Downloading source file from Goosh Sync…'}
+      </div>
+    </div>
+  );
+}
+
+function HydrationErrorState({
+  book,
+  state,
+  onRetry,
+}: {
+  book: Document;
+  state: DocumentHydrationState;
+  onRetry: () => void;
+}) {
+  const error = state.error;
+  if (!error) return null;
+  return (
+    <div className="page">
+      <div className="empty-state" role="alert">
+        <h2>{error.title}</h2>
+        <p>{error.message}</p>
+        <p className="muted small">“{book.title}” stays in your library with its saved progress and highlights.</p>
+        <div className="empty-actions">
+          {error.actions.includes('retry') ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onRetry}>
+              <Icon name="refresh" size={16} />
+              Try again
+            </button>
+          ) : null}
+          <Link
+            to="/import"
+            className={error.actions.includes('retry') ? 'btn btn-tonal btn-sm' : 'btn btn-primary btn-sm'}
+          >
+            <Icon name="upload" size={16} />
+            Import the original file
+          </Link>
+          <Link to="/library" className="btn btn-ghost btn-sm">
+            Back to library
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Reader route entry: PDF documents use the paginated PDF reader; every other
- * local text/image format reflows through the shared text reader.
+ * local text/image format reflows through the shared text reader. Synced
+ * metadata-only placeholders hydrate from Goosh Sync before mounting the
+ * format reader so opening never stalls or shows an empty chapter list.
  */
 export function ReaderPage() {
   const { documentId } = useParams<{ documentId: string }>();
   const book = useAppStore((s) =>
     s.documents.find((item) => item.id === documentId),
   );
+  const hydration = useAppStore((s) =>
+    documentId ? s.hydrations[documentId] : undefined,
+  );
+  const hydrateDocument = useAppStore((s) => s.hydrateDocument);
+  const metadataOnly = Boolean(
+    book && book.format !== 'markdown' && book.hasLocalPdf === false,
+  );
+
+  useEffect(() => {
+    if (!documentId || !metadataOnly) return;
+    if (hydration?.status === 'loading' || hydration?.status === 'error') return;
+    void hydrateDocument(documentId);
+  }, [documentId, metadataOnly, hydration?.status, hydrateDocument]);
+
+  if (book && metadataOnly) {
+    if (hydration?.status === 'error' && hydration.error) {
+      return (
+        <HydrationErrorState
+          book={book}
+          state={hydration}
+          onRetry={() => void hydrateDocument(book.id)}
+        />
+      );
+    }
+    return (
+      <HydrationLoadingState
+        title={book.title}
+        stage={hydration?.stage ?? null}
+      />
+    );
+  }
   if (book && book.format !== 'pdf') {
     return <TextDocumentReader book={book} />;
   }

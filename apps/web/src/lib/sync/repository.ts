@@ -78,6 +78,10 @@ export interface SyncRepository {
   setLastSyncedAt(timestamp: number): Promise<void>;
   getDirtyBooks(): Promise<Document[]>;
   clearBooksDirty(ids: string[]): Promise<void>;
+  getSourceUploadCandidates(): Promise<Document[]>;
+  getUploadedSourceHashes(): Promise<string[]>;
+  markSourceUploaded(bookHash: string): Promise<void>;
+  unmarkSourceUploaded(bookHash: string): Promise<void>;
   applyRemoteBook(remote: RemoteBook): Promise<ApplyRemoteBookStatus>;
   isMetadataOnlyBook(bookHash: string): Promise<boolean>;
   applyRemoteCover(bookHash: string, coverDataUrl: string): Promise<void>;
@@ -216,6 +220,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
 
   async resetSyncBinding(): Promise<void> {
     await setSyncState({ userId: null, boundEmail: '', lastSyncedAt: null });
+    await setSetting(SYNC_UPLOADED_SOURCES_KEY, []);
   }
 
   async markAllSyncableDirty(): Promise<void> {
@@ -276,6 +281,38 @@ export class IndexedDbSyncRepository implements SyncRepository {
       const book = byId.get(id);
       if (book) await putDocument({ ...book, dirty: false });
     }
+  }
+
+  async getSourceUploadCandidates(): Promise<Document[]> {
+    const documents = await listDocumentsIncludingDeleted();
+    return documents.filter(
+      (book) =>
+        (book.deletedAt ?? null) === null &&
+        book.format !== 'markdown' &&
+        book.hasLocalPdf !== false,
+    );
+  }
+
+  async getUploadedSourceHashes(): Promise<string[]> {
+    const stored = await getSetting<string[]>(SYNC_UPLOADED_SOURCES_KEY, []);
+    return Array.isArray(stored)
+      ? stored.filter((hash): hash is string => typeof hash === 'string')
+      : [];
+  }
+
+  async markSourceUploaded(bookHash: string): Promise<void> {
+    const hashes = await this.getUploadedSourceHashes();
+    if (hashes.includes(bookHash)) return;
+    await setSetting(SYNC_UPLOADED_SOURCES_KEY, [...hashes, bookHash]);
+  }
+
+  async unmarkSourceUploaded(bookHash: string): Promise<void> {
+    const hashes = await this.getUploadedSourceHashes();
+    if (!hashes.includes(bookHash)) return;
+    await setSetting(
+      SYNC_UPLOADED_SOURCES_KEY,
+      hashes.filter((hash) => hash !== bookHash),
+    );
   }
 
   async applyRemoteBook(remote: RemoteBook): Promise<ApplyRemoteBookStatus> {
@@ -1196,6 +1233,7 @@ export function remoteSettingsForPush(settings: AppSettings): {
 const SYNC_KNOWLEDGE_BASELINE_KEY = 'syncKnowledgeBaselines';
 const SYNC_WORKSPACE_KEY = 'syncWorkspaceId';
 const SYNC_INDEX_META_KEY = 'syncedIndexMeta';
+const SYNC_UPLOADED_SOURCES_KEY = 'syncUploadedSourceHashes';
 
 interface KnowledgeBaseline {
   workspaceId: string | null;

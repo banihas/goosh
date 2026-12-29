@@ -57,6 +57,11 @@ Sync/Ask access alongside the invite allowlist.
   `sync_admin_revoke_invite`), last-admin/seed protection, and purge skipping
   invited/admin accounts. See [`docs/self-hosting.md`](../docs/self-hosting.md)
   and [`docs/hosted-cloud.md`](../docs/hosted-cloud.md).
+- `migrations/20261229000002_book_source_files.sql` — private per-user
+  `book-sources` Storage bucket (50 MB limit) at `<user_id>/<book_hash>` for
+  synced non-Markdown source files, with the same `auth.uid()` folder
+  isolation and `has_sync_access()` gating as `book-covers`, plus retention
+  purge cleanup for the new bucket.
 - `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, Cloud
   Graph RAG, hosted publishing, and shared workspaces: `paddle-webhook`
   (signature-verified Paddle subscription events), `create-checkout`,

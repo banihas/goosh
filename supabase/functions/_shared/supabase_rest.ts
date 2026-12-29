@@ -148,14 +148,16 @@ export async function savePaddleCustomerForUser(
   );
 }
 
-export async function deleteUserCoverObjects(
+async function deleteUserBucketObjects(
   config: BillingConfig,
+  bucket: string,
+  label: string,
   userId: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const prefix = `${userId}/`;
   const listResponse = await fetchImpl(
-    `${config.supabaseUrl}/storage/v1/object/list/book-covers`,
+    `${config.supabaseUrl}/storage/v1/object/list/${bucket}`,
     {
       method: 'POST',
       headers: serviceHeaders(config, { Accept: 'application/json' }),
@@ -163,7 +165,7 @@ export async function deleteUserCoverObjects(
     },
   );
   if (!listResponse.ok && listResponse.status !== 404) {
-    throw new Error(`Could not list cover objects (${listResponse.status}).`);
+    throw new Error(`Could not list ${label} objects (${listResponse.status}).`);
   }
   if (listResponse.ok) {
     const entries = await readJson<Array<{ name?: unknown }>>(listResponse);
@@ -172,7 +174,7 @@ export async function deleteUserCoverObjects(
       .filter((name): name is string => Boolean(name));
     if (prefixes.length > 0) {
       const removeResponse = await fetchImpl(
-        `${config.supabaseUrl}/storage/v1/object/book-covers`,
+        `${config.supabaseUrl}/storage/v1/object/${bucket}`,
         {
           method: 'DELETE',
           headers: serviceHeaders(config, { Accept: 'application/json' }),
@@ -180,10 +182,26 @@ export async function deleteUserCoverObjects(
         },
       );
       if (!removeResponse.ok && removeResponse.status !== 404) {
-        throw new Error(`Could not delete cover objects (${removeResponse.status}).`);
+        throw new Error(`Could not delete ${label} objects (${removeResponse.status}).`);
       }
     }
   }
+}
+
+export async function deleteUserCoverObjects(
+  config: BillingConfig,
+  userId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await deleteUserBucketObjects(config, 'book-covers', 'cover', userId, fetchImpl);
+}
+
+export async function deleteUserSourceObjects(
+  config: BillingConfig,
+  userId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await deleteUserBucketObjects(config, 'book-sources', 'source', userId, fetchImpl);
 }
 
 interface StorageListEntry {

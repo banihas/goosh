@@ -2,11 +2,14 @@
 
 Goosh is local-first and works with no backend. Self-hosting is only needed if
 you want the optional cloud sync (account metadata, reading progress, text
-highlights, cover thumbnails, and syncable preferences across devices). PDFs,
-notes, bookmarks, collections, the reading queue, listening positions, OCR
-text, caches, and API keys always stay on the device. Cloud sync is
-invite-only: only invited/admin accounts sync, invited accounts sync free, and
-uninvited accounts keep working locally.
+highlights, cover thumbnails, non-Markdown source files, and syncable
+preferences across devices). Markdown notes and non-Markdown source files
+(PDF, EPUB, DOCX, HTML, text, image; up to 50 MB) sync between signed-in
+devices through private per-user storage under RLS; extracted text, derived
+indexes, bookmarks, collections, the reading queue, listening positions, OCR
+caches, and API keys stay on the device. Cloud sync is invite-only: only
+invited/admin accounts sync, invited accounts sync free, and uninvited
+accounts keep working locally.
 
 This guide covers **free self-hosting**:
 
@@ -119,12 +122,17 @@ in addition to invites. Syncable tables are:
 - `public.user_settings` — reader and TTS preferences JSON (`tts_json` never
   contains API keys)
 - Storage bucket `book-covers` (private) at `<user_id>/<book_hash>.jpg`
+- Storage bucket `book-sources` (private) at `<user_id>/<book_hash>` — original
+  non-Markdown source files (PDF, EPUB, DOCX, HTML, text, image; 50 MB bucket
+  limit) so another signed-in device can download and extract the same book
 
 Each table and bucket folder is restricted to `auth.uid()` and gated by
 `public.has_sync_access()` (invited/admin allowlist, plus hosted paid
 entitlements when `hosted_mode = true`); anonymous access is revoked. The
-migration filename retains its historical `pagevoice` name for
-migration-history stability.
+`book-sources` bucket has the same `<user_id>/` folder isolation and sync-access
+gating as `book-covers`, so source files are never shared across users or
+served publicly. The migration filename retains its historical `pagevoice` name
+for migration-history stability.
 
 ### Bootstrap your own admin/invite
 
@@ -184,7 +192,7 @@ The local templates in `supabase/config.jsonc` send the 6-digit code
    ```
 3. Apply the migrations in order (`pagevoice_sync`, `hosted_cloud_entitlements`,
    `rag_ask`, `cloud_knowledge_workspaces`, `kg_graph_rag`, and later
-   migrations including `cloud_sync_invites`):
+   migrations including `cloud_sync_invites` and `book_source_files`):
    ```sh
    supabase db push
    ```
@@ -196,8 +204,8 @@ The local templates in `supabase/config.jsonc` send the 6-digit code
    `rag_ask` migration; runtime AI provider keys are edge-function secrets only
    (section 7).
 4. Confirm the migration created the tables, RLS policies, and private
-   `book-covers` bucket. Run the RLS verification against the project only if
-   you have direct database access:
+   `book-covers` and `book-sources` buckets. Run the RLS verification against
+   the project only if you have direct database access:
    ```sh
    psql "postgresql://postgres.<ref>:<db-password>@<host>:5432/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
@@ -336,14 +344,17 @@ repository).
 ## 6. Privacy and security notes
 
 - **What leaves the device:** only when the user opts in — metadata, reading
-  progress, text highlights, synced preferences, and cover thumbnails to the
-  configured Supabase project; the active passage to the user's chosen cloud
-  TTS provider; and, only if you enable self-hosted Ask and the reader
-  explicitly indexes a book, that book's extracted chunk text to your
-  configured AI provider and the RAG tables in your Supabase project (section
-  7). PDFs, notes, bookmarks, image highlights, collections, reading queue,
-  listening position, OCR text, and caches never leave the device through sync
-  or Ask.
+  progress, text highlights, synced preferences, cover thumbnails, and
+  original non-Markdown source files (PDF, EPUB, DOCX, HTML, text, image; up to
+  50 MB) to the configured Supabase project under `<user_id>/` with per-user
+  RLS; the active passage to the user's chosen cloud TTS provider; and, only if
+  you enable self-hosted Ask and the reader explicitly indexes a book, that
+  book's extracted chunk text to your configured AI provider and the RAG tables
+  in your Supabase project (section 7). Markdown notes sync inline as text, and
+  another signed-in device downloads and extracts synced source files locally
+  on open. Derived indexes, bookmarks, image highlights, collections, reading
+  queue, listening position, OCR caches, and API keys stay on the device. Ask
+  never uploads source files.
 - **No telemetry:** Goosh includes no analytics or telemetry SDK and no external
   font/CDN requests.
 - **Client key safety:** use the Supabase anon/publishable key; RLS isolates
@@ -358,9 +369,9 @@ repository).
   untrusted domains.
 - **Database:** verify the RLS tests (`supabase/tests/rls.sql`,
   `supabase/tests/sync_invites.sql`) after migration changes; keep
-  `storage.buckets` private for `book-covers`, and protect the seeded admin
-  from accidental revocation (the migration blocks revoking/deleting the last
-  admin invite).
+  `storage.buckets` private for `book-covers` and `book-sources`, and protect
+  the seeded admin from accidental revocation (the migration blocks
+  revoking/deleting the last admin invite).
 - **Backups/exports:** Goosh backup/export files never include PDFs or API keys.
   Treat a backup file as personal reading data when storing or sharing it.
   Export is available from Settings → Data and Settings → Account & Billing
@@ -378,8 +389,9 @@ repository).
 
 Goosh Ask is optional and off by default on self-hosted deployments. When
 enabled, readers can opt individual books in to indexing and search/ask across
-them with cited answers. Only opted-in chunk text leaves the device; PDFs are
-never uploaded. The full endpoint contract, provider variables, quota/limit
+them with cited answers. Only opted-in chunk text leaves the device for Ask;
+Ask itself never uploads source files. The full endpoint contract, provider
+variables, quota/limit
 defaults, and privacy details are in [`docs/rag-ask.md`](rag-ask.md).
 
 1. Apply the `20261222000001_rag_ask.sql` migration (included in step 2 above).

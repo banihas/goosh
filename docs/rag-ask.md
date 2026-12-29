@@ -6,10 +6,12 @@ It is built on the same open-source schema and edge functions as the rest of
 Goosh Cloud, and self-hosters can run the same backend with their own
 OpenAI-compatible AI provider key.
 
-The design rule is simple: **content leaves the device only when a paying user
-(or an opted-in self-host user) explicitly indexes a book.** Nothing is uploaded
-at import, sync, or sign-in time. PDF files are never uploaded by Ask; the
-client extracts chapter text on device and sends only opted-in chunk text.
+The design rule is simple: **Ask content leaves the device only when a paying
+user (or an opted-in self-host user) explicitly indexes a book.** Ask uploads
+nothing at import, sync, or sign-in time; optional cloud sync separately
+uploads non-Markdown source files to its private per-user bucket when a user
+signs in. Ask never uploads source files: the client extracts chapter text on
+device and sends only opted-in chunk text.
 
 - Hosted operator setup: this guide plus
   [`hosted-cloud.md`](hosted-cloud.md)
@@ -79,7 +81,8 @@ PDFs; a deleted or unindexed book has no server chunks.
 `rag_chunks` (text, token count, page/section/anchor metadata, 1536-dim
 embedding, content hash), `rag_usage` (per-user monthly question/ingestion
 counts), and `rag_rate_limits` (short-lived fixed-window counters). No raw PDFs
-or original files are stored.
+or original files are stored in RAG tables; cloud sync source files live only
+in the separate private `book-sources` bucket.
 
 **Consent:** the client requires a confirmation dialog before indexing any
 book, and `rag-ingest` rejects index requests that do not include

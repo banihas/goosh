@@ -78,8 +78,10 @@ warns on duplicate titles, and imports a normal personal Markdown note. See
 ## Local-first product truth
 
 - PDFs, extracted chapters, figures, covers, highlights, reading progress, and
-  the narration cache live on the device. The optional sync path matches PDFs
-  by content hash and never uploads the PDF files themselves.
+  the narration cache live on the device. Optional sync matches each book by
+  content hash and uploads non-Markdown source files (PDF/EPUB/DOCX/HTML/text/
+  image, up to 50 MB) to a private per-user Storage bucket under RLS so another
+  signed-in device can download and extract the same book.
 - Goosh Ask (RAG) is opt-in per book and only exists on the hosted Ask tier or
   an operator-enabled self-hosted backend. Indexing a book sends only that
   book's extracted chunk text (never the PDF, highlights, notes, positions,
@@ -88,8 +90,9 @@ warns on duplicate titles, and imports a normal personal Markdown note. See
   from the index, which deletes its chunks. Cloud Graph RAG adds workspace
   sync plus per-document consent for all formats and Markdown notes (`kg-*`
   schema/functions: pgvector + tsvector + graph/community retrieval, cited
-  cloud Ask, quota/rate limits, self-host parity); original files are never
-  uploaded. Answers use only retrieved excerpts with inline citations that
+  cloud Ask, quota/rate limits, self-host parity); that indexing flow never
+  uploads original files (source-file sync uses its own private per-user
+  bucket). Answers use only retrieved excerpts with inline citations that
   jump back to the book, page, and section; when no context is retrieved or
   the model does not cite it, Goosh refuses rather than answering from general
   knowledge. Unindexed/local-only builds never call Ask or cloud Graph RAG
@@ -146,13 +149,17 @@ warns on duplicate titles, and imports a normal personal Markdown note. See
   never returned. Static ZIP/folder export stays free, local, and offline, and
   unpublishing purges every version and file.
 - Synced knowledge covers document metadata, Markdown note content, tags,
-  links, annotations/positions, and collections in the workspace. Original
-  file bytes (PDF/EPUB/DOCX/image), extracted text/embeddings, narration
-  caches, the reading queue, and API keys stay device-local; exported
-  annotation files (Markdown/JSON) are generated on device. Cloud Graph RAG
-  indexing is a separate explicit per-document consent: opted-in extracted
-  chunks/note source go to the `kg_*` workspace index and configured AI
-  provider, never the original files, and removal prunes chunks/graph data.
+  links, annotations/positions, and collections in the workspace. Synced
+  non-Markdown source files (PDF/EPUB/DOCX/HTML/text/image, up to 50 MB) live in
+  the private `book-sources` bucket under `<user_id>/` with the same per-user
+  RLS and sync-access gating as covers; opening a metadata-only book on another
+  signed-in device downloads and extracts it into the same document id.
+  Extracted text/embeddings, narration caches, the reading queue, and API keys
+  stay device-local; exported annotation files (Markdown/JSON) are generated on
+  device. Cloud Graph RAG indexing is a separate explicit per-document consent:
+  opted-in extracted chunks/note source go to the `kg_*` workspace index and
+  configured AI provider, never the original files, and removal prunes
+  chunks/graph data.
 - Narration is bring-your-own-key or device/browser speech. There is no hosted
   Goosh voice, no account requirement, and no runtime network fetch for fonts or
   brand assets.

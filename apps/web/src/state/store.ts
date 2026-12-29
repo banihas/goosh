@@ -21,7 +21,6 @@ import {
   type ReaderSettings,
   type ReadingPosition,
   type ReadingQueueItem,
-  type StoredChapter,
   type TextFilterSettings,
   type Toast,
   type TtsModel,
@@ -111,6 +110,10 @@ import {
   importMarkdownText,
   parseNonPdfFile,
 } from '../lib/import';
+import {
+  attachExtractedToPlaceholder,
+  remapExtractedToExisting,
+} from '../lib/import/attach';
 import { parsePastedHtml } from '../lib/import/htmlImport';
 import { clipUrlToParsedDocument, validateClipUrl } from '../lib/import/urlClip';
 import type {
@@ -184,9 +187,11 @@ import {
   SupabaseAuthGateway,
   SupabaseSyncGateway,
   type SyncAuthGateway,
+  type SyncGateway,
   type SyncInvite,
 } from '../lib/sync/gateway';
 import { SyncEngine } from '../lib/sync/engine';
+import { hydrateMetadataOnlyDocument } from '../lib/sync/hydration';
 import {
   SyncAccountMismatchException,
   SyncAuthException,
@@ -356,9 +361,16 @@ export interface SpeechUiState {
   systemSpeechAvailable: boolean;
 }
 
+export interface DocumentHydrationState {
+  status: 'loading' | 'ready' | 'error';
+  stage: string | null;
+  error: ImportErrorInfo | null;
+}
+
 interface AppState {
   ready: boolean;
   documents: Document[];
+  hydrations: Record<string, DocumentHydrationState>;
   details: DocumentDetails | null;
   detailsLoading: boolean;
   settings: AppSettings;
@@ -420,6 +432,7 @@ interface AppState {
   removeQueueItem: (documentId: string) => Promise<void>;
   moveQueueItem: (documentId: string, delta: number) => Promise<void>;
   setActiveDocument: (documentId: string) => Promise<void>;
+  hydrateDocument: (documentId: string) => Promise<boolean>;
   loadDocumentDetails: (documentId: string) => Promise<DocumentDetails | null>;
   importFile: (file: File, options?: { sample?: boolean }) => Promise<string | null>;
   importFileEntry: (file: File, options?: ImportRunOptions) => Promise<ImportEntryResult>;
@@ -811,6 +824,12 @@ export function setCloudKnowledgeGatewayForTests(
   cloudWorkspaceId = null;
 }
 
+/** Test seam for the sync gateway used by metadata-only hydration. */
+export function setSyncGatewayForTests(gateway: SyncGateway | null): void {
+  syncGateway = gateway;
+  hydrationInFlight.clear();
+}
+
 let ragGateway: RagGateway | null = null;
 
 function getRagGateway(): RagGateway {
@@ -837,8 +856,10 @@ let engineInstance: NarrationEngine | null = null;
 let lastDeletedSnapshot: DeletedDocumentSnapshot | null = null;
 
 let syncAuth: SupabaseAuthGateway | SyncAuthGateway | null = null;
+let syncGateway: SyncGateway | null = null;
 let syncRepository: IndexedDbSyncRepository | null = null;
 let syncEngine: SyncEngine | null = null;
+const hydrationInFlight = new Map<string, Promise<boolean>>();
 let syncAuthUnsubscribe: (() => void) | null = null;
 let syncDebounce: ReturnType<typeof setTimeout> | null = null;
 let syncListenersAttached = false;
@@ -958,73 +979,6 @@ async function computePendingChanges(): Promise<number> {
   );
 }
 
-function remapExtractedToExisting(
-  extracted: {
-    book: Document;
-    chapters: StoredChapter[];
-    figures: Array<{
-      id: string;
-      documentId: string;
-      chapterId: string;
-      orderIndex: number;
-      beforeParagraphId: string | null;
-      sourcePage: number;
-      caption: string;
-      dataUrl: string;
-      width: number;
-      height: number;
-    }>;
-  },
-  existing: Document,
-): typeof extracted {
-  if (extracted.book.id === existing.id) return extracted;
-  const chapterMap = new Map<string, string>();
-  const paragraphMap = new Map<string, string>();
-  for (const chapter of extracted.chapters) {
-    const newChapterId = `${existing.id}-${chapter.id}`;
-    chapterMap.set(chapter.id, newChapterId);
-    for (const paragraph of chapter.paragraphs) {
-      paragraphMap.set(paragraph.id, `${existing.id}-${paragraph.id}`);
-    }
-  }
-  const chapters = extracted.chapters.map((chapter) => ({
-    ...chapter,
-    id: chapterMap.get(chapter.id) ?? chapter.id,
-    documentId: existing.id,
-    paragraphs: chapter.paragraphs.map((paragraph) => ({
-      ...paragraph,
-      id: paragraphMap.get(paragraph.id) ?? paragraph.id,
-      documentId: existing.id,
-      chapterId: chapterMap.get(chapter.id) ?? paragraph.chapterId,
-    })),
-  }));
-  const figures = extracted.figures.map((figure) => ({
-    ...figure,
-    id: `${existing.id}-${figure.id}`,
-    documentId: existing.id,
-    chapterId: chapterMap.get(figure.chapterId) ?? figure.chapterId,
-    beforeParagraphId: figure.beforeParagraphId
-      ? paragraphMap.get(figure.beforeParagraphId) ?? figure.beforeParagraphId
-      : null,
-  }));
-  return {
-    book: {
-      ...extracted.book,
-      id: existing.id,
-      toc: extracted.book.toc.map((entry) => ({
-        ...entry,
-        id: `${existing.id}-${entry.id}`,
-        parentId: entry.parentId ? `${existing.id}-${entry.parentId}` : null,
-        targetChapterId: chapterMap.get(entry.targetChapterId) ?? entry.targetChapterId,
-        targetParagraphId:
-          paragraphMap.get(entry.targetParagraphId) ?? entry.targetParagraphId,
-      })),
-    },
-    chapters,
-    figures,
-  };
-}
-
 function importFailureInfo(
   error: unknown,
   fallbackTitle: string,
@@ -1082,7 +1036,10 @@ async function saveParsedImport(
   originalBytes: ArrayBuffer | null,
 ): Promise<{ documentId: string; summary: ImportSummary }> {
   const state = useAppStore.getState();
-  const document = parsed.document;
+  let document = parsed.document;
+  let chapters = parsed.chapters;
+  let figures = parsed.figures;
+  let attachedExisting = false;
   if (document.contentHash) {
     const existing = state.documents.find(
       (item) =>
@@ -1090,21 +1047,53 @@ async function saveParsedImport(
         (item.deletedAt ?? null) === null,
     );
     if (existing) {
-      throw new ImportPipelineError({
-        code: 'duplicate',
-        title: `${existing.title} is already in your library`,
-        message:
-          'This file is already imported. Open it from your library, or choose a different file.',
-        actions: ['open', 'choose'],
-        existingDocumentId: existing.id,
+      const attachable =
+        document.format !== 'markdown' && existing.hasLocalPdf === false;
+      if (!attachable) {
+        throw new ImportPipelineError({
+          code: 'duplicate',
+          title: `${existing.title} is already in your library`,
+          message:
+            'This file is already imported. Open it from your library, or choose a different file.',
+          actions: ['open', 'choose'],
+          existingDocumentId: existing.id,
+        });
+      }
+      const attached = attachExtractedToPlaceholder(existing, {
+        book: document,
+        chapters,
+        figures,
       });
+      document = {
+        ...attached.book,
+        dirty: true,
+        lastOpenedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      chapters = attached.chapters;
+      figures = attached.figures;
+      attachedExisting = true;
     }
   }
   if (!isTauriRuntime() && originalBytes && document.pdfBytes.byteLength === 0) {
     document.pdfBytes = originalBytes;
   }
-  await putDocumentDetails(document, parsed.chapters, parsed.figures);
-  if (isTauriRuntime() && originalBytes) {
+  if (attachedExisting && isTauriRuntime() && originalBytes) {
+    try {
+      await storeImportedBytes(document.id, originalBytes, document.fileName);
+    } catch (error) {
+      console.warn('Could not store the imported source file', error);
+      throw new ImportPipelineError({
+        code: 'failed',
+        title: "Couldn't save this file",
+        message:
+          'The extracted text could not be saved with its source file. Check disk space and try again.',
+        actions: ['choose', 'retry'],
+      });
+    }
+  }
+  await putDocumentDetails(document, chapters, figures);
+  if (!attachedExisting && isTauriRuntime() && originalBytes) {
     try {
       await storeImportedBytes(document.id, originalBytes, document.fileName);
     } catch (error) {
@@ -1186,6 +1175,7 @@ async function rewriteInboundLinksForRename(
 export const useAppStore = create<AppState>((set, get) => ({
   ready: false,
   documents: [],
+  hydrations: {},
   details: null,
   detailsLoading: false,
   settings: DEFAULT_APP_SETTINGS,
@@ -2166,6 +2156,67 @@ export const useAppStore = create<AppState>((set, get) => ({
           null,
       });
     }
+  },
+
+  async hydrateDocument(documentId) {
+    const existing = get().documents.find((book) => book.id === documentId);
+    if (!existing) return false;
+    if (existing.format === 'markdown' || existing.hasLocalPdf !== false) return true;
+    const inFlight = hydrationInFlight.get(documentId);
+    if (inFlight) return inFlight;
+    const gateway = syncGateway;
+    const run = (async () => {
+      const setHydration = (patch: DocumentHydrationState) => {
+        set((state) => ({
+          hydrations: { ...state.hydrations, [documentId]: patch },
+        }));
+      };
+      if (!gateway) {
+        setHydration({
+          status: 'error',
+          stage: null,
+          error: {
+            code: 'source-download-failed',
+            title: 'Goosh Sync isn’t available on this device',
+            message:
+              'This book isn’t stored on this device and cloud sync isn’t configured. Import the original file to read it here.',
+            actions: ['choose'],
+          },
+        });
+        return false;
+      }
+      setHydration({
+        status: 'loading',
+        stage: 'Downloading source file from Goosh Sync…',
+        error: null,
+      });
+      const result = await hydrateMetadataOnlyDocument(documentId, {
+        downloadSource: (bookHash) => gateway.downloadSource(bookHash),
+        markSourceUploaded: async (bookHash) => {
+          await syncRepository?.markSourceUploaded(bookHash);
+        },
+        onProgress: (progress) => {
+          const current = get().hydrations[documentId];
+          if (!current || current.status !== 'loading') return;
+          setHydration({ ...current, stage: progress.stage || current.stage });
+        },
+      });
+      if (result.status === 'error') {
+        setHydration({ status: 'error', stage: null, error: result.error });
+        return false;
+      }
+      await get().setActiveDocument(documentId);
+      await get().refreshDocuments();
+      setHydration({ status: 'ready', stage: null, error: null });
+      await indexDocument(documentId).catch(() => undefined);
+      await updateDocumentKnowledge(documentId).catch(() => undefined);
+      void updateRetrievalDocument(documentId);
+      return true;
+    })().finally(() => {
+      hydrationInFlight.delete(documentId);
+    });
+    hydrationInFlight.set(documentId, run);
+    return run;
   },
 
   async importFile(file, options = {}) {
@@ -3489,12 +3540,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       syncRepository = new IndexedDbSyncRepository();
       const auth = syncAuth;
       const repository = syncRepository;
+      const gateway = new SupabaseSyncGateway(async () => {
+        const user = await auth.currentUser();
+        return user?.id ?? null;
+      });
+      syncGateway = gateway;
       syncEngine = new SyncEngine({
         auth,
-        gateway: new SupabaseSyncGateway(async () => {
-          const user = await auth.currentUser();
-          return user?.id ?? null;
-        }),
+        gateway,
         repository,
         entitlement: async () => {
           const entitlement = get().syncUi.entitlement;
@@ -3583,6 +3636,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
         syncAuthUnsubscribe = null;
         syncAuth = null;
+        syncGateway = null;
         syncRepository = null;
         syncEngine = null;
       }
@@ -4006,7 +4060,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           message:
             conflicts > 0
               ? `Sync complete. ${conflicts} remote change${conflicts === 1 ? ' was' : 's were'} kept as local edits and will push on the next sync.`
-              : 'Sync complete.',
+              : result.sourceWarnings.length > 0
+                ? `Sync complete. ${result.sourceWarnings[0]}${result.sourceWarnings.length > 1 ? ` (${result.sourceWarnings.length - 1} more)` : ''}`
+                : 'Sync complete.',
         },
       });
       // Refresh local views because pull may have changed documents/details/settings.

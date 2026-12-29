@@ -26,7 +26,7 @@ production credentials are needed to run it.
 | Plan | Price | Entitlement tier | What it includes |
 | --- | --- | --- | --- |
 | Free / self-host | $0 | `free` (self-hosted bypasses billing) | Full app, unlimited books, BYO TTS keys or device voice, local storage. Cloud sync is invite-only: invited accounts sync free (managed by admins), and uninvited accounts stay local. Self-hosting Supabase is free. |
-| Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, and syncable preferences across devices; **hosted web publishing** of selected notes/documents/collections (public, unlisted, password-protected, or workspace members only) with preview, versions/rollback, automatic rebuild after sync changes, and unpublish purge; email one-time-code or password sign-in; cancel anytime. Invited accounts sync free regardless of plan. |
+| Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, non-Markdown source files (PDF/EPUB/DOCX/HTML/text/image, up to 50 MB, private per-user RLS bucket), and syncable preferences across devices; **hosted web publishing** of selected notes/documents/collections (public, unlisted, password-protected, or workspace members only) with preview, versions/rollback, automatic rebuild after sync changes, and unpublish purge; email one-time-code or password sign-in; cancel anytime. Invited accounts sync free regardless of plan. |
 | Goosh Ask | $9.99/month or $99/year | `ask` | Everything in Sync (including hosted web publishing) plus library-wide semantic search and grounded, cited answers over books the reader explicitly indexes (opt-in per book), with an included monthly question quota (default 500 grounded questions/month; see [`rag-ask.md`](rag-ask.md)). |
 
 Hosted and self-hosted deployments use the same migrations, and cloud sync is
@@ -130,6 +130,10 @@ documented in [`self-hosting.md`](self-hosting.md).
      `sync_admin_list` / `sync_admin_add_invite` / `sync_admin_revoke_invite`
      RPCs with last-admin/seed protection, and purge skipping invited/admin
      accounts. See [`self-hosting.md`](self-hosting.md#bootstrap-your-own-admininvite).
+   - `20261229000002_book_source_files.sql` — private `book-sources` Storage
+     bucket (50 MB limit) at `<user_id>/<book_hash>` with per-user RLS and
+     `has_sync_access()` gating for synced source files, plus retention purge
+     cleanup for the new bucket.
    ```sh
    supabase db push
    ```
@@ -209,11 +213,13 @@ documented in [`self-hosting.md`](self-hosting.md).
    deployment uses `VITE_GOOSH_HOSTED=false`); flip it when paid Sync/Ask
    entitlements should also grant hosted access. Rolling back to `false` keeps
    the invite/admin allowlist in force.
-6. Keep both `book-covers` and `publication-sites` buckets private. RLS on
-    `storage.objects` confines cover objects to `<user_id>/` with the same
-    `has_sync_access()` gate; `publication-sites` has a restrictive policy
-    denying all `anon`/`authenticated` access (only edge functions with the
-    service role read/write published snapshots).
+6. Keep `book-covers`, `book-sources`, and `publication-sites` buckets private.
+    RLS on `storage.objects` confines cover and source-file objects to
+    `<user_id>/` with the same `has_sync_access()` gate (source files are
+    capped at 50 MB and converted to readable chapters on each signed-in
+    device); `publication-sites` has a restrictive policy denying all
+    `anon`/`authenticated` access (only edge functions with the service role
+    read/write published snapshots).
 
 ### Entitlement model
 
@@ -240,8 +246,8 @@ Effective access rules (shared by RLS, the client, and webhook mapping):
 - Hosted mode only (`hosted_mode = true`): `active`/`trialing` + tier
   `sync`/`ask`, or `past_due` with `grace_until > now()` → sync allowed.
 - Hosted `past_due` with expired/null grace, `cancelled`, `expired`, or tier
-  `free`, and not invited/admin → sync rows and covers are hidden and writes
-  are refused; `get_my_entitlement()` reports `invite_required: true`.
+  `free`, and not invited/admin → sync rows, covers, and source files are hidden
+  and writes are refused; `get_my_entitlement()` reports `invite_required: true`.
 - Self-hosted (`hosted_mode = false`): only invited/admin accounts have sync;
   everyone else gets the local-first invite-required state. `has_ask_access()`
   is false (hosted tier only); self-host Ask runs through the edge functions
@@ -255,7 +261,7 @@ Helpers (all `security definer`, `set search_path = public, pg_temp`):
   allowlist, plus hosted paid entitlement when `hosted_mode = true`); used in
   RLS policies on `books`, `reading_progress`, `highlights`, `user_settings`,
   synced knowledge tables, hosted publications, and `storage.objects` for
-  `book-covers`.
+  `book-covers` and `book-sources`.
 - `public.has_ask_access()` — boolean used by the RAG RLS policies and edge
   functions to gate Ask access.
 - `public.get_my_entitlement()` — JSON summary of the caller's own entitlement
@@ -265,9 +271,10 @@ Helpers (all `security definer`, `set search_path = public, pg_temp`):
   cannot probe others.
 - `public.is_sync_admin()` — boolean for the calling user's admin status.
 - `public.purge_expired_sync_data(p_retention interval default '30 days')` —
-  service-role-only retention job (section 6); it removes sync rows, cover
-  objects, and RAG documents/chunks/usage/rate limits for lapsed accounts, but
-  skips invited/admin accounts (they sync free even when a paid plan lapses).
+  service-role-only retention job (section 6); it removes sync rows, cover and
+  source-file objects, and RAG documents/chunks/usage/rate limits for lapsed
+  accounts, but skips invited/admin accounts (they sync free even when a paid
+  plan lapses).
 
 RLS on `user_entitlements` lets authenticated users `select` only their own row
 and blocks client writes; `billing_settings` is not client-readable. The
@@ -587,9 +594,10 @@ accounts keep syncing free even if a paid entitlement lapses. The client shows
 the paused or invite state under Settings → Account & Billing / Sync. No local
 feature is restricted.
 
-**Data retention window:** sync rows, cover objects, and hosted publication
-rows/files for lapsed accounts are retained for **30 days** after grace end /
-cancellation / expiry, so accidental lapse or resubscribe does not lose data.
+**Data retention window:** sync rows, cover and source-file objects, and hosted
+publication rows/files for lapsed accounts are retained for **30 days** after
+grace end / cancellation / expiry, so accidental lapse or resubscribe does not
+lose data.
 RAG documents/chunks/usage/rate limits and hosted publications for lapsed
 accounts are immediately unreadable/unserved (RLS + edge gates) and use the
 same 30-day retention window. After that, run the retention purge
@@ -598,8 +606,8 @@ same 30-day retention window. After that, run the retention purge
 select public.purge_expired_sync_data();          -- default 30 days
 -- or: select public.purge_expired_sync_data(interval '14 days');
 ```
-It deletes sync rows, cover objects, RAG rows, and hosted publication
-rows/files for lapsed uninvited accounts past the window, keeps
+It deletes sync rows, cover and source-file objects, RAG rows, and hosted
+publication rows/files for lapsed uninvited accounts past the window, keeps
 entitlement/billing history for accounting, leaves auth users intact, and
 skips invited/admin accounts (they sync free even when a paid plan lapses). It
 is a no-op in self-hosted mode and executable only by `service_role`/owner.
@@ -617,9 +625,10 @@ builds) → Delete account calls the `delete-account` edge function. It:
    cancellation fails, deletion stops and returns an error so a deleted user
    is never left billed).
 2. Lists and deletes the user's `book-covers` storage objects.
-3. Lists and deletes `publication-sites` objects for publication rows the user
+3. Lists and deletes the user's `book-sources` source-file objects.
+4. Lists and deletes `publication-sites` objects for publication rows the user
    created (and owned workspace prefixes).
-4. Deletes the auth user; `ON DELETE CASCADE` removes `books`,
+5. Deletes the auth user; `ON DELETE CASCADE` removes `books`,
    `reading_progress`, `highlights`, `user_settings`, `rag_documents`,
    `rag_chunks`, `rag_usage`, `rag_rate_limits`, publications/versions/
    secrets/attempts, and the entitlement row. Storage cleanup triggers also
@@ -631,9 +640,9 @@ from Settings → Data. Operator fallback if the function is unavailable:
 2. Delete the auth user in Supabase **Authentication → Users** (or
    `select` the id and `delete from auth.users where id = '<uuid>';`), which
    cascades sync rows and entitlement.
-3. Remove storage objects under `<user_id>/` in the `book-covers` bucket and
-   all objects under deleted publication prefixes in `publication-sites` via
-   the dashboard/Storage API or SQL.
+3. Remove storage objects under `<user_id>/` in the `book-covers` and
+   `book-sources` buckets and all objects under deleted publication prefixes in
+   `publication-sites` via the dashboard/Storage API or SQL.
 4. Confirm no rows remain in `books`, `reading_progress`, `highlights`,
    `user_settings`, `user_entitlements`, `rag_documents`, `rag_chunks`,
    `rag_usage`, `rag_rate_limits`, `publications`, `publication_versions`,

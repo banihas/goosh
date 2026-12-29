@@ -35,7 +35,7 @@ of the same workspace subscription and is documented separately in
 | Document format, title, author, tags, page/word count, basename, timestamps | Yes | Indexed metadata + status | — |
 | Standalone Markdown note source (`content`) | Yes | Yes, only after per-document consent | — |
 | Extracted text chunks + page/chapter/paragraph/block anchors | No | Yes, only after consent | Local retrieval chunks/vectors |
-| Original PDF/EPUB/DOCX/HTML/image bytes, covers | No (covers are a separate private bucket for PDFs) | Never | Yes |
+| Original PDF/EPUB/DOCX/HTML/image bytes, covers | No in `synced_*` (covers use `book-covers`; non-Markdown source files use the separate private per-user `book-sources` bucket for device sync) | Never | Extracted local text, figures, and caches |
 | Highlights, bookmarks, reading/listening positions, collections, links | Yes (`synced_annotations`, `synced_collections`, `synced_links`) | No | — |
 | Entities, relations, evidence, communities, embeddings | No | Derived server-side from opted-in chunks | Local deterministic graph |
 | API keys, provider secrets, local filesystem paths, model caches, narration caches, reading queue | Never | Never | Yes |

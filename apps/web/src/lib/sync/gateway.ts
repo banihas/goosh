@@ -74,6 +74,13 @@ export interface SyncGateway {
   uploadCover(bookHash: string, bytes: ArrayBuffer): Promise<void>;
   downloadCover(bookHash: string): Promise<ArrayBuffer | null>;
   deleteCover(bookHash: string): Promise<void>;
+  uploadSource(
+    bookHash: string,
+    bytes: ArrayBuffer,
+    contentType: string,
+  ): Promise<void>;
+  downloadSource(bookHash: string): Promise<ArrayBuffer | null>;
+  deleteSource(bookHash: string): Promise<void>;
   pushBooks(rows: RemoteBook[]): Promise<void>;
   pushReadingPositions(rows: RemoteReadingPosition[]): Promise<void>;
   pushHighlights(rows: RemoteHighlight[]): Promise<void>;
@@ -908,6 +915,54 @@ export class SupabaseSyncGateway implements SyncGateway {
 
   private coverPath(userId: string, bookHash: string): string {
     return `${userId}/${bookHash}.jpg`;
+  }
+
+  private sourcePath(userId: string, bookHash: string): string {
+    return `${userId}/${bookHash}`;
+  }
+
+  async uploadSource(
+    bookHash: string,
+    bytes: ArrayBuffer,
+    contentType: string,
+  ): Promise<void> {
+    const { client, userId } = await this.context();
+    const { error } = await client.storage
+      .from('book-sources')
+      .upload(this.sourcePath(userId, bookHash), bytes, {
+        upsert: true,
+        contentType: contentType || 'application/octet-stream',
+      });
+    if (error) {
+      throw new SyncException('Could not upload a book source file to sync.');
+    }
+  }
+
+  async downloadSource(bookHash: string): Promise<ArrayBuffer | null> {
+    const { client, userId } = await this.context();
+    const { data, error } = await client.storage
+      .from('book-sources')
+      .download(this.sourcePath(userId, bookHash));
+    if (error) {
+      const status = String((error as unknown as Record<string, unknown>).status ?? '');
+      if (status === '404' || status === '400' || status === '403') return null;
+      throw new SyncException('Could not download a book source file from sync.');
+    }
+    if (!data) return null;
+    return data.arrayBuffer();
+  }
+
+  async deleteSource(bookHash: string): Promise<void> {
+    const { client, userId } = await this.context();
+    const { error } = await client.storage
+      .from('book-sources')
+      .remove([this.sourcePath(userId, bookHash)]);
+    if (error) {
+      const status = String((error as unknown as Record<string, unknown>).status ?? '');
+      if (status !== '404') {
+        throw new SyncException('Could not delete a book source file from sync.');
+      }
+    }
   }
 
   async uploadCover(bookHash: string, bytes: ArrayBuffer): Promise<void> {

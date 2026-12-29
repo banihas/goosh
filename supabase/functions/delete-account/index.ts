@@ -1,6 +1,6 @@
 // Deletes the signed-in user's hosted account: cancels an active Paddle
-// subscription, removes cover objects, and purges the auth user (sync rows
-// and entitlement cascade through foreign keys).
+// subscription, removes cover and source-file objects, and purges the auth user
+// (sync rows and entitlement cascade through foreign keys).
 import { handleDeleteAccount, parseBillingConfig } from '../_shared/handlers.ts';
 
 Deno.serve(async (request) => {

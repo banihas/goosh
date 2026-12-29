@@ -310,7 +310,6 @@ export function QueueDialog({
   const addQueueItem = useAppStore((s) => s.addQueueItem);
   const removeQueueItem = useAppStore((s) => s.removeQueueItem);
   const moveQueueItem = useAppStore((s) => s.moveQueueItem);
-  const toast = useAppStore((s) => s.toast);
   const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -343,12 +342,6 @@ export function QueueDialog({
   const openBook = (documentId: string) => {
     const book = bookById.get(documentId);
     if (!book) return;
-    if (book.hasLocalPdf === false) {
-      toast('The PDF for this book isn’t on this device. Import it from Library.', {
-        tone: 'error',
-      });
-      return;
-    }
     if (onOpenBook) {
       onClose();
       onOpenBook(documentId);

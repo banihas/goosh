@@ -873,7 +873,11 @@ export type ImportErrorCode =
   | 'corrupt'
   | 'url-scheme'
   | 'url-failed'
-  | 'url-too-large';
+  | 'url-too-large'
+  | 'source-missing'
+  | 'source-too-large'
+  | 'source-download-failed'
+  | 'source-unsupported';
 
 export interface ImportErrorInfo {
   code: ImportErrorCode;

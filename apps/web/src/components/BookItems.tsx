@@ -29,11 +29,7 @@ function useBookActions(
     !metadataOnly &&
     !(book.format === 'image' && book.ocrStatus === 'empty');
   const inQueue = queue.some((item) => item.documentId === book.id);
-  const readHref = isNote
-    ? `/note/${book.id}`
-    : metadataOnly
-      ? '/import'
-      : `/reader/${book.id}`;
+  const readHref = isNote ? `/note/${book.id}` : `/reader/${book.id}`;
 
   const toggleListen = () => {
     if (playingThis) void togglePlay();
@@ -46,7 +42,9 @@ function useBookActions(
       label: isNote
         ? 'Open note'
         : metadataOnly
-          ? 'Import PDF to read on this device'
+          ? percent > 0
+            ? `Download & resume · ${percent}%`
+            : 'Download & read'
           : percent > 0
             ? `Resume reading · ${percent}%`
             : 'Start reading',
@@ -59,12 +57,12 @@ function useBookActions(
           {
             key: 'listen',
             label: metadataOnly
-              ? 'Import PDF to listen'
+              ? 'Download & open to listen'
               : playingThis
                 ? 'Pause listening'
                 : 'Listen with narration',
             icon: 'headphones',
-            onSelect: toggleListen,
+            onSelect: metadataOnly ? () => navigate(readHref) : toggleListen,
           },
           {
             key: 'queue',
@@ -107,7 +105,6 @@ function useBookActions(
     percent,
     toggleListen,
     actions,
-    metadataOnly,
     readHref,
     isNote,
     canListen,
@@ -133,7 +130,6 @@ export function BookCard({
     percent,
     toggleListen,
     actions,
-    metadataOnly,
     readHref,
     isNote,
     canListen,
@@ -153,11 +149,7 @@ export function BookCard({
         <Link
           to={readHref}
           className="book-card-cover-link"
-          aria-label={
-            metadataOnly
-              ? `Import PDF for ${book.title}`
-              : `Open ${book.title}${book.author ? ` by ${book.author}` : ''}`
-          }
+          aria-label={`Open ${book.title}${book.author ? ` by ${book.author}` : ''}`}
         />
         {isNote ? null : (
           <button
@@ -209,15 +201,13 @@ export function BookCard({
           to={readHref}
           className="book-card-read"
           aria-label={
-            metadataOnly
-              ? `Import PDF for ${book.title}`
-              : isNote
-                ? `Open note ${book.title}`
-                : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
+            isNote
+              ? `Open note ${book.title}`
+              : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
           }
         >
           <Icon name={isNote ? 'note' : 'book-open'} size={14} />
-          {isNote ? 'Open' : metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
+          {isNote ? 'Open' : percent > 0 ? 'Resume' : 'Read'}
         </Link>
         <div className="book-card-actions">
           <ActionMenu
@@ -256,11 +246,11 @@ export function BookRow({
     percent,
     toggleListen,
     actions,
-    metadataOnly,
     readHref,
     isNote,
     canListen,
   } = useBookActions(book, onEdit, onDelete);
+  const metadataOnly = !isNote && book.hasLocalPdf === false;
   const isCurrent = book.id === activeDocumentId;
   const queueIndex = queue.findIndex((item) => item.documentId === book.id);
   const rowActions: MenuAction[] =
@@ -412,7 +402,7 @@ export function BookRow({
               : `${percent > 0 ? 'Resume' : 'Read'} ${book.title}`
           }
         >
-          {isNote ? 'Open' : metadataOnly ? 'Import' : percent > 0 ? 'Resume' : 'Read'}
+          {isNote ? 'Open' : percent > 0 ? 'Resume' : 'Read'}
         </Link>
         {isNote ? null : (
           <button
@@ -421,7 +411,7 @@ export function BookRow({
             aria-label={listenLabel(playingThis, book.title)}
             title={
               metadataOnly
-                ? 'Import the PDF on this device to listen.'
+                ? 'Open this document to download it before listening.'
                 : playingThis
                   ? 'Pause'
                   : 'Listen'

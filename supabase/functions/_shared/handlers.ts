@@ -23,6 +23,7 @@ import {
   deleteAuthUser,
   deleteUserCoverObjects,
   deleteUserPublicationObjects,
+  deleteUserSourceObjects,
   fetchEntitlementByUserId,
   findEntitlementByPaddleIds,
   savePaddleCustomerForUser,
@@ -274,6 +275,7 @@ export async function handleDeleteAccount(
 
   try {
     await deleteUserCoverObjects(input.config, user.id, fetchImpl);
+    await deleteUserSourceObjects(input.config, user.id, fetchImpl);
     await deleteUserPublicationObjects(input.config, user.id, fetchImpl);
     await deleteAuthUser(input.config, user.id, fetchImpl);
   } catch {

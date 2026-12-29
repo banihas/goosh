@@ -266,13 +266,13 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
           </li>
           <li class="feature">
              <h3>Optional account sync</h3>
-             <p>Sign in only if you want your metadata, reading progress, text highlights, and syncable preferences on another device. PDFs are matched by content hash and never uploaded; notes, bookmarks, image highlights, collections, the queue, thumbnails, and OCR text stay local.</p>
+             <p>Sign in only if you want your metadata, reading progress, text highlights, syncable preferences, and synced books on another device. Markdown notes sync inline and non-Markdown source files (PDF/EPUB/DOCX/HTML/text/image, up to 50 MB) upload to a private per-user bucket under RLS so another signed-in device can read the same book; bookmarks, image highlights, collections, the queue, thumbnails, and OCR caches stay local.</p>
              <p class="feature-meta">Optional self-hosted sync · hosted sync/billing deferred and off in test builds</p>
           </li>
           <li class="feature">
             <h3>Goosh Ask (opt-in RAG, deferred)</h3>
             <p>The hosted Goosh Ask tier is deferred and disabled in current test builds. The code remains in the repository for self-hosted backends: choose which books to index and then search or ask questions across them, with answers grounded in your indexed excerpts and clickable citations. When nothing matches, Goosh refuses instead of guessing.</p>
-            <p class="feature-meta">Off in downloadable test builds · self-hosted opt-in only · PDFs never uploaded</p>
+            <p class="feature-meta">Off in downloadable test builds · self-hosted opt-in only · Ask never uploads source files</p>
           </li>
         </ul>
       </div>
@@ -287,7 +287,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
           <div class="privacy-col">
             <h3>Stays on this device</h3>
             <ul>
-              <li>PDF files, Markdown notes, plus extracted chapters, figures, and covers</li>
+              <li>Local copies of PDFs and Markdown notes, plus extracted chapters, figures, and covers</li>
               <li>Highlight notes, bookmarks, and image highlights</li>
               <li>Collections, tags, and the reading queue</li>
               <li>Page thumbnails and the narration cache</li>
@@ -304,9 +304,10 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ban
               <li>Account metadata and book records</li>
               <li>Reading progress</li>
               <li>Text highlights</li>
+              <li>Markdown notes and non-Markdown source files (private per-user RLS bucket, 50 MB limit)</li>
               <li>Syncable preferences</li>
             </ul>
-             <p class="privacy-note">Sync matches each PDF by content hash so the right file lines up on each device; the PDF itself stays where it is. Device-local layout preferences are stripped from sync payloads. Ask never uploads PDFs, highlights, notes, positions, caches, or keys — only opted-in chunk text goes to the configured AI provider and RAG tables. There is no hosted Goosh voice service and no telemetry.</p>
+             <p class="privacy-note">Sync keeps each PDF and other non-Markdown source file under your own user folder in a private bucket with per-user RLS, then downloads and extracts it locally on another signed-in device. Device-local layout preferences are stripped from sync payloads. Ask never uploads source files, highlights, notes, positions, caches, or keys — only opted-in chunk text goes to the configured AI provider and RAG tables. There is no hosted Goosh voice service and no telemetry.</p>
           </div>
         </div>
       </div>

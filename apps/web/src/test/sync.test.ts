@@ -47,8 +47,12 @@ class MemoryGateway implements SyncGateway {
   highlights = new Map<string, RemoteHighlight>();
   settings: RemoteSettings | null = null;
   covers = new Map<string, ArrayBuffer>();
+  sources = new Map<string, ArrayBuffer>();
+  sourceTypes = new Map<string, string>();
+  uploadSourceCalls = 0;
   deletedContent: string[] = [];
   deletedCovers: string[] = [];
+  deletedSources: string[] = [];
 
   async uploadCover(bookHash: string, bytes: ArrayBuffer): Promise<void> {
     this.covers.set(bookHash, bytes);
@@ -59,6 +63,22 @@ class MemoryGateway implements SyncGateway {
   async deleteCover(bookHash: string): Promise<void> {
     this.covers.delete(bookHash);
     this.deletedCovers.push(bookHash);
+  }
+  async uploadSource(
+    bookHash: string,
+    bytes: ArrayBuffer,
+    contentType: string,
+  ): Promise<void> {
+    this.uploadSourceCalls++;
+    this.sources.set(bookHash, bytes);
+    this.sourceTypes.set(bookHash, contentType);
+  }
+  async downloadSource(bookHash: string): Promise<ArrayBuffer | null> {
+    return this.sources.get(bookHash) ?? null;
+  }
+  async deleteSource(bookHash: string): Promise<void> {
+    this.sources.delete(bookHash);
+    this.deletedSources.push(bookHash);
   }
   async pushBooks(rows: RemoteBook[]): Promise<void> {
     for (const row of rows) this.documents.set(row.bookHash, row);
@@ -269,6 +289,79 @@ describe('sync engine push and pull', () => {
     expect((await repo.isSettingsDirty())).toBe(false);
   });
 
+  it('uploads source files for live non-Markdown documents once and skips notes', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
+    const gateway = new MemoryGateway();
+    const pdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]).buffer;
+    const textBytes = new TextEncoder().encode('Harbor notes for sync.').buffer as ArrayBuffer;
+    const pdf = makeBook('b1', { dirty: true, pdfBytes, sizeBytes: pdfBytes.byteLength });
+    const text = makeBook('t1', {
+      format: 'text',
+      fileName: 'field-notes.txt',
+      contentHash: 'hash-text',
+      pdfBytes: textBytes,
+      sizeBytes: textBytes.byteLength,
+      dirty: true,
+    });
+    const note = makeBook('n1', {
+      format: 'markdown',
+      fileName: 'marginalia.md',
+      contentHash: 'hash-note',
+      hasLocalPdf: false,
+      pdfBytes: new ArrayBuffer(0),
+      dirty: true,
+      content: '# Marginalia',
+    });
+    await putDocumentDetails(pdf, [], []);
+    await putDocumentDetails(text, [], []);
+    await putDocumentDetails(note, [], []);
+
+    const engine = new SyncEngine({ auth, gateway, repository: repo, now: () => 5000 });
+    const result = await engine.syncOnce();
+    expect(result.pushedSources).toBe(2);
+    expect(result.sourceWarnings).toEqual([]);
+    expect(gateway.sources.has('hash-b1')).toBe(true);
+    expect(gateway.sourceTypes.get('hash-b1')).toBe('application/pdf');
+    expect(gateway.sources.has('hash-text')).toBe(true);
+    expect(gateway.sourceTypes.get('hash-text')).toBe('text/plain');
+    expect(new TextDecoder().decode(gateway.sources.get('hash-text')!)).toContain('Harbor');
+    expect(gateway.sources.has('hash-note')).toBe(false);
+    expect(await repo.getUploadedSourceHashes()).toEqual(
+      expect.arrayContaining(['hash-b1', 'hash-text']),
+    );
+
+    // Source uploads are tracked, so clean re-syncs do not re-upload them.
+    const second = await engine.syncOnce();
+    expect(second.pushedSources).toBe(0);
+    expect(gateway.uploadSourceCalls).toBe(2);
+  });
+
+  it('uploads original bytes for an existing clean local document when remote rows predate source sync', async () => {
+    const repo = new IndexedDbSyncRepository();
+    await repo.bindSyncUser('user-a', 'a@example.com');
+    const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
+    const gateway = new MemoryGateway();
+    const bytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]).buffer;
+    const book = makeBook('b1', {
+      dirty: false,
+      pdfBytes: bytes,
+      sizeBytes: bytes.byteLength,
+      hasLocalPdf: true,
+    });
+    await putDocumentDetails(book, [], []);
+
+    const engine = new SyncEngine({ auth, gateway, repository: repo, now: () => 6000 });
+    const result = await engine.syncOnce();
+    expect(result.pushedBooks).toBe(0);
+    expect(result.pushedSources).toBe(1);
+    expect(gateway.sources.has('hash-b1')).toBe(true);
+    expect(gateway.uploadSourceCalls).toBe(1);
+    const second = await engine.syncOnce();
+    expect(second.pushedSources).toBe(0);
+    expect(gateway.uploadSourceCalls).toBe(1);
+  });
+
   it('notifies onSyncComplete after a successful sync and ignores observer failures', async () => {
     const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
     const gateway = new MemoryGateway();
@@ -383,6 +476,8 @@ describe('sync engine push and pull', () => {
     expect(gateway.documents.get('hash-b1')?.deletedAt).toBe(9000);
     expect(gateway.deletedContent).toContain('hash-b1');
     expect(gateway.deletedCovers).toContain('hash-b1');
+    expect(gateway.deletedSources).toContain('hash-b1');
+    expect(gateway.sources.has('hash-b1')).toBe(false);
     expect(gateway.positions.has('hash-b1')).toBe(false);
     expect((await repo.getDirtyBooks())).toHaveLength(0);
   });

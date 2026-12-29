@@ -5,10 +5,12 @@ Goosh is an open-source, local-first knowledge and reading app for **browser
 PDFs (and scanned PDFs via on-device OCR) into reflowed chapters you can read,
 highlight, annotate, and listen to, and it stores first-class Markdown notes
 next to your books — all on your own device. Optional self-hosted Supabase sync
-is available when you want to move reading progress between devices; PDFs and
-notes themselves are never uploaded. Goosh is moving toward a local-first
-knowledge workspace: store documents and notes locally, then search and
-retrieve across them.
+is available when you want to read the same books, notes, and progress on
+another signed-in device: Markdown notes sync inline, and non-Markdown source
+files (PDF, EPUB, DOCX, HTML, text, image) sync through a private per-user
+Storage bucket under RLS. Goosh is moving toward a local-first knowledge
+workspace: store documents and notes locally, then search and retrieve across
+them.
 
 Supported surfaces are browser (web/PWA) and desktop (Tauri 2, macOS + Windows).
 The Flutter Android app and Flutter web preview (`lib/`, `android/`, `test/`,
@@ -28,8 +30,8 @@ built, tested in CI, or documented as supported.
 - **Static docs site:** [`site/`](site/index.html) (plain HTML/CSS, no external
   requests)
 - **Optional cloud sync schema:** [`supabase/`](supabase) migrations, RLS
-  policies, private cover bucket, and hosted-cloud entitlement/billing edge
-  functions
+  policies, private cover and source-file buckets, and hosted-cloud
+  entitlement/billing edge functions
 
 ![Goosh Home on desktop](docs/images/home-wide.png)
 
@@ -212,11 +214,12 @@ the commands in `docs/releasing.md`.
   password sign-in and Profile account management: syncs the personal workspace
   (document metadata, Markdown note content, tags, links, reading progress,
   highlights/bookmarks/positions, collections, versioned index status, covers
-  in a private bucket, and syncable reader/TTS preferences). Original file
-  bytes, extracted text/embeddings, reading queue, narration caches, and API
-  keys stay device-local. Only invited/admin accounts sync (invited accounts
-  sync free); admins manage invite emails in Settings → Profile, and everyone
-  else keeps working locally with an invite-required state.
+  in a private bucket, non-Markdown source files up to 50 MB in a private
+  per-user bucket, and syncable reader/TTS preferences). Extracted
+  text/embeddings, reading queue, narration caches, and API keys stay
+  device-local. Only invited/admin accounts sync (invited accounts sync free);
+  admins manage invite emails in Settings → Profile, and everyone else keeps
+  working locally with an invite-required state.
 - **Goosh Ask (optional RAG search and cited answers; deferred and off in
   current test builds)** on a self-hosted backend: opt individual books in to
   indexing, then
@@ -384,9 +387,14 @@ python3 -m http.server -d site 8000
   Offline downloads require an explicit confirmation before making network
   calls.
 - **Optional sync:** only when you configure a Supabase project and sign in.
-  PDF files are matched by content hash and never uploaded. The Supabase anon
-  key is a public client key; never put a `service_role` key in the web or
-  desktop app.
+  Markdown notes sync inline in the knowledge sync tables. Original
+  non-Markdown source files (PDF, EPUB, DOCX, HTML, text, image; up to 50 MB)
+  are uploaded to the private `book-sources` bucket at
+  `<user_id>/<book_hash>`, isolated per user by RLS (`auth.uid()` folder plus
+  `has_sync_access()`), so another signed-in device can download and extract
+  the same book. Extracted text/embeddings, reading queue, caches, and API keys
+  stay device-local. The Supabase anon key is a public client key; never put a
+  `service_role` key in the web or desktop app.
 - **Optional Ask (RAG):** nothing leaves the device for Ask unless you opt a
   book in. Indexing sends only that book's extracted chunk text (never the PDF,
   highlights, notes, positions, or keys) to the configured AI provider and the

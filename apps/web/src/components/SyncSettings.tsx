@@ -39,15 +39,17 @@ export function SyncSettings() {
         <p className="panel-note">
           Keep reading progress, highlights, document metadata, Markdown notes,
           links, annotations, collections, covers, and preferences in sync
-          across your devices. Original PDF/EPUB/DOCX/image bytes stay on each
-          device and match by content hash.
+          across your devices. Original PDF/EPUB/DOCX/HTML/text/image files are
+          uploaded to your private per-user source-file bucket so another
+          signed-in device can download and read the same book.
         </p>
         <section className="reader-panel-section" aria-labelledby="sync-unconfigured-title">
           <h3 id="sync-unconfigured-title">Sync isn’t configured</h3>
           <p className="muted small">
             Goosh runs fully on this device. Add VITE_SUPABASE_URL and
             VITE_SUPABASE_ANON_KEY at build time to enable optional cloud sync
-            for progress, highlights, metadata, covers, and preferences.
+            for progress, highlights, metadata, covers, source files, and
+            preferences.
           </p>
           <p className="muted small">
             See <code>apps/web/.env.example</code> and{' '}
@@ -82,16 +84,19 @@ export function SyncSettings() {
       <p className="panel-note">
         Keep reading progress, highlights, document metadata, Markdown notes,
         links, annotations, collections, covers, and preferences in sync across
-        your devices. Original PDF/EPUB/DOCX/image bytes stay on each device and
-        match by content hash.
+        your devices. Original PDF/EPUB/DOCX/HTML/text/image files are uploaded
+        to your private per-user source-file bucket so another signed-in device
+        can download and read the same book.
       </p>
       <p className="muted small">
         Synced knowledge includes workspace document metadata, Markdown note
         content, tags, links, bookmarks, highlights, reading positions,
-        collections, and versioned index status. Original file bytes, extracted
-        text and embeddings, the reading queue, narration caches, page
-        thumbnails, and API keys stay on this device. Cloud Graph RAG indexing
-        is a separate explicit per-document opt-in under Ask or Retrieve.
+        collections, and versioned index status. Synced source files are
+        uploaded for non-Markdown documents (up to 50 MB) under your own user
+        folder in the private book-sources bucket. Extracted text, embeddings,
+        the reading queue, narration caches, page thumbnails, and API keys stay
+        on this device. Cloud Graph RAG indexing is a separate explicit
+        per-document opt-in under Ask or Retrieve.
       </p>
       <p className="muted small">
         {sync.hostedCloud

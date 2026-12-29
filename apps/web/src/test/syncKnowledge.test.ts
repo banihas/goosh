@@ -132,6 +132,11 @@ class KnowledgeGateway implements SyncGateway {
     return null;
   }
   async deleteCover() {}
+  async uploadSource() {}
+  async downloadSource() {
+    return null;
+  }
+  async deleteSource() {}
   async pushBooks(rows: RemoteBook[]) {
     this.pushedBooks.push(...structuredClone(rows));
   }

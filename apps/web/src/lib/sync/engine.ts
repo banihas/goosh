@@ -1,4 +1,9 @@
 import type { AppSettings } from '../../types';
+import {
+  MAX_SYNC_SOURCE_BYTES,
+  loadLocalDocumentSource,
+  sourceContentTypeFor,
+} from '../bookSource';
 import type { SyncAuthGateway, SyncGateway } from './gateway';
 import { inviteRequiredMessage } from './entitlement';
 import {
@@ -170,6 +175,33 @@ export class SyncEngine {
       }
     }
 
+    // 1b. Source files for live, non-Markdown documents. Covers existing
+    // metadata-only rows from before source sync as well as new local imports.
+    const sourceCandidates = await repository.getSourceUploadCandidates();
+    const uploadedSourceHashes = new Set(await repository.getUploadedSourceHashes());
+    for (const book of sourceCandidates) {
+      const hash = remoteBookHash(book);
+      if (uploadedSourceHashes.has(hash) && book.dirty !== true) continue;
+      if (book.sizeBytes > MAX_SYNC_SOURCE_BYTES) {
+        result.sourceWarnings.push(
+          `“${book.title}” is larger than the 50 MB cloud-sync limit and its source file was not uploaded.`,
+        );
+        continue;
+      }
+      const bytes = await loadLocalDocumentSource(book);
+      if (!bytes || bytes.byteLength === 0) continue;
+      if (bytes.byteLength > MAX_SYNC_SOURCE_BYTES) {
+        result.sourceWarnings.push(
+          `“${book.title}” is larger than the 50 MB cloud-sync limit and its source file was not uploaded.`,
+        );
+        continue;
+      }
+      await gateway.uploadSource(hash, bytes, sourceContentTypeFor(book));
+      await repository.markSourceUploaded(hash);
+      uploadedSourceHashes.add(hash);
+      result.pushedSources++;
+    }
+
     // 2. Push each group; dirty flags clear only after every successful push.
     const dirtyPositions = await repository.getDirtyReadingPositions();
     const dirtyHighlights = await repository.getDirtyHighlights();
@@ -271,11 +303,13 @@ export class SyncEngine {
       if ((book.deletedAt ?? null) !== null) {
         const hash = remoteBookHash(book);
         await gateway.deleteRemoteBookContent(hash);
+        await gateway.deleteSource(hash);
         try {
           await gateway.deleteCover(hash);
         } catch {
           // Cover deletion is best effort.
         }
+        await repository.unmarkSourceUploaded(hash);
       }
     }
     if (dirtyBooks.length > 0) {
@@ -319,6 +353,7 @@ export class SyncEngine {
       }
       if (remote.deletedAt !== null || applied === 'tombstoned') {
         tombstoned.add(remote.bookHash);
+        await repository.unmarkSourceUploaded(remote.bookHash);
         continue;
       }
       if (applied === 'applied') {
@@ -352,6 +387,7 @@ export class SyncEngine {
         }
         if (applied === 'tombstoned') {
           tombstoned.add(remote.documentHash);
+          await repository.unmarkSourceUploaded(remote.documentHash);
           continue;
         }
         if (applied === 'applied') {

@@ -196,6 +196,8 @@ export interface SyncResult {
   pulledReadingPositions: number;
   pulledHighlights: number;
   downloadedCovers: number;
+  pushedSources: number;
+  sourceWarnings: string[];
   conflicts: number;
   workspaceId: string | null;
   pushedDocuments: number;
@@ -227,6 +229,8 @@ export function emptySyncResult(
     pulledReadingPositions: 0,
     pulledHighlights: 0,
     downloadedCovers: 0,
+    pushedSources: 0,
+    sourceWarnings: [],
     conflicts: 0,
     workspaceId: null,
     pushedDocuments: 0,

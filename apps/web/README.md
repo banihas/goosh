@@ -100,14 +100,19 @@ conflicts. It syncs the user's personal workspace: book/document metadata,
 Markdown note content, tags, links, annotations (highlights, bookmarks,
 reading/listening positions), collections, versioned index status, reading
 progress, PDF cover thumbnails (private `book-covers` bucket at
-`<user_id>/<book_hash>.jpg`), and synced reader/TTS preferences. Original
-PDF/EPUB/DOCX/HTML/image bytes, extracted text/embeddings, narration caches,
-reading queue, and API keys stay device-local. Pull applies notes, links, and
-annotations to local storage and refreshes search/knowledge/retrieval indexes.
-The first account that signs in binds this install; a different account is
-refused until local data is removed. Remote documents without local source
-bytes appear as metadata-only entries (Markdown notes still open from synced
-source) and attach when the same file is imported.
+`<user_id>/<book_hash>.jpg`), original non-Markdown source files up to 50 MB
+(private `book-sources` bucket at `<user_id>/<book_hash>` with per-user RLS and
+`has_sync_access()` gating), and synced reader/TTS preferences. Extracted
+text/embeddings, narration caches, reading queue, and API keys stay
+device-local. Pull applies notes, links, and annotations to local storage and
+refreshes search/knowledge/retrieval indexes. The first account that signs in
+binds this install; a different account is refused until local data is removed.
+Remote documents without local source bytes appear as metadata-only entries
+(Markdown notes still open from synced source). Opening one downloads its
+synced source file, runs the normal format extractor into the existing
+placeholder id (preserving metadata, progress, and highlights), and then opens
+the reader; missing, oversized, or unparseable files show an actionable error
+with retry and import fallbacks instead of an endless loading state.
 
 Settings → Sync & Account handles email-code sign-in (default), optional
 password sign-in with a forgot-password recovery-code flow, cloud-sync access
@@ -155,9 +160,11 @@ community evidence, quota usage, and cited cloud Ask. `CloudIndexPanel` lists
 every document format and Markdown note for explicit per-document cloud
 indexing consent (status, index/retry/remove) and explains that extracted
 text/chunks and Markdown source go to the workspace index and configured AI
-provider while original files are never uploaded. Metadata-only documents show
-a clear unavailable state instead of broken links; offline/unentitled/error
-states fall back to local retrieval. Tests live in
+provider; cloud indexing itself never uploads original files (cloud sync
+separately uploads source files into the private per-user `book-sources`
+bucket). Metadata-only documents show a clear unavailable state instead of
+broken links; offline/unentitled/error states fall back to local retrieval.
+Tests live in
 `src/test/cloudKnowledge.test.ts`, `src/test/cloudKnowledgeUi.test.tsx`, and
 `src/test/syncKnowledge.test.ts`; schema/API/self-host docs are in
 [`docs/cloud-knowledge.md`](../../docs/cloud-knowledge.md).
@@ -300,8 +307,10 @@ provider while offline.
 All fonts, icons, sample PDF, pdf.js worker, OCR assets, and the PWA shell are
 local. The only runtime network requests are user-configured cloud TTS
 (OpenRouter/ElevenLabs), optional Supabase auth/sync/storage, or links the user
-explicitly opens. PDFs, extracted text, annotations, and keys are never uploaded
-unless the user configures the cloud features above.
+explicitly opens. When optional Supabase sync is configured and the user signs
+in, non-Markdown source files (up to 50 MB) are uploaded to the private
+`book-sources` bucket under `<user_id>/` and protected by per-user RLS.
+Extracted text/embeddings, annotations, and API keys stay local.
 
 ## Verification notes / limitations
 
@@ -320,8 +329,11 @@ unless the user configures the cloud features above.
   unavailable the app shows a clear "Not configured" state.
 - OCR recognition accuracy for handwriting, rotated, or complex multi-column
   scans is limited; OCR books contain text chapters only (no extracted figures).
-- Remote metadata-only books require importing the same PDF on the device to
-  attach content; annotations and progress preserved locally are retained.
+- Synced metadata-only books hydrate by downloading their source file from the
+  private `book-sources` bucket for both PDF and non-PDF formats (for example
+  text, EPUB, HTML, DOCX, and images). Files uploaded before source-file sync
+  existed, or larger than 50 MB, show an actionable error with an import
+  fallback; annotations and progress preserved locally are retained.
 
 ## Self-hosting and license
 

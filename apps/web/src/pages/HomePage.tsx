@@ -44,9 +44,7 @@ function ChapterRow({
   const isCurrent = activeChapterId === chapter.id;
   const remaining = chapterRemainingMinutes(chapter, details, book.id);
   const minutes = chapterReadingMinutes(chapter);
-  const href = metadataOnly
-    ? '/import'
-    : `/reader/${book.id}?chapter=${encodeURIComponent(chapter.id)}`;
+  const href = `/reader/${book.id}?chapter=${encodeURIComponent(chapter.id)}`;
   const canListen = narration.configured && !metadataOnly;
 
   const listen = () => {
@@ -58,19 +56,19 @@ function ChapterRow({
   const actions: MenuAction[] = [
     {
       key: 'read',
-      label: metadataOnly ? 'Import PDF to read on this device' : 'Read chapter',
+      label: metadataOnly ? 'Download & read chapter' : 'Read chapter',
       icon: 'book-open',
       onSelect: () => navigate(href),
     },
     {
       key: 'listen',
       label: metadataOnly
-        ? 'Import PDF to listen'
+        ? 'Download & open to listen'
         : playingThis
           ? 'Pause listening'
           : 'Listen from this chapter',
       icon: 'headphones',
-      onSelect: listen,
+      onSelect: metadataOnly ? () => navigate(href) : listen,
     },
   ];
 
@@ -129,7 +127,7 @@ function ChapterRow({
           }
           title={
             metadataOnly
-              ? 'Import this document on this device to listen.'
+              ? 'Open this document to download it before listening.'
               : narration.configured
                 ? undefined
                 : narration.statusMessage
@@ -479,12 +477,12 @@ export function HomePage() {
           ) : null}
           <div className="hero-actions">
             <Link
-              to={metadataOnly ? '/import' : `/reader/${currentBook.id}`}
+              to={`/reader/${currentBook.id}`}
               className="btn btn-primary"
             >
-              <Icon name={metadataOnly ? 'upload' : 'book-open'} size={18} />
+              <Icon name="book-open" size={18} />
               {metadataOnly
-                ? 'Import PDF'
+                ? 'Download & read'
                 : percent > 0
                   ? 'Resume reading'
                   : 'Start reading'}
@@ -495,7 +493,7 @@ export function HomePage() {
               disabled={!narration.configured || metadataOnly}
               title={
                 metadataOnly
-                  ? 'Import this document on this device to listen.'
+                  ? 'Open this document to download it before listening.'
                   : narration.configured
                     ? undefined
                     : narration.statusMessage
@@ -535,7 +533,7 @@ export function HomePage() {
               </p>
             </div>
             <Link
-              to={metadataOnly ? '/import' : `/reader/${currentBook.id}`}
+              to={`/reader/${currentBook.id}`}
               className="section-link"
             >
               Open reader

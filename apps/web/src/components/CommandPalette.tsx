@@ -404,14 +404,6 @@ export function CommandPalette({
               navigate(`/note/${book.id}`);
               return;
             }
-            if (book.hasLocalPdf === false) {
-              toast(
-                'This document isn’t stored on this device yet. Import it from Library.',
-                { tone: 'error' },
-              );
-              navigate('/import');
-              return;
-            }
             navigate(`/reader/${book.id}`);
           },
         });

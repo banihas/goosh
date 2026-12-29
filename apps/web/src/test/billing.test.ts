@@ -755,6 +755,16 @@ describe('account deletion handler', () => {
         handle: () => ({ status: 200, body: [] }),
       },
       {
+        match: '/storage/v1/object/list/book-sources',
+        method: 'POST',
+        handle: () => ({ status: 200, body: [{ name: 'hash-1' }, { name: 'hash-2' }] }),
+      },
+      {
+        match: '/storage/v1/object/book-sources',
+        method: 'DELETE',
+        handle: () => ({ status: 200, body: [] }),
+      },
+      {
         match: `/auth/v1/admin/users/${USER.id}`,
         method: 'DELETE',
         handle: () => ({ status: 204 }),
@@ -775,6 +785,15 @@ describe('account deletion handler', () => {
     const remove = mock.calls.find((call) => call.method === 'DELETE' && call.url.includes('/storage/v1/object/book-covers'));
     expect(remove?.body).toEqual({
       prefixes: [`${USER.id}/hash-1.jpg`, `${USER.id}/hash-2.jpg`],
+    });
+    const listSources = mock.calls.find((call) => call.url.includes('/storage/v1/object/list/book-sources'));
+    expect(listSources?.body).toMatchObject({ prefix: `${USER.id}/` });
+    const removeSources = mock.calls.find(
+      (call) =>
+        call.method === 'DELETE' && call.url.includes('/storage/v1/object/book-sources'),
+    );
+    expect(removeSources?.body).toEqual({
+      prefixes: [`${USER.id}/hash-1`, `${USER.id}/hash-2`],
     });
     const adminDelete = mock.calls.find((call) => call.url.includes('/auth/v1/admin/users/'));
     expect(adminDelete?.method).toBe('DELETE');
