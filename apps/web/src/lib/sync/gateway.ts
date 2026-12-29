@@ -5,7 +5,7 @@ import {
   keychainGet,
   keychainSet,
 } from '../platform';
-import { getSupabaseConfig } from './config';
+import { getSupabaseConfig, type SupabaseRuntimeConfig } from './config';
 import { parseEntitlement, type EntitlementSummary } from './entitlement';
 import {
   SyncAuthException,
@@ -24,12 +24,42 @@ import {
   type SyncUser,
 } from './models';
 
+export interface SyncInvite {
+  email: string;
+  createdAt: string | null;
+}
+
+export interface SyncInviteAdminState {
+  admins: string[];
+  invites: SyncInvite[];
+}
+
+export interface EmailChangeStep {
+  pending: boolean;
+  user: SyncUser | null;
+}
+
 export interface SyncAuthGateway {
   configured: boolean;
   currentUser(): Promise<SyncUser | null>;
   authStateChanges(listener: (user: SyncUser | null) => void): () => void;
   sendOtp(email: string): Promise<void>;
   verifyOtp(email: string, code: string): Promise<SyncUser>;
+  signInWithPassword(email: string, password: string): Promise<SyncUser>;
+  requestPasswordReset(email: string): Promise<void>;
+  completePasswordReset(
+    email: string,
+    code: string,
+    newPassword: string,
+  ): Promise<SyncUser>;
+  updatePassword(newPassword: string): Promise<void>;
+  changeEmail(newEmail: string): Promise<EmailChangeStep>;
+  confirmEmailChange(newEmail: string, code: string): Promise<EmailChangeStep>;
+  getDisplayName(): Promise<string>;
+  updateDisplayName(displayName: string): Promise<string>;
+  listSyncInvites(): Promise<SyncInviteAdminState>;
+  addSyncInvite(email: string): Promise<SyncInvite>;
+  revokeSyncInvite(email: string): Promise<void>;
   signOut(): Promise<void>;
   getEntitlement(): Promise<EntitlementSummary | null>;
   createCheckout(
@@ -136,21 +166,33 @@ function mapAuthError(error: unknown, verify: boolean): string {
     : 'Could not send a sign-in code. Check the email address and try again.';
 }
 
+export interface SupabaseAuthGatewayDeps {
+  getClient?: () => SupabaseClient | null;
+  config?: SupabaseRuntimeConfig;
+  fetchImpl?: typeof fetch;
+}
+
 export class SupabaseAuthGateway implements SyncAuthGateway {
   readonly configured: boolean;
+  private readonly getClientImpl: () => SupabaseClient | null;
+  private readonly config: SupabaseRuntimeConfig;
+  private readonly fetchImpl: typeof fetch | undefined;
 
-  constructor() {
-    this.configured = getSupabaseConfig().configured;
+  constructor(deps: SupabaseAuthGatewayDeps = {}) {
+    this.getClientImpl = deps.getClient ?? getSupabaseClient;
+    this.config = deps.config ?? getSupabaseConfig();
+    this.fetchImpl = deps.fetchImpl;
+    this.configured = this.config.configured;
   }
 
   private requireClient(): SupabaseClient {
-    const client = getSupabaseClient();
+    const client = this.getClientImpl();
     if (!client) throw new SyncAuthException('Supabase sync is not configured.');
     return client;
   }
 
   async currentUser(): Promise<SyncUser | null> {
-    const client = getSupabaseClient();
+    const client = this.getClientImpl();
     if (!client) return null;
     try {
       const { data } = await client.auth.getSession();
@@ -161,7 +203,7 @@ export class SupabaseAuthGateway implements SyncAuthGateway {
   }
 
   authStateChanges(listener: (user: SyncUser | null) => void): () => void {
-    const client = getSupabaseClient();
+    const client = this.getClientImpl();
     if (!client) return () => undefined;
     const { data } = client.auth.onAuthStateChange((_event, session) => {
       listener(toSyncUser(session?.user ?? null));
@@ -206,8 +248,193 @@ export class SupabaseAuthGateway implements SyncAuthGateway {
     }
   }
 
+  async signInWithPassword(email: string, password: string): Promise<SyncUser> {
+    const client = this.requireClient();
+    try {
+      const { data, error } = await client.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) throw new SyncAuthException(mapPasswordSignInError(error));
+      const user = toSyncUser(data.user);
+      if (!user) {
+        throw new SyncAuthException(
+          'Could not sign in. Check your connection and try again.',
+        );
+      }
+      return user;
+    } catch (error) {
+      if (error instanceof SyncAuthException) throw error;
+      throw new SyncAuthException(
+        'Could not sign in. Check your connection and try again.',
+      );
+    }
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    const client = this.requireClient();
+    try {
+      const { error } = await client.auth.resetPasswordForEmail(email);
+      if (error) throw new SyncAuthException(mapPasswordResetError(error));
+    } catch (error) {
+      if (error instanceof SyncAuthException) throw error;
+      throw new SyncAuthException(
+        'Could not send a password reset code. Check your connection and try again.',
+      );
+    }
+  }
+
+  async completePasswordReset(
+    email: string,
+    code: string,
+    newPassword: string,
+  ): Promise<SyncUser> {
+    const client = this.requireClient();
+    try {
+      const { data, error } = await client.auth.verifyOtp({
+        email,
+        token: code,
+        type: 'recovery',
+      });
+      if (error) throw new SyncAuthException(mapRecoveryCodeError(error));
+      const user = toSyncUser(data.user);
+      if (!user) {
+        throw new SyncAuthException(
+          'That recovery code is invalid or has expired. Request a new code and try again.',
+        );
+      }
+      const { error: updateError } = await client.auth.updateUser({
+        password: newPassword,
+      });
+      if (updateError) {
+        throw new SyncAuthException(mapPasswordUpdateError(updateError));
+      }
+      return user;
+    } catch (error) {
+      if (error instanceof SyncAuthException) throw error;
+      throw new SyncAuthException(
+        'Could not reset your password. Check your connection and try again.',
+      );
+    }
+  }
+
+  async updatePassword(newPassword: string): Promise<void> {
+    const client = this.requireClient();
+    try {
+      const { error } = await client.auth.updateUser({ password: newPassword });
+      if (error) throw new SyncAuthException(mapPasswordUpdateError(error));
+    } catch (error) {
+      if (error instanceof SyncAuthException) throw error;
+      throw new SyncAuthException(
+        'Could not update your password. Check your connection and try again.',
+      );
+    }
+  }
+
+  async changeEmail(newEmail: string): Promise<EmailChangeStep> {
+    const client = this.requireClient();
+    try {
+      const { data, error } = await client.auth.updateUser({ email: newEmail });
+      if (error) throw new SyncAuthException(mapEmailChangeError(error));
+      const user = toSyncUser(data.user);
+      const applied =
+        user !== null && user.email.toLowerCase() === newEmail.toLowerCase();
+      return { pending: !applied, user: applied ? user : null };
+    } catch (error) {
+      if (error instanceof SyncAuthException) throw error;
+      throw new SyncAuthException(
+        'Could not change your email. Check your connection and try again.',
+      );
+    }
+  }
+
+  async confirmEmailChange(
+    newEmail: string,
+    code: string,
+  ): Promise<EmailChangeStep> {
+    const client = this.requireClient();
+    try {
+      const { data, error } = await client.auth.verifyOtp({
+        email: newEmail,
+        token: code,
+        type: 'email_change',
+      });
+      if (error) throw new SyncAuthException(mapEmailChangeConfirmError(error));
+      const user = toSyncUser(data.user);
+      // With Secure Email Change enabled, the first accepted code returns no
+      // user/session and Supabase expects a second code from the other inbox.
+      return user
+        ? { pending: false, user }
+        : { pending: true, user: null };
+    } catch (error) {
+      if (error instanceof SyncAuthException) throw error;
+      throw new SyncAuthException(
+        'Could not confirm your email change. Check your connection and try again.',
+      );
+    }
+  }
+
+  async getDisplayName(): Promise<string> {
+    const client = this.getClientImpl();
+    if (!client) return '';
+    const user = await this.currentUser();
+    if (!user) return '';
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('display_name')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (error) throw error;
+      const record = asRecord(data);
+      return record && typeof record.display_name === 'string'
+        ? record.display_name
+        : '';
+    } catch {
+      throw new SyncException('Could not load your profile. Try again.');
+    }
+  }
+
+  async updateDisplayName(displayName: string): Promise<string> {
+    const data = await this.invokeFunction('profile-update', { displayName });
+    const name = asString(data.displayName);
+    if (!name) {
+      throw new SyncException('Goosh Cloud returned an unexpected response. Try again.');
+    }
+    return name;
+  }
+
+  async listSyncInvites(): Promise<SyncInviteAdminState> {
+    const data = await this.invokeFunction('sync-invite-list', {});
+    const admins = (Array.isArray(data.admins) ? data.admins : [])
+      .filter((item): item is string => typeof item === 'string')
+      .map((email) => email.toLowerCase());
+    const invites = (Array.isArray(data.invites) ? data.invites : [])
+      .map((item) => {
+        const record = asRecord(item);
+        const email = asString(record?.email).toLowerCase();
+        if (!email) return null;
+        const createdAt = asString(record?.createdAt);
+        return { email, createdAt: createdAt || null };
+      })
+      .filter((item): item is SyncInvite => item !== null);
+    return { admins, invites };
+  }
+
+  async addSyncInvite(email: string): Promise<SyncInvite> {
+    const data = await this.invokeFunction('sync-invite-add', { email });
+    const record = asRecord(data.invite);
+    const saved = asString(record?.email).toLowerCase() || email;
+    const createdAt = asString(record?.createdAt);
+    return { email: saved, createdAt: createdAt || null };
+  }
+
+  async revokeSyncInvite(email: string): Promise<void> {
+    await this.invokeFunction('sync-invite-revoke', { email });
+  }
+
   async signOut(): Promise<void> {
-    const client = getSupabaseClient();
+    const client = this.getClientImpl();
     if (!client) return;
     try {
       await client.auth.signOut();
@@ -217,7 +444,7 @@ export class SupabaseAuthGateway implements SyncAuthGateway {
   }
 
   async getEntitlement(): Promise<EntitlementSummary | null> {
-    const client = getSupabaseClient();
+    const client = this.getClientImpl();
     if (!client) return null;
     const { data, error } = await client.rpc('get_my_entitlement');
     if (error) {
@@ -275,6 +502,175 @@ export class SupabaseAuthGateway implements SyncAuthGateway {
         'Could not delete your account. Check your connection and try again.',
       );
     }
+  }
+
+  private async invokeFunction(
+    functionName: string,
+    body: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (!this.config.configured) {
+      throw new SyncException('Supabase sync is not configured.');
+    }
+    const client = this.getClientImpl();
+    if (!client) {
+      throw new SyncException('Supabase sync is not configured.');
+    }
+    let token = '';
+    try {
+      const { data } = await client.auth.getSession();
+      token = data.session?.access_token ?? '';
+    } catch {
+      token = '';
+    }
+    if (!token) {
+      throw new SyncAuthException('Sign in to manage your Goosh account.');
+    }
+    const fetchImpl = this.fetchImpl ?? fetch;
+    let response: Response;
+    try {
+      response = await fetchImpl(`${this.config.url}/functions/v1/${functionName}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          apikey: this.config.anonKey,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new SyncException(
+        'Could not reach Goosh Cloud. Check your connection and try again.',
+      );
+    }
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = asRecord(await response.json());
+    } catch {
+      parsed = null;
+    }
+    if (!response.ok) {
+      const code = asString(parsed?.error).trim().toLowerCase();
+      throw new SyncException(syncFunctionErrorMessage(response.status, code));
+    }
+    if (!parsed) {
+      throw new SyncException('Goosh Cloud returned an unexpected response. Try again.');
+    }
+    return parsed;
+  }
+}
+
+function mapPasswordSignInError(error: unknown): string {
+  const map = asRecord(error) ?? {};
+  const status = typeof map.status === 'number' ? map.status : Number(map.status ?? 0);
+  const code = String(map.code ?? '').toLowerCase();
+  if (status === 429 || code.includes('rate')) {
+    return 'Too many attempts. Wait a moment and try again.';
+  }
+  if (code === 'email_not_confirmed') {
+    return 'Confirm your email address before signing in.';
+  }
+  if (code === 'invalid_credentials' || status === 400) {
+    return 'Incorrect email or password. Try again or use an email sign-in code.';
+  }
+  return 'Could not sign in. Check your connection and try again.';
+}
+
+function mapPasswordResetError(error: unknown): string {
+  const map = asRecord(error) ?? {};
+  const status = typeof map.status === 'number' ? map.status : Number(map.status ?? 0);
+  const code = String(map.code ?? '').toLowerCase();
+  if (status === 429 || code.includes('rate')) {
+    return 'Too many requests. Wait a moment and try again.';
+  }
+  if (code === 'user_not_found' || status === 404) {
+    return 'If that email has a Goosh account, a reset code is on its way.';
+  }
+  return 'Could not send a password reset code. Check your connection and try again.';
+}
+
+function mapRecoveryCodeError(error: unknown): string {
+  const map = asRecord(error) ?? {};
+  const status = typeof map.status === 'number' ? map.status : Number(map.status ?? 0);
+  const code = String(map.code ?? '').toLowerCase();
+  if (status === 429 || code.includes('rate')) {
+    return 'Too many attempts. Wait a moment and try again.';
+  }
+  return 'That recovery code is invalid or has expired. Request a new code and try again.';
+}
+
+function mapPasswordUpdateError(error: unknown): string {
+  const map = asRecord(error) ?? {};
+  const status = typeof map.status === 'number' ? map.status : Number(map.status ?? 0);
+  const code = String(map.code ?? '').toLowerCase();
+  if (status === 429 || code.includes('rate')) {
+    return 'Too many attempts. Wait a moment and try again.';
+  }
+  if (code === 'weak_password') {
+    return 'Choose a stronger password with at least 8 characters.';
+  }
+  if (code === 'same_password') {
+    return 'Choose a password different from your current password.';
+  }
+  if (code === 'reauthentication_needed') {
+    return 'For security, sign in again before changing your password.';
+  }
+  return 'Could not update your password. Check your connection and try again.';
+}
+
+function mapEmailChangeError(error: unknown): string {
+  const map = asRecord(error) ?? {};
+  const status = typeof map.status === 'number' ? map.status : Number(map.status ?? 0);
+  const code = String(map.code ?? '').toLowerCase();
+  if (status === 429 || code.includes('rate')) {
+    return 'Too many attempts. Wait a moment and try again.';
+  }
+  if (code === 'email_exists' || code === 'email_conflict') {
+    return 'That email address is already in use.';
+  }
+  if (code === 'email_address_invalid' || code === 'validation_failed') {
+    return 'Enter a valid email address.';
+  }
+  return 'Could not change your email. Check your connection and try again.';
+}
+
+function mapEmailChangeConfirmError(error: unknown): string {
+  const map = asRecord(error) ?? {};
+  const status = typeof map.status === 'number' ? map.status : Number(map.status ?? 0);
+  const code = String(map.code ?? '').toLowerCase();
+  if (status === 429 || code.includes('rate')) {
+    return 'Too many attempts. Wait a moment and try again.';
+  }
+  return 'That confirmation code is invalid or has expired. Request a new code and try again.';
+}
+
+function syncFunctionErrorMessage(status: number, code: string): string {
+  switch (code) {
+    case 'unauthorized':
+      return 'Sign in to manage your Goosh account.';
+    case 'admin_required':
+      return 'Only cloud-sync admins can manage invites.';
+    case 'invalid_email':
+      return 'Enter a valid email address.';
+    case 'admin_protected':
+      return 'That email is protected as the cloud-sync admin and can’t be removed here.';
+    case 'last_sync_admin':
+      return 'Cloud sync needs at least one admin account.';
+    case 'invite_not_found':
+      return 'That invite is no longer active. Refresh and try again.';
+    case 'invalid_display_name':
+      return 'Use 1–60 characters for your display name.';
+    case 'payload_too_large':
+      return 'That request was too large. Try again with shorter text.';
+    case 'rate_limited':
+      return 'Too many requests. Wait a moment and try again.';
+    case 'invalid_payload':
+      return 'That request was invalid. Refresh and try again.';
+    default:
+      if (status === 401) return 'Sign in to manage your Goosh account.';
+      if (status === 403) return 'Only cloud-sync admins can manage invites.';
+      if (status === 429) return 'Too many requests. Wait a moment and try again.';
+      return 'Goosh Cloud couldn’t complete that request. Try again in a moment.';
   }
 }
 

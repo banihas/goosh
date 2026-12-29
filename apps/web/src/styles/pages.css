@@ -4118,3 +4118,29 @@ a.progress-row:focus-visible {
     transition: none;
   }
 }
+
+/* ---------- Profile & account ---------- */
+.profile-settings .password-reset-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.profile-settings .password-reset-form h4 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.sync-auth-tabs {
+  margin-bottom: 4px;
+}
+
+.sync-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}

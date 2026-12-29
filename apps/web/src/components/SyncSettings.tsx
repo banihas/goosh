@@ -4,7 +4,10 @@ import { useAppStore } from '../state/store';
 import {
   entitlementStatusLine,
   planLabel,
+  syncAccessDescription,
+  syncAccessLabel,
 } from '../lib/sync/entitlement';
+import { PasswordResetForm } from './PasswordResetForm';
 
 function formatLastSynced(timestamp: number | null): string {
   if (!timestamp) return 'Never';
@@ -19,12 +22,16 @@ export function SyncSettings() {
   const resendSyncCode = useAppStore((s) => s.resendSyncCode);
   const resetSyncSignIn = useAppStore((s) => s.resetSyncSignIn);
   const verifySyncCode = useAppStore((s) => s.verifySyncCode);
+  const signInWithSyncPassword = useAppStore((s) => s.signInWithSyncPassword);
   const signOutSync = useAppStore((s) => s.signOutSync);
   const syncNow = useAppStore((s) => s.syncNow);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'code' | 'password' | 'reset'>('code');
 
   const busy = sync.sendingCode || sync.verifying || sync.syncing;
+  const passwordBusy = sync.authBusy !== null;
 
   if (!sync.configured) {
     return (
@@ -60,6 +67,10 @@ export function SyncSettings() {
     event.preventDefault();
     void verifySyncCode(code);
   };
+  const submitPassword = (event: FormEvent) => {
+    event.preventDefault();
+    void signInWithSyncPassword(email, password);
+  };
 
   const conflictText =
     sync.lastConflictCount > 0
@@ -84,10 +95,9 @@ export function SyncSettings() {
       </p>
       <p className="muted small">
         {sync.hostedCloud
-          ? 'This build uses Goosh hosted cloud. Plans and billing live under Account & Billing.'
-          : 'This build uses self-hosted Supabase sync — free, with no billing account.'}{' '}
-        Local use and self-hosted sync are always free; see{' '}
-        <code>docs/self-hosting.md</code>.
+          ? 'This build uses Goosh hosted cloud. Plans and billing live under Account & Billing; invited accounts sync free.'
+          : 'Cloud sync on this backend is invite-only. Invited accounts sync free; local use is always free.'}{' '}
+        See <code>docs/self-hosting.md</code>.
       </p>
 
       {sync.offline ? (
@@ -142,14 +152,43 @@ export function SyncSettings() {
       ) : sync.signedIn ? (
         <section className="reader-panel-section" aria-labelledby="sync-account-title">
           <h3 id="sync-account-title">Signed in</h3>
-          {sync.hostedCloud && sync.entitlement ? (
+          {sync.entitlementLoading && !sync.entitlement ? (
+            <p className="muted small" role="status">
+              Checking cloud sync access…
+            </p>
+          ) : sync.entitlement ? (
+            sync.entitlement.syncEnabled ? (
+              <div className="sync-banner" role="status">
+                <span>
+                  <strong>{syncAccessLabel(sync.entitlement)}</strong> ·{' '}
+                  {syncAccessDescription(sync.entitlement, sync.email)}
+                </span>
+              </div>
+            ) : (
+              <div className="sync-banner sync-error" role="alert">
+                <span>
+                  {syncAccessDescription(sync.entitlement, sync.email)}
+                </span>
+                {sync.hostedCloud ? (
+                  <Link
+                    className="btn btn-primary btn-sm"
+                    to="/settings?section=account"
+                  >
+                    See plans
+                  </Link>
+                ) : null}
+              </div>
+            )
+          ) : null}
+          {sync.hostedCloud &&
+          sync.entitlement &&
+          sync.entitlement.tier !== 'free' ? (
             <div className="sync-banner" role="status">
               <span>
                 <strong>{planLabel(sync.entitlement)}</strong> ·{' '}
                 {entitlementStatusLine(sync.entitlement)}
               </span>
-              {!sync.entitlement.syncEnabled &&
-              sync.entitlement.tier !== 'free' ? (
+              {!sync.entitlement.syncEnabled ? (
                 <Link
                   className="btn btn-primary btn-sm"
                   to="/settings?section=account"
@@ -161,11 +200,12 @@ export function SyncSettings() {
           ) : null}
           {sync.hostedCloud &&
           sync.entitlement &&
-          sync.entitlement.tier === 'free' ? (
+          sync.entitlement.tier === 'free' &&
+          !sync.entitlement.syncEnabled ? (
             <div className="sync-banner" role="status">
               <span>
-                Hosted sync isn’t active on this free account. Local use stays
-                free.
+                Hosted sync isn’t active on this account. Local use stays free;
+                invited accounts sync free.
               </span>
               <Link
                 className="btn btn-primary btn-sm"
@@ -228,7 +268,7 @@ export function SyncSettings() {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={busy}
+              disabled={busy || sync.entitlement?.syncEnabled === false}
               onClick={() => void syncNow()}
             >
               {sync.syncing ? 'Syncing…' : 'Sync now'}
@@ -243,10 +283,18 @@ export function SyncSettings() {
             </button>
             <Link
               className="btn btn-ghost btn-sm"
-              to="/settings?section=account"
+              to="/settings?section=profile"
             >
-              Account &amp; billing
+              Profile &amp; account
             </Link>
+            {sync.hostedCloud ? (
+              <Link
+                className="btn btn-ghost btn-sm"
+                to="/settings?section=account"
+              >
+                Account &amp; billing
+              </Link>
+            ) : null}
           </div>
           {sync.syncing ? (
             <p className="muted small" role="status">
@@ -256,36 +304,147 @@ export function SyncSettings() {
         </section>
       ) : !sync.codeSent ? (
         <section className="reader-panel-section" aria-labelledby="sync-email-title">
-          <h3 id="sync-email-title">Sign in with email</h3>
-          <p className="muted small">
-            We’ll email you a one-time code to verify this device.
-          </p>
-          <form className="modal-form" onSubmit={submitEmail}>
-            <label className="field-label">
-              Email address
-              <span className="field">
-                <input
-                  data-autofocus
-                  type="email"
-                  name="sync-email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  required
-                />
-              </span>
-            </label>
-            <div className="settings-inline">
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={sync.sendingCode || sync.verifying}
-              >
-                {sync.sendingCode ? 'Sending…' : 'Send sign-in code'}
-              </button>
-            </div>
-          </form>
+          <h3 id="sync-email-title">Sign in to cloud sync</h3>
+          <div
+            className="settings-inline sync-auth-tabs"
+            role="tablist"
+            aria-label="Sign-in method"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === 'code'}
+              className={`btn btn-sm ${authMode === 'code' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setAuthMode('code')}
+            >
+              Email code
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === 'password'}
+              className={`btn btn-sm ${authMode === 'password' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setAuthMode('password')}
+            >
+              Password
+            </button>
+          </div>
+
+          {authMode === 'code' ? (
+            <>
+              <p className="muted small">
+                We’ll email you a one-time code to verify this device. This is
+                the default sign-in method.
+              </p>
+              <form className="modal-form" onSubmit={submitEmail}>
+                <label className="field-label">
+                  Email address
+                  <span className="field">
+                    <input
+                      data-autofocus
+                      type="email"
+                      name="sync-email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      required
+                    />
+                  </span>
+                </label>
+                <div className="settings-inline">
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={sync.sendingCode || sync.verifying}
+                  >
+                    {sync.sendingCode ? 'Sending…' : 'Send sign-in code'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setAuthMode('password')}
+                  >
+                    Use password instead
+                  </button>
+                </div>
+              </form>
+            </>
+          ) : null}
+
+          {authMode === 'password' ? (
+            <>
+              <p className="muted small">
+                Sign in with the password set for your account. Email-code-only
+                accounts can set a password in Settings → Profile or use an
+                email code.
+              </p>
+              <form className="modal-form" onSubmit={submitPassword}>
+                <label className="field-label">
+                  Email address
+                  <span className="field">
+                    <input
+                      data-autofocus
+                      type="email"
+                      name="sync-password-email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      required
+                    />
+                  </span>
+                </label>
+                <label className="field-label">
+                  Password
+                  <span className="field">
+                    <input
+                      type="password"
+                      name="sync-password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      autoComplete="current-password"
+                      required
+                    />
+                  </span>
+                </label>
+                <div className="settings-inline">
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={passwordBusy}
+                  >
+                    {sync.authBusy === 'password'
+                      ? 'Signing in…'
+                      : 'Sign in with password'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={passwordBusy}
+                    onClick={() => setAuthMode('reset')}
+                  >
+                    Forgot password?
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setAuthMode('code')}
+                  >
+                    Use email code instead
+                  </button>
+                </div>
+              </form>
+            </>
+          ) : null}
+
+          {authMode === 'reset' ? (
+            <PasswordResetForm
+              defaultEmail={email}
+              showMessages={false}
+              onCancel={() => setAuthMode('password')}
+            />
+          ) : null}
         </section>
       ) : (
         <section className="reader-panel-section" aria-labelledby="sync-code-title">
@@ -334,17 +493,30 @@ export function SyncSettings() {
               >
                 Use a different email
               </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => {
+                  setCode('');
+                  resetSyncSignIn();
+                  setAuthMode('password');
+                }}
+              >
+                Use password
+              </button>
             </div>
           </form>
         </section>
       )}
 
       <p className="muted small">
-        Sign-in uses an email one-time code. This install stays linked to the
-        first account that signs in; signing out keeps your local documents and
-        progress. Removing local app data is required to use a different
-        account. Local use and self-hosted sync stay free — see{' '}
-        <code>docs/self-hosting.md</code>.
+        Sign-in supports an email one-time code (default) or an optional
+        password; “Forgot password?” emails a recovery code you verify in
+        Goosh. This install stays linked to the first account that signs in;
+        signing out keeps your local documents and progress. Removing local app
+        data is required to use a different account. Cloud sync is invite-only;
+        local use stays free — see <code>docs/self-hosting.md</code>.
       </p>
     </div>
   );

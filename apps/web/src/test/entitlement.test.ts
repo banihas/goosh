@@ -5,6 +5,8 @@ import {
   parseEntitlement,
   planLabel,
   selfHostedEntitlement,
+  syncAccessDescription,
+  syncAccessLabel,
   syncPausedMessage,
 } from '../lib/sync/entitlement';
 import { resolveSupabaseConfig, supabaseEnvExample } from '../lib/sync/config';
@@ -31,6 +33,9 @@ describe('entitlement parsing and display', () => {
       status: 'active',
       syncEnabled: true,
       askEnabled: false,
+      inviteRequired: false,
+      isAdmin: false,
+      syncAccess: 'active',
       currentPeriodEnd: Date.parse('2027-01-21T12:00:00.000Z'),
       graceUntil: null,
       canceledAt: null,
@@ -76,6 +81,53 @@ describe('entitlement parsing and display', () => {
     });
     expect(selfHosted.syncEnabled).toBe(true);
     expect(planLabel(selfHosted)).toBe('Self-hosted sync (free)');
+
+    const invited = parseEntitlement({
+      hosted: false,
+      tier: 'free',
+      status: 'active',
+      sync_enabled: true,
+      invite_required: false,
+      is_admin: false,
+      sync_access: 'active',
+      ask_enabled: false,
+    });
+    expect(invited).toMatchObject({
+      syncEnabled: true,
+      inviteRequired: false,
+      isAdmin: false,
+      syncAccess: 'active',
+    });
+    const inviteRequired = parseEntitlement({
+      hosted: false,
+      tier: 'free',
+      status: 'active',
+      sync_enabled: false,
+      invite_required: true,
+      is_admin: false,
+      sync_access: 'invite_required',
+      ask_enabled: false,
+    });
+    expect(inviteRequired).toMatchObject({
+      syncEnabled: false,
+      inviteRequired: true,
+      syncAccess: 'invite_required',
+    });
+    expect(entitlementStatusLine(inviteRequired)).toContain('invite');
+    expect(syncPausedMessage(inviteRequired)).toContain('invite-only');
+    expect(syncAccessLabel(inviteRequired)).toBe('Invite required');
+    const admin = parseEntitlement({
+      hosted: false,
+      sync_enabled: true,
+      invite_required: false,
+      is_admin: true,
+      sync_access: 'active',
+    });
+    expect(syncAccessLabel(admin)).toContain('Admin');
+    expect(syncAccessDescription(admin, 'admin@example.com')).toContain('admin');
+    expect(syncAccessDescription(inviteRequired, 'reader@example.com')).toContain(
+      'invite-only',
+    );
 
     expect(selfHostedEntitlement()).toMatchObject({
       hosted: false,

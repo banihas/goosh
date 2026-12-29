@@ -35,6 +35,10 @@ insert into auth.users (id, email) values
   ('e0000005-0000-4000-8000-000000000005', 'erin-pub@example.com'),
   ('f0000006-0000-4000-8000-000000000006', 'frank-pub@example.com');
 
+-- Invite Alice and Bob for the self-hosted publication metadata checks.
+insert into public.sync_invites (email)
+values ('alice-pub@example.com'), ('bob-pub@example.com');
+
 select id as alice_ws from public.workspaces
  where owner_id = 'a0000001-0000-4000-8000-000000000001' \gset
 select id as bob_ws from public.workspaces
@@ -628,6 +632,11 @@ $$;
 -- Hosted entitlements (hosted_mode = true)
 -- ---------------------------------------------------------------------------
 
+-- Remove the self-hosted invites before hosted tests so Alice's active Sync
+-- entitlement and Bob's uninvited free state are exercised independently of
+-- the invite allowlist.
+delete from public.sync_invites
+ where email in ('alice-pub@example.com', 'bob-pub@example.com');
 update public.billing_settings set hosted_mode = true where id = true;
 
 -- Entitlement fixtures: Alice sync active, Carol ask trialing, Dave sync

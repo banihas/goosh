@@ -8,6 +8,42 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Invite-only cloud sync:** server-enforced email allowlist and admin concept
+  (`sync_invites`, `sync_admins`, seeded `nodeautomate@gmail.com` admin) so
+  only invited/admin accounts sync library and reading data (metadata, progress,
+  highlights, notes, collections, preferences, covers). Invited accounts sync
+  free; hosted paid Sync/Ask access is preserved where `hosted_mode = true`.
+  Uninvited accounts stay local with an **Invite required** state.
+- **Admin invite panel:** Settings → Profile shows list/add/revoke invite
+  emails for admins via service-role-only `sync_admin_*` RPCs and
+  `sync-invite-list` / `sync-invite-add` / `sync-invite-revoke` edge functions
+  with validation, normalization, email-change following, and admin-seed
+  protection.
+- **Profile settings and account management:** visible Profile section on
+  self-hosted and hosted builds with display name, change email (confirmation
+  codes, including Secure Email Change double confirmation), set/change/reset
+  password, sign out, delete account with confirmation, and cloud-sync access
+  state.
+- **Optional password authentication:** email one-time codes remain the default;
+  password sign-in, forgot-password via Supabase recovery code (`{{ .Token }}`),
+  and password setup/change for OTP-only accounts are available without
+  redirect callbacks.
+- **Auth email templates:** repository recovery and change-email templates with
+  `{{ .Token }}`, plus local Supabase config for both; desktop builds can use
+  the same public `VITE_SUPABASE_*` env via `apps/web/.env.local` or
+  `scripts/build-desktop.sh --env-file`.
+
+### Changed
+
+- **Sync access state in Settings:** Sync & Account and Profile show active
+  invited/admin/paid sync or invite-required states; the sync engine pauses
+  before network work for uninvited accounts and keeps local dirty data.
+- **SQL verification:** existing RLS tests seed self-hosted invites and a new
+  `supabase/tests/sync_invites.sql` covers invite/admin gating and email
+  changes.
+
 ## [0.66.0] - 2026-12-28
 
 ### Changed

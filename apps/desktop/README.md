@@ -146,7 +146,18 @@ pnpm -C apps/desktop tauri build
 # or if cargo-tauri is installed globally: (cd apps/desktop && cargo tauri build)
 # local unsigned helper (disables updater artifacts when no signing key is set):
 scripts/build-desktop.sh
+# build with the same optional cloud sync env as the web app (public VITE_* only):
+scripts/build-desktop.sh --env-file apps/web/.env.local
 ```
+
+The desktop app embeds `apps/web/dist`, so it uses the same
+`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` values as the browser build.
+Put them in `apps/web/.env.local` (git-ignored; omit for a fully local build) or
+pass a public env file with `--env-file`. Shell-exported `VITE_*` values are
+also inherited. Never commit the env file or put the Supabase service-role key
+in `VITE_*`: Vite embeds these values in the bundle. The Supabase session is
+stored in the OS keychain on desktop; cloud sync is invite-only and invited
+accounts sync free.
 
 The Tauri CLI runs `pnpm -C ../web build` automatically before building.
 Signing is optional for local development. Without `TAURI_SIGNING_PRIVATE_KEY`,
@@ -248,7 +259,11 @@ cargo test -p goosh-desktop keychain_roundtrip -- --ignored
 
 ## Self-hosting and license
 
-Set optional `VITE_SUPABASE_*` values in `apps/web/.env.local` before building
-to enable self-hosted sync; see [`docs/self-hosting.md`](../../docs/self-hosting.md).
+Set optional `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in
+`apps/web/.env.local` (or use `scripts/build-desktop.sh --env-file
+apps/web/.env.local`) before building to enable invite-only cloud sync; see
+[`docs/self-hosting.md`](../../docs/self-hosting.md) and
+[`docs/hosted-cloud.md`](../../docs/hosted-cloud.md). Never commit the env
+file or put server secrets in `VITE_*`.
 The bundle declares `license: AGPL-3.0-only` and includes the root `LICENSE`
 via `bundle.licenseFile`; see [`LICENSE`](../../LICENSE).

@@ -188,8 +188,9 @@ export function AccountBilling() {
           <p>
             Goosh Sync includes hosted Supabase sync of library metadata,
             reading progress, highlights, cover thumbnails, and syncable
-            preferences across devices, with email one-time-code sign-in. Cancel
-            anytime.
+            preferences across devices, with email one-time-code or password
+            sign-in. Invited accounts sync free; paid hosted plans also include
+            sync. Cancel anytime.
           </p>
           {!sync.signedIn ? (
             <p className="muted small">
@@ -211,7 +212,7 @@ export function AccountBilling() {
               <p className="plan-price">or $39 / year</p>
               <ul className="about-list">
                 <li>Hosted sync across web, desktop, and Android</li>
-                <li>Email one-time-code sign-in</li>
+                <li>Email one-time-code or password sign-in</li>
                 <li>Cancel anytime from the Paddle portal</li>
               </ul>
               <div className="settings-inline plan-actions">

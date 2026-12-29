@@ -208,12 +208,15 @@ the commands in `docs/releasing.md`.
   (Markdown/JSON annotation exports plus versioned backup/restore).
 - **On-device OCR** for scanned PDFs: Tesseract.js in the browser and desktop
   webview. English/Latin text, first 120 pages, fully local.
-- **Optional self-hosted Supabase sync** with email OTP sign-in: syncs the
-  personal workspace (document metadata, Markdown note content, tags, links,
-  reading progress, highlights/bookmarks/positions, collections, versioned
-  index status, covers in a private bucket, and syncable reader/TTS
-  preferences). Original file bytes, extracted text/embeddings, reading queue,
-  narration caches, and API keys stay device-local.
+- **Optional invite-only Supabase cloud sync** with email one-time-code or
+  password sign-in and Profile account management: syncs the personal workspace
+  (document metadata, Markdown note content, tags, links, reading progress,
+  highlights/bookmarks/positions, collections, versioned index status, covers
+  in a private bucket, and syncable reader/TTS preferences). Original file
+  bytes, extracted text/embeddings, reading queue, narration caches, and API
+  keys stay device-local. Only invited/admin accounts sync (invited accounts
+  sync free); admins manage invite emails in Settings → Profile, and everyone
+  else keeps working locally with an invite-required state.
 - **Goosh Ask (optional RAG search and cited answers; deferred and off in
   current test builds)** on a self-hosted backend: opt individual books in to
   indexing, then
@@ -401,8 +404,9 @@ python3 -m http.server -d site 8000
   [`docs/extension.md`](docs/extension.md).
 
 See [`docs/self-hosting.md`](docs/self-hosting.md) for the full self-hosting
-guide (Supabase project setup, migrations, email OTP, env vars, hosting, and
-security notes).
+guide (Supabase project setup, migrations, invite-only sync bootstrap,
+email OTP/password/recovery/email-change templates, env vars for browser and
+desktop, hosting, and security notes).
 
 ## Self-hosting and the paid cloud
 
@@ -415,14 +419,16 @@ The code in this repository stays open source under AGPL-3.0-only.
 > backend configuration is baked into releases. The operator code and docs
 > remain in the repository for self-hosting and future hosted use.
 
-Planned (deferred) hosted tiers: **Free / self-host** at $0 (full app, unlimited books, BYO
-speech keys or device voice, local storage; sync by self-hosting Supabase with
-community support only — there is no free hosted-sync tier); **Goosh Sync** at
+Planned (deferred) hosted tiers: **Free / self-host** at $0 (full app, unlimited
+books, BYO speech keys or device voice, local storage; cloud sync is
+invite-only — invited accounts sync free and admins manage invites from
+Settings → Profile; self-hosting Supabase is free); **Goosh Sync** at
 $3.99/month or $39/year (hosted Supabase sync of library metadata, annotations,
-positions, and settings across devices with email one-time-code sign-in; cancel
-anytime); and **Goosh Ask** at $9.99/month or $99/year (everything in Sync plus
-library-wide search and grounded, cited answers over books you opt in to
-indexing, with a monthly question quota — default 500 grounded questions).
+positions, and settings across devices with email one-time-code or password
+sign-in; cancel anytime); and **Goosh Ask** at $9.99/month or $99/year
+(everything in Sync plus library-wide search and grounded, cited answers over
+books you opt in to indexing, with a monthly question quota — default 500
+grounded questions).
 Billing is handled by Paddle as merchant of record. The repository ships the
 pgvector schema, RAG edge functions, web Ask UI, operator configuration, and
 local mock provider tests; self-hosters can run the same backend with their own
@@ -444,7 +450,7 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 | `crates/goosh-core/` | Shared pure Rust core (WASM + native) with parity fixtures |
 | `lib/`, `android/`, `test/`, `integration_test/`, `web/`, `pubspec.yaml` | Frozen Flutter/Android sources (not in current scope; kept until a separate archive decision) |
 | `site/` | Static Goosh docs/marketing site |
-| `supabase/` | Optional sync + knowledge + RAG migrations, RLS/entitlement/RAG/KG tests, billing + RAG + KG edge functions, local config, email template |
+| `supabase/` | Optional invite-only sync + knowledge + RAG migrations, RLS/entitlement/RAG/KG/invite tests, billing + RAG + KG + invite admin edge functions, local config, email templates, `profile-update`, and `delete-account` |
 | `docs/` | Self-hosting guide, hosted-cloud, Goosh Ask (RAG), and Cloud Knowledge (sync + Graph RAG) operator/API guides, and README screenshots |
 | `scripts/` | Desktop build helper, release preflight and version helper (`release-preflight.sh`, `release.sh`), macOS release signing/notarization/verification (`macos-release.sh`, `verify-macos-release.sh`), Windows Authenticode verification (`verify-windows-release.ps1`, `verify-windows-signatures.mjs`), release asset/updater signature verification (`verify-release-assets.sh`, `verify-updater-signatures.mjs`), updater manifest/checksum generation, deterministic web packager, terminal update installers (`install-macos.sh`, `install-windows.ps1`), release script tests (`scripts/tests/`), and secret scan |
 | `.github/workflows/` | CI for web, Rust, and desktop bundles |
@@ -474,8 +480,10 @@ See [`docs/self-hosting.md`](docs/self-hosting.md),
 - [`docs/self-hosting.md`](docs/self-hosting.md) — self-hosting the optional
   Supabase sync backend and static builds.
  - [`docs/hosted-cloud.md`](docs/hosted-cloud.md) — operator guide for the paid
-   Goosh hosted cloud: Supabase Pro, entitlements, Paddle products/webhooks/env,
-   edge functions, email OTP, grace/cancellation/deletion policy, and security.
+   Goosh hosted cloud: Supabase Pro, invite-only sync + entitlements, Paddle
+   products/webhooks/env, edge functions, email
+   OTP/password/recovery/email-change templates, grace/cancellation/deletion
+   policy, and security.
 - [`docs/collaboration.md`](docs/collaboration.md) — shared workspaces (Phase
   8a–8c): roles, invite-link security/lifecycle, hosting entitlement/self-host
   parity, Yjs co-editing/offline merge/compaction, private Realtime topics,

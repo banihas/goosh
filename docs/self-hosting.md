@@ -4,13 +4,15 @@ Goosh is local-first and works with no backend. Self-hosting is only needed if
 you want the optional cloud sync (account metadata, reading progress, text
 highlights, cover thumbnails, and syncable preferences across devices). PDFs,
 notes, bookmarks, collections, the reading queue, listening positions, OCR
-text, caches, and API keys always stay on the device.
+text, caches, and API keys always stay on the device. Cloud sync is
+invite-only: only invited/admin accounts sync, invited accounts sync free, and
+uninvited accounts keep working locally.
 
 This guide covers **free self-hosting**:
 
 1. Hosting the static web/PWA build
 2. Running the optional Supabase sync backend (local or hosted)
-3. Configuring email OTP and redirect URLs
+3. Configuring email OTP, password, recovery, change email, and redirect URLs
 4. Required build-time env vars for browser and desktop
 5. Bring-your-own-key TTS providers
 6. Privacy and security notes
@@ -99,8 +101,17 @@ Cloud knowledge sync + Graph RAG schema lives in
 and
 [`20261224000002_kg_graph_rag.sql`](../supabase/migrations/20261224000002_kg_graph_rag.sql);
 see [`cloud-knowledge.md`](cloud-knowledge.md).
-In self-hosted mode (`hosted_mode = false`, the default) sync works for every
-authenticated user with no billing rows. Syncable tables are:
+The invite allowlist and admin concept live in
+[`20261229000001_cloud_sync_invites.sql`](../supabase/migrations/20261229000001_cloud_sync_invites.sql).
+Cloud sync is invite-only in every deployment: only accounts matching an
+active email in `public.sync_invites` or listed in `public.sync_admins` can
+read or write sync rows. The migration seeds `nodeautomate@gmail.com` as the
+bootstrap admin and the only initially allowed account. Invited/admin accounts
+sync free in both self-hosted and hosted modes. In self-hosted mode
+(`hosted_mode = false`, the default) there is no paid path: everyone else
+stays local and sees an **Invite required** state. In hosted mode
+(`hosted_mode = true`) the existing paid Sync/Ask entitlement path is preserved
+in addition to invites. Syncable tables are:
 
 - `public.books` — book metadata keyed by `(user_id, book_hash)`
 - `public.reading_progress` — reading position
@@ -110,9 +121,30 @@ authenticated user with no billing rows. Syncable tables are:
 - Storage bucket `book-covers` (private) at `<user_id>/<book_hash>.jpg`
 
 Each table and bucket folder is restricted to `auth.uid()` and gated by
-`public.has_sync_access()` (always true in self-hosted mode); anonymous access
-is revoked. The migration filename retains its historical `pagevoice` name for
+`public.has_sync_access()` (invited/admin allowlist, plus hosted paid
+entitlements when `hosted_mode = true`); anonymous access is revoked. The
+migration filename retains its historical `pagevoice` name for
 migration-history stability.
+
+### Bootstrap your own admin/invite
+
+The seeded admin email is the Goosh hosted deployment's captain account. For
+your own self-hosted project, add your own invite before/after signing in and
+promote your account to admin so Settings → Profile shows the invite panel:
+
+```sql
+insert into public.sync_invites (email) values ('you@example.com')
+on conflict (email) do update set revoked_at = null, updated_at = now();
+insert into public.sync_admins (user_id, email)
+select id, lower(email) from auth.users where lower(email) = 'you@example.com'
+on conflict (user_id) do update set email = excluded.email;
+```
+
+You can also sign in as the seeded admin if that mailbox belongs to you and
+manage invites from Settings → Profile. Admin add/list/revoke actions call the
+service-role-only `sync_admin_*` RPCs through the `sync-invite-list`,
+`sync-invite-add`, and `sync-invite-revoke` edge functions; clients have no
+direct grants on `sync_invites` or `sync_admins`.
 
 ### Local development (Docker + Supabase CLI)
 
@@ -124,19 +156,22 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/sync_invites.sql
 supabase status                        # prints API URL and anon/publishable key
 ```
 
-Local email OTP messages are captured by Mailpit at `http://127.0.0.1:54324`.
-Set `apps/web/.env.local`:
+Local auth emails (sign-in codes, password recovery, and email-change
+confirmations) are captured by Mailpit at `http://127.0.0.1:54324`. Set
+`apps/web/.env.local`:
 
 ```dotenv
 VITE_SUPABASE_URL=http://127.0.0.1:54321
 VITE_SUPABASE_ANON_KEY=<local anon/publishable key from `supabase status`>
 ```
 
-The local template in `supabase/config.jsonc` sends the 6-digit code
-(`{{ .Token }}`) with subject "Your Goosh sign-in code".
+The local templates in `supabase/config.jsonc` send the 6-digit code
+(`{{ .Token }}`) for sign-in, password recovery, and email change.
 
 ### Hosted Supabase project
 
@@ -148,15 +183,18 @@ The local template in `supabase/config.jsonc` sends the 6-digit code
    supabase link --project-ref YOUR_PROJECT_REF
    ```
 3. Apply the migrations in order (`pagevoice_sync`, `hosted_cloud_entitlements`,
-   `rag_ask`, `cloud_knowledge_workspaces`, `kg_graph_rag`):
+   `rag_ask`, `cloud_knowledge_workspaces`, `kg_graph_rag`, and later
+   migrations including `cloud_sync_invites`):
    ```sh
    supabase db push
    ```
-   Alternatively paste all five migration files into the dashboard SQL editor
+   Alternatively paste all migration files into the dashboard SQL editor
    (or run them with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ...`). Leave
-   `public.billing_settings.hosted_mode = false` for self-hosted free sync.
-   pgvector is enabled by the `rag_ask` migration; runtime AI provider keys are
-   edge-function secrets only (section 7).
+   `public.billing_settings.hosted_mode = false` for self-hosted mode; cloud
+   sync is still invite-only through `sync_invites`/`sync_admins` (see
+   "Bootstrap your own admin/invite" above). pgvector is enabled by the
+   `rag_ask` migration; runtime AI provider keys are edge-function secrets only
+   (section 7).
 4. Confirm the migration created the tables, RLS policies, and private
    `book-covers` bucket. Run the RLS verification against the project only if
    you have direct database access:
@@ -164,7 +202,10 @@ The local template in `supabase/config.jsonc` sends the 6-digit code
    psql "postgresql://postgres.<ref>:<db-password>@<host>:5432/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
    ```
-5. Configure email OTP and redirect URLs (next section).
+5. Deploy the edge functions needed by your build (`delete-account`,
+   `profile-update`, and the admin invite functions `sync-invite-list`,
+   `sync-invite-add`, `sync-invite-revoke`), then configure email templates,
+   password auth, and redirect URLs (next section).
 6. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for your client
    build (section 4).
 
@@ -172,16 +213,35 @@ The legacy migration file lives in `supabase/migrations/` and is not renamed
 automatically if you deploy changes; always add new migrations rather than
 editing applied ones.
 
-## 3. Email OTP and redirect URLs
+## 3. Email OTP, password, recovery, change email, and redirect URLs
 
-Goosh uses passwordless **email one-time codes** (`signInWithOtp` +
-`verifyOtp` with the emailed 6-digit code), not a browser redirect.
+Goosh keeps **email one-time codes** (`signInWithOtp` + `verifyOtp` with the
+emailed 6-digit code) as the primary/default sign-in and adds optional
+**password sign-in** (`signInWithPassword`) alongside it. Recovery and
+change-email flows also use emailed one-time codes verified directly in Goosh,
+not browser redirects.
 
-1. In **Authentication → Providers**, enable the **Email** provider.
-2. In **Authentication → Email Templates**, edit the **Magic Link** template so
-   it includes `{{ .Token }}`. The default magic-link-only template does not
-   show a code and will not work with Goosh. Copy the wording from
-   [`supabase/templates/magic_link.html`](../supabase/templates/magic_link.html):
+1. In **Authentication → Providers**, enable the **Email** provider. Password
+   sign-in uses the same Email provider. Set **Minimum password length** to 8
+   (Goosh validates 8–72 characters). Leave **Secure password change**
+   disabled unless you want the reauthentication-nonce flow; otherwise expect
+   users to sign in again before changing a password.
+2. In **Authentication → Email Templates**, edit all three code templates so
+   they include `{{ .Token }}`. The default link-only templates do not work
+   with Goosh's in-app code entry:
+   - **Magic Link** — subject “Your Goosh sign-in code”; copy
+     [`supabase/templates/magic_link.html`](../supabase/templates/magic_link.html).
+   - **Reset Password** — subject “Reset your Goosh password”; copy
+     [`supabase/templates/recovery.html`](../supabase/templates/recovery.html).
+     Signed-out users request a code with “Forgot password?”, verify it with
+     `verifyOtp({ type: 'recovery' })`, and then set a new password.
+   - **Change Email Address** — subject “Confirm your new Goosh email”; copy
+     [`supabase/templates/email_change.html`](../supabase/templates/email_change.html).
+     Goosh supports both single confirmation and **Secure email change**
+     (confirm codes sent to the current and new email, one at a time); if you
+     disable Secure email change only the new email code is needed.
+
+   The Magic Link template is:
 
    ```html
    <h2>Your Goosh sign-in code</h2>
@@ -200,13 +260,18 @@ Goosh uses passwordless **email one-time codes** (`signInWithOtp` +
      The desktop app loads the bundled frontend from a Tauri origin
      (`tauri://localhost` on macOS, `http://tauri.localhost` on Windows); add
      those if you use sign-in there.
-   - Keep `enable_signup` enabled if you want new readers to create an account,
-     or disable it after creating accounts to make the deployment invite-only.
+   - You can keep `enable_signup` enabled: cloud sync is invite-only, so
+     uninvited accounts stay local while invited emails can sign in and sync.
+     Disable signups if you prefer to create accounts manually.
 5. Keep OTP length 6 and expiry reasonable (local default: 3600 seconds).
+6. Deploy `delete-account`, `profile-update`, and the admin invite functions
+   (`sync-invite-list`, `sync-invite-add`, `sync-invite-revoke`) with the
+   Supabase CLI. `delete-account` also works on self-hosted projects; it
+   cancels a Paddle subscription only when one exists.
 
-Because the apps verify the code directly, no deep link or redirect handler is
-required; the allow-list still protects against open redirects if a magic link
-is ever clicked.
+Because the apps verify codes directly, no deep link or redirect handler is
+required for sign-in, password recovery, or email change; the allow-list still
+protects against open redirects if a link is ever clicked.
 
 ## 4. Build-time environment variables
 
@@ -218,11 +283,18 @@ Copy the template and fill only what you use; never commit it:
 cp apps/web/.env.example apps/web/.env.local
 ```
 
+The desktop build embeds the same Vite web build, so it picks up
+`apps/web/.env.local` automatically. `scripts/build-desktop.sh --env-file
+apps/web/.env.local` also works (it safely exports only public `VITE_*` keys),
+and shell-exported `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` values are
+inherited by `pnpm -C apps/desktop tauri build`. Never commit `.env.local` or
+put server secrets in `VITE_*`.
+
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | For sync only | Supabase project API URL |
 | `VITE_SUPABASE_ANON_KEY` | For sync only | Supabase anon/publishable key (safe for clients; must be protected by RLS) |
-| `VITE_GOOSH_HOSTED` | No | Leave `false`/unset for self-hosted sync; `true` only for the paid Goosh hosted cloud build |
+| `VITE_GOOSH_HOSTED` | No | Leave `false`/unset for self-hosted builds; `true` only for the paid Goosh hosted cloud build (invite-only sync works in either mode) |
 | `VITE_GOOSH_ASK_ENABLED` | No | Set `true` on a self-hosted build that runs the Goosh Ask RAG edge functions (section 7); leave `false`/unset otherwise |
 | `VITE_OPENROUTER_BASE_URL` | No | Override OpenRouter endpoint default `https://openrouter.ai/api/v1` (dev/mock/proxy) |
 | `VITE_ELEVENLABS_BASE_URL` | No | Override ElevenLabs endpoint default `https://api.elevenlabs.io` (dev/mock/proxy) |
@@ -275,18 +347,24 @@ repository).
 - **No telemetry:** Goosh includes no analytics or telemetry SDK and no external
   font/CDN requests.
 - **Client key safety:** use the Supabase anon/publishable key; RLS isolates
-  every user's rows and storage folder. Never expose the service-role key to
-  clients or commit it to the repository. Rotate any accidentally committed
-  secret and report it per [`SECURITY.md`](../SECURITY.md).
+  every user's rows and storage folder, and invite gating blocks uninvited
+  accounts from sync data, covers, and synced knowledge. `sync_invites` and
+  `sync_admins` have no client grants; admin management runs through
+  admin-checked edge functions and service-role-only RPCs. Never expose the
+  service-role key to clients or commit it to the repository. Rotate any
+  accidentally committed secret and report it per [`SECURITY.md`](../SECURITY.md).
 - **Transport:** serve the static web app and Supabase over HTTPS; configure
   allowed origins in Supabase Auth and do not widen the redirect allow-list to
   untrusted domains.
-- **Database:** verify the RLS test (`supabase/tests/rls.sql`) after migration
-  changes; keep `storage.buckets` private for `book-covers`.
+- **Database:** verify the RLS tests (`supabase/tests/rls.sql`,
+  `supabase/tests/sync_invites.sql`) after migration changes; keep
+  `storage.buckets` private for `book-covers`, and protect the seeded admin
+  from accidental revocation (the migration blocks revoking/deleting the last
+  admin invite).
 - **Backups/exports:** Goosh backup/export files never include PDFs or API keys.
   Treat a backup file as personal reading data when storing or sharing it.
   Export is available from Settings → Data and Settings → Account & Billing
-  (including on the free tier).
+  (or Settings → Profile on self-hosted builds, including on the free tier).
 - **Hosted cloud policy:** if you operate the paid hosted service, see
   [`hosted-cloud.md`](hosted-cloud.md) for grace, cancellation, account
   deletion, retention (30-day lapsed-account purge), and security procedures.
@@ -335,7 +413,8 @@ defaults, and privacy details are in [`docs/rag-ask.md`](rag-ask.md).
    your local stack. Cloud Graph RAG uses the optional `GOOSH_KG_*` env
    placeholders (extraction/community/rerank models, caps, quotas, rate limits)
    documented in `.env.example` and [`cloud-knowledge.md`](cloud-knowledge.md).
-4. Keep `public.billing_settings.hosted_mode = false` for free self-hosted sync.
+4. Keep `public.billing_settings.hosted_mode = false` for self-hosted mode.
+   Cloud sync stays invite-only through `sync_invites`/`sync_admins`, while
    `VITE_GOOSH_HOSTED` stays false/unset so Paddle/plan UI stays hidden;
    `GOOSH_RAG_ALLOW_SELF_HOSTED=true` is what lets signed-in readers use Ask
    through the edge functions while RLS keeps `has_ask_access()` hosted-only.

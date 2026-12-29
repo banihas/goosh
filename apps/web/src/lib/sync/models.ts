@@ -33,6 +33,13 @@ export class SyncEntitlementException extends SyncException {
   }
 }
 
+export class SyncInviteRequiredException extends SyncEntitlementException {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SyncInviteRequiredException';
+  }
+}
+
 export interface RemoteBook {
   bookHash: string;
   title: string;

@@ -17,6 +17,11 @@ values
   ('11111111-1111-1111-1111-111111111111', 'alice@example.com'),
   ('22222222-2222-2222-2222-222222222222', 'bob@example.com');
 
+-- Cloud sync is invite-only in every deployment. Invite Alice so the
+-- self-hosted isolation checks prove an allowed account's own-row access while
+-- uninvited Bob's data stays protected from Alice.
+insert into public.sync_invites (email) values ('alice@example.com');
+
 insert into public.books (user_id, book_hash, title, author, page_count, source_file_name)
 values
   ('11111111-1111-1111-1111-111111111111', 'book-a', 'Alice Book', 'Alice Author', 10, 'alice.pdf'),

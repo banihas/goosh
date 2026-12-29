@@ -13,7 +13,7 @@ accounts. It covers:
 2. Hosted Supabase setup and entitlement migration
 3. Paddle products, prices, webhooks, and environment variables
 4. Edge function deployment and secrets
-5. Email OTP delivery (Resend/SMTP)
+5. Email OTP, password, recovery, and change-email delivery (Resend/SMTP)
 6. Grace, cancellation, deletion, retention, and export policy
 7. Client build configuration
 8. Security review notes and operator runbook
@@ -25,28 +25,37 @@ production credentials are needed to run it.
 
 | Plan | Price | Entitlement tier | What it includes |
 | --- | --- | --- | --- |
-| Free / self-host | $0 | `free` (self-hosted bypasses billing) | Full app, unlimited books, BYO TTS keys or device voice, local storage. Sync is free only when you self-host Supabase (community support). There is no free hosted-sync tier. |
-| Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, and syncable preferences across devices; **hosted web publishing** of selected notes/documents/collections (public, unlisted, password-protected, or workspace members only) with preview, versions/rollback, automatic rebuild after sync changes, and unpublish purge; email one-time-code sign-in; cancel anytime. |
+| Free / self-host | $0 | `free` (self-hosted bypasses billing) | Full app, unlimited books, BYO TTS keys or device voice, local storage. Cloud sync is invite-only: invited accounts sync free (managed by admins), and uninvited accounts stay local. Self-hosting Supabase is free. |
+| Goosh Sync | $3.99/month or $39/year | `sync` | Hosted Supabase sync of library metadata, reading progress, highlights, cover thumbnails, and syncable preferences across devices; **hosted web publishing** of selected notes/documents/collections (public, unlisted, password-protected, or workspace members only) with preview, versions/rollback, automatic rebuild after sync changes, and unpublish purge; email one-time-code or password sign-in; cancel anytime. Invited accounts sync free regardless of plan. |
 | Goosh Ask | $9.99/month or $99/year | `ask` | Everything in Sync (including hosted web publishing) plus library-wide semantic search and grounded, cited answers over books the reader explicitly indexes (opt-in per book), with an included monthly question quota (default 500 grounded questions/month; see [`rag-ask.md`](rag-ask.md)). |
 
-Hosted and self-hosted deployments use the same migrations. The difference is
-one operator setting:
+Hosted and self-hosted deployments use the same migrations, and cloud sync is
+invite-only in both:
 
-- `public.billing_settings.hosted_mode = false` (default): every authenticated
-  user has free sync access. This is the open-source self-hosted behavior.
-- `public.billing_settings.hosted_mode = true` (Goosh Cloud): sync rows and
-  cover objects are only readable/writable with an effective `sync` or `ask`
-  entitlement. RLS enforces this; client UI is only a convenience.
+- `public.sync_invites` is the email allowlist; `public.sync_admins` holds admin
+  user ids. The migration seeds `nodeautomate@gmail.com` as the bootstrap admin
+  and the only initially allowed account. Only invited/admin accounts may read
+  or write sync rows, covers, and synced knowledge; uninvited accounts keep
+  working locally and see an **Invite required** state enforced by RLS.
+- Invited/admin accounts sync free regardless of paid entitlement.
+- `public.billing_settings.hosted_mode = false` (default): self-hosted mode.
+  There is no paid path; only the invite/admin allowlist grants sync.
+- `public.billing_settings.hosted_mode = true` (Goosh Cloud): the existing
+  paid `sync`/`ask` entitlement behavior is preserved **in addition** to
+  invited/admin access (active/trialing or past-due within grace). Uninvited
+  free accounts still need an invite.
 
 Only the hosted project flips `hosted_mode`; self-hosters never need Paddle.
 The client opts into hosted billing UI with `VITE_GOOSH_HOSTED=true`; when it
-is false or unset, Settings shows self-hosted sync as free and hides plans.
+is false or unset, Settings hides plans and shows invite/admin sync access.
+Production Goosh can therefore run `VITE_GOOSH_HOSTED=false` with invite-only
+cloud sync and admin invite management in Settings → Profile.
 
 Hosted web publishing uses the same `has_sync_access()` gate on hosted
-deployments (Sync and Ask tiers, no new plan/Paddle product). Self-hosted
-deployments include it free for any authenticated workspace member. The free
-local static-site export (`/publish` → **Download static site**) is unchanged
-and never needs an account or backend. See
+deployments (invited/admin or Sync/Ask tiers, no new plan/Paddle product).
+Self-hosted deployments include it free for invited/admin workspace members.
+The free local static-site export (`/publish` → **Download static site**) is
+unchanged and never needs an account or backend. See
 [`publishing.md`](publishing.md) for the full publishing guide.
 
 ## 2. Hosted Supabase setup
@@ -112,6 +121,15 @@ documented in [`self-hosting.md`](self-hosting.md).
      open non-expired rooms/highlights/comments while the host is active, and
      no client grants on invites/guests. Requires the two room secrets below
      and the `room-*` edge functions. See [`collaboration.md`](collaboration.md).
+   - `20261229000001_cloud_sync_invites.sql` — invite-only cloud sync:
+     `sync_invites` allowlist with `is_admin` seed row for
+     `nodeautomate@gmail.com`, `sync_admins` keyed by `user_id`, auth
+     email-change/admin-promotion trigger, invite-gated `has_sync_access()`
+     (invited/admin free; hosted paid preserved; self-hosted invite-only),
+     `get_my_entitlement()` sync access fields, service-role-only
+     `sync_admin_list` / `sync_admin_add_invite` / `sync_admin_revoke_invite`
+     RPCs with last-admin/seed protection, and purge skipping invited/admin
+     accounts. See [`self-hosting.md`](self-hosting.md#bootstrap-your-own-admininvite).
    ```sh
    supabase db push
    ```
@@ -133,8 +151,15 @@ documented in [`self-hosting.md`](self-hosting.md).
      -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
    psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
      -v ON_ERROR_STOP=1 -f supabase/tests/shared_notes.sql
+   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+     -v ON_ERROR_STOP=1 -f supabase/tests/sync_invites.sql
    ```
-   `rls.sql` proves self-hosted free sync, hosted free/cancelled/expired/
+   `sync_invites.sql` proves the seeded admin, uninvited RLS denial, invite
+   add/list/revoke normalization/validation, service-role-only admin RPCs,
+   non-admin denial, seed/last-admin protection, admin and invite following
+   auth email changes, hosted paid behavior preservation, free invited access,
+   and purge skipping invited accounts. `rls.sql` proves self-hosted invited
+   sync, hosted free/cancelled/expired/
    grace-expired denial, past-due grace access, paid Sync and trialing Ask
    access, cross-user isolation, storage gating, entitlement-table write
    blocking, and the retention purge. `rag.sql` proves RAG table RLS, Ask
@@ -179,10 +204,11 @@ documented in [`self-hosting.md`](self-hosting.md).
    ```sql
    select id, hosted_mode from public.billing_settings;
    ```
-   Keep this setting false during initial setup if you want existing accounts to
-   sync while you finish Paddle wiring; flip it when billing is ready. If you
-   ever need to roll back, set it to `false` (all authenticated users regain
-   self-hosted-style sync access).
+   `hosted_mode` no longer replaces the invite allowlist. Keep it false if you
+   want invite/admin-only sync without paid access (the Goosh production
+   deployment uses `VITE_GOOSH_HOSTED=false`); flip it when paid Sync/Ask
+   entitlements should also grant hosted access. Rolling back to `false` keeps
+   the invite/admin allowlist in force.
 6. Keep both `book-covers` and `publication-sites` buckets private. RLS on
     `storage.objects` confines cover objects to `<user_id>/` with the same
     `has_sync_access()` gate; `publication-sites` has a restrictive policy
@@ -207,35 +233,48 @@ documented in [`self-hosting.md`](self-hosting.md).
 
 Effective access rules (shared by RLS, the client, and webhook mapping):
 
-- `active` or `trialing` + tier `sync`/`ask` → sync allowed.
-- `past_due` + `grace_until > now()` → sync allowed until grace ends.
-- `past_due` with expired/null grace, `cancelled`, `expired`, or tier `free`
-  → sync rows and covers are hidden and writes are refused.
-- `has_ask_access()` additionally requires tier `ask` and hosted mode; it gates
-  every RAG table's RLS policy and is re-checked by the RAG edge functions.
-- Self-hosted (`hosted_mode = false`): `has_sync_access()` is true for
-  authenticated users; `has_ask_access()` is false (hosted tier only). Self-host
-  Ask runs through the edge functions when the operator sets
-  `GOOSH_RAG_ALLOW_SELF_HOSTED=true` (see [`rag-ask.md`](rag-ask.md)).
+- Invited/admin (active row in `sync_invites` matching the account's current
+  auth email or `sync_admins` entry) → sync allowed free in both modes,
+  regardless of entitlement/status. Admin status is keyed by `user_id` and
+  follows email changes; active invites follow invited accounts' email changes.
+- Hosted mode only (`hosted_mode = true`): `active`/`trialing` + tier
+  `sync`/`ask`, or `past_due` with `grace_until > now()` → sync allowed.
+- Hosted `past_due` with expired/null grace, `cancelled`, `expired`, or tier
+  `free`, and not invited/admin → sync rows and covers are hidden and writes
+  are refused; `get_my_entitlement()` reports `invite_required: true`.
+- Self-hosted (`hosted_mode = false`): only invited/admin accounts have sync;
+  everyone else gets the local-first invite-required state. `has_ask_access()`
+  is false (hosted tier only); self-host Ask runs through the edge functions
+  when `GOOSH_RAG_ALLOW_SELF_HOSTED=true` (see [`rag-ask.md`](rag-ask.md)).
+- `has_ask_access()` still requires tier `ask` and hosted mode; it gates every
+  RAG table's RLS policy and is re-checked by the RAG edge functions.
 
 Helpers (all `security definer`, `set search_path = public, pg_temp`):
 
-- `public.has_sync_access()` — boolean for the calling user; used in RLS
-  policies on `books`, `reading_progress`, `highlights`, `user_settings`, and
-  `storage.objects` for `book-covers`.
+- `public.has_sync_access()` — boolean for the calling user (invited/admin
+  allowlist, plus hosted paid entitlement when `hosted_mode = true`); used in
+  RLS policies on `books`, `reading_progress`, `highlights`, `user_settings`,
+  synced knowledge tables, hosted publications, and `storage.objects` for
+  `book-covers`.
 - `public.has_ask_access()` — boolean used by the RAG RLS policies and edge
   functions to gate Ask access.
 - `public.get_my_entitlement()` — JSON summary of the caller's own entitlement
-  (`hosted`, `tier`, `status`, `sync_enabled`, `ask_enabled`,
-  `current_period_end`, `grace_until`, `canceled_at`, `has_billing_account`).
-  It never accepts a user id, so callers cannot probe others.
+  (`hosted`, `tier`, `status`, `sync_enabled`, `invite_required`, `is_admin`,
+  `sync_access`, `ask_enabled`, `current_period_end`, `grace_until`,
+  `canceled_at`, `has_billing_account`). It never accepts a user id, so callers
+  cannot probe others.
+- `public.is_sync_admin()` — boolean for the calling user's admin status.
 - `public.purge_expired_sync_data(p_retention interval default '30 days')` —
   service-role-only retention job (section 6); it removes sync rows, cover
-  objects, and RAG documents/chunks/usage/rate limits for lapsed accounts.
+  objects, and RAG documents/chunks/usage/rate limits for lapsed accounts, but
+  skips invited/admin accounts (they sync free even when a paid plan lapses).
 
 RLS on `user_entitlements` lets authenticated users `select` only their own row
 and blocks client writes; `billing_settings` is not client-readable. The
-service role (edge functions) writes entitlement rows.
+service role (edge functions) writes entitlement rows. `sync_invites` and
+`sync_admins` have RLS enabled with no authenticated grants; invite management
+RPCs are service-role-only, and edge functions authenticate the caller and
+re-check admin status before invoking them.
 
 ### Goosh Ask (RAG) integration
 
@@ -347,7 +386,11 @@ Server code lives in `supabase/functions/`:
 | `paddle-webhook` | Verifies Paddle signature and maps subscription events to `user_entitlements` | Paddle signature (`--no-verify-jwt`) |
 | `create-checkout` | Ensures a Paddle customer and returns a hosted checkout URL for `sync` (or `ask` when enabled) | Supabase user JWT; service role writes customer id |
 | `customer-portal` | Returns a Paddle portal session URL for the signed-in user's customer | Supabase user JWT |
-| `delete-account` | Cancels active subscription, removes cover objects, deletes auth user (sync rows and entitlement cascade) | Supabase user JWT |
+| `delete-account` | Cancels active subscription, removes cover objects, deletes auth user (sync rows and entitlement cascade); works on self-hosted projects without Paddle rows | Supabase user JWT |
+| `profile-update` | Updates the caller's display name in `profiles` | Supabase user JWT |
+| `sync-invite-list` | Lists cloud-sync admin emails and active invite allowlist emails | Supabase user JWT; admin checked server-side (403 otherwise) |
+| `sync-invite-add` | Normalizes/validates and adds an invite email to the cloud-sync allowlist | Supabase user JWT; admin checked server-side (403 otherwise) |
+| `sync-invite-revoke` | Revokes an active invite email (admin/seed emails protected) | Supabase user JWT; admin checked server-side (403 otherwise) |
 | `rag-ingest` | Indexes/deletes one opted-in book's chunk text with server-side embeddings and idempotency | Supabase user JWT; Ask entitlement (or self-host flag) |
 | `rag-query` | Hybrid pgvector + full-text search returning ranked snippets, anchors, and usage | Supabase user JWT; Ask entitlement (or self-host flag) |
 | `rag-ask` | Grounded cited answer over retrieved chunks with monthly quota check/increment | Supabase user JWT; Ask entitlement (or self-host flag) |
@@ -399,14 +442,18 @@ Shared logic lives in `supabase/functions/_shared/` (`paddle.ts`,
 `supabase_rest.ts`, `handlers.ts`, `rag.ts`, `rag_handlers.ts`, `kg.ts`,
 `kg_handlers.ts`, `publish.ts`, `publish_handlers.ts`, `publish_entry.ts`,
 `room.ts`, `room_crypto.ts`, `room_snapshot.ts`, `room_rest.ts`,
-`room_handlers.ts`, `room_entry.ts`) and
+`room_handlers.ts`, `room_entry.ts`, `sync_invites.ts`,
+`sync_invite_handlers.ts`, `sync_invite_entry.ts`) and
 is covered by the Vitest mock suites in `apps/web/src/test/billing.test.ts`
 (mock Paddle API, signed webhook payloads, checkout/portal/delete flows),
-`apps/web/src/test/rag.test.ts` and `kgFunctions.test.ts` (mock
-embeddings/chat provider, chunking, ranking, citations, quota, entitlement
-gating, provider errors), and `publishFunctions.test.ts` /
-`hostedPublish.test.ts` (mock auth/entitlement/REST/Storage/RPC and client
-gateway/auto-rebuild; no production keys or network).
+`apps/web/src/test/syncInvites.test.ts` and `accountGateway.test.ts` (mock
+admin/non-admin invite handlers, validation, error mapping, password/recovery/
+email-change/profile gateway flows), `apps/web/src/test/rag.test.ts` and
+`kgFunctions.test.ts` (mock embeddings/chat provider, chunking, ranking,
+citations, quota, entitlement gating, provider errors), and
+`publishFunctions.test.ts` / `hostedPublish.test.ts` (mock
+auth/entitlement/REST/Storage/RPC and client gateway/auto-rebuild; no
+production keys or network).
 
 Deploy:
 ```sh
@@ -421,6 +468,7 @@ Deploy:
    workspace-members-list workspace-invite-create workspace-invite-list \
    workspace-invite-revoke workspace-invite-accept workspace-member-role \
    workspace-member-remove workspace-update workspace-delete profile-update
+ supabase functions deploy sync-invite-list sync-invite-add sync-invite-revoke
  ```
 
 Set secrets from [`supabase/functions/.env.example`](../supabase/functions/.env.example):
@@ -458,6 +506,7 @@ tooling.
  | `GOOSH_PUBLISH_MAX_FILES` / `GOOSH_PUBLISH_MAX_FILE_BYTES` / `GOOSH_PUBLISH_MAX_TOTAL_BYTES` / `GOOSH_PUBLISH_MAX_BODY_BYTES` / `GOOSH_PUBLISH_MAX_VERSIONS` | No | Snapshot/version limits listed in [`publishing.md`](publishing.md#configuration-edge-function-envsecrets). |
 | `GOOSH_COLLAB_MAX_BODY_BYTES` / `GOOSH_COLLAB_DEFAULT_INVITE_EXPIRY_HOURS` / `GOOSH_COLLAB_MIN_INVITE_EXPIRY_HOURS` / `GOOSH_COLLAB_MAX_INVITE_EXPIRY_HOURS` | No | Shared-workspace request bound (default 16 KiB) and invite expiry bounds (default 168h / 1h..720h). No new secrets: invite tokens are random and stored only as SHA-256 hashes. |
 | `GOOSH_KG_*` models/limits/rates | For Graph RAG | `kg.ts` provider/limit/rate env listed in [`cloud-knowledge.md`](cloud-knowledge.md#configuration-edge-function-envsecrets) |
+| `GOOSH_SYNC_INVITE_MAX_BODY_BYTES` | No | Optional request bound for invite admin functions (default 4096 bytes); no new secrets are required for invite management. |
 
 ### Client build env (`apps/web`)
 
@@ -465,18 +514,28 @@ tooling.
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` | Public Supabase URL |
 | `VITE_SUPABASE_ANON_KEY` | project anon/publishable key | Protected by RLS; safe for clients |
-| `VITE_GOOSH_HOSTED` | `true` | Enables Account & Billing plans/upgrade UI. Leave false/unset for self-hosted builds. |
+| `VITE_GOOSH_HOSTED` | `true` | Enables Account & Billing plans/upgrade UI. Leave false/unset for self-hosted builds and invite-only production (invite admin UI is always in Profile for admins). |
 | `VITE_GOOSH_ASK_ENABLED` | `false` (unset) | Self-hosted Ask UI opt-in only; hosted Ask follows the account's Ask entitlement. |
+
+The desktop app embeds the same Vite web build, so it can be built with the
+same `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from
+`apps/web/.env.local` (or `scripts/build-desktop.sh --env-file
+apps/web/.env.local`) without committing secrets. Desktop stores the Supabase
+session in the OS keychain.
 
 Never put `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`,
 `SUPABASE_SERVICE_ROLE_KEY`, or SMTP credentials in `VITE_*` variables —
 Vite embeds them in the client bundle. `scripts/secret-scan.sh` must pass
 before shipping.
 
-## 5. Email OTP delivery
+## 5. Email OTP, password, recovery, and change-email delivery
 
-Goosh signs in with a 6-digit email one-time code (`signInWithOtp` +
-`verifyOtp`), not a redirect.
+Goosh keeps the 6-digit email one-time code (`signInWithOtp` + `verifyOtp`)
+as the default sign-in and adds optional password sign-in
+(`signInWithPassword`), direct recovery-code verification
+(`verifyOtp({ type: 'recovery' })`), and change-email confirmation codes
+(`verifyOtp({ type: 'email_change' })`). No browser redirect callback is
+required for these flows.
 
 1. Create a transactional email account (for example Resend) and verify the
    sending domain (SPF/DKIM).
@@ -485,24 +544,48 @@ Goosh signs in with a 6-digit email one-time code (`signInWithOtp` +
    or `587`, username `resend`, password = provider API key — stored only in
    Supabase Auth settings/secrets). Set a sender such as
    `Goosh <sign-in@your-domain>`.
-3. In **Authentication → Email Templates → Magic Link**, paste wording from
-   [`supabase/templates/magic_link.html`](../supabase/templates/magic_link.html)
-   so the template includes `{{ .Token }}`. Subject: “Your Goosh sign-in code”.
-4. Keep email OTP length 6 and a short expiry; review auth rate limits
+3. In **Authentication → Email Templates**, update all three code templates so
+   they include `{{ .Token }}`:
+   - **Magic Link** — copy
+     [`supabase/templates/magic_link.html`](../supabase/templates/magic_link.html);
+     subject “Your Goosh sign-in code”.
+   - **Reset Password** — copy
+     [`supabase/templates/recovery.html`](../supabase/templates/recovery.html);
+     subject “Reset your Goosh password”. Signed-out users use “Forgot
+     password?” to request a code and set a new password in Goosh.
+   - **Change Email Address** — copy
+     [`supabase/templates/email_change.html`](../supabase/templates/email_change.html);
+     subject “Confirm your new Goosh email”. Goosh handles both single
+     confirmation and **Secure email change** (codes to both current and new
+     emails, entered one at a time). Leave Secure email change enabled or
+     disable it; either flow works.
+4. Under **Authentication → Providers → Email**, set **Minimum password
+   length** to 8 (Goosh validates 8–72 characters). Secure password change is
+   optional; if enabled, users may need to sign in again before changing a
+   password.
+5. Keep email OTP length 6 and a short expiry; review auth rate limits
    (`email_sent`, `sign_in_sign_ups`, `token_verifications`) for the hosted
    project.
-5. In **Authentication → URL Configuration** set the Site URL to the hosted web
+6. In **Authentication → URL Configuration** set the Site URL to the hosted web
    origin and allow-list production origins plus desktop Tauri origins
    (`tauri://localhost`, `http://tauri.localhost`) if used.
 
 ## 6. Grace, cancellation, deletion, retention, and export policy
 
+**Invite-required accounts:** uninvited authenticated accounts stay fully
+local-first and see an **Invite required** state in Settings → Sync/Profile.
+RLS hides sync rows/covers/synced knowledge and refuses writes; local changes
+keep saving and become pending for if/when an admin invites that email. An
+admin can add/revoke invites under Settings → Profile; invited accounts sync
+free regardless of paid plan.
+
 **Lapsed subscription (past_due grace expired, cancelled, paused/expired):**
-the app stays fully local-first and usable offline. Hosted sync is paused:
-RLS hides sync rows and refuses writes, so the device keeps saving changes
-locally (they stay pending and push after renewal). The client shows the paused
-state and renewal prompt under Settings → Account & Billing. No local feature
-is restricted.
+the app stays fully local-first and usable offline. Hosted sync is paused for
+uninvited accounts: RLS hides sync rows and refuses writes, so the device keeps
+saving changes locally (they stay pending and push after renewal). Invited/admin
+accounts keep syncing free even if a paid entitlement lapses. The client shows
+the paused or invite state under Settings → Account & Billing / Sync. No local
+feature is restricted.
 
 **Data retention window:** sync rows, cover objects, and hosted publication
 rows/files for lapsed accounts are retained for **30 days** after grace end /
@@ -516,9 +599,10 @@ select public.purge_expired_sync_data();          -- default 30 days
 -- or: select public.purge_expired_sync_data(interval '14 days');
 ```
 It deletes sync rows, cover objects, RAG rows, and hosted publication
-rows/files for lapsed accounts past the window, keeps entitlement/billing
-history for accounting, and leaves auth users intact. It is a no-op in
-self-hosted mode and executable only by `service_role`/owner.
+rows/files for lapsed uninvited accounts past the window, keeps
+entitlement/billing history for accounting, leaves auth users intact, and
+skips invited/admin accounts (they sync free even when a paid plan lapses). It
+is a no-op in self-hosted mode and executable only by `service_role`/owner.
 
 **Voluntary cancellation:** the reader uses `Manage subscription` in Settings
 → Account & Billing (Paddle customer portal). Subscription state is driven by
@@ -527,8 +611,8 @@ period and pauses when `subscription.canceled` arrives. Resubscribing from
 Account & Billing reuses the stored Paddle customer and reactivates on the
 `subscription.activated`/`updated` webhook.
 
-**Account deletion:** Settings → Account & Billing → Delete account calls the
-`delete-account` edge function. It:
+**Account deletion:** Settings → Profile (or Account & Billing on hosted
+builds) → Delete account calls the `delete-account` edge function. It:
 1. Cancels any non-cancelled Paddle subscription immediately (if Paddle
    cancellation fails, deletion stops and returns an error so a deleted user
    is never left billed).
@@ -574,10 +658,15 @@ pnpm -C apps/web build
 # deploy apps/web/dist as static HTTPS files with an SPA fallback to index.html
 ```
 
-Settings now shows **Sync & Account** (OTP sign-in, sync status) and **Account &
-Billing** (current plan/status, Goosh Sync and Goosh Ask monthly/annual upgrade
-buttons, Manage subscription portal, Export data, Sign out, Delete account, and
-the free local/self-host statement). A sidebar/command-palette **Ask** entry
+Settings now shows **Sync & Account** (email-code or password sign-in,
+forgot-password code flow, cloud-sync access/invite-required state, sync
+status), **Profile** (display name, change email with confirmation codes,
+set/change/reset password, sign out, delete account with confirmation, and the
+admin-only cloud-sync invite panel when the signed-in account is an admin), and
+(on hosted builds) **Account & Billing** (current plan/status, Goosh Sync and
+Goosh Ask monthly/annual upgrade buttons, Manage subscription portal, Export
+data, Sign out, Delete account, and the free local/self-host statement). A
+sidebar/command-palette **Ask** entry
 opens library search, cited answers with reader deep links, quota usage, and
 per-book opt-in indexing; accounts without Ask see an upgrade prompt. Upgrade
 UI appears only when both Supabase is configured and `VITE_GOOSH_HOSTED=true`.
@@ -603,8 +692,17 @@ entitlement checks.
 - **RLS everywhere new:** `billing_settings` and `user_entitlements` have RLS
   enabled; authenticated users can only select their own entitlement row and
   cannot insert/update/delete; `billing_settings` is not readable by clients.
-  Existing sync tables and storage policies add `has_sync_access()` in hosted
-  mode while preserving owner isolation.
+  Existing sync tables, synced knowledge tables, hosted publications, and
+  storage policies use `has_sync_access()` while preserving owner isolation.
+- **Invite-only sync isolation:** `sync_invites` and `sync_admins` have RLS
+  enabled with no `anon`/`authenticated` grants. Invite list/add/revoke RPCs
+  are revoked from clients and granted only to `service_role`; each RPC
+  re-checks admin status for `p_actor_id`, and `sync-invite-*` handlers
+  authenticate the user JWT first. Admin status is keyed by `user_id` and
+  survives auth email changes; active invites follow invited emails; the
+  seeded admin invite cannot be revoked/deleted (`admin_protected` /
+  `last_sync_admin`). Open registration stays possible because sync is gated
+  by the allowlist, not by signup.
 - **Privilege hygiene:** helper functions are `security definer` with pinned
   `set search_path = public, pg_temp`; execute is revoked from `public`/`anon`;
   `purge_expired_sync_data` is revoked from authenticated clients. Paddle
@@ -703,10 +801,12 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
  psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
    -v ON_ERROR_STOP=1 -f supabase/tests/publications.sql
-psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
-  -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
+ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+   -v ON_ERROR_STOP=1 -f supabase/tests/workspaces.sql
+ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+   -v ON_ERROR_STOP=1 -f supabase/tests/sync_invites.sql
 
-# Mock Paddle billing, RAG provider, KG, publishing, and workspace handler tests (no production keys)
+# Mock Paddle billing, RAG provider, KG, publishing, workspace, and sync-invite handler tests (no production keys)
 pnpm install --frozen-lockfile
 pnpm -C apps/web test
 

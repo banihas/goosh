@@ -1,8 +1,10 @@
 import type { AppSettings } from '../../types';
 import type { SyncAuthGateway, SyncGateway } from './gateway';
+import { inviteRequiredMessage } from './entitlement';
 import {
   SyncAccountMismatchException,
   SyncEntitlementException,
+  SyncInviteRequiredException,
   emptySyncResult,
   type RemoteBook,
   type RemoteHighlight,
@@ -19,6 +21,7 @@ export interface SyncEntitlementGate {
   hosted: boolean;
   syncEnabled: boolean;
   status?: string;
+  inviteRequired?: boolean;
 }
 
 export interface SyncEngineDeps {
@@ -92,7 +95,10 @@ export class SyncEngine {
     }
     if (this.deps.entitlement) {
       const gate = await this.deps.entitlement();
-      if (gate && gate.hosted && !gate.syncEnabled) {
+      if (gate && !gate.syncEnabled) {
+        if (gate.inviteRequired || !gate.hosted) {
+          throw new SyncInviteRequiredException(inviteRequiredMessage());
+        }
         throw new SyncEntitlementException(
           gate.status === 'past_due'
             ? 'Your Goosh Sync grace period has ended. Renew in Settings → Account & Billing to resume sync. Your local library is unchanged.'

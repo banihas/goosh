@@ -37,6 +37,9 @@ insert into auth.users (id, email) values
   ('77777777-7777-7777-7777-777777777777', 'grace-kg@example.com'),
   ('88888888-8888-8888-8888-888888888888', 'heidi-kg@example.com');
 
+-- Invite Alice for the self-hosted cloud-knowledge sync checks.
+insert into public.sync_invites (email) values ('alice-kg@example.com');
+
 do $$
 declare
   v_count int;

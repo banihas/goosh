@@ -1,8 +1,11 @@
 # Supabase (optional Goosh sync backend)
 
 This directory holds the optional cloud-sync schema for Goosh. Self-hosted
-sync is free and needs no billing configuration; the paid Goosh hosted cloud
-service runs the same migrations with `billing_settings.hosted_mode = true`.
+sync is free and never requires billing, and cloud sync is invite-only: only
+invited/admin accounts sync (the migration seeds `nodeautomate@gmail.com` as
+the bootstrap admin). The paid Goosh hosted cloud service runs the same
+migrations with `billing_settings.hosted_mode = true`, preserving paid
+Sync/Ask access alongside the invite allowlist.
 
 - `migrations/20261219000001_pagevoice_sync.sql` — syncable tables (`books`,
   `reading_progress`, `highlights`, `user_settings`), row-level security
@@ -43,6 +46,17 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   `profiles` display names, collab rate limits, `has_collab_access()` /
   `workspace_host_active()` helpers, service-role atomic workspace RPCs, and
   tightened RLS. See [`docs/collaboration.md`](../docs/collaboration.md).
+- `migrations/20261229000001_cloud_sync_invites.sql` — invite-only cloud
+  sync: `sync_invites` allowlist (`is_admin` seed row for
+  `nodeautomate@gmail.com`), `sync_admins` (keyed by `user_id` so admin access
+  survives email changes), auth email-change/admin-promotion trigger,
+  `has_sync_access()` invite gating (invited/admin free; hosted paid Sync/Ask
+  behavior preserved; self-hosted invite-only), `get_my_entitlement()` sync
+  access fields (`invite_required`, `is_admin`, `sync_access`), service-role
+  invite-management RPCs (`sync_admin_list`, `sync_admin_add_invite`,
+  `sync_admin_revoke_invite`), last-admin/seed protection, and purge skipping
+  invited/admin accounts. See [`docs/self-hosting.md`](../docs/self-hosting.md)
+  and [`docs/hosted-cloud.md`](../docs/hosted-cloud.md).
 - `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, Cloud
   Graph RAG, hosted publishing, and shared workspaces: `paddle-webhook`
   (signature-verified Paddle subscription events), `create-checkout`,
@@ -54,7 +68,10 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
   `workspace-members-list`, `workspace-invite-create`, `workspace-invite-list`,
   `workspace-invite-revoke`, `workspace-invite-accept`,
   `workspace-member-role`, `workspace-member-remove`, `workspace-update`,
-  `workspace-delete`, and `profile-update` functions, plus shared modules in
+  `workspace-delete`, and `profile-update` functions, plus the invite-only
+  cloud sync admin functions `sync-invite-list`, `sync-invite-add`, and
+  `sync-invite-revoke` (shared modules `sync_invites.ts`,
+  `sync_invite_handlers.ts`, `sync_invite_entry.ts`), and shared modules in
   `_shared/` (`rag.ts`, `rag_handlers.ts`, `kg.ts`, `kg_handlers.ts`,
   `publish.ts`, `publish_handlers.ts`, `publish_entry.ts`, `workspace.ts`,
   `workspace_handlers.ts`, `workspace_entry.ts`). `functions/.env.example`
@@ -84,7 +101,19 @@ service runs the same migrations with `billing_settings.hosted_mode = true`.
    use/expiry/email/cap/rate lifecycle, owner-only role/remove/rename/delete,
    last-owner and primary-owner rules, profiles, host-lapse pause/recovery, and
    account-deletion cascade (runs after `db reset --no-seed`; rolls back).
-- `templates/magic_link.html` — email OTP template containing `{{ .Token }}`.
+- `tests/sync_invites.sql` — invite-only sync allowlist/admin verification:
+  seeded admin, uninvited RLS denial across sync tables/covers/synced notes,
+  invite add/revoke/normalization/validation, service-role-only admin RPCs,
+  non-admin denial, seed/last-admin protection, admin and invite following
+  auth email changes, hosted paid behavior preservation, free invited access,
+  and purge skipping invited accounts (runs after `db reset --no-seed`; rolls
+  back).
+- `templates/magic_link.html` — email OTP sign-in template containing
+  `{{ .Token }}`.
+- `templates/recovery.html` — password-reset recovery code template containing
+  `{{ .Token }}` (verify in the app; no redirect callback needed).
+- `templates/email_change.html` — change-email confirmation code template
+  containing `{{ .Token }}` (works with single or double confirmation).
 - `config.jsonc` — local Supabase CLI configuration (keeps the historical
   local `project_id: pagevoice` so local volumes stay stable).
 
@@ -106,8 +135,9 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
  supabase status
 ```
 
-For open-source self-hosting, email OTP/redirect setup, build-time env vars,
-and security notes, see [`docs/self-hosting.md`](../docs/self-hosting.md).
+For open-source self-hosting, invite-only sync/admin bootstrap, email
+OTP/password/recovery/email-change setup, build-time env vars for browser and
+desktop, and security notes, see [`docs/self-hosting.md`](../docs/self-hosting.md).
 For the paid hosted service (Supabase Pro, Paddle products/webhooks/env,
 Resend/SMTP OTP, deploying edge functions, grace/cancellation/deletion policy,
 and the security review), see

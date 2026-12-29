@@ -63,6 +63,35 @@ function fakeAuth(user: SyncUser | null = USER): SyncAuthGateway {
       if (!user) throw new Error('no user');
       return user;
     },
+    async signInWithPassword() {
+      if (!user) throw new Error('no user');
+      return user;
+    },
+    async requestPasswordReset() {},
+    async completePasswordReset() {
+      if (!user) throw new Error('no user');
+      return user;
+    },
+    async updatePassword() {},
+    async changeEmail() {
+      return { pending: true, user: null };
+    },
+    async confirmEmailChange() {
+      return { pending: false, user };
+    },
+    async getDisplayName() {
+      return 'Reader';
+    },
+    async updateDisplayName(name: string) {
+      return name;
+    },
+    async listSyncInvites() {
+      return { admins: [], invites: [] };
+    },
+    async addSyncInvite(email: string) {
+      return { email, createdAt: null };
+    },
+    async revokeSyncInvite() {},
     async signOut() {},
     async getEntitlement() {
       return null;

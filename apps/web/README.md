@@ -39,7 +39,7 @@ No secrets or keys are committed or bundled.
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Supabase project URL for optional sync/auth | unset |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon/publishable key | unset |
-| `VITE_GOOSH_HOSTED` | `true` only for the paid Goosh hosted cloud build (shows Account & Billing plans; self-hosted builds leave it false/unset) | unset |
+| `VITE_GOOSH_HOSTED` | `true` only for the paid Goosh hosted cloud build (shows Account & Billing plans; self-hosted builds and invite-only production leave it false/unset) | unset |
 | `VITE_GOOSH_ASK_ENABLED` | `true` only on a self-hosted backend running the Goosh Ask RAG edge functions (`GOOSH_RAG_ALLOW_SELF_HOSTED=true`); hosted builds follow the account's Ask entitlement | unset |
 | `VITE_OPENROUTER_BASE_URL` | OpenRouter API base override | `https://openrouter.ai/api/v1` |
 | `VITE_ELEVENLABS_BASE_URL` | ElevenLabs API base override | `https://api.elevenlabs.io` |
@@ -80,12 +80,20 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/rag.sql
 psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/tests/kg.sql
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+  -v ON_ERROR_STOP=1 -f supabase/tests/sync_invites.sql
 supabase status                     # shows API URL + anon/publishable key
 ```
 
 Use `VITE_SUPABASE_URL=http://127.0.0.1:54321` and the local anon/publishable
-key in `apps/web/.env.local`. Local email OTPs are captured by Mailpit at
-`http://127.0.0.1:54324` (template subject "Your Goosh sign-in code").
+key in `apps/web/.env.local`. Local emails are captured by Mailpit at
+`http://127.0.0.1:54324` (templates: "Your Goosh sign-in code", "Reset your
+Goosh password", "Confirm your new Goosh email"). Cloud sync is invite-only:
+the migration seeds `nodeautomate@gmail.com` as admin; see
+[`docs/self-hosting.md`](../../docs/self-hosting.md#bootstrap-your-own-admininvite)
+to bootstrap your own admin/invite. The desktop build reads the same
+`apps/web/.env.local` (or `scripts/build-desktop.sh --env-file
+apps/web/.env.local`).
 
 Sync is push-before-pull, dirty-flag/tombstone aware, and local-dirty-wins on
 conflicts. It syncs the user's personal workspace: book/document metadata,
@@ -101,16 +109,32 @@ refused until local data is removed. Remote documents without local source
 bytes appear as metadata-only entries (Markdown notes still open from synced
 source) and attach when the same file is imported.
 
-Settings → Sync & Account handles email OTP sign-in and sync status. Settings →
-Account & Billing shows the current plan/status, Goosh Sync and Goosh Ask
-monthly/annual upgrade buttons, the Paddle customer portal link, sign out,
-Delete account (hosted only), and Export data. Plans and upgrade prompts render
-only when `VITE_GOOSH_HOSTED=true`; local use and self-hosted sync remain free
-and no billing UI appears otherwise. Hosted entitlements are enforced
-server-side by Supabase RLS (`has_sync_access()`, `has_ask_access()`) and the
-client pauses hosted sync when the plan is inactive. Mock billing tests live in
-`src/test/billing.test.ts` and run without production keys. Operator setup is
-documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
+Settings → Sync & Account handles email-code sign-in (default), optional
+password sign-in with a forgot-password recovery-code flow, cloud-sync access
+state (active/admin/invite required), and sync status. Settings → Profile is
+available on self-hosted and hosted builds and shows the signed-in email/identity
+plus account actions: display name (`profile-update`/`profiles`), change email
+(confirm codes from Supabase, including Secure Email Change double confirmation),
+set/change/reset password, sign out, delete account with confirmation (wired to
+the `delete-account` edge function), and — for admins — a Cloud sync invites
+panel to list/add/revoke invite emails. Passwords are sent only to Supabase
+Auth and never stored/logged by Goosh: `src/lib/sync/validation.ts`,
+`SupabaseAuthGateway` in `src/lib/sync/gateway.ts`, and
+`src/components/ProfileSettings.tsx` / `SyncSettings.tsx` /
+`PasswordResetForm.tsx`. Settings → Account & Billing (hosted builds) shows the
+current plan/status, Goosh Sync and Goosh Ask monthly/annual upgrade buttons,
+the Paddle customer portal link, sign out, Delete account, and Export data.
+Plans and upgrade prompts render only when `VITE_GOOSH_HOSTED=true`; local use
+and invited cloud sync remain free and no billing UI appears otherwise. Cloud
+sync is invite-only server-side via RLS (`has_sync_access()` on sync tables,
+covers, synced knowledge, and hosted publications; admin-only invite RPCs via
+`sync-invite-list`/`sync-invite-add`/`sync-invite-revoke`). Invited/admin
+accounts sync free regardless of paid entitlement; hosted paid Sync/Ask
+behavior is preserved when `hosted_mode = true`. Mock billing tests live in
+`src/test/billing.test.ts`, invite/auth/UI tests in
+`src/test/syncInvites.test.ts`, `src/test/accountGateway.test.ts`, and
+`src/test/profileSettingsUi.test.tsx` — all run without production keys.
+Operator setup is documented in [`docs/hosted-cloud.md`](../../docs/hosted-cloud.md).
 
 **Ask page (`/ask`):** on hosted Ask entitlement or a self-hosted backend with
 `VITE_GOOSH_ASK_ENABLED=true`, the sidebar and command palette show **Ask**.
@@ -288,7 +312,8 @@ unless the user configures the cloud features above.
   search, OCR text helpers, and annotation export.
 - Browser live checks run on the production build with a fresh Chrome profile:
   cloud narration against local mock OpenRouter/ElevenLabs endpoints (real
-  provider credentials are never committed), OTP/sync against local Supabase,
+  provider credentials are never committed), OTP/password/recovery/email-change
+  and sync against local Supabase,
   OCR on a generated scanned PDF, backup export/restore, collections/queue, search,
   export, Media Session, responsive 390 px, and offline reload.
 - Device/browser speech availability and voices depend on the browser/OS; when

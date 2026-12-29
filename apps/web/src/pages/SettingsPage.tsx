@@ -5,6 +5,7 @@ import { ReaderSettingsControls } from '../components/ReaderSettingsControls';
 import { SpeechSettings } from '../components/SpeechSettings';
 import { StudySettings } from '../components/StudySettings';
 import { SyncSettings } from '../components/SyncSettings';
+import { ProfileSettings } from '../components/ProfileSettings';
 import { AccountBilling } from '../components/AccountBilling';
 import { DataSettings } from '../components/DataSettings';
 import { TextFilterControls } from '../components/TextFilterControls';
@@ -16,6 +17,7 @@ import { isTauriRuntime } from '../lib/platform';
 
 type SectionKey =
   | 'sync'
+  | 'profile'
   | 'account'
   | 'narration'
   | 'study'
@@ -27,6 +29,7 @@ type SectionKey =
 
 const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }> = [
   { key: 'sync', label: 'Sync & Account', icon: 'refresh' },
+  { key: 'profile', label: 'Profile', icon: 'user' },
   { key: 'account', label: 'Account & Billing', icon: 'user' },
   { key: 'narration', label: 'Narration', icon: 'headphones' },
   { key: 'study', label: 'Study', icon: 'check' },
@@ -128,6 +131,8 @@ export function SettingsPage() {
       <div className="settings-panel" role="region" aria-label={active.label}>
         <h2 className="sr-only">{active.label}</h2>
         {section === 'sync' ? <SyncSettings /> : null}
+
+        {section === 'profile' ? <ProfileSettings /> : null}
 
         {section === 'account' && hostedCloud ? <AccountBilling /> : null}
 
@@ -234,11 +239,12 @@ export function SettingsPage() {
                   exported.
                 </li>
                 <li>
-                  Optional sync is off in this build. When self-hosted sync is
-                  configured, it uploads reading progress, highlights, book
-                  metadata, covers, and preferences to your own Supabase
-                  project. PDF files, notes, bookmarks, collections, queue,
-                  listening positions, and API keys stay local.
+                  Optional cloud sync is invite-only when a Supabase backend is
+                  configured: only invited/admin accounts sync library and
+                  reading data (metadata, progress, highlights, notes,
+                  collections, covers, and preferences). PDF/EPUB bytes,
+                  bookmarks, queue, listening positions, extracted text, and API
+                  keys stay local. Uninvited accounts keep working locally.
                 </li>
                 <li>
                   Goosh Ask and hosted sync/billing are deferred and disabled

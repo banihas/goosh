@@ -25,6 +25,8 @@ import { SyncEngine } from '../lib/sync/engine';
 import {
   SyncAccountMismatchException,
   SyncEntitlementException,
+  SyncException,
+  SyncInviteRequiredException,
   type RemoteBook,
   type RemoteHighlight,
   type RemoteReadingPosition,
@@ -102,6 +104,35 @@ function fakeAuth(user: SyncUser | null): SyncAuthGateway {
       if (!user) throw new Error('no user');
       return user;
     },
+    async signInWithPassword() {
+      if (!user) throw new Error('no user');
+      return user;
+    },
+    async requestPasswordReset() {},
+    async completePasswordReset() {
+      if (!user) throw new Error('no user');
+      return user;
+    },
+    async updatePassword() {},
+    async changeEmail() {
+      return { pending: true, user: null };
+    },
+    async confirmEmailChange() {
+      return { pending: false, user };
+    },
+    async getDisplayName() {
+      return 'Reader';
+    },
+    async updateDisplayName(name: string) {
+      return name;
+    },
+    async listSyncInvites() {
+      return { admins: [], invites: [] };
+    },
+    async addSyncInvite(email: string) {
+      return { email, createdAt: null };
+    },
+    async revokeSyncInvite() {},
     async signOut() {},
     async getEntitlement() {
       return null;
@@ -412,6 +443,56 @@ describe('sync engine push and pull', () => {
       }),
     });
     await expect(pastDue.syncOnce()).rejects.toThrow(/grace period has ended/);
+  });
+
+  it('pauses sync with an invite-required error and keeps local dirty data', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const gateway = new MemoryGateway();
+    const book = makeBook('b1', { dirty: true });
+    await putDocumentDetails(book, [], []);
+    await putPosition(makePosition('b1'));
+    await putHighlight(makeHighlight('b1'));
+    const engine = new SyncEngine({
+      auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
+      gateway,
+      repository: repo,
+      entitlement: async () => ({
+        hosted: false,
+        syncEnabled: false,
+        inviteRequired: true,
+        status: 'active',
+      }),
+    });
+    await expect(engine.syncOnce()).rejects.toBeInstanceOf(
+      SyncInviteRequiredException,
+    );
+    await expect(engine.syncOnce()).rejects.toThrow(/invite-only/i);
+    expect(gateway.documents.size).toBe(0);
+    expect(gateway.covers.size).toBe(0);
+    expect(await listDocuments()).toHaveLength(1);
+    expect((await getDocument('b1'))?.title).toBe('Document b1');
+    expect(await repo.getDirtyBooks()).toHaveLength(1);
+    expect(await repo.getDirtyReadingPositions()).toHaveLength(1);
+    expect(await repo.getDirtyHighlights()).toHaveLength(1);
+  });
+
+  it('keeps local rows and dirty flags when a push fails (local-first)', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const gateway = new MemoryGateway();
+    gateway.pushBooks = async () => {
+      throw new SyncException('offline');
+    };
+    const book = makeBook('b1', { dirty: true, title: 'Local title' });
+    await putDocumentDetails(book, [], []);
+    const engine = new SyncEngine({
+      auth: fakeAuth({ id: 'user-a', email: 'a@example.com' }),
+      gateway,
+      repository: repo,
+    });
+    await expect(engine.syncOnce()).rejects.toThrow('offline');
+    expect((await getDocument('b1'))?.title).toBe('Local title');
+    expect(await repo.getDirtyBooks()).toHaveLength(1);
+    expect(gateway.documents.size).toBe(0);
   });
 
   it('syncs normally when the hosted entitlement is active or self-hosted', async () => {

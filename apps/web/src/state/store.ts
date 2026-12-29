@@ -175,6 +175,7 @@ import {
 } from '../lib/backup';
 import { getSupabaseConfig } from '../lib/sync/config';
 import {
+  inviteRequiredMessage,
   selfHostedEntitlement,
   syncPausedMessage,
   type EntitlementSummary,
@@ -183,6 +184,7 @@ import {
   SupabaseAuthGateway,
   SupabaseSyncGateway,
   type SyncAuthGateway,
+  type SyncInvite,
 } from '../lib/sync/gateway';
 import { SyncEngine } from '../lib/sync/engine';
 import {
@@ -194,6 +196,14 @@ import {
   type SyncResult,
   type SyncUser,
 } from '../lib/sync/models';
+import {
+  normalizeDisplayName,
+  normalizeEmail,
+  normalizeInviteEmail,
+  validateDisplayName,
+  validateEmail,
+  validatePassword,
+} from '../lib/sync/validation';
 import { IndexedDbSyncRepository } from '../lib/sync/repository';
 import { askAvailable } from '../lib/rag/citations';
 import { buildBookChunks } from '../lib/rag/chunk';
@@ -285,6 +295,25 @@ export interface SyncUiState {
     collections: number;
   };
   remoteIndexMeta: RemoteSyncedIndexMeta | null;
+  authBusy: 'password' | 'resetRequest' | 'resetComplete' | null;
+  accountBusy:
+    | 'displayName'
+    | 'emailChange'
+    | 'emailConfirm'
+    | 'passwordUpdate'
+    | 'invites'
+    | null;
+  accountError: string | null;
+  accountMessage: string | null;
+  displayName: string;
+  profileLoading: boolean;
+  pendingEmailChange: string | null;
+  passwordResetEmail: string | null;
+  syncAdminLoading: boolean;
+  syncAdminLoaded: boolean;
+  syncAdminError: string | null;
+  syncAdminAdmins: string[];
+  syncAdminInvites: SyncInvite[];
 }
 
 export interface CloudKnowledgeUiState {
@@ -477,6 +506,23 @@ interface AppState {
   resendSyncCode: () => Promise<void>;
   resetSyncSignIn: () => void;
   verifySyncCode: (code: string) => Promise<void>;
+  signInWithSyncPassword: (email: string, password: string) => Promise<void>;
+  requestSyncPasswordReset: (email: string) => Promise<void>;
+  completeSyncPasswordReset: (
+    email: string,
+    code: string,
+    newPassword: string,
+  ) => Promise<void>;
+  updateSyncPassword: (newPassword: string) => Promise<boolean>;
+  changeSyncEmail: (newEmail: string) => Promise<boolean>;
+  confirmSyncEmailChange: (code: string) => Promise<boolean>;
+  cancelSyncEmailChange: () => void;
+  refreshSyncProfile: () => Promise<void>;
+  updateSyncDisplayName: (displayName: string) => Promise<boolean>;
+  refreshSyncAdminInvites: () => Promise<void>;
+  addSyncInvite: (email: string) => Promise<boolean>;
+  revokeSyncInvite: (email: string) => Promise<boolean>;
+  clearAccountMessages: () => void;
   signOutSync: () => Promise<void>;
   syncNow: () => Promise<void>;
   refreshEntitlement: (options?: { silent?: boolean }) => Promise<void>;
@@ -624,6 +670,19 @@ const INITIAL_SYNC: SyncUiState = {
   workspaceId: null,
   knowledgeCounts: { documents: 0, links: 0, annotations: 0, collections: 0 },
   remoteIndexMeta: null,
+  authBusy: null,
+  accountBusy: null,
+  accountError: null,
+  accountMessage: null,
+  displayName: '',
+  profileLoading: false,
+  pendingEmailChange: null,
+  passwordResetEmail: null,
+  syncAdminLoading: false,
+  syncAdminLoaded: false,
+  syncAdminError: null,
+  syncAdminAdmins: [],
+  syncAdminInvites: [],
 };
 
 const INITIAL_RAG: RagUiState = {
@@ -3442,6 +3501,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           hosted: entitlement.hosted,
           syncEnabled: entitlement.syncEnabled,
           status: entitlement.status,
+          inviteRequired:
+            entitlement.inviteRequired === true ||
+            (!entitlement.hosted && !entitlement.syncEnabled),
         };
       },
       onRemoteDocumentsApplied: async (documentIds) => {
@@ -3544,6 +3606,19 @@ export const useAppStore = create<AppState>((set, get) => ({
           entitlementLoading: false,
           billingBusy: null,
           billingError: null,
+          authBusy: null,
+          accountBusy: null,
+          accountError: null,
+          accountMessage: null,
+          displayName: '',
+          profileLoading: false,
+          pendingEmailChange: null,
+          passwordResetEmail: null,
+          syncAdminLoading: false,
+          syncAdminLoaded: false,
+          syncAdminError: null,
+          syncAdminAdmins: [],
+          syncAdminInvites: [],
         },
         cloudUi: INITIAL_CLOUD,
       });
@@ -3573,6 +3648,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           entitlement: get().syncUi.hostedCloud ? null : selfHostedEntitlement(),
           error: `Goosh is linked to ${linked}. Remove local app data to use another account.`,
           message: null,
+          pendingEmailChange: null,
+          displayName: '',
+          profileLoading: false,
+          syncAdminLoaded: false,
+          syncAdminAdmins: [],
+          syncAdminInvites: [],
         },
       });
       return;
@@ -3609,10 +3690,23 @@ export const useAppStore = create<AppState>((set, get) => ({
         pendingChanges: pending,
         lastConflictCount: 0,
         billingError: null,
+        pendingEmailChange: null,
+        accountError: null,
+        syncAdminLoaded: false,
+        syncAdminError: null,
       },
     });
-    void get().refreshEntitlement();
-    void get().syncNow();
+    void get().refreshSyncProfile();
+    void (async () => {
+      await get().refreshEntitlement();
+      const entitlement = get().syncUi.entitlement;
+      if (entitlement?.isAdmin) void get().refreshSyncAdminInvites();
+      if (entitlement?.syncEnabled === false) {
+        await get().refreshPendingChanges();
+      } else {
+        void get().syncNow();
+      }
+    })();
   },
 
   async sendSyncCode(rawEmail) {
@@ -3797,6 +3891,19 @@ export const useAppStore = create<AppState>((set, get) => ({
         entitlement: get().syncUi.hostedCloud ? null : selfHostedEntitlement(),
         billingBusy: null,
         billingError: null,
+        authBusy: null,
+        accountBusy: null,
+        accountError: null,
+        accountMessage: null,
+        displayName: '',
+        profileLoading: false,
+        pendingEmailChange: null,
+        passwordResetEmail: null,
+        syncAdminLoading: false,
+        syncAdminLoaded: false,
+        syncAdminError: null,
+        syncAdminAdmins: [],
+        syncAdminInvites: [],
       },
       ragUi: {
         ...get().ragUi,
@@ -3824,17 +3931,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (get().syncUi.syncing) return;
-    if (state.hostedCloud && syncAuth) {
+    if (syncAuth) {
       await get().refreshEntitlement({ silent: true });
       const entitlement = get().syncUi.entitlement;
-      if (entitlement && entitlement.hosted && !entitlement.syncEnabled) {
+      if (entitlement && !entitlement.syncEnabled) {
         const pending = await computePendingChanges();
         set({
           syncUi: {
             ...get().syncUi,
             syncing: false,
             pendingChanges: pending,
-            error: syncPausedMessage(entitlement),
+            error:
+              entitlement.inviteRequired || !entitlement.hosted
+                ? inviteRequiredMessage()
+                : syncPausedMessage(entitlement),
           },
         });
         return;
@@ -3954,21 +4064,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       return;
     }
-    if (!state.hostedCloud) {
-      set({
-        syncUi: {
-          ...state,
-          entitlement: selfHostedEntitlement(),
-          entitlementLoading: false,
-        },
-      });
-      return;
-    }
     if (!state.signedIn || !syncAuth) {
       set({
         syncUi: {
           ...state,
-          entitlement: null,
+          entitlement: state.hostedCloud ? null : selfHostedEntitlement(),
           entitlementLoading: false,
         },
       });
@@ -3990,16 +4090,23 @@ export const useAppStore = create<AppState>((set, get) => ({
           entitlementLoading: false,
         },
       });
+      if (entitlement?.isAdmin && !get().syncUi.syncAdminLoaded) {
+        void get().refreshSyncAdminInvites();
+      }
     } catch (error) {
+      const message =
+        error instanceof SyncException
+          ? error.message
+          : 'Could not load your plan and sync status.';
       set({
         syncUi: {
           ...get().syncUi,
           entitlementLoading: false,
-          billingError: silent
-            ? get().syncUi.billingError
-            : error instanceof SyncException
-              ? error.message
-              : 'Could not load your plan and sync status.',
+          billingError:
+            silent || !get().syncUi.hostedCloud
+              ? get().syncUi.billingError
+              : message,
+          error: silent ? get().syncUi.error : message,
         },
       });
     }
@@ -4070,12 +4177,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   async deleteAccount() {
     const auth = syncAuth;
     const state = get().syncUi;
-    if (!auth || !state.configured || !state.hostedCloud || !state.signedIn) {
+    if (!auth || !state.configured || !state.signedIn) {
       return;
     }
-    if (state.billingBusy) return;
+    if (state.billingBusy || state.accountBusy) return;
     set({
-      syncUi: { ...state, billingBusy: 'delete', billingError: null },
+      syncUi: {
+        ...state,
+        billingBusy: 'delete',
+        billingError: null,
+        accountBusy: null,
+        accountError: null,
+        accountMessage: null,
+      },
     });
     try {
       await auth.deleteAccount();
@@ -4090,10 +4204,21 @@ export const useAppStore = create<AppState>((set, get) => ({
         syncUi: {
           ...get().syncUi,
           billingBusy: null,
+          accountBusy: null,
+          accountError: null,
+          accountMessage: null,
           signedIn: false,
           email: null,
           codeSent: false,
           pendingEmail: null,
+          pendingEmailChange: null,
+          displayName: '',
+          profileLoading: false,
+          syncAdminLoading: false,
+          syncAdminLoaded: false,
+          syncAdminError: null,
+          syncAdminAdmins: [],
+          syncAdminInvites: [],
           error: null,
           entitlement: null,
           pendingChanges: pending,
@@ -4110,17 +4235,690 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Local index status is best effort after account deletion.
       }
     } catch (error) {
+      const message =
+        error instanceof SyncException
+          ? error.message
+          : 'Could not delete your account. Try again.';
       set({
         syncUi: {
           ...get().syncUi,
           billingBusy: null,
-          billingError:
-            error instanceof SyncException
-              ? error.message
-              : 'Could not delete your account. Try again.',
+          billingError: message,
+          accountError: message,
         },
       });
     }
+  },
+
+  async signInWithSyncPassword(rawEmail, password) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || state.authBusy) return;
+    const emailError = validateEmail(rawEmail);
+    if (emailError) {
+      set({ syncUi: { ...get().syncUi, error: emailError, message: null } });
+      return;
+    }
+    if (!password) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          error: 'Enter your password.',
+          message: null,
+        },
+      });
+      return;
+    }
+    const email = normalizeEmail(rawEmail);
+    set({
+      syncUi: {
+        ...get().syncUi,
+        authBusy: 'password',
+        error: null,
+        message: null,
+      },
+    });
+    verifyInProgress = true;
+    try {
+      const user = await auth.signInWithPassword(email, password);
+      await get().handleSyncUser(user);
+      set({ syncUi: { ...get().syncUi, authBusy: null } });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          authBusy: null,
+          error:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not sign in. Check your connection and try again.',
+          message: null,
+        },
+      });
+    } finally {
+      verifyInProgress = false;
+    }
+  },
+
+  async requestSyncPasswordReset(rawEmail) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || state.authBusy) return;
+    const emailError = validateEmail(rawEmail);
+    if (emailError) {
+      set({ syncUi: { ...get().syncUi, error: emailError, message: null } });
+      return;
+    }
+    const email = normalizeEmail(rawEmail);
+    set({
+      syncUi: {
+        ...get().syncUi,
+        authBusy: 'resetRequest',
+        error: null,
+        message: null,
+      },
+    });
+    try {
+      await auth.requestPasswordReset(email);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          authBusy: null,
+          passwordResetEmail: email,
+          error: null,
+          message: `We sent a password reset code to ${email}.`,
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          authBusy: null,
+          error:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not send a password reset code. Check your connection and try again.',
+          message: null,
+        },
+      });
+    }
+  },
+
+  async completeSyncPasswordReset(rawEmail, rawCode, newPassword) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || state.authBusy) return;
+    const emailError = validateEmail(rawEmail);
+    if (emailError) {
+      set({ syncUi: { ...get().syncUi, error: emailError, message: null } });
+      return;
+    }
+    const code = rawCode.trim();
+    if (!code) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          error: 'Enter the recovery code from your email.',
+          message: null,
+        },
+      });
+      return;
+    }
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) {
+      set({ syncUi: { ...get().syncUi, error: passwordError, message: null } });
+      return;
+    }
+    const email = normalizeEmail(rawEmail);
+    set({
+      syncUi: {
+        ...get().syncUi,
+        authBusy: 'resetComplete',
+        error: null,
+        message: null,
+      },
+    });
+    verifyInProgress = true;
+    try {
+      const user = await auth.completePasswordReset(email, code, newPassword);
+      await get().handleSyncUser(user);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          authBusy: null,
+          passwordResetEmail: null,
+          codeSent: false,
+          pendingEmail: null,
+          error: null,
+          message: 'Password reset. You are signed in.',
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          authBusy: null,
+          error:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not reset your password. Check your connection and try again.',
+          message: null,
+        },
+      });
+    } finally {
+      verifyInProgress = false;
+    }
+  },
+
+  async updateSyncPassword(newPassword) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn || state.accountBusy) {
+      return false;
+    }
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: passwordError,
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountBusy: 'passwordUpdate',
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+    verifyInProgress = true;
+    try {
+      await auth.updatePassword(newPassword);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountMessage: 'Password updated.',
+        },
+      });
+      return true;
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not update your password. Try again.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    } finally {
+      verifyInProgress = false;
+    }
+  },
+
+  async changeSyncEmail(rawNewEmail) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn || state.accountBusy) {
+      return false;
+    }
+    const emailError = validateEmail(rawNewEmail);
+    if (emailError) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: emailError,
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    const newEmail = normalizeEmail(rawNewEmail);
+    if (state.email && newEmail === state.email.toLowerCase()) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Use a different email address.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountBusy: 'emailChange',
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+    verifyInProgress = true;
+    try {
+      const step = await auth.changeEmail(newEmail);
+      if (step.user && !step.pending) {
+        await get().handleSyncUser(step.user);
+        set({
+          syncUi: {
+            ...get().syncUi,
+            accountBusy: null,
+            pendingEmailChange: null,
+            accountMessage: `Email changed to ${step.user.email}.`,
+          },
+        });
+      } else {
+        set({
+          syncUi: {
+            ...get().syncUi,
+            accountBusy: null,
+            pendingEmailChange: newEmail,
+            accountMessage: `We sent a confirmation code to ${newEmail}. Enter the code to finish changing your email.`,
+          },
+        });
+      }
+      return true;
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not change your email. Try again.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    } finally {
+      verifyInProgress = false;
+    }
+  },
+
+  async confirmSyncEmailChange(rawCode) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn || state.accountBusy) {
+      return false;
+    }
+    const pending = state.pendingEmailChange;
+    if (!pending) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Start an email change first.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    const code = rawCode.trim();
+    if (!code) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Enter the confirmation code from your email.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountBusy: 'emailConfirm',
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+    verifyInProgress = true;
+    try {
+      const step = await auth.confirmEmailChange(pending, code);
+      if (step.pending) {
+        set({
+          syncUi: {
+            ...get().syncUi,
+            accountBusy: null,
+            accountMessage:
+              'Code accepted. Enter the other confirmation code sent to your current or new email address.',
+          },
+        });
+        return true;
+      }
+      if (!step.user) {
+        set({
+          syncUi: {
+            ...get().syncUi,
+            accountBusy: null,
+            accountError: 'Could not confirm your email change. Try again.',
+            accountMessage: null,
+          },
+        });
+        return false;
+      }
+      await get().handleSyncUser(step.user);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          pendingEmailChange: null,
+          accountMessage: `Email changed to ${step.user.email}.`,
+        },
+      });
+      return true;
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not confirm your email change. Try again.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    } finally {
+      verifyInProgress = false;
+    }
+  },
+
+  cancelSyncEmailChange() {
+    set({
+      syncUi: {
+        ...get().syncUi,
+        pendingEmailChange: null,
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+  },
+
+  async refreshSyncProfile() {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn) {
+      if (state.displayName || state.profileLoading) {
+        set({
+          syncUi: { ...get().syncUi, displayName: '', profileLoading: false },
+        });
+      }
+      return;
+    }
+    set({ syncUi: { ...get().syncUi, profileLoading: true } });
+    try {
+      const name = await auth.getDisplayName();
+      const email = get().syncUi.email ?? '';
+      const fallback = email ? email.split('@')[0] : '';
+      set({
+        syncUi: {
+          ...get().syncUi,
+          profileLoading: false,
+          displayName: name || fallback,
+        },
+      });
+    } catch (error) {
+      const email = get().syncUi.email ?? '';
+      set({
+        syncUi: {
+          ...get().syncUi,
+          profileLoading: false,
+          displayName: get().syncUi.displayName || (email ? email.split('@')[0] : ''),
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not load your profile. Try again.',
+        },
+      });
+    }
+  },
+
+  async updateSyncDisplayName(rawDisplayName) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn || state.accountBusy) {
+      return false;
+    }
+    const displayError = validateDisplayName(rawDisplayName);
+    if (displayError) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: displayError,
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    const displayName = normalizeDisplayName(rawDisplayName);
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountBusy: 'displayName',
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+    try {
+      const saved = await auth.updateDisplayName(displayName);
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          displayName: saved,
+          accountMessage: 'Display name saved.',
+        },
+      });
+      return true;
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not save your display name. Try again.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+  },
+
+  async refreshSyncAdminInvites() {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (
+      !auth ||
+      !state.configured ||
+      !state.signedIn ||
+      state.entitlement?.isAdmin !== true
+    ) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          syncAdminLoading: false,
+          syncAdminLoaded: false,
+          syncAdminError: null,
+          syncAdminAdmins: [],
+          syncAdminInvites: [],
+        },
+      });
+      return;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        syncAdminLoading: true,
+        syncAdminError: null,
+      },
+    });
+    try {
+      const result = await auth.listSyncInvites();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          syncAdminLoading: false,
+          syncAdminLoaded: true,
+          syncAdminError: null,
+          syncAdminAdmins: result.admins,
+          syncAdminInvites: result.invites,
+        },
+      });
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          syncAdminLoading: false,
+          syncAdminLoaded: true,
+          syncAdminError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not load cloud-sync invites. Try again.',
+        },
+      });
+    }
+  },
+
+  async addSyncInvite(rawEmail) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn) return false;
+    if (state.entitlement?.isAdmin !== true) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Only cloud-sync admins can manage invites.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    if (state.accountBusy) return false;
+    const email = normalizeInviteEmail(rawEmail);
+    if (!email) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Enter a valid email address.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountBusy: 'invites',
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+    try {
+      await auth.addSyncInvite(email);
+      await get().refreshSyncAdminInvites();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountMessage: `Invited ${email}. They can now use cloud sync for free.`,
+        },
+      });
+      return true;
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not add that invite. Try again.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+  },
+
+  async revokeSyncInvite(email) {
+    const auth = syncAuth;
+    const state = get().syncUi;
+    if (!auth || !state.configured || !state.signedIn) return false;
+    if (state.entitlement?.isAdmin !== true) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Only cloud-sync admins can manage invites.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    if (state.accountBusy) return false;
+    const normalized = normalizeInviteEmail(email);
+    if (!normalized) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountError: 'Enter a valid email address.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountBusy: 'invites',
+        accountError: null,
+        accountMessage: null,
+      },
+    });
+    try {
+      await auth.revokeSyncInvite(normalized);
+      await get().refreshSyncAdminInvites();
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountMessage: `Revoked invite for ${normalized}.`,
+        },
+      });
+      return true;
+    } catch (error) {
+      set({
+        syncUi: {
+          ...get().syncUi,
+          accountBusy: null,
+          accountError:
+            error instanceof SyncException
+              ? error.message
+              : 'Could not revoke that invite. Try again.',
+          accountMessage: null,
+        },
+      });
+      return false;
+    }
+  },
+
+  clearAccountMessages() {
+    set({
+      syncUi: {
+        ...get().syncUi,
+        accountError: null,
+        accountMessage: null,
+      },
+    });
   },
 
   async refreshRagUsage() {
