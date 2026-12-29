@@ -123,13 +123,21 @@ function applyHydratedDocument(
   },
   bytes: ArrayBuffer,
   fileName: string,
-): Document {
+): {
+  document: Document;
+  chapters: StoredChapter[];
+  figures: Figure[];
+} {
   const attached = attachExtractedToPlaceholder(existing, parsed);
   return {
-    ...attached.book,
-    fileName: attached.book.fileName || fileName,
-    sizeBytes: bytes.byteLength,
-    pdfBytes: isTauriRuntime() ? new ArrayBuffer(0) : bytes,
+    document: {
+      ...attached.book,
+      fileName: attached.book.fileName || fileName,
+      sizeBytes: bytes.byteLength,
+      pdfBytes: isTauriRuntime() ? new ArrayBuffer(0) : bytes,
+    },
+    chapters: attached.chapters,
+    figures: attached.figures,
   };
 }
 
@@ -224,9 +232,13 @@ export async function hydrateMetadataOnlyDocument(
   const hydrated = applyHydratedDocument(existing, parsed, bytes, fileName);
   try {
     if (isTauriRuntime()) {
-      await storeImportedBytes(existing.id, bytes, hydrated.fileName);
+      await storeImportedBytes(existing.id, bytes, hydrated.document.fileName);
     }
-    await putDocumentDetails(hydrated, parsed.chapters, parsed.figures);
+    await putDocumentDetails(
+      hydrated.document,
+      hydrated.chapters,
+      hydrated.figures,
+    );
   } catch {
     return { status: 'error', error: saveFailureError() };
   }
@@ -237,5 +249,5 @@ export async function hydrateMetadataOnlyDocument(
     // Best effort: a missing mark only means one redundant upload later.
   }
   const stored = await getDocument(existing.id);
-  return { status: 'ready', document: stored ?? hydrated };
+  return { status: 'ready', document: stored ?? hydrated.document };
 }

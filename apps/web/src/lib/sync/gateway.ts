@@ -5,6 +5,7 @@ import {
   keychainGet,
   keychainSet,
 } from '../platform';
+import { resolveDocumentFormat } from '../bookSource';
 import { getSupabaseConfig, type SupabaseRuntimeConfig } from './config';
 import { parseEntitlement, type EntitlementSummary } from './entitlement';
 import {
@@ -687,6 +688,46 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+/** Maps a remote book row to the Supabase `books` payload. */
+export function remoteBookPushPayload(
+  userId: string,
+  row: RemoteBook,
+): Record<string, unknown> {
+  return {
+    user_id: userId,
+    book_hash: row.bookHash,
+    title: row.title,
+    author: row.author,
+    format: row.format,
+    page_count: row.pageCount,
+    source_file_name: row.sourceFileName,
+    added_at: new Date(row.addedAt).toISOString(),
+    last_opened_at: isoOrNull(row.lastOpenedAt),
+    deleted_at: isoOrNull(row.deletedAt),
+  };
+}
+
+/** Reads a remote `books` row, backfilling legacy rows without `format`. */
+export function remoteBookFromRow(raw: unknown): RemoteBook | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const bookHash = asString(row.book_hash);
+  if (!bookHash) return null;
+  const sourceFileName = asString(row.source_file_name);
+  return {
+    bookHash,
+    title: asString(row.title),
+    author: asString(row.author),
+    format: resolveDocumentFormat(row.format, sourceFileName),
+    pageCount: Math.round(asNumber(row.page_count, 0)),
+    sourceFileName,
+    addedAt: asDateMs(row.added_at, 0) ?? 0,
+    lastOpenedAt: asDateMs(row.last_opened_at, null),
+    deletedAt: asDateMs(row.deleted_at, null),
+    updatedAt: asDateMs(row.updated_at, null) ?? undefined,
+  };
+}
+
 function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
 }
@@ -1004,17 +1045,7 @@ export class SupabaseSyncGateway implements SyncGateway {
   async pushBooks(rows: RemoteBook[]): Promise<void> {
     if (rows.length === 0) return;
     const { client, userId } = await this.context();
-    const payload = rows.map((row) => ({
-      user_id: userId,
-      book_hash: row.bookHash,
-      title: row.title,
-      author: row.author,
-      page_count: row.pageCount,
-      source_file_name: row.sourceFileName,
-      added_at: new Date(row.addedAt).toISOString(),
-      last_opened_at: isoOrNull(row.lastOpenedAt),
-      deleted_at: isoOrNull(row.deletedAt),
-    }));
+    const payload = rows.map((row) => remoteBookPushPayload(userId, row));
     const { error } = await client
       .from('books')
       .upsert(payload, { onConflict: 'user_id,book_hash' });
@@ -1083,21 +1114,8 @@ export class SupabaseSyncGateway implements SyncGateway {
     const list = Array.isArray(data) ? data : [];
     const out: RemoteBook[] = [];
     for (const raw of list) {
-      const row = asRecord(raw);
-      if (!row) continue;
-      const bookHash = asString(row.book_hash);
-      if (!bookHash) continue;
-      out.push({
-        bookHash,
-        title: asString(row.title),
-        author: asString(row.author),
-        pageCount: Math.round(asNumber(row.page_count, 0)),
-        sourceFileName: asString(row.source_file_name),
-        addedAt: asDateMs(row.added_at, 0) ?? 0,
-        lastOpenedAt: asDateMs(row.last_opened_at, null),
-        deletedAt: asDateMs(row.deleted_at, null),
-        updatedAt: asDateMs(row.updated_at, null) ?? undefined,
-      });
+      const book = remoteBookFromRow(raw);
+      if (book) out.push(book);
     }
     return out;
   }

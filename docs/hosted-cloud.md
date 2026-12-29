@@ -134,6 +134,9 @@ documented in [`self-hosting.md`](self-hosting.md).
      bucket (50 MB limit) at `<user_id>/<book_hash>` with per-user RLS and
      `has_sync_access()` gating for synced source files, plus retention purge
      cleanup for the new bucket.
+   - `20261229000003_book_format.sql` — `books.format` constrained to the
+     supported document formats and backfilled from `source_file_name`
+     (default `pdf`), so other devices hydrate with the right extractor.
    ```sh
    supabase db push
    ```

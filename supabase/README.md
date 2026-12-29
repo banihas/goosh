@@ -62,6 +62,9 @@ Sync/Ask access alongside the invite allowlist.
   synced non-Markdown source files, with the same `auth.uid()` folder
   isolation and `has_sync_access()` gating as `book-covers`, plus retention
   purge cleanup for the new bucket.
+- `migrations/20261229000003_book_format.sql` — `books.format` document format
+  column constrained to the supported formats, backfilled from
+  `source_file_name` (legacy rows default to `pdf`).
 - `functions/` — Supabase Edge Functions for hosted billing, Goosh Ask, Cloud
   Graph RAG, hosted publishing, and shared workspaces: `paddle-webhook`
   (signature-verified Paddle subscription events), `create-checkout`,

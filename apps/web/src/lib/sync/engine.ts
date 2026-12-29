@@ -212,6 +212,7 @@ export class SyncEngine {
         bookHash: remoteBookHash(book),
         title: book.title,
         author: book.author,
+        format: book.format,
         pageCount: book.pageCount,
         sourceFileName: book.fileName,
         addedAt: book.createdAt,

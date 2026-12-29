@@ -1,4 +1,8 @@
-import type { Document, DocumentFormat } from '../types';
+import {
+  DOCUMENT_FORMATS,
+  type Document,
+  type DocumentFormat,
+} from '../types';
 import { isTauriRuntime, loadStoredPdf, mimeTypeForFileName } from './platform';
 
 /** Matches the private book-sources bucket file_size_limit in migrations. */
@@ -23,6 +27,52 @@ const FORMAT_EXTENSIONS: Record<DocumentFormat, string> = {
   text: 'txt',
   image: 'img',
 };
+
+const FORMAT_BY_EXTENSION: Record<string, DocumentFormat> = {
+  pdf: 'pdf',
+  epub: 'epub',
+  md: 'markdown',
+  markdown: 'markdown',
+  mdx: 'markdown',
+  html: 'html',
+  htm: 'html',
+  xhtml: 'html',
+  docx: 'docx',
+  txt: 'text',
+  text: 'text',
+  log: 'text',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  webp: 'image',
+  gif: 'image',
+};
+
+export function documentFormatFromFileName(
+  fileName: string,
+): DocumentFormat | null {
+  const base = fileName.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return null;
+  return FORMAT_BY_EXTENSION[base.slice(dot + 1).toLowerCase()] ?? null;
+}
+
+/**
+ * Resolves a synced document format. Legacy rows may lack `format`; fall back
+ * to their source file extension, then to PDF.
+ */
+export function resolveDocumentFormat(
+  format: unknown,
+  sourceFileName = '',
+): DocumentFormat {
+  if (
+    typeof format === 'string' &&
+    (DOCUMENT_FORMATS as string[]).includes(format)
+  ) {
+    return format as DocumentFormat;
+  }
+  return documentFormatFromFileName(sourceFileName) ?? 'pdf';
+}
 
 export function isSourceSyncFormat(format: DocumentFormat): boolean {
   return format !== 'markdown';

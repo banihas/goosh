@@ -392,9 +392,12 @@ python3 -m http.server -d site 8000
   are uploaded to the private `book-sources` bucket at
   `<user_id>/<book_hash>`, isolated per user by RLS (`auth.uid()` folder plus
   `has_sync_access()`), so another signed-in device can download and extract
-  the same book. Extracted text/embeddings, reading queue, caches, and API keys
-  stay device-local. The Supabase anon key is a public client key; never put a
-  `service_role` key in the web or desktop app.
+  the same book. While signed in, the app pulls remote uploads and deletions
+  in the background every ~20 seconds (and immediately when the window becomes
+  visible/focused or reconnects), so another device's changes appear without
+  pressing Sync now. Extracted text/embeddings, reading queue, caches, and API
+  keys stay device-local. The Supabase anon key is a public client key; never
+  put a `service_role` key in the web or desktop app.
 - **Optional Ask (RAG):** nothing leaves the device for Ask unless you opt a
   book in. Indexing sends only that book's extracted chunk text (never the PDF,
   highlights, notes, positions, or keys) to the configured AI provider and the

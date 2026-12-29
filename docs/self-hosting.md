@@ -192,7 +192,8 @@ The local templates in `supabase/config.jsonc` send the 6-digit code
    ```
 3. Apply the migrations in order (`pagevoice_sync`, `hosted_cloud_entitlements`,
    `rag_ask`, `cloud_knowledge_workspaces`, `kg_graph_rag`, and later
-   migrations including `cloud_sync_invites` and `book_source_files`):
+   migrations including `cloud_sync_invites`, `book_source_files`, and
+   `book_format`):
    ```sh
    supabase db push
    ```

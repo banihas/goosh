@@ -38,6 +38,7 @@ import {
   setSetting,
   setSyncState,
 } from '../storage';
+import { resolveDocumentFormat } from '../bookSource';
 import { normalizeTextFilter } from '../textFilter';
 import { countNoteWords, deriveNoteChapters } from '../notes';
 import { defaultKnowledgeStorage } from '../knowledge/storage';
@@ -62,7 +63,11 @@ import type {
   RemoteSyncedLink,
 } from './models';
 
-export type ApplyRemoteBookStatus = 'applied' | 'skippedDirty' | 'tombstoned';
+export type ApplyRemoteBookStatus =
+  | 'applied'
+  | 'skippedDirty'
+  | 'tombstoned'
+  | 'unchanged';
 export type ApplyRemoteDocumentStatus =
   | 'applied'
   | 'skippedDirty'
@@ -316,51 +321,68 @@ export class IndexedDbSyncRepository implements SyncRepository {
   }
 
   async applyRemoteBook(remote: RemoteBook): Promise<ApplyRemoteBookStatus> {
-    let local = await this.findBookByHash(remote.bookHash);
+    const format = resolveDocumentFormat(remote.format, remote.sourceFileName);
+    const local = await this.findBookByHash(remote.bookHash);
     if (local) {
       if (local.dirty === true) return 'skippedDirty';
       if (remote.deletedAt !== null) {
         await deleteDocumentCascade(local.id);
         return 'tombstoned';
       }
+      // Metadata-only placeholders adopt the remote format (fixes older
+      // placeholders wrongly created as PDF); local documents keep theirs.
+      const nextFormat =
+        local.hasLocalPdf === false ? format : local.format;
+      const nextTitle = remote.title || 'Untitled';
+      const nextFileName = remote.sourceFileName || local.fileName;
+      const nextLastOpenedAt = remote.lastOpenedAt ?? local.lastOpenedAt;
+      if (
+        local.format === nextFormat &&
+        local.title === nextTitle &&
+        local.author === remote.author &&
+        local.pageCount === remote.pageCount &&
+        local.fileName === nextFileName &&
+        (local.lastOpenedAt ?? null) === (nextLastOpenedAt ?? null) &&
+        (local.deletedAt ?? null) === null
+      ) {
+        return 'unchanged';
+      }
       const updated: Document = {
         ...local,
-        title: remote.title || 'Untitled',
+        format: nextFormat,
+        title: nextTitle,
         author: remote.author,
         pageCount: remote.pageCount,
-        fileName: remote.sourceFileName || local.fileName,
-        lastOpenedAt: remote.lastOpenedAt ?? local.lastOpenedAt,
+        fileName: nextFileName,
+        lastOpenedAt: nextLastOpenedAt,
         updatedAt: Date.now(),
         deletedAt: null,
         dirty: false,
       };
-      await putDocument(updated);
+      if (
+        nextFormat === 'markdown' &&
+        local.format !== 'markdown' &&
+        local.hasLocalPdf === false
+      ) {
+        await putDocumentDetails(
+          updated,
+          deriveNoteChapters(
+            updated.id,
+            updated.content ?? '',
+            updated.title,
+          ),
+          [],
+        );
+      } else {
+        await putDocument(updated);
+      }
       return 'applied';
     }
     if (remote.deletedAt !== null) return 'tombstoned';
     const id = localBookIdForHash(remote.bookHash);
-    local = await listDocumentsIncludingDeleted().then((documents) =>
-      documents.find((book) => book.id === id),
-    );
-    if (local) {
-      if (local.dirty === true) return 'skippedDirty';
-      const updated: Document = {
-        ...local,
-        title: remote.title || 'Untitled',
-        author: remote.author,
-        pageCount: remote.pageCount,
-        fileName: remote.sourceFileName || local.fileName,
-        lastOpenedAt: remote.lastOpenedAt ?? local.lastOpenedAt,
-        updatedAt: Date.now(),
-        deletedAt: null,
-        dirty: false,
-      };
-      await putDocument(updated);
-      return 'applied';
-    }
     const created: Document = {
       id,
-      format: 'pdf',
+      format,
       title: remote.title || 'Untitled',
       author: remote.author,
       fileName: remote.sourceFileName,
@@ -384,8 +406,17 @@ export class IndexedDbSyncRepository implements SyncRepository {
       hasLocalPdf: false,
       dirty: false,
       deletedAt: null,
+      ...(format === 'markdown' ? { content: '', wordCount: 0 } : {}),
     };
-    await putDocument(created);
+    if (format === 'markdown') {
+      await putDocumentDetails(
+        created,
+        deriveNoteChapters(created.id, '', created.title),
+        [],
+      );
+    } else {
+      await putDocument(created);
+    }
     return 'applied';
   }
 
@@ -432,6 +463,17 @@ export class IndexedDbSyncRepository implements SyncRepository {
     if (!book || (book.deletedAt ?? null) !== null) return false;
     const existing = await getPosition(book.id, 'reading');
     if (existing?.dirty === true) return false;
+    const percent = Math.min(100, Math.max(0, remote.percent * 100));
+    if (
+      existing &&
+      existing.chapterId === remote.chapterId &&
+      existing.paragraphId === remote.paragraphId &&
+      existing.charOffset === remote.charOffset &&
+      existing.percent === percent &&
+      existing.finished === remote.finished
+    ) {
+      return false;
+    }
     const position: ReadingPosition = {
       id: `${book.id}:reading`,
       documentId: book.id,
@@ -439,7 +481,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
       chapterId: remote.chapterId,
       paragraphId: remote.paragraphId,
       pageIndex: existing?.pageIndex ?? 0,
-      percent: Math.min(100, Math.max(0, remote.percent * 100)),
+      percent,
       charOffset: remote.charOffset,
       finished: remote.finished,
       updatedAt: Date.now(),
@@ -496,6 +538,20 @@ export class IndexedDbSyncRepository implements SyncRepository {
     if (existing?.dirty === true) return false;
     const start = remote.startOffset;
     const end = Math.max(remote.startOffset + 1, remote.endOffset);
+    const color = mapRemoteHighlightColor(remote.color);
+    if (
+      existing &&
+      existing.documentId === book.id &&
+      existing.chapterId === remote.chapterId &&
+      existing.paragraphId === remote.paragraphId &&
+      existing.start === start &&
+      existing.end === end &&
+      existing.color === color &&
+      existing.createdAt === remote.createdAt &&
+      (existing.deletedAt ?? null) === (remote.deletedAt ?? null)
+    ) {
+      return false;
+    }
     const highlight: Highlight = {
       id: remote.id,
       documentId: book.id,
@@ -504,7 +560,7 @@ export class IndexedDbSyncRepository implements SyncRepository {
       start,
       end,
       text: existing?.text ?? '',
-      color: mapRemoteHighlightColor(remote.color),
+      color,
       note: existing?.note ?? '',
       createdAt: remote.createdAt,
       updatedAt: Date.now(),
@@ -550,6 +606,12 @@ export class IndexedDbSyncRepository implements SyncRepository {
     if (current.syncDirty === true) return false;
     const reader = mergeLocalReaderSettings(remote.readerJson, current.reader);
     const tts = normalizeTtsSettings(ttsSettingsFromJson(remote.ttsJson));
+    if (
+      JSON.stringify(reader) === JSON.stringify(current.reader) &&
+      JSON.stringify(tts) === JSON.stringify(current.tts)
+    ) {
+      return false;
+    }
     const next: AppSettings = {
       ...current,
       reader,

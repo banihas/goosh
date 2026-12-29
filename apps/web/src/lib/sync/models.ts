@@ -44,6 +44,7 @@ export interface RemoteBook {
   bookHash: string;
   title: string;
   author: string;
+  format: DocumentFormat;
   pageCount: number;
   sourceFileName: string;
   addedAt: number;

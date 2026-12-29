@@ -9,6 +9,7 @@ import {
 } from '../types';
 import {
   deleteDocumentCascade,
+  getChapters,
   getDocument,
   getSetting,
   getSyncState,
@@ -39,7 +40,13 @@ import {
   remoteBookHash,
   remoteSettingsForPush,
 } from '../lib/sync/repository';
-import type { SyncAuthGateway, SyncGateway } from '../lib/sync/gateway';
+import { hydrateMetadataOnlyDocument } from '../lib/sync/hydration';
+import {
+  remoteBookFromRow,
+  remoteBookPushPayload,
+  type SyncAuthGateway,
+  type SyncGateway,
+} from '../lib/sync/gateway';
 
 class MemoryGateway implements SyncGateway {
   documents = new Map<string, RemoteBook>();
@@ -655,6 +662,7 @@ describe('sync repository apply-remote conflict rules', () => {
       bookHash: remoteBookHash(book),
       title: 'Remote title',
       author: 'Remote',
+      format: 'pdf',
       pageCount: 99,
       sourceFileName: 'remote.pdf',
       addedAt: 1000,
@@ -710,6 +718,7 @@ describe('sync repository apply-remote conflict rules', () => {
       bookHash: remoteBookHash(book),
       title: 'Remote title',
       author: 'Remote Author',
+      format: 'pdf',
       pageCount: 20,
       sourceFileName: 'remote.pdf',
       addedAt: 1000,
@@ -764,5 +773,352 @@ describe('sync repository apply-remote conflict rules', () => {
     expect(merged.tts.speed).toBe(1.25);
     expect(merged.tts.pitch).toBe(1.1);
     expect(remoteSettingsForPush(merged).readerJson).not.toContain('readingRuler');
+  });
+});
+
+describe('sync document formats', () => {
+  it('round-trips format through the remote row payload and backfills legacy rows', () => {
+    const row = remoteBookPushPayload('user-a', {
+      bookHash: 'hash-epub',
+      title: 'Harbor',
+      author: 'Ada Reader',
+      format: 'epub',
+      pageCount: 12,
+      sourceFileName: 'harbor.epub',
+      addedAt: 1000,
+      lastOpenedAt: 2000,
+      deletedAt: null,
+    });
+    expect(row).toMatchObject({
+      user_id: 'user-a',
+      book_hash: 'hash-epub',
+      format: 'epub',
+      source_file_name: 'harbor.epub',
+    });
+    expect(remoteBookFromRow(row)).toMatchObject({
+      bookHash: 'hash-epub',
+      format: 'epub',
+      sourceFileName: 'harbor.epub',
+    });
+
+    const legacy = (source: string) =>
+      remoteBookFromRow({
+        book_hash: `legacy-${source}`,
+        title: 'Legacy',
+        author: '',
+        source_file_name: source,
+        added_at: '2026-01-01T00:00:00.000Z',
+      });
+    expect(legacy('notes.md')?.format).toBe('markdown');
+    expect(legacy('scan.epub')?.format).toBe('epub');
+    expect(legacy('report.docx')?.format).toBe('docx');
+    expect(legacy('image.PNG')?.format).toBe('image');
+    expect(legacy('unknown.bin')?.format).toBe('pdf');
+    expect(legacy('')?.format).toBe('pdf');
+    expect(
+      remoteBookFromRow({
+        book_hash: 'explicit',
+        title: 'Explicit',
+        author: '',
+        format: 'html',
+        source_file_name: 'file.bin',
+        added_at: '2026-01-01T00:00:00.000Z',
+      })?.format,
+    ).toBe('html');
+  });
+
+  it('creates placeholders with the remote format and upgrades stale PDF placeholders', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const status = await repo.applyRemoteBook({
+      bookHash: 'hash-epub',
+      title: 'Harbor',
+      author: 'Ada Reader',
+      format: 'epub',
+      pageCount: 12,
+      sourceFileName: 'harbor.epub',
+      addedAt: 1000,
+      lastOpenedAt: null,
+      deletedAt: null,
+    });
+    expect(status).toBe('applied');
+    const doc = await repo.findBookByHash('hash-epub');
+    expect(doc).toMatchObject({
+      format: 'epub',
+      fileName: 'harbor.epub',
+      hasLocalPdf: false,
+    });
+
+    // Older clients created every placeholder as PDF; a later metadata sync
+    // must correct the placeholder without touching a hydrated local book.
+    await putDocument({ ...doc!, format: 'pdf' });
+    expect(
+      await repo.applyRemoteBook({
+        bookHash: 'hash-epub',
+        title: 'Harbor',
+        author: 'Ada Reader',
+        format: 'epub',
+        pageCount: 12,
+        sourceFileName: 'harbor.epub',
+        addedAt: 1000,
+        lastOpenedAt: null,
+        deletedAt: null,
+      }),
+    ).toBe('applied');
+    expect((await getDocument(doc!.id))?.format).toBe('epub');
+
+    await putDocument({ ...doc!, format: 'epub', hasLocalPdf: true });
+    await repo.applyRemoteBook({
+      bookHash: 'hash-epub',
+      title: 'Harbor',
+      author: 'Ada Reader',
+      format: 'docx',
+      pageCount: 12,
+      sourceFileName: 'harbor.docx',
+      addedAt: 1000,
+      lastOpenedAt: null,
+      deletedAt: null,
+    });
+    expect((await getDocument(doc!.id))?.format).toBe('epub');
+  });
+
+  it('falls back to the source filename extension for legacy remote rows', async () => {
+    const repo = new IndexedDbSyncRepository();
+    const status = await repo.applyRemoteBook({
+      bookHash: 'hash-legacy',
+      title: 'Legacy Guide',
+      author: '',
+      pageCount: 3,
+      sourceFileName: 'legacy-guide.txt',
+      addedAt: 1000,
+      lastOpenedAt: null,
+      deletedAt: null,
+    } as unknown as RemoteBook);
+    expect(status).toBe('applied');
+    expect((await repo.findBookByHash('hash-legacy'))?.format).toBe('text');
+  });
+
+  it('keeps remote markdown books readable through synced content and chapters', async () => {
+    const repo = new IndexedDbSyncRepository();
+    await repo.applyRemoteBook({
+      bookHash: 'hash-note',
+      title: 'Remote Note',
+      author: '',
+      format: 'markdown',
+      pageCount: 0,
+      sourceFileName: 'remote-note.md',
+      addedAt: 1000,
+      lastOpenedAt: null,
+      deletedAt: null,
+    });
+    const doc = await repo.findBookByHash('hash-note');
+    expect(doc).toMatchObject({ format: 'markdown', hasLocalPdf: false });
+    expect((await getChapters(doc!.id)).length).toBeGreaterThan(0);
+
+    expect(
+      await repo.applyRemoteSyncedDocument({
+        documentHash: 'hash-note',
+        format: 'markdown',
+        title: 'Remote Note',
+        author: '',
+        tags: [],
+        content: '# Remote Note\n\nSynced body from another device.',
+        metadata: {},
+        addedAt: 1000,
+        lastOpenedAt: null,
+        deletedAt: null,
+        updatedAt: 2000,
+      }),
+    ).toBe('applied');
+    const updated = await getDocument(doc!.id);
+    expect(updated?.format).toBe('markdown');
+    expect(updated?.content).toContain('Synced body');
+    const chapters = await getChapters(doc!.id);
+    expect(
+      chapters.flatMap((chapter) => chapter.paragraphs).map((p) => p.text).join(' '),
+    ).toContain('Synced body');
+  });
+
+  it('uploads a browser non-PDF book with source bytes and hydrates it on a second device', async () => {
+    const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
+    const gateway = new MemoryGateway();
+    const bytes = new TextEncoder().encode(
+      'CHAPTER 1: THE HARBOR\n\nThe harbor opened before dawn. Fishermen checked their nets while the fog lifted.\n',
+    ).buffer as ArrayBuffer;
+    const browserBook = makeBook('browser-text', {
+      format: 'text',
+      title: 'Harbor Notes',
+      fileName: 'harbor-notes.txt',
+      contentHash: 'hash-text-upload',
+      pdfBytes: bytes,
+      sizeBytes: bytes.byteLength,
+      dirty: true,
+    });
+    await putDocumentDetails(browserBook, [], []);
+    const browser = new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+    });
+    await browser.syncOnce();
+    expect(gateway.documents.get('hash-text-upload')).toMatchObject({
+      format: 'text',
+      sourceFileName: 'harbor-notes.txt',
+    });
+    expect(gateway.sourceTypes.get('hash-text-upload')).toBe('text/plain');
+    expect(gateway.sources.has('hash-text-upload')).toBe(true);
+
+    await resetGooshDb();
+    const desktop = new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+    });
+    const pulled = await desktop.syncOnce();
+    expect(pulled.pulledBooks).toBe(1);
+    const documents = await listDocuments();
+    expect(documents).toHaveLength(1);
+    const placeholder = documents[0];
+    expect(placeholder).toMatchObject({
+      id: localBookIdForHash('hash-text-upload'),
+      format: 'text',
+      fileName: 'harbor-notes.txt',
+      hasLocalPdf: false,
+    });
+
+    const hydrated = await hydrateMetadataOnlyDocument(placeholder.id, {
+      downloadSource: (bookHash) => gateway.downloadSource(bookHash),
+    });
+    expect(hydrated.status).toBe('ready');
+    const stored = await getDocument(placeholder.id);
+    expect(stored).toMatchObject({
+      format: 'text',
+      hasLocalPdf: true,
+      contentHash: 'hash-text-upload',
+    });
+    const chapters = await getChapters(placeholder.id);
+    expect(chapters.length).toBeGreaterThan(0);
+    expect(
+      chapters.flatMap((chapter) => chapter.paragraphs).map((p) => p.text).join(' '),
+    ).toContain('The harbor opened before dawn');
+  });
+
+  it('propagates deletions in both directions and removes remote source files', async () => {
+    const auth = fakeAuth({ id: 'user-a', email: 'a@example.com' });
+    const gateway = new MemoryGateway();
+    const bytesA = new Uint8Array([37, 80, 68, 70, 45, 65]).buffer;
+    const bytesB = new Uint8Array([37, 80, 68, 70, 45, 66]).buffer;
+    const bookA = makeBook('book-a', {
+      contentHash: 'hash-a',
+      pdfBytes: bytesA,
+      sizeBytes: bytesA.byteLength,
+      dirty: true,
+    });
+    await putDocumentDetails(bookA, [], []);
+    await new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+    }).syncOnce();
+    expect(gateway.sources.has('hash-a')).toBe(true);
+
+    // Device B (desktop): pulls A, uploads its own book.
+    await resetGooshDb();
+    const bookB = makeBook('book-b', {
+      contentHash: 'hash-b',
+      pdfBytes: bytesB,
+      sizeBytes: bytesB.byteLength,
+      dirty: true,
+    });
+    await putDocumentDetails(bookB, [], []);
+    await new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+    }).syncOnce();
+    expect((await listDocuments()).map((d) => d.contentHash).sort()).toEqual([
+      'hash-a',
+      'hash-b',
+    ]);
+    expect(gateway.sources.has('hash-b')).toBe(true);
+
+    // Device A deletes book-a and pushes the tombstone.
+    await resetGooshDb();
+    await setSyncState({
+      userId: 'user-a',
+      boundEmail: 'a@example.com',
+      lastSyncedAt: null,
+    });
+    await putDocument({
+      ...makeBook('book-a', { contentHash: 'hash-a' }),
+      deletedAt: 9000,
+      dirty: true,
+      pdfBytes: new ArrayBuffer(0),
+      hasLocalPdf: false,
+    });
+    await new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+    }).syncOnce();
+    expect(gateway.documents.get('hash-a')?.deletedAt).toBe(9000);
+    expect(gateway.deletedSources).toContain('hash-a');
+    expect(gateway.sources.has('hash-a')).toBe(false);
+
+    // Device B pulls the tombstone: local book-a and its chapters disappear.
+    await resetGooshDb();
+    await setSyncState({
+      userId: 'user-a',
+      boundEmail: 'a@example.com',
+      lastSyncedAt: null,
+    });
+    await putDocumentDetails(
+      makeBook('book-a', { contentHash: 'hash-a', dirty: false, hasLocalPdf: true }),
+      [
+        {
+          id: 'book-a-c1',
+          documentId: 'book-a',
+          title: 'Chapter One',
+          orderIndex: 0,
+          startPage: 1,
+          paragraphs: [],
+        },
+      ],
+      [],
+    );
+    const deviceB = new IndexedDbSyncRepository();
+    await new SyncEngine({ auth, gateway, repository: deviceB }).syncOnce();
+    expect(await getDocument('book-a')).toBeUndefined();
+    expect(await getChapters('book-a')).toHaveLength(0);
+    const remainingB = await listDocuments();
+    expect(remainingB.find((d) => d.contentHash === 'hash-a')).toBeUndefined();
+    expect(remainingB.find((d) => d.contentHash === 'hash-b')).toBeDefined();
+
+    // Device B now deletes book-b and pushes its tombstone.
+    const bookBPlaceholder = remainingB.find((d) => d.contentHash === 'hash-b')!;
+    const snapshot = await deleteDocumentCascade(bookBPlaceholder.id);
+    expect(snapshot).not.toBeNull();
+    await putDocument({
+      ...snapshot!.document,
+      deletedAt: 9100,
+      dirty: true,
+      pdfBytes: new ArrayBuffer(0),
+      coverDataUrl: null,
+      hasLocalPdf: false,
+    });
+    await new SyncEngine({ auth, gateway, repository: deviceB }).syncOnce();
+    expect(gateway.documents.get('hash-b')?.deletedAt).toBe(9100);
+    expect(gateway.deletedSources).toContain('hash-b');
+    expect(gateway.sources.has('hash-b')).toBe(false);
+
+    // Fresh device A sees neither book.
+    await resetGooshDb();
+    await new SyncEngine({
+      auth,
+      gateway,
+      repository: new IndexedDbSyncRepository(),
+    }).syncOnce();
+    expect(await listDocuments()).toHaveLength(0);
+    expect(gateway.documents.get('hash-a')?.deletedAt).not.toBeNull();
+    expect(gateway.documents.get('hash-b')?.deletedAt).not.toBeNull();
   });
 });

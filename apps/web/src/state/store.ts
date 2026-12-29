@@ -191,6 +191,7 @@ import {
   type SyncInvite,
 } from '../lib/sync/gateway';
 import { SyncEngine } from '../lib/sync/engine';
+import { SyncAutoPoller } from '../lib/sync/autoSync';
 import { hydrateMetadataOnlyDocument } from '../lib/sync/hydration';
 import {
   SyncAccountMismatchException,
@@ -830,6 +831,24 @@ export function setSyncGatewayForTests(gateway: SyncGateway | null): void {
   hydrationInFlight.clear();
 }
 
+export interface SyncRuntimeTestOverrides {
+  auth?: SyncAuthGateway | null;
+  gateway?: SyncGateway | null;
+  repository?: IndexedDbSyncRepository | null;
+  engine?: SyncEngine | null;
+}
+
+/** Test seam for the store sync orchestration (without Supabase setup). */
+export function setSyncRuntimeForTests(
+  overrides: SyncRuntimeTestOverrides,
+): void {
+  syncAuth = overrides.auth ?? null;
+  syncGateway = overrides.gateway ?? null;
+  syncRepository = overrides.repository ?? null;
+  syncEngine = overrides.engine ?? null;
+  hydrationInFlight.clear();
+}
+
 let ragGateway: RagGateway | null = null;
 
 function getRagGateway(): RagGateway {
@@ -862,7 +881,7 @@ let syncEngine: SyncEngine | null = null;
 const hydrationInFlight = new Map<string, Promise<boolean>>();
 let syncAuthUnsubscribe: (() => void) | null = null;
 let syncDebounce: ReturnType<typeof setTimeout> | null = null;
-let syncListenersAttached = false;
+let syncPoller: SyncAutoPoller | null = null;
 let verifyInProgress = false;
 let refusedUserId: string | null = null;
 
@@ -3590,16 +3609,27 @@ export const useAppStore = create<AppState>((set, get) => ({
           });
         },
       });
-      if (!syncListenersAttached && typeof window !== 'undefined') {
-        syncListenersAttached = true;
-        window.addEventListener('online', () => {
-          set({ syncUi: { ...get().syncUi, offline: false } });
-          if (get().syncUi.signedIn) void get().syncNow();
-        });
-        window.addEventListener('offline', () => {
-          set({ syncUi: { ...get().syncUi, offline: true } });
+      if (!syncPoller) {
+        syncPoller = new SyncAutoPoller({
+          isActive: () => {
+            const state = get().syncUi;
+            return state.configured && state.signedIn && syncEngine !== null;
+          },
+          isOnline: () =>
+            typeof navigator === 'undefined' || navigator.onLine !== false,
+          isVisible: () =>
+            typeof document === 'undefined' ||
+            document.visibilityState !== 'hidden',
+          syncNow: () => get().syncNow(),
+          onOnline: () => {
+            set({ syncUi: { ...get().syncUi, offline: false } });
+          },
+          onOffline: () => {
+            set({ syncUi: { ...get().syncUi, offline: true } });
+          },
         });
       }
+      syncPoller.start();
       syncAuthUnsubscribe = auth.authStateChanges((user) => {
         if (verifyInProgress) return;
         void get().handleSyncUser(user);
@@ -3635,6 +3665,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           // Ignore cleanup failures after a setup error.
         }
         syncAuthUnsubscribe = null;
+        syncPoller?.stop();
+        syncPoller = null;
         syncAuth = null;
         syncGateway = null;
         syncRepository = null;
@@ -3690,6 +3722,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         cloudUi: INITIAL_CLOUD,
       });
       cloudWorkspaceId = null;
+      syncPoller?.refresh();
       await purgeAllSharedLocalData().catch(() => undefined);
       return;
     }
@@ -3763,6 +3796,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         syncAdminError: null,
       },
     });
+    syncPoller?.refresh();
     void get().refreshSyncProfile();
     void (async () => {
       await get().refreshEntitlement();
@@ -3984,13 +4018,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         asking: false,
       },
     });
+    syncPoller?.refresh();
     await get().refreshPendingChanges();
   },
 
   async syncNow() {
     const state = get().syncUi;
     if (!state.configured || !state.signedIn || !syncEngine) return;
-    if (state.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const pending = await computePendingChanges();
       set({
         syncUi: { ...get().syncUi, offline: true, pendingChanges: pending },
@@ -3998,29 +4033,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (get().syncUi.syncing) return;
-    if (syncAuth) {
-      await get().refreshEntitlement({ silent: true });
-      const entitlement = get().syncUi.entitlement;
-      if (entitlement && !entitlement.syncEnabled) {
-        const pending = await computePendingChanges();
-        set({
-          syncUi: {
-            ...get().syncUi,
-            syncing: false,
-            pendingChanges: pending,
-            error:
-              entitlement.inviteRequired || !entitlement.hosted
-                ? inviteRequiredMessage()
-                : syncPausedMessage(entitlement),
-          },
-        });
-        return;
-      }
-    }
     set({
       syncUi: { ...get().syncUi, syncing: true, error: null, message: null },
     });
     try {
+      if (syncAuth) {
+        await get().refreshEntitlement({ silent: true });
+        const entitlement = get().syncUi.entitlement;
+        if (entitlement && !entitlement.syncEnabled) {
+          const pending = await computePendingChanges();
+          set({
+            syncUi: {
+              ...get().syncUi,
+              syncing: false,
+              pendingChanges: pending,
+              error:
+                entitlement.inviteRequired || !entitlement.hosted
+                  ? inviteRequiredMessage()
+                  : syncPausedMessage(entitlement),
+            },
+          });
+          return;
+        }
+      }
       const result: SyncResult = await syncEngine.enqueue();
       if (result.outcome === 'notSignedIn') {
         set({
@@ -4032,6 +4067,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             error: 'Your sync session ended. Sign in again to sync.',
           },
         });
+        syncPoller?.refresh();
         return;
       }
       const pending = await computePendingChanges();
@@ -4076,9 +4112,37 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ settings: freshSettings });
       const engine = getEngine();
       engine.setSettings(freshSettings.tts);
+      const liveIds = new Set(documents.map((book) => book.id));
+      const hydrations = get().hydrations;
+      const staleHydrationIds = Object.keys(hydrations).filter(
+        (id) => !liveIds.has(id),
+      );
+      if (staleHydrationIds.length > 0) {
+        const nextHydrations = { ...hydrations };
+        for (const id of staleHydrationIds) delete nextHydrations[id];
+        set({ hydrations: nextHydrations });
+      }
       const activeId = freshSettings.activeDocumentId;
-      if (activeId && documents.some((book) => book.id === activeId)) {
+      const activeDisappeared = activeId !== null && !liveIds.has(activeId);
+      const currentDetails = get().details;
+      if (activeDisappeared) {
+        const replacementId = documents[0]?.id ?? null;
+        if (replacementId) {
+          await get().setActiveDocument(replacementId);
+        } else {
+          await get().applySettings({ activeDocumentId: null });
+          engine.stop();
+          set({ details: null, selectedDocumentId: null });
+        }
+      } else if (activeId && liveIds.has(activeId)) {
         await get().loadDocumentDetails(activeId);
+      } else if (currentDetails && !liveIds.has(currentDetails.documentId)) {
+        if (documents.length > 0) {
+          await get().setActiveDocument(documents[0].id);
+        } else {
+          engine.stop();
+          set({ details: null, selectedDocumentId: null });
+        }
       } else if (documents.length > 0 && get().details === null) {
         await get().setActiveDocument(documents[0].id);
       }
@@ -5660,6 +5724,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 // Keep the old helper import referenced for tests and text-filter previews.
 export const buildUnitsForBook = buildNarrationUnits;
 
+function disposeSyncRuntime(): void {
+  if (syncDebounce) {
+    clearTimeout(syncDebounce);
+    syncDebounce = null;
+  }
+  syncPoller?.stop();
+  syncPoller = null;
+  if (syncAuthUnsubscribe) {
+    syncAuthUnsubscribe();
+    syncAuthUnsubscribe = null;
+  }
+}
+
 // AbortController cleanup for tests / hot reload.
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
@@ -5667,6 +5744,12 @@ if (typeof window !== 'undefined') {
     if (engineInstance) {
       engineInstance.stop();
     }
-    if (syncAuthUnsubscribe) syncAuthUnsubscribe();
+    disposeSyncRuntime();
+  });
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    disposeSyncRuntime();
   });
 }

@@ -8,6 +8,20 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two-way Goosh Sync:** synced `books` rows now carry the document `format`
+  (`20261229000003_book_format.sql` with filename backfill for legacy rows), so
+  a browser-uploaded EPUB/DOCX/HTML/text/image book hydrates with the matching
+  extractor on desktop instead of a PDF placeholder. Markdown books stay on the
+  existing knowledge sync path.
+- **Background sync:** while signed in and visible, Goosh polls for remote
+  uploads/deletions about every 20 seconds, syncs immediately when the window
+  becomes visible/focused or reconnects, and pauses while hidden/offline.
+- **Remote deletions:** tombstones remove local documents, chapters and source
+  files (including Tauri app-data source files) and clear or replace the active
+  document and stale reader details when the open book disappears.
+
 ## [0.67.0] - 2026-12-28
 
 ### Added
