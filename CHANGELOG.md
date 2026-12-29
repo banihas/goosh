@@ -8,6 +8,8 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-29
+
 ### Fixed
 
 - **Two-way Goosh Sync:** synced `books` rows now carry the document `format`
