@@ -27,6 +27,41 @@ without updater artifacts.
 EOF
 }
 
+# Strip matching surrounding quotes from an env-file value and unescape basic
+# backslash-escaped quotes/backslashes. Unquoted values are returned unchanged.
+unquote_env_value() {
+  local value="$1" quote rest out ch next
+  if [ "${#value}" -lt 2 ]; then
+    printf '%s' "$value"
+    return
+  fi
+  quote="${value:0:1}"
+  if [ "$quote" != '"' ] && [ "$quote" != "'" ]; then
+    printf '%s' "$value"
+    return
+  fi
+  if [ "${value: -1}" != "$quote" ]; then
+    printf '%s' "$value"
+    return
+  fi
+  rest="${value:1:${#value}-2}"
+  out=""
+  while [ -n "$rest" ]; do
+    ch="${rest:0:1}"
+    rest="${rest:1}"
+    if [ "$ch" = '\' ] && [ -n "$rest" ]; then
+      next="${rest:0:1}"
+      if [ "$next" = '"' ] || [ "$next" = "'" ] || [ "$next" = '\' ]; then
+        out+="$next"
+        rest="${rest:1}"
+        continue
+      fi
+    fi
+    out+="$ch"
+  done
+  printf '%s' "$out"
+}
+
 BUILD_ARGS=(build)
 ENV_FILE=""
 while [ $# -gt 0 ]; do
@@ -64,6 +99,7 @@ if [ -n "$ENV_FILE" ]; then
     esac
     key="${line%%=*}"
     value="${line#*=}"
+    value="$(unquote_env_value "$value")"
     case "$key" in
       VITE_SUPABASE_URL|VITE_SUPABASE_ANON_KEY|VITE_GOOSH_HOSTED|VITE_GOOSH_ASK_ENABLED|VITE_OPENROUTER_BASE_URL|VITE_ELEVENLABS_BASE_URL)
         export "$key=$value"

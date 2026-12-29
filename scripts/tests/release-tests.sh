@@ -6,7 +6,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 status=0
 
-for test_file in preflight-test.sh manifest-test.sh verify-assets-test.sh macos-test.sh windows-test.sh; do
+for test_file in build-desktop-test.sh preflight-test.sh manifest-test.sh verify-assets-test.sh macos-test.sh windows-test.sh; do
   printf '== %s ==\n' "$test_file"
   if ! bash "$DIR/$test_file"; then
     status=1

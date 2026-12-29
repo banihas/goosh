@@ -3483,73 +3483,75 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       return;
     }
-    syncAuth = new SupabaseAuthGateway();
-    syncRepository = new IndexedDbSyncRepository();
-    const auth = syncAuth;
-    const repository = syncRepository;
-    syncEngine = new SyncEngine({
-      auth,
-      gateway: new SupabaseSyncGateway(async () => {
-        const user = await auth.currentUser();
-        return user?.id ?? null;
-      }),
-      repository,
-      entitlement: async () => {
-        const entitlement = get().syncUi.entitlement;
-        if (!entitlement) return null;
-        return {
-          hosted: entitlement.hosted,
-          syncEnabled: entitlement.syncEnabled,
-          status: entitlement.status,
-          inviteRequired:
-            entitlement.inviteRequired === true ||
-            (!entitlement.hosted && !entitlement.syncEnabled),
-        };
-      },
-      onRemoteDocumentsApplied: async (documentIds) => {
-        for (const documentId of documentIds) {
-          await indexDocument(documentId);
-          await updateDocumentKnowledge(documentId);
-          await updateRetrievalDocument(documentId);
-        }
-        await requestKnowledgeReconcile();
-      },
-      onSyncComplete: async () => {
-        const ui = get().syncUi;
-        const availability = hostedPublishingAvailability({
-          configured: ui.configured,
-          hostedCloud: ui.hostedCloud,
-          signedIn: ui.signedIn,
-          entitlement: ui.entitlement,
-        });
-        if (!availability.available) return;
-        const [documents, collections, collectionDocuments] = await Promise.all([
-          listDocuments(),
-          listCollections(),
-          listCollectionDocuments(),
-        ]);
-        await syncHostedPublications({
-          documents,
-          collections,
-          collectionDocuments,
-        });
-      },
-    });
-    if (!syncListenersAttached && typeof window !== 'undefined') {
-      syncListenersAttached = true;
-      window.addEventListener('online', () => {
-        set({ syncUi: { ...get().syncUi, offline: false } });
-        if (get().syncUi.signedIn) void get().syncNow();
-      });
-      window.addEventListener('offline', () => {
-        set({ syncUi: { ...get().syncUi, offline: true } });
-      });
-    }
-    syncAuthUnsubscribe = auth.authStateChanges((user) => {
-      if (verifyInProgress) return;
-      void get().handleSyncUser(user);
-    });
+    let setupComplete = false;
     try {
+      syncAuth = new SupabaseAuthGateway();
+      syncRepository = new IndexedDbSyncRepository();
+      const auth = syncAuth;
+      const repository = syncRepository;
+      syncEngine = new SyncEngine({
+        auth,
+        gateway: new SupabaseSyncGateway(async () => {
+          const user = await auth.currentUser();
+          return user?.id ?? null;
+        }),
+        repository,
+        entitlement: async () => {
+          const entitlement = get().syncUi.entitlement;
+          if (!entitlement) return null;
+          return {
+            hosted: entitlement.hosted,
+            syncEnabled: entitlement.syncEnabled,
+            status: entitlement.status,
+            inviteRequired:
+              entitlement.inviteRequired === true ||
+              (!entitlement.hosted && !entitlement.syncEnabled),
+          };
+        },
+        onRemoteDocumentsApplied: async (documentIds) => {
+          for (const documentId of documentIds) {
+            await indexDocument(documentId);
+            await updateDocumentKnowledge(documentId);
+            await updateRetrievalDocument(documentId);
+          }
+          await requestKnowledgeReconcile();
+        },
+        onSyncComplete: async () => {
+          const ui = get().syncUi;
+          const availability = hostedPublishingAvailability({
+            configured: ui.configured,
+            hostedCloud: ui.hostedCloud,
+            signedIn: ui.signedIn,
+            entitlement: ui.entitlement,
+          });
+          if (!availability.available) return;
+          const [documents, collections, collectionDocuments] = await Promise.all([
+            listDocuments(),
+            listCollections(),
+            listCollectionDocuments(),
+          ]);
+          await syncHostedPublications({
+            documents,
+            collections,
+            collectionDocuments,
+          });
+        },
+      });
+      if (!syncListenersAttached && typeof window !== 'undefined') {
+        syncListenersAttached = true;
+        window.addEventListener('online', () => {
+          set({ syncUi: { ...get().syncUi, offline: false } });
+          if (get().syncUi.signedIn) void get().syncNow();
+        });
+        window.addEventListener('offline', () => {
+          set({ syncUi: { ...get().syncUi, offline: true } });
+        });
+      }
+      syncAuthUnsubscribe = auth.authStateChanges((user) => {
+        if (verifyInProgress) return;
+        void get().handleSyncUser(user);
+      });
+      setupComplete = true;
       const state = await repository.getSyncState();
       const pending = await computePendingChanges();
       const [workspaceId, remoteIndexMeta] = await Promise.all([
@@ -3573,6 +3575,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       const user = await auth.currentUser();
       await get().handleSyncUser(user);
     } catch (error) {
+      if (!setupComplete) {
+        try {
+          syncAuthUnsubscribe?.();
+        } catch {
+          // Ignore cleanup failures after a setup error.
+        }
+        syncAuthUnsubscribe = null;
+        syncAuth = null;
+        syncRepository = null;
+        syncEngine = null;
+      }
       console.error('Failed to initialize sync', error);
       set({
         syncUi: {
