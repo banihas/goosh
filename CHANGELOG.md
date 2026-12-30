@@ -8,6 +8,31 @@ Release notes for a tag `vX.Y.Z` are taken from the matching section below.
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-29
+
+### Added
+
+- **Spoken-line highlight and underline:** the sentence being read is highlighted
+  and underlined by default in all reader themes, with a new
+  **Settings → Reading → Highlight spoken line** toggle that syncs with reader
+  preferences and backups.
+- **Read from here:** selecting text in the PDF or text reader offers
+  **Read from here**, starting narration at the sentence containing the
+  selection; headings get a headphones control that starts reading there.
+
+### Changed
+
+- **Collapsible contents:** chapter groups are collapsed by default except the
+  active chapter, search temporarily expands matching sections, and the active
+  chapter expands as reading moves.
+
+### Fixed
+
+- **Chapter and section extraction:** HTML imports now split on the document's
+  dominant heading level, preserve heading-only sections, and recover headings
+  when readability rewriting removes them; text-format documents with headings
+  derive nested chapter/section listings without needing re-import.
+
 ## [0.68.1] - 2026-12-29
 
 ### Fixed

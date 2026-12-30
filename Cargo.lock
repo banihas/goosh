@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "goosh-core"
-version = "0.68.1"
+version = "0.68.2"
 dependencies = [
  "fancy-regex",
  "regex",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "goosh-desktop"
-version = "0.68.1"
+version = "0.68.2"
 dependencies = [
  "base64 0.22.1",
  "goosh-core",
