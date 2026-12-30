@@ -20,6 +20,7 @@ import {
 import { useAppStore, computePercent } from '../state/store';
 import { formatLabel } from '../lib/notes';
 import { buildChapterEntries } from '../lib/readerLayout';
+import { deriveReaderToc } from '../lib/readerToc';
 import { positionId } from '../lib/storage';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { ReaderParagraph } from './ReaderParagraph';
@@ -103,6 +104,7 @@ export function TextDocumentReader({ book }: { book: Document }) {
   const isNarrow = useMediaQuery('(max-width: 899px)');
   const prefersReduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const reader = settings.reader;
+  const showNarrationHighlight = reader.showNarrationHighlight !== false;
   const bookDetails = details && details.documentId === book.id ? details : null;
   const chapters = bookDetails?.chapters ?? [];
   const figures = bookDetails?.figures ?? [];
@@ -181,18 +183,10 @@ export function TextDocumentReader({ book }: { book: Document }) {
     chapters[0] ??
     null;
 
-  const tocItems = useMemo<TocEntry[]>(() => {
-    if (book.toc.length > 0) return book.toc;
-    return chapters.map((chapter, index) => ({
-      id: `fallback-${chapter.id}`,
-      parentId: null,
-      title: chapter.title,
-      depth: 0,
-      orderIndex: index,
-      targetChapterId: chapter.id,
-      targetParagraphId: chapter.paragraphs[0]?.id ?? '',
-    }));
-  }, [book.toc, chapters]);
+  const tocItems = useMemo<TocEntry[]>(
+    () => deriveReaderToc(book.toc, chapters, book.format),
+    [book.toc, chapters, book.format],
+  );
 
   const activeTocId = useMemo(() => {
     if (!activeChapter) return null;
@@ -290,6 +284,38 @@ export function TextDocumentReader({ book }: { book: Document }) {
     },
     [book.id, saveReadingPosition],
   );
+
+  // Auto-follow the paragraph being narrated.
+  useEffect(() => {
+    if (
+      !narration.playing ||
+      !narration.started ||
+      narration.documentId !== book.id ||
+      !narration.paragraphId
+    ) {
+      return;
+    }
+    const paragraphId = narration.paragraphId;
+    const previous = stateRef.current;
+    if (previous.currentParagraphId === paragraphId) return;
+    const chapterId =
+      narration.chapterId ??
+      chapterOfParagraph(chapters, paragraphId) ??
+      previous.activeChapterId;
+    if (!chapterId) return;
+    setActiveChapterId(chapterId);
+    setCurrentParagraphId(paragraphId);
+    savePosition(chapterId, paragraphId);
+    scrollToParagraph(paragraphId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    narration.playing,
+    narration.started,
+    narration.documentId,
+    narration.paragraphId,
+    narration.chapterId,
+    book.id,
+  ]);
 
   // Restore saved reading position or deep-link target (highlight → Open source).
   useEffect(() => {
@@ -535,6 +561,21 @@ export function TextDocumentReader({ book }: { book: Document }) {
     setSelectionMenu(null);
     window.getSelection()?.removeAllRanges();
     toast('Highlight saved', { tone: 'success' });
+  };
+
+  const readFromSelection = () => {
+    if (!selectionMenu) return;
+    const paragraph = chapters
+      .flatMap((chapter) => chapter.paragraphs)
+      .find((item) => item.id === selectionMenu.paraId);
+    const characterOffset =
+      paragraph?.kind === 'heading' ? 0 : selectionMenu.start;
+    void startListening(book.id, selectionMenu.chapterId, {
+      paragraphId: selectionMenu.paraId,
+      characterOffset,
+    });
+    setSelectionMenu(null);
+    window.getSelection()?.removeAllRanges();
   };
 
   const saveHighlightEdit = async () => {
@@ -886,7 +927,13 @@ export function TextDocumentReader({ book }: { book: Document }) {
           onScroll={onScroll}
           onMouseUp={captureSelection}
         >
-          <article className="reader-sheet text-reader-sheet" style={sheetStyle}>
+          <article
+            className="reader-sheet text-reader-sheet"
+            style={sheetStyle}
+            data-narration-highlight={
+              showNarrationHighlight ? 'true' : 'false'
+            }
+          >
             {book.format === 'image' && book.coverDataUrl ? (
               <figure className="text-reader-image">
                 <img
@@ -919,6 +966,20 @@ export function TextDocumentReader({ book }: { book: Document }) {
                   {showManualHeading ? (
                     <h2 className="reader-chapter-heading text-reader-chapter-heading">
                       {chapter.title}
+                      <button
+                        type="button"
+                        className="reader-heading-listen"
+                        aria-label={`Read from ${chapter.title}`}
+                        title="Read from here"
+                        onClick={() =>
+                          void startListening(book.id, chapter.id, {
+                            paragraphId: chapter.paragraphs[0]?.id ?? null,
+                            characterOffset: 0,
+                          })
+                        }
+                      >
+                        <Icon name="headphones" size={14} />
+                      </button>
                     </h2>
                   ) : null}
                   {entries.map((entry) => {
@@ -952,12 +1013,15 @@ export function TextDocumentReader({ book }: { book: Document }) {
                           )
                         : EMPTY_HIGHLIGHTS;
                     const activeRanges: NarrationRange[] =
-                      narrationActive && narration.chapterId
+                      showNarrationHighlight &&
+                      narrationActive &&
+                      narration.chapterId
                         ? narration.activeRanges.filter(
                             (range) => range.paragraphId === paragraph.id,
                           )
                         : [];
                     const activeWordRange =
+                      showNarrationHighlight &&
                       narrationActive &&
                       narration.activeWordRange?.paragraphId === paragraph.id
                         ? narration.activeWordRange
@@ -979,6 +1043,13 @@ export function TextDocumentReader({ book }: { book: Document }) {
                           firstIsChapterHeading &&
                           paragraph.id === firstParagraph?.id
                         }
+                        onReadFromHere={(target) => {
+                          void startListening(
+                            book.id,
+                            target.chapterId || chapter.id,
+                            { paragraphId: target.id, characterOffset: 0 },
+                          );
+                        }}
                       />
                     );
                   })}
@@ -1030,6 +1101,14 @@ export function TextDocumentReader({ book }: { book: Document }) {
             onChange={(event) => setSelectionNote(event.target.value)}
           />
           <div className="menu-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={readFromSelection}
+            >
+              <Icon name="headphones" size={16} />
+              Read from here
+            </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"

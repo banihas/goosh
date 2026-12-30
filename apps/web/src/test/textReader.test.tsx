@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_APP_SETTINGS,
+  type AppSettings,
   type Document,
   type Figure,
   type StoredChapter,
 } from '../types';
 import { useAppStore } from '../state/store';
 import {
+  getSetting,
   listBookmarks,
   listHighlights,
   putDocumentDetails,
@@ -451,6 +455,223 @@ describe('reflowed text document reader', () => {
     await waitFor(() => view.querySelector('[data-para-id="p1"]'));
     const flash = await waitFor(() => view.querySelector('.reader-search-hit'));
     expect(flash.textContent).toBe('The harbor');
+  });
+
+  it('highlights the spoken line by default and hides it when the setting is off', async () => {
+    expect(DEFAULT_APP_SETTINGS.reader.showNarrationHighlight).toBe(true);
+    const doc = await seedTextDocument();
+    resetStore([doc]);
+    const view = await mount('/reader/doc-text');
+    await waitFor(() => view.querySelector('[data-para-id="p1"]'));
+    await act(async () => {
+      useAppStore.setState({
+        narration: {
+          ...useAppStore.getState().narration,
+          started: true,
+          documentId: doc.id,
+          chapterId: 'c1',
+          paragraphId: 'p1',
+          activeRanges: [{ paragraphId: 'p1', start: 0, end: 11 }],
+          activeWordRange: { paragraphId: 'p1', start: 0, end: 3 },
+        },
+      });
+    });
+    await waitFor(() => view.querySelector('.reader-narration'));
+    expect(
+      Array.from(view.querySelectorAll('.reader-narration'))
+        .map((node) => node.textContent)
+        .join(''),
+    ).toBe('The harbor ');
+    expect(view.querySelector('.reader-narration-word')).toBeTruthy();
+    const sheet = view.querySelector<HTMLElement>('.reader-sheet');
+    expect(sheet?.dataset.narrationHighlight).toBe('true');
+
+    await act(async () => {
+      await useAppStore.getState().updateReaderSettings({
+        showNarrationHighlight: false,
+      });
+    });
+    expect(useAppStore.getState().settings.reader.showNarrationHighlight).toBe(
+      false,
+    );
+    const stored = await getSetting<AppSettings>(
+      'appSettings',
+      DEFAULT_APP_SETTINGS,
+    );
+    expect(stored.reader.showNarrationHighlight).toBe(false);
+    await waitFor(() => view.querySelector('.reader-narration') === null);
+    expect(view.querySelector('.reader-narration-word')).toBeNull();
+    expect(
+      view.querySelector<HTMLElement>('.reader-sheet')?.dataset
+        .narrationHighlight,
+    ).toBe('false');
+  });
+
+  it('auto-scrolls and updates the current paragraph to the narrated location', async () => {
+    const doc = await seedTextDocument();
+    resetStore([doc]);
+    const view = await mount('/reader/doc-text');
+    await waitFor(() => view.querySelector('[data-para-id="p1"]'));
+    scrollSpy.mockClear();
+    await act(async () => {
+      useAppStore.setState({
+        narration: {
+          ...useAppStore.getState().narration,
+          started: true,
+          playing: true,
+          documentId: doc.id,
+          chapterId: 'c2',
+          paragraphId: 'p3',
+          activeRanges: [{ paragraphId: 'p3', start: 0, end: 4 }],
+        },
+      });
+    });
+    await waitFor(() =>
+      Array.from(scrollSpy.mock.contexts).some(
+        (element) =>
+          (element as HTMLElement).getAttribute?.('data-para-id') === 'p3',
+      ),
+    );
+    expect(
+      view.querySelector<HTMLElement>('[data-para-id="p3"] .reader-narration')
+        ?.textContent,
+    ).toBe('The ');
+  });
+
+  it('styles the spoken line with an underline and gates it with the sheet attribute', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/styles/reader.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.reader-narration\s*\{[^}]*text-decoration:\s*underline/);
+    expect(css).toContain(
+      ".reader-sheet[data-narration-highlight='false'] .reader-narration",
+    );
+  });
+
+  it('starts narration from a selected sentence and from heading affordances', async () => {
+    const doc = await seedTextDocument();
+    resetStore([doc]);
+    const calls: Array<{
+      documentId: string;
+      chapterId?: string | null;
+      target?: {
+        paragraphId?: string | null;
+        sentenceIndex?: number;
+        characterOffset?: number;
+      };
+    }> = [];
+    useAppStore.setState({
+      startListening: async (documentId, chapterId, target) => {
+        calls.push({ documentId, chapterId, target });
+      },
+    });
+    const view = await mount('/reader/doc-text');
+    const p1 = await waitFor(() =>
+      view.querySelector<HTMLElement>('[data-para-id="p1"]'),
+    );
+    const range = document.createRange();
+    range.setStart(p1.firstChild!, 4);
+    range.setEnd(p1.firstChild!, 10);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const scroll = view.querySelector<HTMLElement>('.text-reader-scroll')!;
+    await act(async () => {
+      scroll.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    const menu = await waitFor(() =>
+      view.querySelector<HTMLElement>('[aria-label="Highlight selection"]'),
+    );
+    const readButton = Array.from(menu.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Read from here'),
+    );
+    expect(readButton).toBeTruthy();
+    await act(async () => {
+      readButton!.click();
+    });
+    expect(calls[calls.length - 1]).toEqual({
+      documentId: doc.id,
+      chapterId: 'c1',
+      target: { paragraphId: 'p1', characterOffset: 4 },
+    });
+
+    const headingButton = view.querySelector<HTMLButtonElement>(
+      'button[aria-label="Read from Quayside"]',
+    );
+    expect(headingButton).toBeTruthy();
+    await act(async () => {
+      headingButton!.click();
+    });
+    expect(calls[calls.length - 1]).toEqual({
+      documentId: doc.id,
+      chapterId: 'c1',
+      target: { paragraphId: 'p2', characterOffset: 0 },
+    });
+
+    const manualHeadingButton = view.querySelector<HTMLButtonElement>(
+      'button[aria-label="Read from Arrival"]',
+    );
+    expect(manualHeadingButton).toBeTruthy();
+    await act(async () => {
+      manualHeadingButton!.click();
+    });
+    expect(calls[calls.length - 1]).toEqual({
+      documentId: doc.id,
+      chapterId: 'c1',
+      target: { paragraphId: 'p1', characterOffset: 0 },
+    });
+  });
+
+  it('startListening accepts a paragraph and character offset target', async () => {
+    const doc = textDocument();
+    const text = 'First sentence. Second sentence. Third sentence.';
+    const chapters: StoredChapter[] = [
+      {
+        id: 'c1',
+        documentId: doc.id,
+        title: 'Arrival',
+        orderIndex: 0,
+        startPage: 0,
+        paragraphs: [
+          {
+            id: 'p1',
+            documentId: doc.id,
+            chapterId: 'c1',
+            orderIndex: 0,
+            kind: 'body',
+            text,
+            sourcePage: 0,
+            blockId: 'b1',
+          },
+        ],
+      },
+    ];
+    await putDocumentDetails(doc, chapters, []);
+    resetStore([doc]);
+    await useAppStore
+      .getState()
+      .startListening(doc.id, 'c1', {
+        paragraphId: 'p1',
+        characterOffset: text.indexOf('Second'),
+      });
+    expect(useAppStore.getState().narration.paragraphId).toBe('p1');
+    expect(useAppStore.getState().narration.sentenceText).toBe(
+      'Second sentence.',
+    );
+    expect(useAppStore.getState().narration.activeRanges[0]).toMatchObject({
+      paragraphId: 'p1',
+      start: text.indexOf('Second'),
+    });
+
+    await useAppStore.getState().startListening(doc.id, 'c1', {
+      paragraphId: 'p1',
+      sentenceIndex: 2,
+    });
+    expect(useAppStore.getState().narration.sentenceText).toBe(
+      'Third sentence.',
+    );
+    useAppStore.getState().stopListening();
   });
 
   it('shows image documents with original image and clear empty-OCR state', async () => {

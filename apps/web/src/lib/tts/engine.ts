@@ -3,6 +3,7 @@ import {
   type NarrationRange,
   type NarrationRepeatMode,
   type NarrationSentence,
+  type NarrationStartTarget,
   type NarrationState,
   type NarrationStatus,
   type SleepTimerMode,
@@ -76,7 +77,12 @@ export interface NarrationLoadInput {
   chapters: StoredChapter[];
   textFilter: TextFilterSettings;
   settings: TtsSettings;
-  resume?: { chapterId?: string | null; paragraphId?: string | null } | null;
+  resume?:
+    | ({
+        chapterId?: string | null;
+        paragraphId?: string | null;
+      } & NarrationStartTarget)
+    | null;
 }
 
 interface PreparedClip {
@@ -338,6 +344,7 @@ export class NarrationEngine {
     const index = this.findSentenceForResume(
       input.resume?.chapterId ?? null,
       input.resume?.paragraphId ?? null,
+      input.resume ?? null,
     );
     this.currentSentenceIndex = index;
     this.currentSegmentIndex =
@@ -426,13 +433,46 @@ export class NarrationEngine {
   private findSentenceForResume(
     chapterId: string | null,
     paragraphId: string | null,
+    target: NarrationStartTarget | null = null,
   ): number {
     if (this.sentences.length === 0) return 0;
     if (chapterId) {
-      const exact = this.sentences.findIndex(
-        (s) => s.chapterId === chapterId && s.paragraphId === paragraphId,
-      );
-      if (exact >= 0) return exact;
+      if (paragraphId) {
+        const matches: number[] = [];
+        for (let index = 0; index < this.sentences.length; index += 1) {
+          const sentence = this.sentences[index];
+          if (
+            sentence.chapterId === chapterId &&
+            sentence.paragraphId === paragraphId
+          ) {
+            matches.push(index);
+          }
+        }
+        if (matches.length > 0) {
+          if (
+            target?.characterOffset !== undefined &&
+            Number.isFinite(target.characterOffset)
+          ) {
+            const offset = Math.max(0, target.characterOffset);
+            let chosen = matches[0];
+            for (const index of matches) {
+              const sentence = this.sentences[index];
+              if (sentence.startOffset > offset) break;
+              chosen = index;
+              if (offset < sentence.endOffset) break;
+            }
+            return chosen;
+          }
+          if (
+            target?.sentenceIndex !== undefined &&
+            Number.isFinite(target.sentenceIndex)
+          ) {
+            const ordinal = Math.max(0, Math.floor(target.sentenceIndex));
+            return matches[Math.min(matches.length - 1, ordinal)];
+          }
+          return matches[0];
+        }
+      }
       const chapterFirst = this.sentences.findIndex((s) => s.chapterId === chapterId);
       if (chapterFirst >= 0) return chapterFirst;
     }

@@ -336,6 +336,56 @@ describe('Reader Contents and Zen mode', () => {
     },
   );
 
+  it('offers Read from here for a PDF selection and its chapter heading', async () => {
+    setReaderState('continuous');
+    const calls: unknown[] = [];
+    useAppStore.setState({
+      startListening: async (...args: unknown[]) => {
+        calls.push(args);
+      },
+    });
+    const view = await renderReader();
+    const paragraph = view.querySelector<HTMLElement>(
+      '[data-para-id="c1p1"]',
+    );
+    expect(paragraph).toBeTruthy();
+    const range = document.createRange();
+    range.setStart(paragraph!.firstChild!, 3);
+    range.setEnd(paragraph!.firstChild!, 10);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const scroll = view.querySelector<HTMLElement>('.reader-main-scroll')!;
+    await act(async () => {
+      scroll.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    const menu = view.querySelector<HTMLElement>(
+      '[aria-label="Highlight selection"]',
+    );
+    expect(menu).toBeTruthy();
+    const readButton = Array.from(menu!.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Read from here'),
+    );
+    expect(readButton).toBeTruthy();
+    await click(readButton!);
+    expect(calls[calls.length - 1]).toEqual([
+      'b1',
+      'c1',
+      { paragraphId: 'c1p1', characterOffset: 3 },
+    ]);
+
+    const headingButton = view.querySelector<HTMLButtonElement>(
+      'button[aria-label="Read from First Chapter"]',
+    );
+    expect(headingButton).toBeTruthy();
+    await click(headingButton);
+    expect(calls[calls.length - 1]).toEqual([
+      'b1',
+      'c1',
+      { paragraphId: 'c1p1', characterOffset: 0 },
+    ]);
+  });
+
   it('uses a dedicated full-width Contents view on narrow containers', async () => {
     setReaderState('single');
     setViewportWidth(800);

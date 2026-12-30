@@ -1034,6 +1034,35 @@
   min-width: 0;
 }
 
+.toc-disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-settle),
+    color var(--motion-fast) var(--ease-settle);
+}
+
+.toc-disclosure:hover,
+.toc-disclosure:focus-visible {
+  color: var(--text);
+  background: var(--panel-high);
+}
+
+.toc-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 
 /* ---------- Persistent bottom player ---------- */
 .player-bar {

@@ -16,6 +16,7 @@ import {
   type ImportProgress,
   type ImportSummary,
   type LibraryPrefs,
+  type NarrationStartTarget,
   type NarrationState,
   type NoteSourceRef,
   type ReaderSettings,
@@ -498,7 +499,11 @@ interface AppState {
   }) => Promise<void>;
   updateHighlight: (highlight: Highlight) => Promise<void>;
   removeHighlight: (id: string) => Promise<void>;
-  startListening: (documentId: string, chapterId?: string) => Promise<void>;
+  startListening: (
+    documentId: string,
+    chapterId?: string | null,
+    target?: NarrationStartTarget,
+  ) => Promise<void>;
   togglePlay: () => Promise<void>;
   pauseNarration: () => void;
   nextSentence: () => void;
@@ -910,6 +915,7 @@ function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
       ...DEFAULT_READER_SETTINGS,
       ...(patch.reader ?? {}),
       theme: normalizeReaderTheme(patch.reader?.theme),
+      showNarrationHighlight: patch.reader?.showNarrationHighlight !== false,
     },
     textFilter: normalizeTextFilter({
       ...DEFAULT_TEXT_FILTER,
@@ -958,7 +964,12 @@ function loadEngineForBook(
   book: Document,
   details: DocumentDetails,
   settings: AppSettings,
-  resume?: { chapterId?: string | null; paragraphId?: string | null } | null,
+  resume?:
+    | ({
+        chapterId?: string | null;
+        paragraphId?: string | null;
+      } & NarrationStartTarget)
+    | null,
 ): void {
   const engine = getEngine();
   engine.setSettings(settings.tts);
@@ -3333,7 +3344,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().noteLocalMutation();
   },
 
-  async startListening(documentId, chapterId) {
+  async startListening(documentId, chapterId, target) {
     const book = get().documents.find((b) => b.id === documentId);
     if (!book) return;
     if (book.hasLocalPdf === false) return;
@@ -3346,10 +3357,31 @@ export const useAppStore = create<AppState>((set, get) => ({
     const details = get().details;
     if (!details) return;
     const engine = getEngine();
-    if (chapterId) {
+    const targetChapterId =
+      chapterId ??
+      (target?.paragraphId
+        ? details.chapters.find((chapter) =>
+            chapter.paragraphs.some(
+              (paragraph) => paragraph.id === target.paragraphId,
+            ),
+          )?.id ?? null
+        : null);
+    const hasTarget = Boolean(
+      target &&
+        (target.paragraphId ||
+          target.sentenceIndex !== undefined ||
+          target.characterOffset !== undefined),
+    );
+    if (targetChapterId || hasTarget) {
       loadEngineForBook(book, details, get().settings, {
-        chapterId,
-        paragraphId: null,
+        chapterId: targetChapterId,
+        paragraphId: target?.paragraphId ?? null,
+        ...(target?.sentenceIndex !== undefined
+          ? { sentenceIndex: target.sentenceIndex }
+          : {}),
+        ...(target?.characterOffset !== undefined
+          ? { characterOffset: target.characterOffset }
+          : {}),
       });
     } else if (engine.state().documentId !== documentId || engine.state().sentenceCount === 0) {
       loadEngineForBook(book, details, get().settings, {

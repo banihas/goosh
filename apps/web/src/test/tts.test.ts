@@ -2,9 +2,11 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_TEXT_FILTER,
+  DEFAULT_TTS_SETTINGS,
   type StoredChapter,
   type TextFilterSettings,
 } from '../types';
+import { NarrationEngine } from '../lib/tts/engine';
 import {
   splitSpeechUtterances,
   splitTextOffsets,
@@ -51,6 +53,57 @@ function chapter(text: string): StoredChapter {
     ],
   };
 }
+
+describe('narration target loading', () => {
+  it('starts a resumed load at the target paragraph sentence or character offset', () => {
+    const text = 'First sentence. Second sentence. Third sentence.';
+    const chapters: StoredChapter[] = [
+      {
+        id: 'c1',
+        documentId: 'b1',
+        title: 'Chapter One',
+        orderIndex: 0,
+        startPage: 1,
+        paragraphs: [
+          {
+            id: 'p1',
+            documentId: 'b1',
+            chapterId: 'c1',
+            orderIndex: 0,
+            kind: 'body',
+            text,
+            sourcePage: 1,
+          },
+        ],
+      },
+    ];
+    const engine = new NarrationEngine({ onChange: () => undefined });
+    engine.setSettings(DEFAULT_TTS_SETTINGS);
+    const loadAt = (target: {
+      sentenceIndex?: number;
+      characterOffset?: number;
+    }) => {
+      engine.load({
+        documentId: 'b1',
+        bookTitle: 'Book',
+        chapters,
+        textFilter: DEFAULT_TEXT_FILTER,
+        settings: DEFAULT_TTS_SETTINGS,
+        resume: { chapterId: 'c1', paragraphId: 'p1', ...target },
+      });
+      return engine.state();
+    };
+    expect(
+      loadAt({ characterOffset: text.indexOf('Second') }).sentenceText,
+    ).toBe('Second sentence.');
+    expect(loadAt({ characterOffset: text.indexOf('Third') }).activeRange).toMatchObject({
+      paragraphId: 'p1',
+      start: text.indexOf('Third'),
+    });
+    expect(loadAt({ sentenceIndex: 2 }).sentenceText).toBe('Third sentence.');
+    expect(loadAt({ sentenceIndex: 99 }).sentenceText).toBe('Third sentence.');
+  });
+});
 
 describe('sentence and chunk boundaries', () => {
   it('splits sentences with closing punctuation and trailing whitespace', () => {

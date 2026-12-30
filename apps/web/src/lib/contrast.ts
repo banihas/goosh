@@ -204,7 +204,7 @@ export const BOOKPLATE_PALETTES = {
 } as const;
 
 export const HIGHLIGHT_ALPHA = 0.38;
-export const NARRATION_ALPHA = 0.18;
+export const NARRATION_ALPHA = 0.28;
 export const WORD_ALPHA = 0.38;
 export const SEARCH_ALPHA = 0.28;
 

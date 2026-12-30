@@ -47,6 +47,7 @@ import { ContentsStudyHeader } from '../components/ContentsStudyHeader';
 import { Icon } from '../components/Icons';
 import { ActionMenu, Modal, type MenuAction } from '../components/ui';
 import { contentsPresentationFor } from '../lib/readerContents';
+import { deriveReaderToc } from '../lib/readerToc';
 import {
   clearReaderCommandHandlers,
   setReaderCommandHandlers,
@@ -250,6 +251,7 @@ function PdfReaderPage() {
   const chapters = bookDetails?.chapters ?? EMPTY_CHAPTERS;
   const figures = bookDetails?.figures ?? EMPTY_FIGURES;
   const reader = settings.reader;
+  const showNarrationHighlight = reader.showNarrationHighlight !== false;
 
   const [chapterId, setChapterId] = useState<string | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
@@ -338,16 +340,7 @@ function PdfReaderPage() {
 
   const tocItems = useMemo<TocEntry[]>(() => {
     if (!book) return [];
-    if (book.toc.length > 0) return book.toc;
-    return chapters.map((chapter, index) => ({
-      id: `fallback-${chapter.id}`,
-      parentId: null,
-      title: chapter.title,
-      depth: 0,
-      orderIndex: index,
-      targetChapterId: chapter.id,
-      targetParagraphId: chapter.paragraphs[0]?.id ?? '',
-    }));
+    return deriveReaderToc(book.toc, chapters, book.format);
   }, [book, chapters]);
 
   const activeTocId = useMemo(() => {
@@ -1158,7 +1151,10 @@ function PdfReaderPage() {
       setSelectionMenu(null);
       return;
     }
-    const rect = range.getBoundingClientRect();
+    const rect =
+      typeof range.getBoundingClientRect === 'function'
+        ? range.getBoundingClientRect()
+        : { left: 0, width: 0, top: 100, bottom: 120 };
     const menuWidth = 328;
     const left = Math.max(
       8,
@@ -1225,6 +1221,21 @@ function PdfReaderPage() {
     setSelectionMenu(null);
     window.getSelection()?.removeAllRanges();
     toast('Highlight saved', { tone: 'success' });
+  };
+
+  const readFromSelection = () => {
+    if (!book || !selectionMenu) return;
+    const paragraph = chapters
+      .flatMap((chapter) => chapter.paragraphs)
+      .find((item) => item.id === selectionMenu.paraId);
+    const characterOffset =
+      paragraph?.kind === 'heading' ? 0 : selectionMenu.start;
+    void startListening(book.id, selectionMenu.chapterId, {
+      paragraphId: selectionMenu.paraId,
+      characterOffset,
+    });
+    setSelectionMenu(null);
+    window.getSelection()?.removeAllRanges();
   };
 
   const saveHighlightEdit = async () => {
@@ -1610,11 +1621,14 @@ function PdfReaderPage() {
       narration.started &&
       narration.documentId === documentId &&
       narration.chapterId === activeChapter.id;
-    const activeRanges = narrationActive
-      ? narration.activeRanges.filter((range) => range.paragraphId === paragraph.id)
-      : [];
+    const activeRanges =
+      showNarrationHighlight && narrationActive
+        ? narration.activeRanges.filter((range) => range.paragraphId === paragraph.id)
+        : [];
     const activeWordRange =
-      narrationActive && narration.activeWordRange?.paragraphId === paragraph.id
+      showNarrationHighlight &&
+      narrationActive &&
+      narration.activeWordRange?.paragraphId === paragraph.id
         ? narration.activeWordRange
         : null;
     const localSearchHighlight =
@@ -1634,12 +1648,42 @@ function PdfReaderPage() {
           hasChapterHeadingParagraph &&
           paragraph.id === activeChapter.paragraphs[0]?.id
         }
+        onReadFromHere={
+          book
+            ? (target) => {
+                void startListening(
+                  book.id,
+                  target.chapterId || activeChapter.id,
+                  { paragraphId: target.id, characterOffset: 0 },
+                );
+              }
+            : undefined
+        }
       />
     );
   };
 
+  const readFromChapterStart = () => {
+    if (!book) return;
+    void startListening(book.id, activeChapter.id, {
+      paragraphId: activeChapter.paragraphs[0]?.id ?? null,
+      characterOffset: 0,
+    });
+  };
+
   const manualHeading = !hasChapterHeadingParagraph ? (
-    <h1 className="reader-chapter-heading">{activeChapter.title}</h1>
+    <h1 className="reader-chapter-heading">
+      {activeChapter.title}
+      <button
+        type="button"
+        className="reader-heading-listen"
+        aria-label={`Read from ${activeChapter.title}`}
+        title="Read from here"
+        onClick={readFromChapterStart}
+      >
+        <Icon name="headphones" size={14} />
+      </button>
+    </h1>
   ) : null;
 
   const flatStart =
@@ -1995,6 +2039,9 @@ function PdfReaderPage() {
             ref={sheetRef}
             data-layout={effectiveLayout}
             data-reader-theme={reader.theme}
+            data-narration-highlight={
+              showNarrationHighlight ? 'true' : 'false'
+            }
             style={sheetStyle}
           >
             <span
@@ -2420,6 +2467,14 @@ function PdfReaderPage() {
             onChange={(event) => setSelectionNote(event.target.value)}
           />
           <div className="menu-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={readFromSelection}
+            >
+              <Icon name="headphones" size={16} />
+              Read from here
+            </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"

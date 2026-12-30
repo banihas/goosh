@@ -221,18 +221,91 @@ export function finalizeParsedContent(
   const toc: TocEntry[] =
     parsed.toc && parsed.toc.length > 0
       ? parsed.toc
-      : chapters.map((chapter, index) => ({
-          id: `${documentId}-t${index + 1}`,
-          parentId: null,
-          title: chapter.title,
-          depth: 0,
-          orderIndex: index,
-          targetChapterId: chapter.id,
-          targetParagraphId: chapter.paragraphs[0]?.id ?? '',
-        }));
+      : buildOutlineToc(
+          documentId,
+          chaptersInput,
+          chapters,
+          paragraphIdByChapterBlock,
+        );
 
   const wordCount = countChapterWords(chapters);
   return { chapters, figures, toc, wordCount };
+}
+
+function normalizeHeadingTitle(value: string): string {
+  return cleanText(value).toLocaleLowerCase();
+}
+
+/**
+ * Builds a nested table of contents from chapter rows and heading blocks.
+ * Each chapter is a top-level entry; heading paragraphs become descendants
+ * following their heading levels. The first heading that duplicates the
+ * chapter title is represented by the chapter entry itself.
+ */
+function buildOutlineToc(
+  documentId: string,
+  chaptersInput: ImportChapter[],
+  chapters: StoredChapter[],
+  paragraphIdByChapterBlock: Map<string, string>,
+): TocEntry[] {
+  const entries: TocEntry[] = [];
+  let order = 0;
+  chaptersInput.forEach((input, chapterIndex) => {
+    const chapter = chapters[chapterIndex];
+    if (!chapter) return;
+    const chapterEntry: TocEntry = {
+      id: `${documentId}-t${order + 1}`,
+      parentId: null,
+      title: chapter.title,
+      depth: 0,
+      orderIndex: order,
+      targetChapterId: chapter.id,
+      targetParagraphId: chapter.paragraphs[0]?.id ?? '',
+    };
+    order += 1;
+    entries.push(chapterEntry);
+    const stack: Array<{ level: number; id: string; depth: number }> = [
+      { level: 0, id: chapterEntry.id, depth: 0 },
+    ];
+    let matchedChapterHeading = false;
+    const chapterTitleKey = normalizeHeadingTitle(chapter.title);
+    input.blocks.forEach((block, blockIndex) => {
+      if (block.kind !== 'heading') return;
+      const paragraphId = paragraphIdByChapterBlock.get(
+        `${chapterIndex}:${blockIndex}`,
+      );
+      if (!paragraphId) return;
+      const text = cleanText(block.text);
+      if (!text) return;
+      const level = Math.max(1, Math.min(6, Math.round(block.level ?? 2)));
+      if (
+        !matchedChapterHeading &&
+        normalizeHeadingTitle(text) === chapterTitleKey
+      ) {
+        matchedChapterHeading = true;
+        chapterEntry.targetParagraphId = paragraphId;
+        stack[0].level = level;
+        return;
+      }
+      while (stack.length > 1 && stack[stack.length - 1].level >= level) {
+        stack.pop();
+      }
+      const parent = stack[stack.length - 1];
+      const entry: TocEntry = {
+        id: `${documentId}-t${order + 1}`,
+        parentId: parent.id,
+        title: text,
+        depth: parent.depth + 1,
+        orderIndex: order,
+        targetChapterId: chapter.id,
+        targetParagraphId: paragraphId,
+      };
+      order += 1;
+      entries.push(entry);
+      stack.push({ level, id: entry.id, depth: entry.depth });
+    });
+  });
+  return entries;
 }
 
 export function countChapterWords(chapters: StoredChapter[]): number {

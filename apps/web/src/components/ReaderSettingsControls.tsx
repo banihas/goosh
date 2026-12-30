@@ -181,6 +181,18 @@ export function ReaderSettingsControls() {
       </section>
 
       <section className="reader-panel-section">
+        <h3>Reading aloud</h3>
+        <Switch
+          label="Highlight spoken line"
+          hint="Highlight and underline the sentence being read aloud."
+          checked={reader.showNarrationHighlight}
+          onChange={(checked) =>
+            void update({ showNarrationHighlight: checked })
+          }
+        />
+      </section>
+
+      <section className="reader-panel-section">
         <h3>Workspace</h3>
         <Switch
           label="Pin contents panel"

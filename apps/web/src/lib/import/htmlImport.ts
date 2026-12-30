@@ -122,6 +122,17 @@ function textOf(element: Element): string {
   return cleanText(element.textContent ?? '');
 }
 
+function chooseChapterHeadingLevel(levels: number[]): number {
+  if (levels.length === 0) return 2;
+  const h1Count = levels.filter((level) => level === 1).length;
+  const h2Count = levels.filter((level) => level === 2).length;
+  if (h1Count >= 2) return 1;
+  if (h2Count > 0) return 2;
+  if (h1Count === 1) return 1;
+  const deeper = levels.filter((level) => level >= 3);
+  return deeper.length > 0 ? Math.min(...deeper) : 2;
+}
+
 function hasBlockChildren(element: Element): boolean {
   for (const child of Array.from(element.children)) {
     if (BLOCK_TAGS.has(child.tagName.toLowerCase())) return true;
@@ -207,6 +218,23 @@ export function extractHtmlContent(
   let articleLanguage = '';
   let root: Element | null = null;
 
+  const sanitizedBodyRoot = (): Element | null => {
+    const bodyClone = doc.body?.cloneNode(true) as HTMLElement | undefined;
+    if (!bodyClone) return null;
+    const articleCandidate =
+      bodyClone.querySelector('article') ??
+      bodyClone.querySelector('main') ??
+      bodyClone.querySelector('[role="main"]');
+    const candidate =
+      articleCandidate && textOf(articleCandidate).length > 120
+        ? articleCandidate
+        : bodyClone;
+    candidate
+      .querySelectorAll(REMOVE_SELECTORS)
+      .forEach((element) => element.remove());
+    return candidate;
+  };
+
   // Readability works on a clone; keep the original doc for metadata/fallback.
   try {
     const clone = doc.cloneNode(true) as globalThis.Document;
@@ -226,17 +254,27 @@ export function extractHtmlContent(
   const useFallback = !root || (root.textContent ?? '').trim().length === 0;
 
   if (useFallback) {
-    const bodyClone = doc.body?.cloneNode(true) as HTMLElement | undefined;
-    if (bodyClone) {
-      const articleCandidate =
-        bodyClone.querySelector('article') ??
-        bodyClone.querySelector('main') ??
-        bodyClone.querySelector('[role="main"]');
-      root = articleCandidate && textOf(articleCandidate).length > 120 ? articleCandidate : bodyClone;
-    }
+    root = sanitizedBodyRoot();
   }
   if (root) {
     root.querySelectorAll(REMOVE_SELECTORS).forEach((element) => element.remove());
+  }
+
+  // Readability sometimes strips semantic headings from an article; keep the
+  // sanitized body when it is the only source that still carries headings.
+  if (
+    root &&
+    !useFallback &&
+    root.querySelectorAll('h1,h2,h3,h4,h5,h6').length === 0
+  ) {
+    const fallbackRoot = sanitizedBodyRoot();
+    if (
+      fallbackRoot &&
+      textOf(fallbackRoot).length > 0 &&
+      fallbackRoot.querySelectorAll('h1,h2,h3,h4,h5,h6').length > 0
+    ) {
+      root = fallbackRoot;
+    }
   }
 
   const title =
@@ -252,6 +290,13 @@ export function extractHtmlContent(
   const pendingImages: PendingImage[] = [];
   let current: ImportChapter = { title: fallbackTitle, blocks: [] };
   chapters.push(current);
+
+  const headingLevels = root
+    ? Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6'))
+        .filter((element) => textOf(element).length > 0)
+        .map((element) => Number(element.tagName.toLowerCase().slice(1)))
+    : [];
+  const chapterHeadingLevel = chooseChapterHeadingLevel(headingLevels);
 
   const startChapter = (chapterTitle: string) => {
     if (!splitChapters) return;
@@ -336,8 +381,21 @@ export function extractHtmlContent(
       const level = Number(tag.slice(1));
       const text = textOf(element);
       if (!text) return;
-      if (level <= 2) startChapter(text);
-      else if (current.blocks.length === 0 && current.title === fallbackTitle) current.title = text;
+      if (splitChapters && level === chapterHeadingLevel) {
+        startChapter(text);
+      } else if (splitChapters && level < chapterHeadingLevel) {
+        if (current.blocks.length === 0) {
+          // A leading title above the chapter level is represented by the
+          // document's title instead of becoming a one-heading chapter.
+          current.title = text;
+          return;
+        }
+      } else if (
+        current.blocks.length === 0 &&
+        current.title === fallbackTitle
+      ) {
+        current.title = text;
+      }
       pushBlock({ kind: 'heading', level, text });
       return;
     }
@@ -447,7 +505,8 @@ export function extractHtmlContent(
     if (bodyText) pushBlock({ kind: 'body', text: bodyText });
   }
 
-  // Merge chapters that only contain headings/title duplicates; drop empties.
+  // Keep every chapter that carries content, including headings only; drop
+  // truly empty buckets while preserving a single empty fallback chapter.
   const cleanedChapters = chapters.filter(
     (chapter, index) =>
       chapter.blocks.length > 0 || (chapters.length === 1 && index === 0),

@@ -368,6 +368,14 @@ export type ReaderLayout = 'single' | 'two-page' | 'continuous';
 export type ReaderOrientation = 'auto' | 'portrait' | 'landscape';
 export type ChromeTheme = 'dark' | 'light';
 
+export interface NarrationStartTarget {
+  paragraphId?: string | null;
+  /** Zero-based sentence index within the target paragraph. */
+  sentenceIndex?: number;
+  /** Character offset within the target paragraph text. */
+  characterOffset?: number;
+}
+
 export interface ReaderSettings {
   theme: ReaderTheme;
   fontSize: number;
@@ -378,6 +386,7 @@ export interface ReaderSettings {
   fixedContents: boolean;
   ruler: boolean;
   showOriginal: boolean;
+  showNarrationHighlight: boolean;
 }
 
 export interface TextFilterSettings {
@@ -428,6 +437,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   fixedContents: false,
   ruler: false,
   showOriginal: false,
+  showNarrationHighlight: true,
 };
 
 export type TtsProviderId = 'openrouter' | 'elevenlabs' | 'system';

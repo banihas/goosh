@@ -588,3 +588,47 @@ describe('backup notes and formats', () => {
     });
   });
 });
+
+describe('backup narration highlight setting', () => {
+  it('round-trips the setting and defaults legacy backups to on', async () => {
+    const settings: AppSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      reader: {
+        ...DEFAULT_APP_SETTINGS.reader,
+        showNarrationHighlight: false,
+      },
+    };
+    const json = await exportBackupJson(
+      settings,
+      DEFAULT_LIBRARY_PREFS,
+      new Date('2026-01-06T00:00:00Z'),
+    );
+    const raw = JSON.parse(json) as {
+      data: { settings: { readerJson: string } };
+    };
+    expect(
+      JSON.parse(raw.data.settings.readerJson).showNarrationHighlight,
+    ).toBe(false);
+    const parsed = parseBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const restored = await restoreBackup(parsed.backup);
+    expect(restored.settings?.reader?.showNarrationHighlight).toBe(false);
+
+    const legacy = parseBackupJson(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: 1,
+        data: {
+          settings: {
+            readerJson: JSON.stringify({ theme: 'rose-pine' }),
+          },
+        },
+      }),
+    );
+    expect(legacy.ok).toBe(true);
+    if (!legacy.ok) return;
+    const legacyRestored = await restoreBackup(legacy.backup);
+    expect(legacyRestored.settings?.reader?.showNarrationHighlight).toBe(true);
+  });
+});

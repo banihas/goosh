@@ -150,6 +150,7 @@ function mergeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
       ...DEFAULT_READER_SETTINGS,
       ...(patch.reader ?? {}),
       theme: normalizeReaderTheme(patch.reader?.theme),
+      showNarrationHighlight: patch.reader?.showNarrationHighlight !== false,
     },
     textFilter: normalizeTextFilter({
       ...DEFAULT_TEXT_FILTER,

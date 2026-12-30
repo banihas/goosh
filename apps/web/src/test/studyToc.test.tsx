@@ -644,6 +644,253 @@ describe('Contents study entry points', () => {
     expect(drawer.textContent).toContain('Questions on “Second Chapter” only.');
   });
 
+  function nestedToc(): TocEntry[] {
+    return [
+      {
+        id: 'ch1',
+        parentId: null,
+        title: 'Opening Chapter',
+        depth: 0,
+        orderIndex: 0,
+        targetChapterId: 'c1',
+        targetParagraphId: 'c1p1',
+      },
+      {
+        id: 'sec1a',
+        parentId: 'ch1',
+        title: 'Opening Section',
+        depth: 1,
+        orderIndex: 1,
+        targetChapterId: 'c1',
+        targetParagraphId: 'c1p1',
+      },
+      {
+        id: 'sec1b',
+        parentId: 'ch1',
+        title: 'Closing Section',
+        depth: 1,
+        orderIndex: 2,
+        targetChapterId: 'c1',
+        targetParagraphId: 'c1p1',
+      },
+      {
+        id: 'ch2',
+        parentId: null,
+        title: 'Second Chapter',
+        depth: 0,
+        orderIndex: 3,
+        targetChapterId: 'c2',
+        targetParagraphId: 'c2p1',
+      },
+      {
+        id: 'sec2a',
+        parentId: 'ch2',
+        title: 'Second Section A',
+        depth: 1,
+        orderIndex: 4,
+        targetChapterId: 'c2',
+        targetParagraphId: 'c2p1',
+      },
+    ];
+  }
+
+  function drawerTree(
+    tocItems: TocEntry[],
+    activeTocId: string | null,
+  ): ReactElement {
+    const { chapters, book } = fixture();
+    return createElement(
+      MemoryRouter,
+      { initialEntries: ['/reader/b1'] },
+      createElement(NarrowDrawerHarness, {
+        documentId: book.id,
+        contentHash: book.contentHash,
+        chapters,
+        figures: [],
+        tocItems,
+        currentChapter: chapters[activeTocId?.startsWith('sec2') || activeTocId === 'ch2' ? 1 : 0],
+        activeTocId,
+      }),
+    );
+  }
+
+  it('collapses contents groups except the active chapter and auto-expands the new active group', async () => {
+    const tocItems = nestedToc();
+    const drawer = mount(drawerTree(tocItems, 'sec1a'));
+    expect(drawer.querySelectorAll('.toc-disclosure')).toHaveLength(2);
+    expect(
+      buttonByAriaLabel(drawer, 'Collapse Opening Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+    expect(
+      buttonByAriaLabel(drawer, 'Expand Second Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    const visibleTitles = () =>
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).map(
+        (button) => button.textContent,
+      );
+    expect(visibleTitles()).toEqual([
+      'Opening Chapter',
+      'Opening Section',
+      'Closing Section',
+      'Second Chapter',
+    ]);
+    expect(drawer.textContent).toContain('5 entries');
+
+    await act(async () => {
+      root!.render(drawerTree(tocItems, 'sec2a'));
+      await Promise.resolve();
+    });
+    expect(
+      buttonByAriaLabel(drawer, 'Expand Opening Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    expect(
+      buttonByAriaLabel(drawer, 'Collapse Second Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+    expect(visibleTitles()).toEqual([
+      'Opening Chapter',
+      'Second Chapter',
+      'Second Section A',
+    ]);
+    expect(drawer.querySelector('.toc-link.active')?.textContent).toBe(
+      'Second Section A',
+    );
+    expect(
+      drawer.querySelector('.toc-link.active')?.getAttribute('aria-current'),
+    ).toBe('location');
+  });
+
+  it('respects a manual collapse of the active group until the active entry changes', async () => {
+    const tocItems = nestedToc();
+    const drawer = mount(drawerTree(tocItems, 'sec1a'));
+    const collapse = buttonByAriaLabel(drawer, 'Collapse Opening Chapter');
+    await click(collapse);
+    expect(
+      buttonByAriaLabel(drawer, 'Expand Opening Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    expect(
+      Array.from(drawer.querySelectorAll('.toc-link')).map((node) => node.textContent),
+    ).toEqual(['Opening Chapter', 'Second Chapter']);
+
+    // Re-rendering with the same active entry keeps the manual collapse.
+    await act(async () => {
+      root!.render(drawerTree(tocItems, 'sec1a'));
+      await Promise.resolve();
+    });
+    expect(
+      buttonByAriaLabel(drawer, 'Expand Opening Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+
+    // Changing the active entry re-expands its group.
+    await act(async () => {
+      root!.render(drawerTree(tocItems, 'sec1b'));
+      await Promise.resolve();
+    });
+    expect(
+      buttonByAriaLabel(drawer, 'Collapse Opening Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+  });
+
+  it('keeps manual expansion of other groups while the active chapter changes', async () => {
+    const tocItems = nestedToc();
+    const drawer = mount(drawerTree(tocItems, 'sec1a'));
+    await click(buttonByAriaLabel(drawer, 'Expand Second Chapter'));
+    expect(
+      buttonByAriaLabel(drawer, 'Collapse Second Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+    await act(async () => {
+      root!.render(drawerTree(tocItems, 'sec1b'));
+      await Promise.resolve();
+    });
+    expect(
+      buttonByAriaLabel(drawer, 'Collapse Second Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+    expect(
+      Array.from(drawer.querySelectorAll('.toc-link')).some(
+        (node) => node.textContent === 'Second Section A',
+      ),
+    ).toBe(true);
+  });
+
+  it('makes matches inside collapsed groups visible while searching and restores the active-only state on clear', async () => {
+    const tocItems = nestedToc();
+    const drawer = mount(drawerTree(tocItems, 'sec1a'));
+    const search = () =>
+      drawer.querySelector<HTMLInputElement>('input[type="search"]');
+
+    await typeSearch(search(), 'Second Section A');
+    expect(
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Second Section A']);
+    expect(drawer.textContent).toContain('1 of 5 entries');
+
+    await typeSearch(search(), 'Section');
+    expect(
+      Array.from(drawer.querySelectorAll<HTMLButtonElement>('.toc-link')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Opening Section', 'Closing Section', 'Second Section A']);
+    expect(drawer.textContent).toContain('3 of 5 entries');
+
+    await click(buttonByAriaLabel(drawer, 'Clear contents search'));
+    expect(search()?.value).toBe('');
+    expect(
+      buttonByAriaLabel(drawer, 'Collapse Opening Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+    expect(
+      buttonByAriaLabel(drawer, 'Expand Second Chapter')?.getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(4);
+    expect(drawer.textContent).toContain('5 entries');
+  });
+
+  it('renders flat chapter-only TOCs without fake disclosure controls', () => {
+    const { chapters, book, toc } = fixture();
+    const drawer = mount(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/reader/b1'] },
+        createElement(NarrowDrawerHarness, {
+          documentId: book.id,
+          contentHash: book.contentHash,
+          chapters,
+          figures: [],
+          tocItems: toc,
+          currentChapter: chapters[1],
+          activeTocId: toc[1].id,
+        }),
+      ),
+    );
+    expect(drawer.querySelectorAll('.toc-disclosure')).toHaveLength(0);
+    expect(drawer.querySelectorAll('.toc-link')).toHaveLength(2);
+    expect(
+      drawer.querySelector('.toc-link.active')?.textContent,
+    ).toBe('Second Chapter');
+  });
+
   it('keeps a 405-entry contents list to navigation rows plus one header action', () => {
     const { chapters, book } = fixture();
     const tocItems: TocEntry[] = Array.from({ length: 405 }, (_, index) =>

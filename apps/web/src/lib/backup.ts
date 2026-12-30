@@ -414,6 +414,7 @@ function readerSettingsForBackup(reader: ReaderSettings): string {
     readingRuler: reader.ruler,
     pageLayout: reader.layout,
     showOriginal: reader.showOriginal,
+    showNarrationHighlight: reader.showNarrationHighlight,
   });
   return sanitizeJsonString(raw, DEFAULT_READER_SETTINGS);
 }
@@ -1839,6 +1840,7 @@ function parseReaderSettingsString(raw: string | null): ReaderSettings | null {
       fixedContents: map.fixedToc === true || map.fixedContents === true,
       ruler: map.readingRuler === true || map.ruler === true,
       showOriginal: map.showOriginal === true,
+      showNarrationHighlight: map.showNarrationHighlight !== false,
     };
   } catch {
     return null;

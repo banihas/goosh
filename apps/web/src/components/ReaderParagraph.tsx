@@ -1,5 +1,6 @@
 import { memo, type MouseEvent, type ReactNode } from 'react';
 import type { Highlight, NarrationRange, Paragraph } from '../types';
+import { Icon } from './Icons';
 
 interface TextRange {
   start: number;
@@ -135,6 +136,7 @@ export const ReaderParagraph = memo(function ReaderParagraph({
   searchHighlight = null,
   onHighlightClick,
   chapterHeading = false,
+  onReadFromHere,
 }: {
   paragraph: Paragraph;
   highlights: Highlight[];
@@ -143,6 +145,7 @@ export const ReaderParagraph = memo(function ReaderParagraph({
   searchHighlight?: { start: number; end: number } | null;
   onHighlightClick: (id: string, event: MouseEvent<HTMLSpanElement>) => void;
   chapterHeading?: boolean;
+  onReadFromHere?: (paragraph: Paragraph) => void;
 }) {
   const content = renderSegments(
     paragraph,
@@ -152,10 +155,26 @@ export const ReaderParagraph = memo(function ReaderParagraph({
     searchHighlight,
     onHighlightClick,
   );
+  const readFromHere = onReadFromHere ? (
+    <button
+      type="button"
+      className="reader-heading-listen"
+      aria-label={`Read from ${paragraph.text}`}
+      title="Read from here"
+      onClick={(event) => {
+        event.stopPropagation();
+        onReadFromHere(paragraph);
+      }}
+      onMouseUp={(event) => event.stopPropagation()}
+    >
+      <Icon name="headphones" size={14} />
+    </button>
+  ) : null;
   if (chapterHeading) {
     return (
       <h1 className="reader-chapter-heading" data-para-id={paragraph.id}>
         {content}
+        {readFromHere}
       </h1>
     );
   }
@@ -163,6 +182,7 @@ export const ReaderParagraph = memo(function ReaderParagraph({
     return (
       <h2 className="reader-h2" data-para-id={paragraph.id}>
         {content}
+        {readFromHere}
       </h2>
     );
   }

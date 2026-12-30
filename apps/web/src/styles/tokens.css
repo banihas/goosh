@@ -310,7 +310,7 @@
   --reader-success: #9ccfd8;
   --reader-on-success: #191724;
   --reader-highlight: rgba(246, 193, 119, 0.38);
-  --reader-narration: rgba(196, 167, 231, 0.18);
+  --reader-narration: rgba(196, 167, 231, 0.28);
   --reader-ruler: rgba(235, 188, 186, 0.14);
   --reader-ruler-edge: #ebbcba;
 }
@@ -327,7 +327,7 @@
   --reader-success: #9ccfd8;
   --reader-on-success: #232136;
   --reader-highlight: rgba(246, 193, 119, 0.38);
-  --reader-narration: rgba(196, 167, 231, 0.18);
+  --reader-narration: rgba(196, 167, 231, 0.28);
   --reader-ruler: rgba(234, 154, 151, 0.14);
   --reader-ruler-edge: #ea9a97;
 }
@@ -344,7 +344,7 @@
   --reader-success: #286983;
   --reader-on-success: #fffaf3;
   --reader-highlight: rgba(246, 193, 119, 0.38);
-  --reader-narration: rgba(40, 105, 131, 0.18);
+  --reader-narration: rgba(40, 105, 131, 0.28);
   --reader-ruler: rgba(40, 105, 131, 0.12);
   --reader-ruler-edge: #286983;
 }

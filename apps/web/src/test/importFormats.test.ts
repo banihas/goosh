@@ -14,6 +14,8 @@ import {
 } from '../lib/import/markdownImport';
 import { importTextFile, parsePlainTextContent } from '../lib/import/textImport';
 import { extractHtmlContent, importHtmlFile, parseHtmlDocument } from '../lib/import/htmlImport';
+import { deriveReaderToc } from '../lib/readerToc';
+import type { StoredChapter, TocEntry } from '../types';
 import {
   importEpubFile,
   validateZipContainer,
@@ -229,6 +231,211 @@ describe('HTML import', () => {
     await expect(importHtmlFile(file)).rejects.toMatchObject({
       info: { code: 'empty' },
     });
+  });
+});
+
+describe('HTML chapter and nested contents extraction', () => {
+  const prose = (seed: string) =>
+    Array.from(
+      { length: 3 },
+      (_, index) =>
+        `${seed} paragraph ${index + 1} carries enough prose for Readability to keep this article content intact.`,
+    ).join(' ');
+
+  it('splits h1/h2 hierarchy into chapters and nests h3 sections in the TOC', async () => {
+    const html = `<html><head><title>Harbor Manual</title></head><body><nav>Menu</nav><article>
+      <h1>Harbor Manual</h1>
+      <h2>Chapter One: Tides</h2><p>${prose('Tides')}</p>
+      <h3>Morning Tide</h3><p>${prose('Morning')}</p>
+      <h3>Evening Tide</h3><p>${prose('Evening')}</p>
+      <h2>Chapter Two: Currents</h2><p>${prose('Currents')}</p>
+      <h3>Slack Water</h3><p>${prose('Slack')}</p>
+    </article></body></html>`;
+    const parsed = await parseHtmlDocument(html, { fetchImages: false });
+    expect(parsed.chapters.map((chapter) => chapter.title)).toEqual([
+      'Chapter One: Tides',
+      'Chapter Two: Currents',
+    ]);
+    const topLevel = parsed.toc.filter((entry) => entry.parentId === null);
+    expect(topLevel.map((entry) => entry.title)).toEqual([
+      'Chapter One: Tides',
+      'Chapter Two: Currents',
+    ]);
+    const first = topLevel[0];
+    const children = parsed.toc.filter((entry) => entry.parentId === first.id);
+    expect(children.map((entry) => entry.title)).toEqual([
+      'Morning Tide',
+      'Evening Tide',
+    ]);
+    expect(children.every((entry) => entry.depth === 1)).toBe(true);
+    const morning = parsed.chapters[0].paragraphs.find(
+      (paragraph) => paragraph.text === 'Morning Tide',
+    );
+    expect(children[0].targetParagraphId).toBe(morning?.id);
+    expect(children[0].targetChapterId).toBe(parsed.chapters[0].id);
+  });
+
+  it('splits h3/h4-only documents on the highest available heading level', async () => {
+    const html = `<html><head><title>Field Notes</title></head><body><article>
+      <h3>First Section</h3><p>${prose('First')}</p>
+      <h4>Detail A</h4><p>${prose('Detail A')}</p>
+      <h3>Second Section</h3><h4>Detail B</h4><p>${prose('Detail B')}</p>
+      <h3>Third Section</h3><p>${prose('Third')}</p>
+    </article></body></html>`;
+    const parsed = await parseHtmlDocument(html, { fetchImages: false });
+    expect(parsed.chapters.map((chapter) => chapter.title)).toEqual([
+      'First Section',
+      'Second Section',
+      'Third Section',
+    ]);
+    expect(parsed.toc.filter((entry) => entry.parentId === null).map((entry) => entry.title)).toEqual([
+      'First Section',
+      'Second Section',
+      'Third Section',
+    ]);
+    const firstSection = parsed.toc.find((entry) => entry.title === 'First Section');
+    const detailA = parsed.toc.find((entry) => entry.title === 'Detail A');
+    expect(detailA?.parentId).toBe(firstSection?.id);
+    expect(detailA?.depth).toBe(1);
+    // A section that is only a heading still survives as a chapter.
+    expect(parsed.chapters[1].paragraphs[0]).toMatchObject({
+      kind: 'heading',
+      text: 'Second Section',
+    });
+  });
+
+  it('preserves nested sections and content through a Readability-style article page', async () => {
+    const html = `<!DOCTYPE html><html><head><title>Long Article</title><meta name="author" content="Ann"></head><body>
+      <header><h1>Site Name</h1><nav><a href="/">Home</a></nav></header>
+      <div class="sidebar"><h2>Related</h2><p>Sidebar chrome</p></div>
+      <main><article><h1>Long Article</h1><p>${prose('Intro')}</p>
+        <h2>First Part</h2><p>${prose('First')}</p>
+        <section><h3>Sub Part</h3><p>${prose('Sub')}</p></section>
+        <h2>Second Part</h2><p>${prose('Second')}</p>
+      </article></main>
+      <footer><p>Footer chrome</p></footer></body></html>`;
+    const extracted = extractHtmlContent(html, {});
+    expect(extracted.title).toBe('Long Article');
+    expect(extracted.author).toBe('Ann');
+    const text = JSON.stringify(extracted.chapters);
+    expect(text).not.toContain('Sidebar chrome');
+    expect(text).not.toContain('Footer chrome');
+    expect(text).toContain('Sub Part');
+    expect(text).toContain('Sub paragraph 1');
+    const parsed = await parseHtmlDocument(html, { fetchImages: false });
+    const firstPart = parsed.toc.find((entry) => entry.title === 'First Part');
+    const subPart = parsed.toc.find((entry) => entry.title === 'Sub Part');
+    expect(firstPart).toBeTruthy();
+    expect(subPart?.parentId).toBe(firstPart?.id);
+    expect(parsed.toc.map((entry) => entry.title)).toEqual(
+      expect.arrayContaining(['Long Article', 'First Part', 'Sub Part', 'Second Part']),
+    );
+  });
+
+  it('keeps nested section containers and heading-only sections intact', async () => {
+    const html = `<html><head><title>Nested</title></head><body>
+      <article><section><h1>Title</h1><p>${prose('Opening')}</p>
+      <section><h2>Part One</h2><p>${prose('Part One')}</p>
+        <section><h3>Sub One</h3></section>
+      </section>
+      <section><h2>Part Two</h2><p>${prose('Part Two')}</p></section>
+      </section></article></body></html>`;
+    const parsed = await parseHtmlDocument(html, { fetchImages: false });
+    const allText = parsed.chapters
+      .flatMap((chapter) => chapter.paragraphs.map((paragraph) => paragraph.text))
+      .join('\n');
+    expect(allText).toContain('Opening paragraph 1');
+    expect(allText).toContain('Part One paragraph 1');
+    expect(allText).toContain('Part Two paragraph 1');
+    expect(allText).toContain('Sub One');
+    const partOne = parsed.toc.find((entry) => entry.title === 'Part One');
+    const subOne = parsed.toc.find((entry) => entry.title === 'Sub One');
+    expect(partOne).toBeTruthy();
+    expect(subOne).toMatchObject({ parentId: partOne?.id, depth: 1 });
+  });
+});
+
+describe('Text-format TOC derivation', () => {
+  function paragraph(
+    chapterId: string,
+    id: string,
+    kind: 'body' | 'heading',
+    text: string,
+    orderIndex: number,
+  ) {
+    return {
+      id,
+      documentId: 'doc-text',
+      chapterId,
+      orderIndex,
+      kind,
+      text,
+      sourcePage: 0,
+    };
+  }
+
+  it('derives chapter sections from heading paragraphs when stored TOC is flat', () => {
+    const chapters: StoredChapter[] = [
+      {
+        id: 'c1',
+        documentId: 'doc-text',
+        title: 'Arrival',
+        orderIndex: 0,
+        startPage: 0,
+        paragraphs: [
+          paragraph('c1', 'p1', 'body', 'Intro text.', 0),
+          paragraph('c1', 'p2', 'heading', 'Quayside', 1),
+          paragraph('c1', 'p3', 'body', 'Dock details.', 2),
+          paragraph('c1', 'p4', 'heading', 'Tides', 3),
+        ],
+      },
+      {
+        id: 'c2',
+        documentId: 'doc-text',
+        title: 'Departure',
+        orderIndex: 1,
+        startPage: 0,
+        paragraphs: [
+          paragraph('c2', 'p5', 'heading', 'Departure', 4),
+          paragraph('c2', 'p6', 'body', 'Road details.', 5),
+        ],
+      },
+    ];
+    const flat: TocEntry[] = [
+      {
+        id: 't1',
+        parentId: null,
+        title: 'Arrival',
+        depth: 0,
+        orderIndex: 0,
+        targetChapterId: 'c1',
+        targetParagraphId: 'p1',
+      },
+      {
+        id: 't2',
+        parentId: null,
+        title: 'Departure',
+        depth: 0,
+        orderIndex: 1,
+        targetChapterId: 'c2',
+        targetParagraphId: 'p5',
+      },
+    ];
+    const derived = deriveReaderToc(flat, chapters, 'text');
+    expect(derived[0]).toMatchObject({
+      id: 'fallback-c1',
+      parentId: null,
+      title: 'Arrival',
+      depth: 0,
+      targetParagraphId: 'p1',
+    });
+    const sections = derived.filter((entry) => entry.parentId === 'fallback-c1');
+    expect(sections.map((entry) => entry.title)).toEqual(['Quayside', 'Tides']);
+    expect(sections.every((entry) => entry.depth === 1)).toBe(true);
+    expect(sections[0].targetParagraphId).toBe('p2');
+    expect(derived.filter((entry) => entry.parentId === 'fallback-c2')).toHaveLength(0);
+    // Stored TOC object is left untouched.
+    expect(flat.every((entry) => entry.parentId === null && entry.depth === 0)).toBe(true);
   });
 });
 
